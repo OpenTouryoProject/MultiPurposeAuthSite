@@ -2873,7 +2873,9 @@ IIS Express が配る net48 の出力は、前のビルドのまま**である�
 | | 測ること |
 |---|---|
 | **`RT-305.7`** | **クライアント認証の断りが、失敗を重ねた送信元だけに効く** — **別の送信元は、同じ `client_id` でも通る**／**待てば元の送信元も通る** |
-| **`RT-305.8`** | **`/token` の `grant_type=password` を上限まで間違えると、正しいパスワードでも `access_denied`**／**待てば `access_token` が出る** |
+| **`RT-305.8`** | **`/token` の `grant_type=password` を上限まで間違えると、正しいパスワードでも `invalid_grant`（誤パスワードと同じ `error_description`）**／**待てば `access_token` が出る** |
+
+**断っている間の `error` は、#443 で `access_denied` から `invalid_grant` にした**（RFC 6749 §5.2）。**パスワードの誤り・利用者が居ないときの `invalid_grant` は `RT-443.1`**（どちらも `400`、`error_description` も同じ）。
 
 **`RT-305.7` は、`X-Forwarded-For` で送信元を名乗って測る。**
 **E2E は 1 台のホストから回る**ので、**送信元を変える手が他に無い。**

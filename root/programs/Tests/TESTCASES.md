@@ -6884,7 +6884,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=7ca55b6f-3720-4f83-b19d-61371f0d1dda&code=bogus
+1. GET /Account/EmailConfirmation?userId=1d14abba-233a-417e-8b8e-4b65c553d9fe&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6893,8 +6893,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=7ca55b6f-3720-4f83-b19d-61371f0d1dda&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=7ca55b6f-3720-4f83-b19d-61371f0d1dda&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=1d14abba-233a-417e-8b8e-4b65c553d9fe&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=1d14abba-233a-417e-8b8e-4b65c553d9fe&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -8460,8 +8460,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 | | |
 |---|---|
-| 観点 | **この口だけ、パスワードの失敗を数えていなかった** — **`SignInManager` を通らず、`VerifyHashedPassword` を直に呼んでいた**ため、**画面のサインインのロックアウトが効かなかった。****クライアント認証の失敗は数えていたが、それはクライアントの秘密の話**であって、**同じ `client_id` の下で利用者名を変えながら試す経路は止まらなかった。****応答は、どの場合も `access_denied` のまま**（**断っていることも、利用者が居るかも、教えない**。`TC-4.2`）。 |
-| 根拠 | RFC 6749 §4.3 / #305 の段階 4 |
+| 観点 | **この口だけ、パスワードの失敗を数えていなかった** — **`SignInManager` を通らず、`VerifyHashedPassword` を直に呼んでいた**ため、**画面のサインインのロックアウトが効かなかった。****クライアント認証の失敗は数えていたが、それはクライアントの秘密の話**であって、**同じ `client_id` の下で利用者名を変えながら試す経路は止まらなかった。****応答は、どの場合も誤パスワードと同じ `invalid_grant`**（**断っていることも、利用者が居るかも、教えない**。`TC-4.2`。#443 より前は `access_denied`）。 |
+| 根拠 | RFC 6749 §4.3 / §5.2（invalid_grant）/ #305 の段階 4 / #443 |
 | テスト | `RT30508_tokenのパスワードも続けて間違えると断られる` |
 
 **手順**
@@ -8496,7 +8496,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - トークンを出さない（19 回目）
 - トークンを出さない（20 回目）
 - 正しいパスワードでもトークンが出ない
-- 応答は誤パスワードと同じ access_denied
+- 応答は誤パスワードと同じ invalid_grant
+- error_description も誤パスワードと同じ
 - 待てば access_token が出る
 
 **補足**
@@ -14507,6 +14508,30 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 止めた ready のハンドラの数
   - **直した後は、サインインのボタンは ready に頼らない**ので、0 でもよい
 - 移った先
+
+## RT-443.1 ROPC で、パスワードが違う・利用者が居ないときは、どちらも 400 と invalid_grant を返し、error_description も同じ
+
+| | |
+|---|---|
+| 観点 | **利用者の資格情報が無効なときのトークン エンドポイントのエラーは invalid_grant**（§5.2 の一覧に access_denied は無い）。**以前は access_denied を返していた。** **「パスワードが違う」と「利用者が居ない」を応答で区別させない性質は保つ**（`TC-4.2`）。 |
+| 根拠 | RFC 6749 §5.2（invalid_grant）/ §4.3.3 / #443 |
+| テスト | `RT44301_ROPCで資格情報が通らないときはinvalid_grant` |
+
+**手順**
+
+1. 実在する利用者 ＋ 誤ったパスワード
+1. 存在しない利用者
+1. 2 つの応答を区別できない
+
+**検証（合否を判定する）**
+
+- 誤ったパスワード : access_token を返さない
+- 誤ったパスワード : HTTP 400
+- 誤ったパスワード : invalid_grant
+- 存在しない利用者 : access_token を返さない
+- 存在しない利用者 : HTTP 400
+- 存在しない利用者 : invalid_grant
+- error_description が同じ
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

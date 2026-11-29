@@ -47,6 +47,7 @@
 //*  2026/11/19  玄人 幸道         JWT Bearer グラントの assertion を、列の RSA・EC の鍵と jwks_uri の鍵で、RS256・PS256・ES256 を受けて検証するようにした（#410）
 //*  2026/11/23  玄人 幸道         証明書に縛る箇所のコメントに、DPoP の証明が在れば縛らないことを書いた（#423）
 //*  2026/11/24  玄人 幸道         送信者の拘束の確かめに、経路と証明を渡す（fapi2 の登録の強制を、許された組み合わせだけに掛ける。#429）
+//*  2026/11/29  玄人 幸道         ROPC で資格情報が通らないときの error を、access_denied から invalid_grant にした（RFC 6749 §5.2。#443）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -635,9 +636,13 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// `LockoutEndDateUtc`）。**別の数えを作らない** —
         /// **口を変えれば回数が戻る、という抜けを作らないため。**
         ///
-        /// **応答は、どの場合も `access_denied` のまま。**
+        /// **応答は、どの場合も同じ `invalid_grant` と同じ `error_description`。**
         /// **「利用者が居ない」「パスワードが違う」「断っている」を区別させない**
-        /// （`TC-4.2` が、この区別が付かないことを測っている）。
+        /// （`TC-4.2`・`RT-443.1` が、この区別が付かないことを測っている）。
+        ///
+        /// **#443 より前は `access_denied` を返していた。** **`access_denied` は認可エンドポイントの値**
+        /// （RFC 6749 §4.1.2.1）で、**トークン エンドポイントのエラー（§5.2）には無い。**
+        /// **利用者の資格情報が無効なのは `invalid_grant`**（§5.2・§4.3.3）。
         ///
         /// **利用者名が見つからないときは数えられない**（鍵が無い）。
         /// **利用者名を変えながら試す経路は、口ごとのレート制限が頭を打つ**（段階 3）。
@@ -717,11 +722,11 @@ namespace MultiPurposeAuthSite.TokenProviders
                     {
                         //  **断っている間は、正しいパスワードでも通さない**（#305 の段階 4）。
                         //    **画面のサインインと同じ数え**（ASP.NET Identity のロックアウト）。
-                        //    **応答は誤パスワードと同じ `access_denied`**
+                        //    **応答は誤パスワードと同じ `invalid_grant`**（RFC 6749 §5.2。#443）
                         //    （**断っていること自体を教えない**）。
                         if (CmnEndpoints.IsUserLockedOut(user))
                         {
-                            err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.access_denied);
+                            err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
                             err.Add(OAuth2AndOIDCConst.error_description,
                                 Resources.ApplicationOAuthBearerTokenProvider.access_denied);
 
@@ -799,8 +804,8 @@ namespace MultiPurposeAuthSite.TokenProviders
                             //    **上限に達したら、一定時間断る。**
                             CmnEndpoints.RecordUserAccessFailed(user);
 
-                            // パスワードが一致しない場合。
-                            err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.access_denied);
+                            // パスワードが一致しない場合（RFC 6749 §5.2 の invalid_grant。#443）。
+                            err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
                             err.Add(OAuth2AndOIDCConst.error_description, Resources.ApplicationOAuthBearerTokenProvider.access_denied);
                         }
                     }
@@ -811,7 +816,8 @@ namespace MultiPurposeAuthSite.TokenProviders
                         //   **掛けないと、応答の速さで利用者が居るかどうかが分かる**（応答の文面は揃えてある。TC-4.2）。
                         CmnEndpoints.VerifyDummyPassword(password);
 
-                        err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.access_denied);
+                        //   **応答も、パスワードの誤りと同じ `invalid_grant`**（RFC 6749 §5.2。#443）。
+                        err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
                         err.Add(OAuth2AndOIDCConst.error_description, Resources.ApplicationOAuthBearerTokenProvider.access_denied);
                     }
 
