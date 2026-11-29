@@ -33,6 +33,7 @@
 //*  2026/11/03  玄人 幸道         同時の失敗の数えと、同時の同意の記録（RT-331.1・RT-331.2）
 //*  2026/11/04  玄人 幸道         ロックアウトの窓を過ぎてから確かめたときは、数え直す（#331）
 //*  2026/11/04  玄人 幸道         クライアント名を改めた（TestClient1〜4・6。TestClient5 は種データの TestClient_36 へ移した）
+//*  2026/11/29  玄人 幸道         RT-305.8 の断っている間の応答を invalid_grant で確かめ、誤パスワードと同じ error_description かも見る（#443）
 //**********************************************************************************
 
 using System;
@@ -61,7 +62,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | `Users` 表の `AccessFailedCount` | **`/token` の `grant_type=password`** | **`RT-305.8`**（段階 4） |
     ///
     /// **断っていることは、応答では区別できない**（`invalid_client` /
-    /// `access_denied` のまま。教えない）。
+    /// `invalid_grant` のまま。教えない。#443 より前の `/token` の `grant_type=password` は `access_denied`）。
     /// **見える形は「正しい資格情報でも通らない」**こと — **それをこの 4 件で測る。**
     ///
     /// **使い捨ての利用者とクライアントで測る。**
@@ -590,9 +591,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     + "**画面のサインインのロックアウトが効かなかった。**"
                     + "**クライアント認証の失敗は数えていたが、それはクライアントの秘密の話**であって、"
                     + "**同じ `client_id` の下で利用者名を変えながら試す経路は止まらなかった。**"
-                    + "**応答は、どの場合も `access_denied` のまま**"
-                    + "（**断っていることも、利用者が居るかも、教えない**。`TC-4.2`）。",
-                    "RFC 6749 §4.3 / #305 の段階 4");
+                    + "**応答は、どの場合も誤パスワードと同じ `invalid_grant`**"
+                    + "（**断っていることも、利用者が居るかも、教えない**。`TC-4.2`。#443 より前は `access_denied`）。",
+                    "RFC 6749 §4.3 / §5.2（invalid_grant）/ #305 の段階 4 / #443");
 
                 r.Target("POST /token（grant_type=password。使い捨ての利用者。上限 " + max
                     + " 回 / " + lockoutSeconds + " 秒）");
@@ -629,6 +630,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                         //  **窓を過ぎてから確かめたときは、数え直す**（#331。`LockoutWindow`）。
                         JsonResponse duringLockout = null;
+                        JsonResponse lastWrong = null;
                         Stopwatch watch = null;
                         int attempt = 0;
 
@@ -651,6 +653,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                                 JsonResponse wrong = await AuthFailureLockoutTests.PasswordGrantAsync(
                                     client, reg, name, "WRONG-PASSWORD-" + i.ToString());
+                                lastWrong = wrong;
 
                                 r.Verify("トークンを出さない（" + (i + 1) + " 回目）",
                                     string.IsNullOrEmpty(wrong.AccessToken),
@@ -677,8 +680,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                                 "出なかった", "出てしまった（断りが効いていない）",
                                 watch.Elapsed, lockoutSeconds, attempt));
 
-                        r.VerifyEqual("応答は誤パスワードと同じ access_denied",
-                            "access_denied", duringLockout.Error);
+                        r.VerifyEqual("応答は誤パスワードと同じ invalid_grant",
+                            "invalid_grant", duringLockout.Error);
+
+                        r.VerifyEqual("error_description も誤パスワードと同じ",
+                            lastWrong.ErrorDescription ?? "（無い）", duringLockout.ErrorDescription ?? "（無い）");
 
                         r.Step("(5) " + lockoutSeconds + " ＋ 1 秒待つと、また通る");
 

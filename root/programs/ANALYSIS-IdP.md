@@ -945,6 +945,16 @@ sub = BASE64URL( SHA-256( client_id + user_id + salt ) )
 
 **E2E** : **`RT-294.58`**（PKCE だけ・`client_secret` ＋ PKCE とも `invalid_grant`、秘密が違えば `invalid_client`）、**`RT-294.51`**（private_key_jwt ＋ PKCE でも `invalid_grant`）。
 
+### A-18. ROPC で資格情報が通らないとき、`access_denied` を返していた **[Lib]** — **✅ 修正済み（#443）**
+
+**`GrantResourceOwnerCredentials` は、利用者が居ない・パスワードが違う・ロックアウト中のとき、`access_denied` を返していた。**
+**`access_denied` は認可エンドポイントの応答の値**（RFC 6749 §4.1.2.1）で、**トークン エンドポイントのエラー（§5.2）の一覧に無い。** **利用者の資格情報が無効なのは `invalid_grant`**（§5.2・§4.3.3）。
+
+**3 つとも `invalid_grant` にした。** **`error_description` は 3 つで同じまま**（**区別させない性質は変えていない**。`TC-4.2`）。**クライアント認証の失敗は、従来どおり `invalid_client`。** HTTP の状態コードは 400 のまま。
+**`access_denied` を見ていた RP は、`invalid_grant` を見るよう直す必要がある**（Open棟梁 の E2E は IdP ごとに分けていた。OpenTouryo#726）。
+
+**E2E** : **`RT-443.1`**（パスワードの誤り・利用者が居ない）、**`RT-305.8`**（ロックアウト中）。
+
 ### `sub` の対応表（`SubjectIdentifier`）**[Lib]** — **✅ 実装（#151 の段階 2）**
 
 **`sub` が「導出」から「データ」になった。**
