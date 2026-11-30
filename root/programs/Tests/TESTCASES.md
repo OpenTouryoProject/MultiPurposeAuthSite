@@ -4771,44 +4771,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - **承認済みなので 1 回で終わる。** 承認しなければ interval（既定 5 秒）ごとに問い合わせ、上限（60 秒）で打ち切って ABNORMAL_END になる（#246 の 3-b）。以前は `ExponentialBackoff(10, 5)` で、**間隔がサーバの interval と無関係**だった。
 
-## RT-246.4 自己テストが、Redirect Binding（GET）で受け取ったアサーションを画面に出す
-
-| | |
-|---|---|
-| 観点 | **#246 の項目 3 で「最も手薄」とした箇所。**検証はしていたが、**結果を `?ret=認証完了（nameId=…）` という URL に載せるだけ**で、**署名の検証で落ちたのか Issuer の不一致で落ちたのかが分からず、読み取った属性も、アサーションの XML も捨てていた。****画面（Razor）は実行時コンパイル**なので、ビルドでは分からない。 |
-| 根拠 | SAML 2.0 Core / Bindings（HTTP-Redirect）/ #246 の項目 3 |
-| テスト | `RT24604_SAMLのアサーションを画面に出す_Redirect` |
-
-**手順**
-
-1. 自己テストの SAML ボタンを押す（要求を組み立てて IdP へ）
-1. IdP が応答（アサーション）を返す
-1. SP の結果画面を確かめる
-
-**検証（合否を判定する）**
-
-- IdP のエンドポイントへ送られる
-- SP（AssertionConsumerService）へリダイレクトで返る
-- HTTP 200（結果の画面）
-- エラー画面ではない
-- 判定は NORMAL_END
-- 署名を検証できたことが出る
-- Issuer の一致が出る
-- バインディングが出る（Redirect（GET…）
-- アサーションの XML が画面に出る
-- SigAlg が画面に出る（署名はクエリ文字列に付く）
-- 属性（NameID / NameIDFormat など）が表になって出る
-- RelayState が送った state と一致する
-
-**観測（判定しない）**
-
-- XML の中の署名
-  - **Redirect Binding では、署名は XML ではなくクエリ文字列に付く**（SAML 2.0 Bindings 3.4.4.1）。無いのが正しい。
-
-**補足**
-
-- **Redirect Binding は、クエリ文字列そのものが署名の対象**である。**`SigAlg` は実際のアルゴリズム**（既定は `rsa-sha256`）であり、**受け手はそれでハッシュを選ぶ**（Open棟梁 #604）。**以前は `rsa-sha1` 固定で、受け手も `rsa-sha1` だけを受けていた。**
-
 ## RT-246.5 自己テストが、POST Binding で受け取ったアサーションを画面に出す
 
 | | |
@@ -4880,46 +4842,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - **以前は「prompt=consent は無視される」と書いていた**（同意を記録しなかったため、毎回この画面になっていた。C-3）。**#272 の段階 2 で記録するようになった**ので、**画面の文面も直した。解説を測るテストは、文面を変えると落ちる。**
 - **PKCE の経路は `client_secret_post`**（Open棟梁 のクライアントの既定が違う）、**FAPI1 / FAPI2 は `private_key_jwt`** と出る。**どれを送ったのかが画面から分かるようになった**（#246 の項目 3）。
-
-## RT-246.7 自己テストが、要求を POST・応答を Redirect で受ける組み合わせも試せる
-
-| | |
-|---|---|
-| 観点 | **バインディングの組み合わせは 4 通りあるが、ボタンは 3 つだけだった**（Redirect-Redirect / Redirect-Post / Post-Post）。**要求を POST で送り、応答を Redirect で受ける**組み合わせが抜けていた（#246 の項目 2）。`ProtocolBinding` が応答の受け取り方を決めるので、指定を変えるだけで足りる。 |
-| 根拠 | SAML 2.0 Bindings（HTTP-POST / HTTP-Redirect）/ #246 の項目 2 |
-| テスト | `RT24607_SAMLの4つ目の組み合わせが通る` |
-
-**手順**
-
-1. 自己テストの SAML ボタンを押す（要求を組み立てて IdP へ）
-1. IdP が応答（アサーション）を返す
-1. SP の結果画面を確かめる
-
-**検証（合否を判定する）**
-
-- 要求の自動送信フォームが返る（HTTP 200）
-- フォームの action が IdP のエンドポイントである
-- フォームに SAMLRequest がある
-- SP（AssertionConsumerService）へリダイレクトで返る
-- HTTP 200（結果の画面）
-- エラー画面ではない
-- 判定は NORMAL_END
-- 署名を検証できたことが出る
-- Issuer の一致が出る
-- バインディングが出る（Redirect（GET…）
-- アサーションの XML が画面に出る
-- SigAlg が画面に出る（署名はクエリ文字列に付く）
-- 属性（NameID / NameIDFormat など）が表になって出る
-- RelayState が送った state と一致する
-
-**観測（判定しない）**
-
-- XML の中の署名
-  - **Redirect Binding では、署名は XML ではなくクエリ文字列に付く**（SAML 2.0 Bindings 3.4.4.1）。無いのが正しい。
-
-**補足**
-
-- **要求は POST、応答は Redirect。** 応答の署名はクエリ文字列に付くので、XML には署名の要素が無い（`RT-246.4` と同じ）。
 
 ## RT-247.1 max_age を超えていれば、エラー画面ではなく再認証へ送る
 
@@ -6884,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=5e2b25e6-6ebd-410a-8e4e-6af67673cc97&code=bogus
+1. GET /Account/EmailConfirmation?userId=c45c7be8-5ea6-4093-9fcb-5c6cc027cbd0&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6893,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=5e2b25e6-6ebd-410a-8e4e-6af67673cc97&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=5e2b25e6-6ebd-410a-8e4e-6af67673cc97&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=c45c7be8-5ea6-4093-9fcb-5c6cc027cbd0&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=c45c7be8-5ea6-4093-9fcb-5c6cc027cbd0&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -13039,21 +12961,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - Audience は ACS の URL ではない
 - Recipient（ACS の URL）は在る
 
-## RT-389.2 **Redirect Binding の応答でも、Audience は要求の Issuer（SP の entityID）と一致し、ACS の URL ではない**
-
-| | |
-|---|---|
-| 観点 | **SAML Profiles §4.1.4.2 は、AudienceRestriction に SP の entityID を求める。****Binding ごとに応答を作る関数が分かれている**（CreateRedirectResponse・CreatePostResponse）ので、両方を測る（RT-389.1 は POST）。 |
-| 根拠 | SAML Profiles §4.1.4.2 / #389 |
-| テスト | `RT38902_Redirectの応答でもAudienceはSPのentityID` |
-
-**検証（合否を判定する）**
-
-- SP（ACS）へリダイレクトで返る
-- StatusCode
-- Audience は、要求の Issuer（SP の entityID）
-- Audience は ACS の URL ではない
-
 ## RT-390.1 署名した要求で、NCName の形でない ID を、応答の InResponseTo に使わない
 
 | | |
@@ -13161,7 +13068,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - **ほかの形式（Unspecified の `user.Id`・Persistent の PPID）は、サーバが作る値**なので当たらない。**値を DOM の API で入れる直しは、Open棟梁 の側で行う。**
 
-## RT-391.1 **自己テストの SP の 4 通りの SAML2 の要求（Redirect・POST）に、送った先と同じ Destination が入る**
+## RT-391.1 **自己テストの SP の 2 通りの SAML2 の要求（Redirect・POST）に、送った先と同じ Destination が入る**
 
 | | |
 |---|---|
@@ -13171,15 +13078,11 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. submit.Saml2RedirectRedirectBinding（要求は Redirect）
 1. submit.Saml2RedirectPostBinding（要求は Redirect）
 1. submit.Saml2PostPostBinding（要求は POST）
-1. submit.Saml2PostRedirectBinding（要求は POST）
 
 **検証（合否を判定する）**
 
-- Destination が、要求を送った先と同じ
-- Destination が、要求を送った先と同じ
 - Destination が、要求を送った先と同じ
 - Destination が、要求を送った先と同じ
 
@@ -14559,6 +14462,38 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 存在しない利用者 : invalid_grant
 - error_description が同じ
 
+## RT-445.1 **SAML2 の要求の `ProtocolBinding` が HTTP-Redirect でも、無くても、IdP は `<Response>` を HTTP-POST の自動送信フォームで ACS へ返す**（リダイレクトで返さない）。`Audience` は SP の entityID、署名は XML の中に入る
+
+| | |
+|---|---|
+| 観点 | **SAML Profiles §4.1.2 の手順 5 は、`<Response>` に HTTP-Redirect Binding を使うことを禁じる**（MUST NOT）。**§4.1.3.5 も、HTTP-POST と HTTP-Artifact だけを挙げる。****以前は要求の `ProtocolBinding` に従い、無ければ HTTP-Redirect で返していた。****HTTP-Redirect を求める要求も断らず、POST で返す**（#445 で決めた）。 |
+| 根拠 | SAML Profiles §4.1.2 / SAML Profiles §4.1.3.5 / #445 |
+| テスト | `RT44501_応答はProtocolBindingによらずPOSTで返す` |
+
+**手順**
+
+1. (ProtocolBinding=HTTP-Redirect) 署名した要求を Redirect Binding で送る
+1. (ProtocolBinding 無し) 署名した要求を Redirect Binding で送る
+
+**検証（合否を判定する）**
+
+- ProtocolBinding=HTTP-Redirect : **リダイレクトで返さない**（Location が無い）
+- ProtocolBinding=HTTP-Redirect : HTTP 200（自動送信フォーム）
+- ProtocolBinding=HTTP-Redirect : フォームに SAMLResponse が在る
+- ProtocolBinding=HTTP-Redirect : StatusCode
+- ProtocolBinding=HTTP-Redirect : Audience は、要求の Issuer（SP の entityID）
+- ProtocolBinding=HTTP-Redirect : **署名は XML の中に在る**（POST Binding）
+- ProtocolBinding 無し : **リダイレクトで返さない**（Location が無い）
+- ProtocolBinding 無し : HTTP 200（自動送信フォーム）
+- ProtocolBinding 無し : フォームに SAMLResponse が在る
+- ProtocolBinding 無し : StatusCode
+- ProtocolBinding 無し : Audience は、要求の Issuer（SP の entityID）
+- ProtocolBinding 無し : **署名は XML の中に在る**（POST Binding）
+
+**補足**
+
+- **#399 の function の分析で見つけた**（適合性テストに SAML のプランは無い）。
+
 ## RT-446.1 request パラメタ（値で渡す Request Object）を付けた認可要求は、GET でも POST でも未サインインでも、外側のパラメタだけで続けずに、request_not_supported のエラー画面になる（RP へ返さない）。同じ要求から request を除けば、認可コードが返る
 
 | | |
@@ -15006,52 +14941,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 # SA. SAML2（Web Browser SSO）
 
-## SA-1.1 SP-initiated Web Browser SSO が成立する（要求 Redirect / 応答 Redirect）
-
-| | |
-|---|---|
-| 観点 | **要求と応答で、それぞれ Redirect / POST が選べる**ので 4 通りある。**署名の対象が違う** — Redirect はクエリ文字列、POST は XML の中。**SP 側の照合（Audience / Recipient / InResponseTo / RelayState）がすべて通ること**を見る（#276 で足した）。 |
-| 根拠 | SAML 2.0 Core / Bindings 3.4・3.5 / Web SSO Profile / #275 |
-| テスト | `SA0101_Redirect要求とRedirect応答で成立する` |
-
-**手順**
-
-1. 自己テストのボタンを押す（要求を組み立てて IdP へ）
-1. IdP が応答（アサーション）を返す
-1. SP の照合が、すべて通る
-
-**検証（合否を判定する）**
-
-- IdP のエンドポイントへ送られる
-- SP（ACS）へリダイレクトで返る
-- 応答のクエリ文字列に SigAlg と Signature が付く
-- 応答の XML を復号して読める
-- StatusCode は Success
-- Assertion を含む
-- NameID がある
-- Conditions に NotOnOrAfter がある
-- NotOnOrAfter を時刻として読める
-- 有効期限の幅が 25〜35 分（雛形の 30 分）
-- HTTP 200（結果の画面）
-- 判定は NORMAL_END
-- 照合していない項目が無い
-- 画面に「✓ 検証できた」が出る
-- 画面に「✓ 一致」が出る
-- 画面に「✓ 自分の entityID」が出る
-- 画面に「✓ 自分の ACS URL」が出る
-- 画面に「✓ 送った要求の ID と一致」が出る
-- 画面に「✓ 期限内」が出る
-- RelayState が送った state と一致する
-
-**観測（判定しない）**
-
-- XML の中の署名
-  - **Redirect Binding では、署名は XML ではなくクエリ文字列に付く**（SAML 2.0 Bindings 3.4.4.1）。無いのが正しい。
-
-**補足**
-
-- **NameID と XML は画面に出ているが、ここでは値を報告しない**（利用者を指す値のため）。**有無と照合の結果だけを見る。**
-
 ## SA-1.2 SP-initiated Web Browser SSO が成立する（要求 Redirect / 応答 POST）
 
 | | |
@@ -15089,53 +14978,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 画面に「✓ 送った要求の ID と一致」が出る
 - 画面に「✓ 期限内」が出る
 - RelayState が送った state と一致する
-
-**補足**
-
-- **NameID と XML は画面に出ているが、ここでは値を報告しない**（利用者を指す値のため）。**有無と照合の結果だけを見る。**
-
-## SA-1.3 SP-initiated Web Browser SSO が成立する（要求 POST / 応答 Redirect）
-
-| | |
-|---|---|
-| 観点 | **要求と応答で、それぞれ Redirect / POST が選べる**ので 4 通りある。**署名の対象が違う** — Redirect はクエリ文字列、POST は XML の中。**SP 側の照合（Audience / Recipient / InResponseTo / RelayState）がすべて通ること**を見る（#276 で足した）。 |
-| 根拠 | SAML 2.0 Core / Bindings 3.4・3.5 / Web SSO Profile / #275 |
-| テスト | `SA0103_Post要求とRedirect応答で成立する` |
-
-**手順**
-
-1. 自己テストのボタンを押す（要求を組み立てて IdP へ）
-1. IdP が応答（アサーション）を返す
-1. SP の照合が、すべて通る
-
-**検証（合否を判定する）**
-
-- 要求の自動送信フォームが返る（HTTP 200）
-- フォームに SAMLRequest がある
-- SP（ACS）へリダイレクトで返る
-- 応答のクエリ文字列に SigAlg と Signature が付く
-- 応答の XML を復号して読める
-- StatusCode は Success
-- Assertion を含む
-- NameID がある
-- Conditions に NotOnOrAfter がある
-- NotOnOrAfter を時刻として読める
-- 有効期限の幅が 25〜35 分（雛形の 30 分）
-- HTTP 200（結果の画面）
-- 判定は NORMAL_END
-- 照合していない項目が無い
-- 画面に「✓ 検証できた」が出る
-- 画面に「✓ 一致」が出る
-- 画面に「✓ 自分の entityID」が出る
-- 画面に「✓ 自分の ACS URL」が出る
-- 画面に「✓ 送った要求の ID と一致」が出る
-- 画面に「✓ 期限内」が出る
-- RelayState が送った state と一致する
-
-**観測（判定しない）**
-
-- XML の中の署名
-  - **Redirect Binding では、署名は XML ではなくクエリ文字列に付く**（SAML 2.0 Bindings 3.4.4.1）。無いのが正しい。
 
 **補足**
 
@@ -15949,7 +15791,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - StatusCode が Success
 - 応答の Issuer は上流である
 - (2) 下流 → 上流の AuthnRequest に署名が載っている
-- (3) 上流 → 下流の Response に署名が載っている
+- (3) 上流 → 下流の Response に署名が載っている（POST Binding なので XML の中）
 - ACS がサインインさせる（リダイレクトする）
 - 保護された画面が開く
 

@@ -3093,6 +3093,11 @@ SessionStoreType が SqlServer なので、SessionStoreConnectionString が必�
 - **この配備の SP の役（自己テスト・ID 連携）は、`Audience` を自分の entityID（"http://" ＋ client_id）と照合する**
 - **SAML2 の ID 連携の上流 IdP も、`Audience` に entityID（この配備が要求に入れる `Issuer`）を入れなければならない。** **#389 より前の版の汎用認証サイトなど、`Audience` に ACS URL を入れる上流とは、`AudienceMismatch` で通らない**（上流を先に更新する。この配備の側で ACS URL に戻す設定は無い）
 
+**応答は HTTP-POST Binding だけで返す**（#445。SAML Profiles §4.1.2 の手順 5 は、`<Response>` に HTTP-Redirect を使うことを禁じる）。
+- **要求の `ProtocolBinding` が HTTP-Redirect でも、断らずに POST で返す**（Open棟梁 の部品に `UnsupportedBinding` が無く、断ると Redirect を求める SP が SSO できなくなるため）
+- **以前は要求の `ProtocolBinding` に従い、無ければ HTTP-Redirect で返していた。** **ACS が GET（Redirect Binding）しか受けない SP は、SSO できなくなる**（その SP は仕様に反する）。移行：SP の ACS で POST を受ける
+- 署名は XML の中に入る（Redirect の応答の `SigAlg`・`Signature` のクエリは付かない）
+
 > `saml_name_id_format` という登録項目が雛形に書かれているが、**実装は読んでいない。**
 > **`NameID` の形は、要求の `NameIDPolicy` だけで決まる。**
 
