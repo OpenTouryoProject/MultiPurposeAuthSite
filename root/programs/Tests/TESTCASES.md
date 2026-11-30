@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=1a8fad1f-a18c-48a1-b476-f1b82a1ce1bf&code=bogus
+1. GET /Account/EmailConfirmation?userId=c01d916c-cfc8-4603-a17f-3c4e5eb00314&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=1a8fad1f-a18c-48a1-b476-f1b82a1ce1bf&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=1a8fad1f-a18c-48a1-b476-f1b82a1ce1bf&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=c01d916c-cfc8-4603-a17f-3c4e5eb00314&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=c01d916c-cfc8-4603-a17f-3c4e5eb00314&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -14665,6 +14665,52 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **観測（判定しない）**
 
 - ACS の応答
+
+## RT-450.1 自己テストの ACS が、Redirect Binding の応答（GET）を確かめる
+
+| | |
+|---|---|
+| 観点 | **ACS の GET の分岐は、受け取ったままのクエリを署名の対象にする**（#294）。**#445 から IdP が応答を POST だけで返すので、本物の POST の応答から Redirect の応答を作り直して渡す。**正しく署名したものは受け、署名の後の書き換えと、別の開始の応答（`InResponseTo` が違う）は受けない |
+| 根拠 | SAML Bindings §3.4.4.1・SAML Profiles §4.1.4.3 / #450 |
+| テスト | `RT450_1_自己テストのACSがRedirectの応答を確かめる` |
+
+**手順**
+
+1. 正しく署名した Redirect の応答を渡す
+1. 署名の後に RelayState を書き換える
+1. 署名の後に SAMLResponse を別の応答に替える
+1. Signature を壊す
+1. 別の開始の応答を、正しく署名して渡す（InResponseTo が違う）
+
+**検証（合否を判定する）**
+
+- 受け付ける（署名・InResponseTo・RelayState が通り、NORMAL_END）
+- 受けない（署名が合わない）
+- 受けない（署名が合わない）
+- 受けない（署名が合わない）
+- 受けない（InResponseTo が合わない）
+
+## RT-450.2 ID 連携の ACS が、上流の Redirect Binding の応答（GET）を確かめる
+
+| | |
+|---|---|
+| 観点 | **ID 連携の ACS も、Redirect の応答（GET）を受ける**（Redirect で返す外部の上流のため）。**上流の POST の応答から、上流の鍵で署名した Redirect の応答を作り直して渡す。**正しく署名したものでサインインし、署名の後の書き換えと、別の開始の応答（`InResponseTo` が違う）ではサインインしない |
+| 根拠 | SAML Bindings §3.4.4.1・SAML Profiles §4.1.4.3 / #450 |
+| テスト | `RT450_2_ID連携のACSがRedirectの応答を確かめる` |
+
+**手順**
+
+1. 正しく署名した Redirect の応答で、サインインする
+1. 署名の後に RelayState を書き換える
+1. Signature を壊す
+1. 別の開始の応答を、正しく署名して渡す（InResponseTo が違う）
+
+**検証（合否を判定する）**
+
+- サインインする
+- サインインしない
+- サインインしない
+- サインインしない
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

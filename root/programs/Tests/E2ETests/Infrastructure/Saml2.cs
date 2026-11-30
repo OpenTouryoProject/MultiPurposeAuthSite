@@ -33,6 +33,7 @@
 //*  2026/10/13  玄人 幸道         クエリ文字列の 1 つの値を差し替える口を追加（#293 の段階 4）
 //*  2026/11/16  玄人 幸道         要求に Destination を入れる引数と、署名した Redirect のクエリを作る口を追加（#392）
 //*  2026/11/17  玄人 幸道         SP の鍵で署名し、Destination を補う SignedRequestQuery を追加（IdP は署名の無い要求を断るようになった。#400）
+//*  2026/12/01  玄人 幸道         POST の応答を、署名した Redirect Binding の応答のクエリに作り直す口と、IdP の署名鍵を読む口を追加（#450）
 //**********************************************************************************
 
 using System;
@@ -213,6 +214,82 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 Encoding.ASCII.GetBytes(signedOctets), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
 
             return signedOctets + "&Signature=" + Uri.EscapeDataString(Convert.ToBase64String(signature));
+        }
+
+        /// <summary>POST Binding の応答を、署名した Redirect Binding の応答のクエリ文字列に作り直す（#450）</summary>
+        /// <param name="responseXml">応答の XML（POST の `SAMLResponse` を Base64 から戻したもの）</param>
+        /// <param name="rsa">IdP の秘密鍵（RSA）</param>
+        /// <param name="relayState">RelayState（空なら付けない）</param>
+        /// <returns>クエリ文字列（`SAMLResponse`・`RelayState`・`SigAlg`・`Signature`。先頭に ? は付かない）</returns>
+        /// <remarks>
+        /// **#445 から、IdP は応答を POST だけで返す**ので、**SP の役の ACS が Redirect の応答（GET）を確かめる経路は、本物の IdP では通らない**
+        /// （外部の上流が Redirect で返すときのために、ACS は GET も受ける）。**この経路を測るために、本物の POST の応答から作り直す。**
+        ///
+        /// - **XML の中の署名（`ds:Signature`）は外す**（SAML Bindings §3.4.4.1。Redirect で送る前に外さなければならない）
+        /// - **DEFLATE → base64 → URL 符号化**し、**`SAMLResponse`・`RelayState`・`SigAlg` をこの順に並べたものを署名する**（同じ節。RSA-SHA256）
+        /// - **中身（`InResponseTo`・`Audience`・`Destination` など）は、本物の応答のまま**である
+        /// </remarks>
+        public static string ToSignedRedirectResponseQuery(string responseXml, RSA rsa, string relayState)
+        {
+            string signedOctets = "SAMLResponse="
+                + Uri.EscapeDataString(Convert.ToBase64String(Deflate(Saml2.RemoveXmlSignatures(responseXml))));
+
+            if (!string.IsNullOrEmpty(relayState))
+            {
+                signedOctets += "&RelayState=" + Uri.EscapeDataString(relayState);
+            }
+
+            signedOctets += "&SigAlg=" + Uri.EscapeDataString("http://www.w3.org/2001/04/xmldsig-more#rsa-sha256");
+
+            byte[] signature = rsa.SignData(
+                Encoding.ASCII.GetBytes(signedOctets), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+            return signedOctets + "&Signature=" + Uri.EscapeDataString(Convert.ToBase64String(signature));
+        }
+
+        /// <summary>XML の中の署名（`ds:Signature`）を、すべて外す（#450）</summary>
+        /// <param name="xml">XML</param>
+        /// <returns>署名を外した XML</returns>
+        public static string RemoveXmlSignatures(string xml)
+        {
+            XmlDocument doc = new XmlDocument() { PreserveWhitespace = true, XmlResolver = null };
+            doc.LoadXml(xml);
+
+            XmlNamespaceManager ns = new XmlNamespaceManager(doc.NameTable);
+            ns.AddNamespace("ds", "http://www.w3.org/2000/09/xmldsig#");
+
+            foreach (XmlNode node in doc.SelectNodes("//ds:Signature", ns))
+            {
+                node.ParentNode.RemoveChild(node);
+            }
+
+            return doc.OuterXml;
+        }
+
+        /// <summary>IdP の署名鍵の証明書を読む（#450）</summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="pfxFileName">ファイル名（null なら、構成ファイルの `RsaPfxFilePath` そのもの。上流の鍵なら、同じフォルダの `SHA256RSA_Upstream.pfx`）</param>
+        /// <returns>X509Certificate2（**呼ぶ側が Dispose する**）</returns>
+        /// <remarks>
+        /// **自己テストの ACS は、この配備の IdP の鍵（`RsaPfxFilePath`）で署名した応答を確かめる。**
+        /// **ID 連携の ACS は、上流のコンテナの鍵（`SHA256RSA_Upstream.pfx`）で署名した応答を確かめる**（`container/E2E` の upstream が使う鍵。パスワードは同じ）。
+        /// </remarks>
+        public static X509Certificate2 LoadIdPCertificate(IdPClient client, string pfxFileName = null)
+        {
+            string path = client.Config.Get("RsaPfxFilePath");
+
+            if (string.IsNullOrEmpty(path))
+            {
+                throw new InvalidOperationException("RsaPfxFilePath が構成ファイルにありません: " + client.Config.Path);
+            }
+
+            if (!string.IsNullOrEmpty(pfxFileName))
+            {
+                path = Path.Combine(Path.GetDirectoryName(path), pfxFileName);
+            }
+
+            return X509CertificateLoader.LoadPkcs12FromFile(
+                path, client.Config.Get("RsaPfxPassword"), X509KeyStorageFlags.Exportable);
         }
 
         /// <summary>IdP の SAML2 の口の URL（要求の `Destination` に入れる値。#392・#400）</summary>

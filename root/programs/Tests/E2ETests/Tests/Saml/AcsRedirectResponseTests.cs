@@ -1,0 +1,352 @@
+﻿//**********************************************************************************
+//* Copyright (C) 2026 Hitachi Solutions,Ltd.
+//**********************************************************************************
+
+#region Apache License
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+#endregion
+
+//**********************************************************************************
+//* クラス名        ：AcsRedirectResponseTests
+//* クラス日本語名  ：RT-450 SP の役の ACS が、Redirect Binding の応答（GET）を確かめる
+//*
+//* 作成日時        ：－
+//* 作成者          ：－
+//* 更新履歴        ：－
+//*
+//*  日時        更新者            内容
+//*  ----------  ----------------  -------------------------------------------------
+//*  2026/12/01  玄人 幸道         新規（#450）
+//**********************************************************************************
+
+using System;
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Threading.Tasks;
+
+using MultiPurposeAuthSite.Tests.E2E.Infrastructure;
+
+using Xunit;
+using Xunit.Abstractions;
+
+/// <summary>MultiPurposeAuthSite.Tests.E2E.Tests.Saml</summary>
+namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
+{
+    /// <summary>
+    /// RT-450 SP の役の ACS（自己テスト・ID 連携）が、HTTP-Redirect Binding の応答（GET）を確かめる。
+    /// </summary>
+    /// <remarks>
+    /// **#445 から、IdP は応答を POST だけで返す**ので、**ACS の GET の分岐（署名の対象は受け取ったままのクエリ。#294）は、
+    /// 本物の IdP では通らなくなった**（外部の上流が Redirect で返すときのために残っている）。
+    ///
+    /// **本物の POST の応答から、Redirect の応答を作り直して GET で渡す**（`Saml2.ToSignedRedirectResponseQuery`）。
+    /// XML の中の署名を外し、**その応答を出した IdP の鍵でクエリを署名する**（自己テストはこの配備の鍵、ID 連携は上流のコンテナの鍵）。
+    ///
+    /// | 渡すもの | 期待 |
+    /// |---|---|
+    /// | 正しく署名した応答 | 受け付ける |
+    /// | 署名の後に `RelayState` を書き換えた／`SAMLResponse` を別の応答に替えた／`Signature` を壊した | 受けない（署名が合わない） |
+    /// | 別の開始の応答を、正しく署名して渡す | 受けない（`InResponseTo` が合わない。POST の応答と同じ照合が効く） |
+    /// </remarks>
+    public class AcsRedirectResponseTests : TargetTestBase
+    {
+        /// <summary>コンストラクタ</summary>
+        /// <param name="output">ITestOutputHelper</param>
+        public AcsRedirectResponseTests(ITestOutputHelper output) : base(output) { }
+
+        #region RT-450.1 自己テストの ACS
+
+        /// <summary>RT-450.1 自己テストの ACS が、Redirect の応答を確かめる</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT450_1_自己テストのACSがRedirectの応答を確かめる(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            using (X509Certificate2 cert = Saml2.LoadIdPCertificate(client))
+            using (RSA rsa = cert.GetRSAPrivateKey())
+            {
+                TestReport r = this.Report("RT-450.1",
+                    "自己テストの ACS が、Redirect Binding の応答（GET）を確かめる",
+                    "**ACS の GET の分岐は、受け取ったままのクエリを署名の対象にする**（#294）。"
+                    + "**#445 から IdP が応答を POST だけで返すので、本物の POST の応答から Redirect の応答を作り直して渡す。**"
+                    + "正しく署名したものは受け、署名の後の書き換えと、別の開始の応答（`InResponseTo` が違う）は受けない",
+                    "SAML Bindings §3.4.4.1・SAML Profiles §4.1.4.3 / #450");
+
+                r.Target(client.Target.DisplayName + " GET /Account/AssertionConsumerService");
+
+                r.Step("(1) 正しく署名した Redirect の応答を渡す");
+
+                SelfTestResponse ok = await SelfTestPostResponseAsync(client);
+                string okHtml = await GetHtmlAsync(client,
+                    ok.AcsUrl, Saml2.ToSignedRedirectResponseQuery(ok.Xml, rsa, ok.RelayState));
+
+                bool accepted = IsNormal(okHtml) && okHtml.Contains("✓ 検証できた")
+                    && okHtml.Contains("✓ 送った要求の ID と一致") && okHtml.Contains("送った state と一致");
+
+                r.Verify("受け付ける（署名・InResponseTo・RelayState が通り、NORMAL_END）", accepted,
+                    "受け付ける", accepted ? "受け付けた" : "**受け付けない**（" + Judge(okHtml) + "）");
+
+                Assert.True(accepted, "前提: 正しく署名した Redirect の応答を受け付けること");
+
+                r.Step("(2) 署名の後に RelayState を書き換える");
+
+                SelfTestResponse a = await SelfTestPostResponseAsync(client);
+                string query = Saml2.ToSignedRedirectResponseQuery(a.Xml, rsa, a.RelayState);
+                string tamperedRelayState = Saml2.ReplaceQueryValue(query, "RelayState", a.RelayState + "x");
+
+                string relayHtml = await GetHtmlAsync(client, a.AcsUrl, tamperedRelayState);
+
+                r.Verify("受けない（署名が合わない）", !IsNormal(relayHtml) && !relayHtml.Contains("✓ 検証できた"), "受けない",
+                    relayHtml.Contains("✓ 検証できた") ? "**署名が通った**（" + Judge(relayHtml) + "）" : Judge(relayHtml));
+
+                r.Step("(3) 署名の後に SAMLResponse を別の応答に替える");
+
+                SelfTestResponse other = await SelfTestPostResponseAsync(client);
+                SelfTestResponse b = await SelfTestPostResponseAsync(client);
+                string otherValue = Saml2.QueryValue(
+                    Saml2.ToSignedRedirectResponseQuery(other.Xml, rsa, other.RelayState), "SAMLResponse");
+                string swapped = Saml2.ReplaceQueryValue(
+                    Saml2.ToSignedRedirectResponseQuery(b.Xml, rsa, b.RelayState), "SAMLResponse", otherValue);
+
+                string swappedHtml = await GetHtmlAsync(client, b.AcsUrl, swapped);
+
+                r.Verify("受けない（署名が合わない）", !IsNormal(swappedHtml) && !swappedHtml.Contains("✓ 検証できた"), "受けない",
+                    swappedHtml.Contains("✓ 検証できた") ? "**署名が通った**（" + Judge(swappedHtml) + "）" : Judge(swappedHtml));
+
+                r.Step("(4) Signature を壊す");
+
+                SelfTestResponse c = await SelfTestPostResponseAsync(client);
+                string signed = Saml2.ToSignedRedirectResponseQuery(c.Xml, rsa, c.RelayState);
+                string brokenSignature = Saml2.ReplaceQueryValue(signed, "Signature",
+                    Flip(Saml2.QueryValue(signed, "Signature")));
+
+                string brokenHtml = await GetHtmlAsync(client, c.AcsUrl, brokenSignature);
+
+                r.Verify("受けない（署名が合わない）", !IsNormal(brokenHtml) && !brokenHtml.Contains("✓ 検証できた"), "受けない",
+                    brokenHtml.Contains("✓ 検証できた") ? "**署名が通った**（" + Judge(brokenHtml) + "）" : Judge(brokenHtml));
+
+                r.Step("(5) 別の開始の応答を、正しく署名して渡す（InResponseTo が違う）");
+
+                SelfTestResponse older = await SelfTestPostResponseAsync(client);
+                SelfTestResponse newer = await SelfTestPostResponseAsync(client);
+
+                string mixedHtml = await GetHtmlAsync(client, newer.AcsUrl,
+                    Saml2.ToSignedRedirectResponseQuery(older.Xml, rsa, newer.RelayState));
+
+                //  **署名は通り、InResponseTo の照合で断る**（POST の応答と同じ照合が、GET の経路でも効く）。
+                bool mismatch = !IsNormal(mixedHtml) && mixedHtml.Contains("✓ 検証できた")
+                    && !mixedHtml.Contains("✓ 送った要求の ID と一致");
+
+                r.Verify("受けない（InResponseTo が合わない）", mismatch,
+                    "受けない", mismatch ? Judge(mixedHtml) : "**受け付けた**");
+
+                r.Done();
+            }
+        }
+
+        /// <summary>自己テストの「POST &amp; POST」で、IdP の POST の応答を得る（ACS へは渡さない）</summary>
+        private static async Task<SelfTestResponse> SelfTestPostResponseAsync(IdPClient client)
+        {
+            HttpResponseMessage started = await client.StartSelfTestAsync("Saml2PostPostBinding", "normal");
+            string form = await started.Content.ReadAsStringAsync();
+            Dictionary<string, string> hidden = Html.HiddenInputs(form);
+
+            Assert.True(hidden != null && hidden.ContainsKey("SAMLRequest"), "前提: 要求の自動送信フォームが返ること");
+
+            HttpResponseMessage idp = await client.PostFormAsync(
+                client.ToLocalUrl(Html.FormAttribute(form, "action")), hidden);
+
+            string responseForm = await idp.Content.ReadAsStringAsync();
+            Dictionary<string, string> responseHidden = Html.HiddenInputs(responseForm);
+
+            Assert.True(responseHidden != null && responseHidden.ContainsKey("SAMLResponse"), "前提: IdP が POST の応答を返すこと");
+
+            return new SelfTestResponse()
+            {
+                AcsUrl = client.ToLocalUrl(Html.FormAttribute(responseForm, "action")),
+                Xml = Saml2.FromPostValue(responseHidden["SAMLResponse"]),
+                RelayState = responseHidden.ContainsKey("RelayState") ? responseHidden["RelayState"] : ""
+            };
+        }
+
+        /// <summary>自己テストの POST の応答</summary>
+        private sealed class SelfTestResponse
+        {
+            /// <summary>ACS の URL</summary>
+            public string AcsUrl { get; set; }
+
+            /// <summary>応答の XML</summary>
+            public string Xml { get; set; }
+
+            /// <summary>RelayState</summary>
+            public string RelayState { get; set; }
+        }
+
+        #endregion
+
+        #region RT-450.2 ID 連携の ACS
+
+        /// <summary>RT-450.2 ID 連携の ACS が、上流の Redirect の応答を確かめる</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT450_2_ID連携のACSがRedirectの応答を確かめる(string targetKey)
+        {
+            using (IdPClient probe = this.Client(targetKey))
+            {
+                string upstream = await Saml2Federation.SkipIfNotAvailableAsync(probe);
+
+                TestReport r = this.Report("RT-450.2",
+                    "ID 連携の ACS が、上流の Redirect Binding の応答（GET）を確かめる",
+                    "**ID 連携の ACS も、Redirect の応答（GET）を受ける**（Redirect で返す外部の上流のため）。"
+                    + "**上流の POST の応答から、上流の鍵で署名した Redirect の応答を作り直して渡す。**"
+                    + "正しく署名したものでサインインし、署名の後の書き換えと、別の開始の応答（`InResponseTo` が違う）ではサインインしない",
+                    "SAML Bindings §3.4.4.1・SAML Profiles §4.1.4.3 / #450");
+
+                r.Target(probe.Target.DisplayName + " GET " + Saml2Federation.AcsActionPath + " ← 上流 " + upstream);
+
+                r.Step("(1) 正しく署名した Redirect の応答で、サインインする");
+
+                bool ok = await this.FederateByRedirectAsync(targetKey, upstream, (fed, rsa, older) =>
+                    Saml2.ToSignedRedirectResponseQuery(Xml(fed), rsa, RelayState(fed)));
+
+                r.Verify("サインインする", ok, "サインインする", ok ? "サインインした" : "**サインインしない**");
+
+                Assert.True(ok, "前提: 正しく署名した Redirect の応答でサインインできること");
+
+                r.Step("(2) 署名の後に RelayState を書き換える");
+
+                bool relay = await this.FederateByRedirectAsync(targetKey, upstream, (fed, rsa, older) =>
+                    Saml2.ReplaceQueryValue(Saml2.ToSignedRedirectResponseQuery(Xml(fed), rsa, RelayState(fed)),
+                        "RelayState", RelayState(fed) + "x"));
+
+                r.Verify("サインインしない", !relay, "サインインしない", relay ? "**サインインした**" : "サインインしない");
+
+                r.Step("(3) Signature を壊す");
+
+                bool broken = await this.FederateByRedirectAsync(targetKey, upstream, (fed, rsa, older) =>
+                {
+                    string signed = Saml2.ToSignedRedirectResponseQuery(Xml(fed), rsa, RelayState(fed));
+
+                    return Saml2.ReplaceQueryValue(signed, "Signature",
+                        Flip(Saml2.QueryValue(signed, "Signature")));
+                });
+
+                r.Verify("サインインしない", !broken, "サインインしない", broken ? "**サインインした**" : "サインインしない");
+
+                r.Step("(4) 別の開始の応答を、正しく署名して渡す（InResponseTo が違う）");
+
+                bool mixed = await this.FederateByRedirectAsync(targetKey, upstream, (fed, rsa, older) =>
+                    Saml2.ToSignedRedirectResponseQuery(Xml(older), rsa, RelayState(fed)), needOlder: true);
+
+                r.Verify("サインインしない", !mixed, "サインインしない", mixed ? "**サインインした**" : "サインインしない");
+
+                r.Done();
+            }
+        }
+
+        /// <summary>新しいブラウザで ID 連携を始め、上流の応答を Redirect の応答に作り直して ACS へ GET で渡し、サインインしたかを返す</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <param name="upstream">上流のオリジン</param>
+        /// <param name="makeQuery">クエリを作る（今回の開始の応答・上流の鍵・前の開始の応答）</param>
+        /// <param name="needOlder">前の開始の応答を先に得るか</param>
+        /// <returns>サインインしたか</returns>
+        private async Task<bool> FederateByRedirectAsync(
+            string targetKey, string upstream,
+            Func<Saml2FederationResult, RSA, Saml2FederationResult, string> makeQuery, bool needOlder = false)
+        {
+            using (IdPClient client = this.Client(targetKey))
+            using (X509Certificate2 cert = Saml2.LoadIdPCertificate(client, "SHA256RSA_Upstream.pfx"))
+            using (RSA rsa = cert.GetRSAPrivateKey())
+            {
+                Assert.True(await IdFederation.SignInUpstreamAsync(client, upstream), "前提: 上流にサインインできること");
+
+                Saml2FederationResult older = needOlder ? await UpstreamResponseAsync(client) : null;
+                Saml2FederationResult fed = await UpstreamResponseAsync(client);
+
+                string acs = fed.AcsUrl + (fed.AcsUrl.Contains("?") ? "&" : "?") + makeQuery(fed, rsa, older);
+
+                await client.GetAsync(client.ToLocalUrl(acs));
+
+                return await IdFederation.IsSignedInAsync(client);
+            }
+        }
+
+        /// <summary>ID 連携を始め、上流の POST の応答を得る（ACS へは渡さない）</summary>
+        private static async Task<Saml2FederationResult> UpstreamResponseAsync(IdPClient client)
+        {
+            Saml2FederationResult fed = await Saml2Federation.StartAsync(client);
+
+            Assert.False(string.IsNullOrEmpty(fed.SsoUrl), "前提: 上流へ送られること");
+
+            fed = await Saml2Federation.FollowSsoAsync(client, fed.SsoUrl, fed, false);
+
+            Assert.True(fed.AcsForm != null && fed.AcsForm.ContainsKey("SAMLResponse"), "前提: 上流が POST の応答を返すこと");
+
+            return fed;
+        }
+
+        /// <summary>上流の応答の XML</summary>
+        private static string Xml(Saml2FederationResult fed)
+        {
+            return Saml2.FromPostValue(fed.AcsForm["SAMLResponse"]);
+        }
+
+        /// <summary>上流の応答の RelayState</summary>
+        private static string RelayState(Saml2FederationResult fed)
+        {
+            return fed.AcsForm.ContainsKey("RelayState") ? fed.AcsForm["RelayState"] : "";
+        }
+
+        #endregion
+
+        #region 共通
+
+        /// <summary>ACS へ GET で渡し、画面を返す</summary>
+        private static async Task<string> GetHtmlAsync(IdPClient client, string acsUrl, string query)
+        {
+            HttpResponseMessage res = await client.GetAsync(acsUrl + (acsUrl.Contains("?") ? "&" : "?") + query);
+
+            //  **net10.0 版の Razor は非 ASCII を数値文字参照で出す**ので、戻してから判定する（WebSsoBindingTests と同じ）。
+            return System.Net.WebUtility.HtmlDecode(await res.Content.ReadAsStringAsync());
+        }
+
+        /// <summary>自己テストの判定が NORMAL_END か</summary>
+        private static bool IsNormal(string html)
+        {
+            return html.Contains("NORMAL_END") && !html.Contains("ABNORMAL_END");
+        }
+
+        /// <summary>自己テストの判定（記録用）</summary>
+        private static string Judge(string html)
+        {
+            return html.Contains("ABNORMAL_END") ? "ABNORMAL_END"
+                : (html.Contains("NORMAL_END") ? "**NORMAL_END**" : "判定が無い（エラー画面など）");
+        }
+
+        /// <summary>base64 の値の 1 文字目を替える（署名を壊す）</summary>
+        private static string Flip(string base64)
+        {
+            return (base64[0] == 'A' ? "B" : "A") + base64.Substring(1);
+        }
+
+        #endregion
+    }
+}
