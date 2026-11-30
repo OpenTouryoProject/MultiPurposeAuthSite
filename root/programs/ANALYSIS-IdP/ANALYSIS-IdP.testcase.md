@@ -84,7 +84,7 @@
 | `user_code` の大文字小文字（E-17） | 無い | **残っている不適合（記録に留めている）。** 測ると mem・Oracle・PostgreSQL で落ちるので足さない |
 | 動的登録の URL の確かめ（`redirect_uris`・`post_logout_redirect_uris`） | `RT-433`・`RT-426.3`・`RT-437.1`・`RT-307.4` | 在る |
 | 承認の画面に出すもの（D-18） | `RT-427.*`・`RT-430.*` | 在る |
-| **`request` パラメタ（値渡し）** | **無い**（適合性テストでも SKIPPED） | **不適合を見つけた**（OIDC Core 1.0 §6.1 の MUST。`request_not_supported` を返さず、黙って無視する）。**起票の候補** |
+| **`request` パラメタ（値渡し）** | **無い**（適合性テストでも SKIPPED） | **不適合を見つけた**（OIDC Core 1.0 §6.1 の MUST。`request_not_supported` を返さず、黙って無視する）。**#446 に起票した** |
 | `claims` パラメタ | 無い | 未対応の機能（Request Object・PAR の中で受けるが、反映しない。function.md に書いた）。反映しないことを測るテストは足さない（任意の機能で、広告どおり） |
 | `prompt=select_account` | `RT-272.9`（**同意の画面を出すこと**を測る） | 在る。**#273 で直すときに期待値が変わる** |
 | 署名した UserInfo | 無い（適合性テストの `oidcc-userinfo-rs256` が落ちる） | 見送った機能。足さない |

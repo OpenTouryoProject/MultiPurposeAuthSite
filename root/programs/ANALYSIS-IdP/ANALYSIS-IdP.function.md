@@ -8,7 +8,7 @@
 
 - **本書は公開ファイルである。** 未修正のセキュリティの弱点は書かない（[`../../../AGENTS.md`](../../../AGENTS.md)「セキュリティの指摘は、公開される前に確認を取る」）
 - **節番号は、原典かリポジトリの既存の根拠（テストの `basis`・文書）で確かめたものだけを書く。** 確かめていないものは「要確認」と書く
-- 設定と登録の項目の詳細は `ANALYSIS-IdP.configuration.md`（#399 で作成中）、テストとの対応は `ANALYSIS-IdP.testcase.md`（同）
+- 設定と登録の項目の詳細は [`ANALYSIS-IdP.configuration.md`](ANALYSIS-IdP.configuration.md)、テストとの対応は [`ANALYSIS-IdP.testcase.md`](ANALYSIS-IdP.testcase.md)
 
 ## 0. ズレの種類
 
@@ -75,7 +75,7 @@
 
 | 項目 | 標準 | MPAS | 種類 | 根拠・経緯 |
 |---|---|---|---|---|
-| `request` パラメタ（値で渡す Request Object） | OIDC Core 1.0 §6.1（任意。**ただし、対応しない OP は `request_not_supported` を返すこと（MUST）**） | **対応しない**（`request_parameter_supported=false`）。`request_uri`（PAR・`/ros`・登録した外部の URL）だけ。**送られても `request_not_supported` を返さず、黙って無視する** | 残っている不適合 | #399 の testcase の分析で見つけた（起票の候補）。**適合性テストでは SKIPPED になり見つからない**。FAPI 1.0 Advanced の `by_value` は回さない |
+| `request` パラメタ（値で渡す Request Object） | OIDC Core 1.0 §6.1（任意。**ただし、対応しない OP は `request_not_supported` を返すこと（MUST）**） | **対応しない**（`request_parameter_supported=false`）。`request_uri`（PAR・`/ros`・登録した外部の URL）だけ。**送られても `request_not_supported` を返さず、黙って無視する** | 残っている不適合 | **#446**（#399 の testcase の分析で見つけた）。**適合性テストでは SKIPPED になり見つからない**。FAPI 1.0 Advanced の `by_value` は回さない |
 | `claims` パラメタ | OIDC Core 1.0 §5.5（任意） | **フォームでは受けない**（`claims_parameter_supported=false`）。**Request Object・PAR の中でだけ、JSON のオブジェクトとして受ける**（形を確かめて預かる）が、**個々のクレームの要求は反映しない**（`CmnIdToken` の `claims` の処理は空のまま。2026-11-30 にコードで確かめた） | 未対応（一部） | `CmnRequestObjectEndpoint.IsClaimsObjectOrAbsent`（#294） |
 | `prompt=select_account` | OIDC Core 1.0 §3.1.2.1 | **アカウントの選択ではなく、同意の画面を出す**（その画面に「別のアカウントでログイン」がある）。複数のセッションを持たない | 残っている不適合 | #273（未着手） |
 | `acr_values`・`acr` | OIDC Core 1.0 §3.1.2.1（任意） | 受けない・出さない | 未対応 | コードに無い（2026-11-30 に grep で確かめた） |

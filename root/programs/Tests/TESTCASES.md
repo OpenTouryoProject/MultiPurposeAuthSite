@@ -6884,7 +6884,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=1d14abba-233a-417e-8b8e-4b65c553d9fe&code=bogus
+1. GET /Account/EmailConfirmation?userId=1690d745-3e98-4096-89d2-5c33ff62f294&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6893,8 +6893,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=1d14abba-233a-417e-8b8e-4b65c553d9fe&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=1d14abba-233a-417e-8b8e-4b65c553d9fe&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=1690d745-3e98-4096-89d2-5c33ff62f294&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=1690d745-3e98-4096-89d2-5c33ff62f294&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -13363,6 +13363,32 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - invalid_grant（知らない auth_req_id。invalid_client ではない）
 - invalid_client
 - invalid_client
+
+## RT-399.1 動的登録の `request_uris` は、管理画面で開いて保存しても残る。フォームに `RequestUris` を足して送っても、値は変わらない
+
+| | |
+|---|---|
+| 観点 | **画面の保存は行を丸ごと書き換える**ので、**フォームに欄の無い列は、現行の行から持ち越さないと消える**（`RT-307.28` の EC の鍵、`RT-364.4` の `sector_identifier_uri` と同じ形）。**`request_uris` は OP が取りに行く先なので、入るのは動的登録で行き先を確かめた値だけ**（#374）。**フォームの値は受けない。** |
+| 根拠 | OIDC Registration 1.0 §2 / #374 / #399 |
+| テスト | `RT39901_request_urisは管理画面で保存しても残る` |
+
+**手順**
+
+1. request_uris を付けて登録する
+1. 管理画面で開き、そのまま保存して、管理 API で読み直す
+1. 欄の無い RequestUris をフォームに足して保存しても、値は変わらない
+
+**検証（合否を判定する）**
+
+- 画面には request_uris の欄が無い
+- HTTP の状態は 200（registration_access_token も残る）
+- **画面で保存しても request_uris が残る**
+- **フォームの値は入らない**
+- **登録した値は残る**
+
+**補足**
+
+- **#399 の testcase の分析で、`request_uris` の持ち越しを測るテストが無いと分かって足した**（EC の鍵と `sector_identifier_uri` は測っていた）。
 
 ## RT-400.1 **鍵を登録していない SP の、署名の無い要求は、登録済みの ACS URL へ Requester のエラー応答を返す（アサーションを入れない）**
 
