@@ -44,6 +44,7 @@
 //*  2026/11/26  玄人 幸道         RT-433（form_post の応答は http/https の redirect_uri のときだけ出す。javascript: は <form action> に出さない）を足した（#433）
 //*  2026/11/27  玄人 幸道         RT-437.1（//host・C:/x・file:/// の redirect_uri は OS によらず 400。カスタム スキームは通す）を足した（#437）
 //*  2026/11/27  玄人 幸道         RT-437.1 に (5)（符号化していない非 ASCII は両版とも 400、符号化した形は 201）を足した（#437）
+//*  2026/11/30  玄人 幸道         Back-Channel Logout の受信箱を使うので、BackChannelLogoutTests と同じコレクションに入れた（#447）
 //**********************************************************************************
 
 using System;
@@ -135,7 +136,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// **Discovery に `registration_endpoint` が載ることは `RT-189.*`（`DiscoveryTests`）ではなく、
     /// ここで測る** — **広告は `EnableDynamicClientRegistration` で出入りする**ので、
     /// **既定の配備の Discovery には載らない。**
+    ///
+    /// **`RT-426` は Back-Channel Logout の受信箱を使う**ので、`BackChannelLogoutTests` と同じコレクションに入れて直列にする（#447）。
     /// </remarks>
+    [Collection(BackChannelLogoutTests.LogoutBoxCollection)]
     public class ClientRegistrationTests : TargetTestBase
     {
         /// <summary>コンストラクタ</summary>
