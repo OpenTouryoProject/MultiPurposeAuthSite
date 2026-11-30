@@ -5568,7 +5568,7 @@ HTTP 200 / keys=[access_token, expires_in, id_token, refresh_token, token_type] 
    - net10.0 版でしか成立しないものだけ `CoreOnly` を使う
 3. `client_id` は `Flows.Registration(client, KnownClients.XXX)` で引く
 4. **未修正の挙動を見つけたら、期待する動作を書いて `Skip`。** Issue を起こして番号を書く
-5. `ANALYSIS-IdP.md` にも反映する（あちらが適合上の穴の一覧）
+5. 標準からのズレなら、[`programs/ANALYSIS-IdP/ANALYSIS-IdP.function.md`](programs/ANALYSIS-IdP/ANALYSIS-IdP.function.md) にも反映する（あちらが適合上の穴の一覧。#399）
 
 **画面（HTML）の中身を日本語で判定するときは、実体参照を戻してから比べる。**
 **net10.0 版の Razor は非 ASCII を数値文字参照（`&#x8A8D;` など）で出す**が、net48 版はそのまま出す。

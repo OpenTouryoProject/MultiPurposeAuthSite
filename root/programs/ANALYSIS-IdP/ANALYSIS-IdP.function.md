@@ -1,0 +1,138 @@
+﻿# ANALYSIS-IdP.function.md — 機能ごとの、標準の仕様からのズレ
+
+対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2026-11-30（#399 で作成）
+
+**機能（OAuth 2.0 / 2.1・OIDC・FAPI・SAML2・ID 連携）ごとに、標準の仕様からどこがズレているかを書く。**
+対応している範囲の一覧ではなく、**RP・SP・運用者が「仕様どおり」と思って当たると困る所**を集める。
+入口は [`../ANALYSIS-IdP.md`](../ANALYSIS-IdP.md)。直した不具合の経緯は [`ANALYSIS-IdP.history.md`](ANALYSIS-IdP.history.md)（項目の ID はそちら）。
+
+- **本書は公開ファイルである。** 未修正のセキュリティの弱点は書かない（[`../../../AGENTS.md`](../../../AGENTS.md)「セキュリティの指摘は、公開される前に確認を取る」）
+- **節番号は、原典かリポジトリの既存の根拠（テストの `basis`・文書）で確かめたものだけを書く。** 確かめていないものは「要確認」と書く
+- 設定と登録の項目の詳細は `ANALYSIS-IdP.configuration.md`（#399 で作成中）、テストとの対応は `ANALYSIS-IdP.testcase.md`（同）
+
+## 0. ズレの種類
+
+| 種類 | 意味 | 利用者が気にすること |
+|---|---|---|
+| **未対応** | 仕様の任意の機能（MAY・OPTIONAL）を持たない。広告もしない | 使いたい RP は、別の方式を選ぶ |
+| **既定が違う** | 持っているが、既定では閉じている・強めている | 設定で開けられる（`ANALYSIS-IdP.configuration.md`） |
+| **意図的な違い** | 仕様の求めと違うが、理由があってそうしている（新しい RFC・セキュリティの勧告に従うなど） | 古い RP・適合性テストの一部が通らない |
+| **独自拡張** | 仕様に無い口・値・項目を持つ | 標準の RP は使わない。使うなら MPAS に縛られる |
+| **残っている不適合** | 仕様の求め（MUST・SHOULD）に合っていない。直す Issue があるか、記録に留めている | 当たりうる RP・運用者は、回避を知っておく |
+| **要確認** | ズレの疑いがあるが、原典か振る舞いを確かめていない | — |
+
+---
+
+## 1. OAuth 2.0 / 2.1
+
+### 1.1 グラントとエンドポイント
+
+| 項目 | 標準 | MPAS | 種類 | 根拠・経緯 |
+|---|---|---|---|---|
+| Implicit・ROPC | RFC 6749 で定義。OAuth 2.1・RFC 9700 は使わないことを勧める | **持っているが、雛形では無効**（`EnableImplicitGrantType`・`EnableResourceOwnerPasswordCredentialsGrantType`） | 既定が違う | history の D-12（#220） |
+| Token Exchange（RFC 8693）・RAR（RFC 9396）・Grant Management | 任意 | 持たない | 未対応 | 適合性テストの「足さないもの」（[`container/CTS/README.md`](../../../container/CTS/README.md)） |
+| AS のメタデータ（RFC 8414 の `/.well-known/oauth-authorization-server`） | 任意 | **持たない。** メタデータは OIDC Discovery（`/.well-known/openid-configuration`）だけ | 未対応 | コードに口が無い（2026-11-30 に grep で確かめた） |
+| 認可要求の POST | OIDC Core 1.0 §3.1.2.1 は GET と POST の両方を求める | **受けるが、中で GET に詰め替えて処理している** | 要確認 | #372（POST のまま処理する。未着手） |
+| アクセス トークンの `aud` を資源の側でどう扱うか | RFC 9068・RFC 9700 §2.3・RFC 7662 §4 | 整理していない | 要確認 | #288（未着手） |
+
+### 1.2 クライアント認証
+
+| 項目 | 標準 | MPAS | 種類 | 根拠・経緯 |
+|---|---|---|---|---|
+| `client_secret_jwt` | OIDC Core 1.0 §9 で定義（任意） | **持たない**（`client_secret_basic`・`client_secret_post`・`private_key_jwt`・`tls_client_auth`・`none`） | 未対応 | `CmnEndpoints.TokenEndpointAuthMethods`。適合性テストでも回さない |
+| `self_signed_tls_client_auth`（RFC 8705 §2.2） | 任意 | 持たない（`tls_client_auth` だけ） | 未対応 | 同上 |
+| `client_assertion` の `aud` | **RFC 10070 §4 は issuer の唯一の値に限り、トークン エンドポイントの URL を禁じる**（RFC 7523 §3 の 3 を置き換えた）。§5 で PAR の口の URL も外した | **issuer だけを受ける。** 配列の `aud` は断る。**ただし CIBA の口と CIBA のグラントは、トークン エンドポイントの URL と CIBA の URL も受ける**（CIBA Core 1.0 §7.1） | 意図的な違い | #397・#398・#371。**適合性テスト（Conformance Suite 5.3.4）は改訂前の受け方を求めるので、FAPI 1.0 Advanced（`private_key_jwt`）と `oidcc-dynamic` の多くのモジュールが落ちる**（`container/CTS/README.md`「落ちるのが正しいモジュール」）。以前の受け方に戻す設定は作っていない |
+| 1 つの要求に複数の認証の方法 | RFC 6749 §2.3 は MUST NOT（1 要求に 1 つ） | **断らない。** 優先順位で 1 つを使い、残りは無視する（使う 1 つは必ず検証する） | 残っている不適合 | history の E-15（#294 で記録に留めた。断ると、混ぜて送る既存のクライアントが通らなくなる） |
+| `client_assertion`・JWT Bearer の `assertion` の `jti` による使い切り | RFC 7523 §3 は MAY | しない | 未対応 | history の C-46 の後の注記（#294 で見送った） |
+
+### 1.3 PKCE
+
+| 項目 | 標準 | MPAS | 種類 | 根拠・経緯 |
+|---|---|---|---|---|
+| `plain` | RFC 7636 は認める。OAuth 2.1・RFC 9700 は S256 を勧める | **既定では受ける。** `RequirePkceS256` で S256 だけにでき、そのときは Discovery の `code_challenge_methods_supported` からも外す | 既定が違う | history の C-7・D-12 |
+| 公開クライアントの PKCE | RFC 6749 は求めない。RFC 9700 §2.1.1 は公開クライアントに求める | **公開クライアントの認可コードは、PKCE が無ければ引き換えない** | 意図的な違い（強めている） | history の C-40。**適合性テストの `client_auth_type=none` は PKCE を送らないので、回さない**（`container/CTS/README.md`） |
+
+### 1.4 Device Authorization Grant（RFC 8628）
+
+| 項目 | 標準 | MPAS | 種類 | 根拠・経緯 |
+|---|---|---|---|---|
+| `user_code` の大文字小文字 | RFC 8628 §6.1 は区別しない入力を勧める（SHOULD） | **mem・Oracle・PostgreSQL では区別する**（SQL Server は照合順序で区別しない） | 残っている不適合 | history の E-17 |
+
+### 1.5 動的登録（RFC 7591・RFC 7592）
+
+| 項目 | 標準 | MPAS | 種類 | 根拠・経緯 |
+|---|---|---|---|---|
+| 登録の口 | 任意 | **持っているが、既定では閉じている**（`EnableDynamicClientRegistration`）。**専用 scope の初期アクセス トークンで叩く** | 既定が違う | history の D-4（#307〜#309） |
+| `client_name` | OIDC Registration 1.0 §2 | **識別の名前（`ClientName`）とは別の列に持つ。** 識別の名前は所有者の利用者名 | 独自拡張（持ち方） | history の D-18（#430） |
+| `redirect_uris` のスキーム | RFC 8252 はカスタム スキームを認める | **登録では絞らず、`form_post` の画面（シンク）で http・https に絞る** | 設計の選択 | history の C-74（#433） |
+| `post_logout_redirect_uris` のスキーム | RP-Initiated Logout 1.0 §3.1 | **動的登録では https（ループバックの http）に限る** | 意図的な違い（強めている） | history の C-77（#426） |
+
+---
+
+## 2. OpenID Connect
+
+### 2.1 Core・Discovery
+
+| 項目 | 標準 | MPAS | 種類 | 根拠・経緯 |
+|---|---|---|---|---|
+| `request` パラメタ（値で渡す Request Object） | OIDC Core 1.0 §6.1（任意） | **受けない**（`request_parameter_supported=false`）。`request_uri`（PAR・`/ros`・登録した外部の URL）だけ | 未対応 | `CmnDiscoveryEndpoint`。FAPI 1.0 Advanced の `by_value` は回さない |
+| `claims` パラメタ | OIDC Core 1.0 §5.5（任意） | **フォームでは受けない**（`claims_parameter_supported=false`）。**Request Object・PAR の中でだけ、JSON のオブジェクトとして受ける**。個々の要求をどこまで反映するかは、`ANALYSIS-IdP.testcase.md` で確かめる | 未対応（一部） | `CmnRequestObjectEndpoint.IsClaimsObjectOrAbsent`（#294） |
+| `prompt=select_account` | OIDC Core 1.0 §3.1.2.1 | **アカウントの選択ではなく、同意の画面を出す**（その画面に「別のアカウントでログイン」がある）。複数のセッションを持たない | 残っている不適合 | #273（未着手） |
+| `acr_values`・`acr` | OIDC Core 1.0 §3.1.2.1（任意） | 受けない・出さない | 未対応 | コードに無い（2026-11-30 に grep で確かめた） |
+| `display` | 任意 | `page` だけを広告する | 未対応（一部） | `CmnDiscoveryEndpoint` |
+| 署名した UserInfo の応答 | OIDC Core 1.0 §5.3.2（任意） | **常に JSON で返す。** 登録の項目も広告も持たない | 未対応 | history の D-17（#414）。適合性テストの `oidcc-userinfo-rs256` が落ちる |
+| 署名の無い id_token・Request Object（`alg=none`） | 仕様は認める | **出さない・受けない** | 意図的な違い（強めている） | 適合性テストでは SKIPPED になるのが正しい（`container/CTS/README.md`） |
+| id_token の暗号化 | 任意 | **RSA-OAEP ＋ A256GCM の組だけ** | 未対応（一部） | `CmnDiscoveryEndpoint` |
+| Request Object の暗号化 | 任意 | 受けない | 未対応 | コードに無い |
+| `request_object_endpoint`（`/ros`） | 標準に無い | **Discovery で広告する**（PAR より前の独自の口。後方互換で残す） | 独自拡張 | #229・#379。適合性テストの Discovery の検査で WARNING になる（RFC 8414 §2。設定で 1 つだけ許している） |
+| 独自の scope（`userid`・`roles`・`auth` など） | 標準に無い | 持つ | 独自拡張 | history の C-26・C-27（#294 で縛りを強めた） |
+
+### 2.2 ログアウト
+
+| 項目 | 標準 | MPAS | 種類 | 根拠・経緯 |
+|---|---|---|---|---|
+| Session Management（`check_session_iframe`） | 任意 | 持たない（third-party cookie に頼る仕組みで、今のブラウザでは効かなくなりつつある） | 未対応 | history の D-1-2（#310） |
+| Front-Channel Logout | 任意 | 持つ。**届いたかどうかは分からない**（仕様の限界。Back-Channel と補い合う） | — | history の D-1-2 |
+| 3rd party initiated login | 任意 | 持たない | 未対応 | 適合性テストの「足さないもの」 |
+
+---
+
+## 3. FAPI
+
+**プロファイルを 1 つの設定で表さない。** クライアント モード（`client_mode`）が経路と証明を決め、登録のメタデータとサーバ全体の設定で強制する（history の「クライアント モードとプロファイル（D-16）」、#346・#429）。
+
+| 項目 | 標準 | MPAS | 種類 | 根拠・経緯 |
+|---|---|---|---|---|
+| FAPI 1.0 Advanced の応答 | Hybrid（`code id_token`）か JARM | **fapi1 の登録に Hybrid を許さない**（JARM だけ） | 未対応（一部） | 適合性テストは `jarm` で回す（FA-1.4・#370） |
+| FAPI-CIBA の配送 | poll・ping・push（ping は任意） | **poll だけ**。`user_code` も持たない（`backchannel_user_code_parameter_supported=false`） | 未対応 | `CmnDiscoveryEndpoint`。適合性テストの「足さないもの」 |
+| 地域のプロファイル（Open Banking・CDR・Brazil など） | 各エコシステムの追加の規定 | 対象にしていない | 未対応 | 同上 |
+| FAPI 2.0 の送信者の拘束 | FAPI 2.0 Security Profile §5.3.2.1 の 4 | **fapi2 の登録では、登録の項目によらず DPoP か MTLS を必須にする** | — | #429 |
+| `refresh_token` の入れ替え | FAPI 2.0 は入れ替えないことを求める。RFC 9449 §5 は公開クライアントの `refresh_token` を DPoP の鍵に縛る | 種別に応じて入れ替え・縛りを分ける | — | #367 |
+
+---
+
+## 4. SAML2（IdP の役）
+
+| 項目 | 標準 | MPAS | 種類 | 根拠・経緯 |
+|---|---|---|---|---|
+| Single Logout | SAML Profiles（任意） | 持たない | 未対応 | コードに無い（2026-11-30 に grep で確かめた） |
+| Artifact Binding | 任意 | 持たない（要求・応答とも Redirect と POST だけ） | 未対応 | 同上 |
+| IdP 起点の SSO（要求の無い応答） | 任意 | 持たない（SP 起点だけ） | 未対応 | 同上 |
+| **応答の Binding** | **SAML Profiles §4.1.2 の手順 5 は、`<Response>` に HTTP-Redirect Binding を使うことを禁じる**（MUST NOT。HTTP-POST か HTTP-Artifact。§4.1.3.5 も同じ 2 つを挙げる） | **要求の `ProtocolBinding` に従い、無ければ HTTP-Redirect で応答を返す**（`SamlProviders/CmnEndpoints.CreateSamlResponse`） | 残っている不適合 | **#445**（#399 で、コードを読んで見つけた） |
+| 返す先（ACS URL） | SAML Profiles の Web Browser SSO Profile | **常に事前登録の値。** 要求の ACS URL は照合にだけ使う | — | #276 |
+| `Audience` | SAML Profiles §4.1.4.2 | SP の entityID | — | #389 |
+
+## 5. ID 連携（RP・SP の役）
+
+| 項目 | 標準 | MPAS | 種類 | 根拠・経緯 |
+|---|---|---|---|---|
+| OIDC の上流へのクライアント認証 | 任意の方式 | **`client_secret_post` だけ**（認可コード ＋ PKCE(S256)） | 未対応（一部） | history の 1 節「ID フェデレーション」（#140 の段階 3） |
+| RP としての適合性 | OpenID の RP の適合性テスト | **回していない**（Conformance Suite を OP にする仕掛けが要る） | 要確認 | 適合性テストの「足さないもの」 |
+
+---
+
+## 6. 本書の直し方
+
+- **ズレを見つけたら、該当する表に行を足す。** 未修正のセキュリティの弱点は、人に確かめてから（冒頭）
+- **直したら、行を消さずに「種類」を「直した（#NNN）」にし、経緯の列に Issue を書く**（次に読む人が「まだ直っていない」と誤認しないため）
+- 直した不具合の経緯（何が起きていたか）は Issue の完了コメントに書き、本書には 1 行で足りる。**history.md には足さない**（#399 までの記録）

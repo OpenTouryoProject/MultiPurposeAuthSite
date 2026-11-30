@@ -518,6 +518,7 @@ finally {
 **点在する分析のスナップショットではなく、対応状況の一覧を兼ねる。**
 
 `ANALYSIS-IdP.md` は入口で、**項目（A〜E）は [`programs/ANALYSIS-IdP/ANALYSIS-IdP.history.md`](programs/ANALYSIS-IdP/ANALYSIS-IdP.history.md) に在る**（#399 で観点ごとの文書に分けた）。
+**history.md は #399 までの記録で、項目は足さない。** 以後に見つけた標準からのズレは [`programs/ANALYSIS-IdP/ANALYSIS-IdP.function.md`](programs/ANALYSIS-IdP/ANALYSIS-IdP.function.md) の表に行を足し、直したら行を消さずに「直した（#NNN）」にする（下の決まりは、history.md の項目を直すときに使う）。
 
 指摘した項目を修正したら、同じコミット（または直後）で次を行う。
 
