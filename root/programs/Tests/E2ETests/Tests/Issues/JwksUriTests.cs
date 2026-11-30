@@ -43,6 +43,7 @@
 //*  2026/11/19  玄人 幸道         RT-410.1・.2（JWT Bearer グラントの assertion を jwks_uri の鍵・PS256・ES256 で検証する）を足した（#410）
 //*  2026/11/20  玄人 幸道         RT-405.1（リダイレクトを返す jwks_uri は、追わずに断る）を足した（#405）
 //*  2026/11/20  玄人 幸道         RT-375.1 の観点の文面に、jwks_uri が専用の HttpClient（同じ上限）で取りに行くようになったことを書いた（#405）
+//*  2026/11/30  玄人 幸道         RT-399.1（動的登録の request_uris は、管理画面で保存しても残る）を足した（#399）
 //**********************************************************************************
 
 using System;
@@ -79,6 +80,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | **`RT-375.1`** | **1MB を超える `jwks_uri` の応答は読まず、登録を `400` で断る**（同じ鍵を小さく置けば登録できる。HttpClient の大きさの上限。#375。#405 からは専用の HttpClient の上限） |
     /// | **`RT-374.1`** | **動的登録の `request_uris`**（外部の `request_uri` を取りに行ってよい先）を受けて返し、`PUT` で省けば消える。**内部のアドレス・相対の値・6 件以上は `400`**（#374） |
     /// | **`RT-374.2`** | **登録した `request_uris` の外部の `request_uri` は、取りに行って検証し、その Request Object で認可コードまで進む。** 登録していない URL は `request_uri_not_supported`、署名の無いものは `invalid_request_object`、取れないものは `invalid_request_uri`（どれもエラー画面。#374） |
+    /// | **`RT-399.1`** | **動的登録の `request_uris` は、管理画面で保存しても残り、フォームに値を足して送っても変わらない**（画面に欄が無い列の持ち越し。#399 の testcase の分析で、測っていないと分かった） |
     /// | **`RT-376.1`** | **内部のアドレス（プライベート・リンクローカル・ユニーク ローカル）の `jwks_uri` は、`400` ＋ `invalid_client_metadata`**（取りに行かない。#376） |
     /// | **`RT-405.1`** | **リダイレクト（302）を返す `jwks_uri` は、追わずに読めないとして `400`**（専用の HttpClient で取りに行く。先の URL で登録すれば通る。#405） |
     ///
@@ -768,6 +770,87 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                             rejected.String("error") ?? "（無い）");
                         r.Observe(c.Key + " : error_description", rejected.String("error_description") ?? "（無い）");
                     }
+                });
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-399.1
+
+        /// <summary>RT-399.1 動的登録の request_uris は、管理画面で保存しても残る</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT39901_request_urisは管理画面で保存しても残る(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-399.1",
+                    "動的登録の `request_uris` は、管理画面で開いて保存しても残る。フォームに `RequestUris` を足して送っても、値は変わらない",
+                    "**画面の保存は行を丸ごと書き換える**ので、**フォームに欄の無い列は、現行の行から持ち越さないと消える**（`RT-307.28` の EC の鍵、`RT-364.4` の `sector_identifier_uri` と同じ形）。"
+                    + "**`request_uris` は OP が取りに行く先なので、入るのは動的登録で行き先を確かめた値だけ**（#374）。**フォームの値は受けない。**",
+                    "OIDC Registration 1.0 §2 / #374 / #399");
+
+                r.Note("**#399 の testcase の分析で、`request_uris` の持ち越しを測るテストが無いと分かって足した**（EC の鍵と `sector_identifier_uri` は測っていた）。");
+
+                r.Target("POST registration_endpoint（request_uris）→ 管理画面の保存 ×2 → GET registration_endpoint");
+
+                string uriA = JwksUri.Url("rt399_1_a");
+                string uriOther = JwksUri.Url("rt399_1_other");
+
+                await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token) =>
+                {
+                    r.Step("(1) request_uris を付けて登録する");
+
+                    JsonResponse created = await DynamicClientRegistration.RegisterAsync(
+                        client, endpoint, token,
+                        "{\"redirect_uris\":[\"" + UriA + "\"],"
+                        + "\"scope\":\"openid\","
+                        + "\"request_uris\":[\"" + uriA + "\"]}");
+
+                    Assert.False(string.IsNullOrEmpty(created.String("client_id")),
+                        "前提: 登録できること（" + created.ToString() + "）");
+
+                    string clientId = created.String("client_id");
+                    string clientUri = created.String("registration_client_uri");
+                    string clientToken = created.String("registration_access_token");
+
+                    r.Step("(2) 管理画面で開き、そのまま保存して、管理 API で読み直す");
+
+                    Dictionary<string, string> form = ManageClientRegistration.Harvest(
+                        await ManageClientRegistration.OpenEditAsync(client, clientId));
+
+                    r.Verify("画面には request_uris の欄が無い",
+                        !form.ContainsKey("RequestUris"),
+                        "無い", form.ContainsKey("RequestUris") ? "**在る**" : "無い");
+
+                    await ManageClientRegistration.PostAsync(client, form, "submit.Add");
+
+                    JsonResponse after = await DynamicClientRegistration.ReadAsync(client, clientUri, clientToken);
+
+                    r.VerifyEqual("HTTP の状態は 200（registration_access_token も残る）", "200", ((int)after.StatusCode).ToString());
+                    r.Verify("**画面で保存しても request_uris が残る**", after.ArrayContains("request_uris", uriA),
+                        uriA, string.Join(" ", after.Strings("request_uris") ?? new string[0]));
+
+                    r.Step("(3) 欄の無い RequestUris をフォームに足して保存しても、値は変わらない");
+
+                    Dictionary<string, string> forged = ManageClientRegistration.Harvest(
+                        await ManageClientRegistration.OpenEditAsync(client, clientId));
+                    forged["RequestUris"] = uriOther;
+
+                    await ManageClientRegistration.PostAsync(client, forged, "submit.Add");
+
+                    JsonResponse afterForged = await DynamicClientRegistration.ReadAsync(client, clientUri, clientToken);
+                    string[] left = afterForged.Strings("request_uris") ?? new string[0];
+
+                    r.Verify("**フォームの値は入らない**", !left.Contains(uriOther),
+                        "入らない", left.Contains(uriOther) ? "**入った**" : "入らない");
+                    r.Verify("**登録した値は残る**", left.Contains(uriA),
+                        uriA, string.Join(" ", left));
                 });
 
                 r.Done();

@@ -1,0 +1,115 @@
+﻿# ANALYSIS-IdP.testcase.md — テストの役割と、足りないテスト
+
+対象: `root/programs/Tests`（E2E・単体テスト）と `container/CTS`（適合性テスト） / 最終更新: 2026-11-30（#399 で作成）
+
+**どのテストが何を受け持ち、どこに足りないところがあるか**を書く。
+テストの構成・回し方は [`../Tests/README.md`](../Tests/README.md) と [`../../14_TESTING.md`](../../14_TESTING.md)、個々のケースは [`../Tests/TESTCASES.md`](../Tests/TESTCASES.md)（生成物）が一次情報である。
+入口は [`../ANALYSIS-IdP.md`](../ANALYSIS-IdP.md)。突き合わせる相手は [`ANALYSIS-IdP.function.md`](ANALYSIS-IdP.function.md)（標準からのズレ）と [`ANALYSIS-IdP.configuration.md`](ANALYSIS-IdP.configuration.md)（設定と登録）。
+
+---
+
+## 1. テストの群と、その役割
+
+| 群 | 場所 | 数（2026-11-30） | 受け持つこと | 正の根拠 |
+|---|---|---:|---|---|
+| **SM** | `E2ETests/Tests/SmokeTests.cs` | 6 | サイトに届くか・サインイン・認可コード フロー。**ここが倒れたら、ほかの合否は読まない** | 仕様 |
+| **TC**（Basic） | `E2ETests/Tests/Basic/` | 17 | OAuth 2.0 / OIDC の基本の検証項目（state・redirect_uri・code の使い捨て・PKCE・id_token・UserInfo） | 仕様の節 |
+| **EX**（Extended） | `E2ETests/Tests/Extended/` | 43 | 拡張仕様（refresh_token・失効・照会・Device・Hybrid・response_mode・JWT Bearer・CIBA） | 仕様の節 |
+| **FA**（Fapi） | `E2ETests/Tests/Fapi/` | 15 | **経路 × 証明 → 登録種別**（`ClientModePolicy` の表の全行）と mTLS | 仕様・`ClientModePolicy` |
+| **21**（OAuth21） | `E2ETests/Tests/OAuth21/` | 2 | OAuth 2.1 で残るものと、廃止したものの既定 | 仕様 |
+| **RT**（Issues） | `E2ETests/Tests/Issues/` | 約 550 | **Issue ごとの回帰**（`RT-<Issue>`）。不具合の再発と、Issue で決めた振る舞い | Issue ＋ 仕様の節 |
+| **SA**（Saml） | `E2ETests/Tests/Saml/` | 25 | SAML2 の IdP の役（Binding の組み合わせ・署名・Audience） | SAML の仕様 |
+| **CN**（Container） | `E2ETests/Tests/Container/` | 17 | ID 連携（RP・SP の役）。上流はコンテナの IdP | Issue |
+| Obsolete | `E2ETests/Tests/Obsolete/` | 3 | 既定で無効なフロー（Implicit・ROPC）。**`-Launch` では有効にして必ず測る** | 仕様 |
+| **UI** | `E2ETests/Tests/WebUI/` | 2 | ブラウザでしか測れない画面の振る舞い | Issue |
+| 単体テスト | `UnitTests/` | 81 | 外から叩けない部品（URL の判定・上限・DDL・鍵の表・XML の組み立て） | `[Basis]` |
+| **適合性テスト** | `container/CTS/` | 25 プラン＋動的登録の組 | **OpenID Foundation の Conformance Suite。OIDC・FAPI の外部の正**（`QUALITY.md` 2 節） | Conformance Suite |
+
+- 数は `this.Report(` の呼び出しと `[Fact]`・`[Theory]` を数えた（E2E の群ごとの根拠の内訳は `QUALITY.md` 6 節の表）
+- **E2E は両版（net48・net10.0）に同じテストを流す。** 片方を起動していなければ Skip になり、通ったことにはならない（`14_TESTING.md`）
+
+---
+
+## 2. どこにフォーカスするか（適合性テストとの棲み分け）
+
+**適合性テストは OIDC・FAPI の外部の正である。** ただし、届かない所がある。**E2E は、適合性テストが届かない所を受け持つ。**
+
+| 適合性テストが届かない所 | 理由 | 受け持つテスト |
+|---|---|---|
+| **net48 版** | 適合性テストの相手は net10.0 版だけ | E2E の全部（両版に流す） |
+| **SAML2・ID 連携（RP・SP の役）** | プランが無い・仕掛けが要る | SA・CN |
+| **管理画面・構成ファイルの登録・3 方言の DB** | 適合性テストは Discovery と動的登録で登録を作る | RT（`ManageClientRegistration`）・`-UserStoreType` の通し |
+| **MPAS が広告していない機能を使う要求**（`request` の値渡し・署名の無い Request Object など） | 広告に合わせてモジュールが SKIPPED になる | **E2E で、断ることを測る**（4 節で、足りないものが見つかった） |
+| **新しい RFC に合わせて、適合性テストと違う受け方にしたもの**（RFC 10070 のクライアント認証の `aud`） | Conformance Suite 5.3.4 は改訂前の受け方を求める | `RT-398.*`・`RT-371.*`。**`aud` を一時的に緩めた手元の版で、後ろの判定を確かめる手順**がある（`container/CTS/README.md`） |
+| **自動では回せない操作**（利用者の拒否・鍵の入れ替え・同じ `request_uri` を 2 回） | ブラウザの自動操作で表せない | `RT-413.1`・`RT-413.2`。OP の鍵の入れ替えは `RT-303.2`（`JwkSet.json` が変われば `/jwkcerts` が読み直す。**入れ替えの前後で発行したトークンの検証までは測っていない**） |
+| **独自拡張**（`/ros`・独自の scope・`client_mode`・テスト用の口） | 標準に無い | RT・FA |
+| **時間の窓・負荷**（ロックアウト・レート制限・ポーリング） | 適合性テストは測らない | RT（`-ShortLifetimes` などの特別な構成を含む） |
+
+**新しいテストをどこに置くか**
+
+1. **仕様の基本の項目**なら TC・EX、**登録種別と経路の組み合わせ**なら FA に足す
+2. **Issue で直した・決めた振る舞い**なら RT（`RT-<Issue>`）
+3. **外から叩けない部品の判定**なら単体テスト
+4. **適合性テストで測れているものを、E2E で重ねて測る必要は無い。** ただし net48 版の差は E2E でしか見えないので、両版で振る舞いが分かれうるものは E2E に置く
+
+---
+
+## 3. 適合性テストの結果の読み方（E2E との関係）
+
+**今の基準（`container/CTS/ResultBaseline.csv`）の FAILED・TIMEOUT は、どれも OP の不適合ではないと仕分けてある**（`container/CTS/README.md`「設定（`config\*.json`）と、ブラウザの自動操作」）。
+
+| FAILED・TIMEOUT | 仕分け | E2E での補い |
+|---|---|---|
+| FAPI 1.0 Advanced（`private_key_jwt`）の大半・`oidcc-dynamic` のトークン エンドポイントへ進むもの | **落ちるのが正しい**（RFC 10070 §4 の `aud`。#398） | `RT-398.*`。後ろの判定は手元の版で確かめた（#415） |
+| `oidcc-userinfo-rs256` | **見送った機能**（署名した UserInfo。#414） | — |
+| `…-user-rejects-authentication`・`…-par-ensure-reused-request-uri-prior-to-auth-completion-succeeds`・`oidcc-server-rotate-keys` | **自動では回せない** | `RT-413.1`・`RT-413.2`・`RT-303.2`（鍵の入れ替えは一部だけ） |
+
+**SKIPPED は「測っていない」である。** 広告に従って飛ばされたモジュール（`request` の値渡し・署名の無い Request Object など）は、**MPAS が正しく断っているかを、適合性テストは確かめていない。**
+
+---
+
+## 4. function.md の各行と、テスト
+
+**[`ANALYSIS-IdP.function.md`](ANALYSIS-IdP.function.md) の行ごとに、それを測るテストがあるかを突き合わせた**（2026-11-30）。
+「無い」と分かった行は、**今の振る舞いが標準どおりならテストを足し、不適合なら起票する**（#399 の決め）。
+
+| function.md の行 | 測っているテスト | 判定 |
+|---|---|---|
+| Implicit・ROPC の既定 | `RT-314.*`（`-NoImplicit`）・Obsolete | 在る |
+| `client_assertion` の `aud`（RFC 10070） | `RT-398.1`・`RT-398.2`・`RT-371.*`・`RT-423.3` | 在る |
+| 1 つの要求に複数の認証の方法（E-15） | 無い | **残っている不適合（記録に留めている）。** 測ると落ちるので足さない |
+| `client_secret_jwt` | 無い | 未対応の機能。足さない（広告の `token_endpoint_auth_methods_supported` に出ないことは、Discovery のテストの範囲） |
+| PKCE の `plain` | `RT-220.1`・`RT-220.2`・`RT-366.*` | 在る |
+| 公開クライアントの PKCE | `RT-294.51`・`RT-294.52` | 在る |
+| `user_code` の大文字小文字（E-17） | 無い | **残っている不適合（記録に留めている）。** 測ると mem・Oracle・PostgreSQL で落ちるので足さない |
+| 動的登録の URL の確かめ（`redirect_uris`・`post_logout_redirect_uris`） | `RT-433`・`RT-426.3`・`RT-437.1`・`RT-307.4` | 在る |
+| 承認の画面に出すもの（D-18） | `RT-427.*`・`RT-430.*` | 在る |
+| **`request` パラメタ（値渡し）** | **無い**（適合性テストでも SKIPPED） | **不適合を見つけた**（OIDC Core 1.0 §6.1 の MUST。`request_not_supported` を返さず、黙って無視する）。**起票の候補** |
+| `claims` パラメタ | 無い | 未対応の機能（Request Object・PAR の中で受けるが、反映しない。function.md に書いた）。反映しないことを測るテストは足さない（任意の機能で、広告どおり） |
+| `prompt=select_account` | `RT-272.9`（**同意の画面を出すこと**を測る） | 在る。**#273 で直すときに期待値が変わる** |
+| 署名した UserInfo | 無い（適合性テストの `oidcc-userinfo-rs256` が落ちる） | 見送った機能。足さない |
+| `alg=none` を受けない | TC-6（id_token）・`RT-374.2`（Request Object） | 在る |
+| Session Management | `RT-232.1`・`RT-310.*`（Discovery に出さないこと） | 在る |
+| FAPI 1.0 Advanced の Hybrid | `FA-1.4` | 在る |
+| FAPI-CIBA の poll | `EX-8`・`FA-5.1` | 在る |
+| FAPI 2.0 の送信者の拘束 | `RT-429.*` | 在る |
+| `refresh_token` の入れ替え・縛り | `RT-311.11`・`RT-367.1` | 在る |
+| SAML2 の `Audience` | `RT-389.1`・`RT-389.2` | 在る |
+| **SAML2 の応答の Binding**（#445） | `SA-1.1`・`SA-1.3`（**応答を Redirect で返す形を「成立する」として測っている**） | **#445 を直すときに、この 2 つの期待値が変わる**（期待値の変更。`Expectation-Change:` が要る） |
+
+## 5. configuration.md の確かめと、テスト
+
+| configuration.md で確かめを送ったもの | 測っているテスト | 判定 |
+|---|---|---|
+| 管理画面で保存しても、画面に欄の無い列が残る（EC の鍵） | `RT-307.28` | 在る |
+| 同（`sector_identifier_uri`） | `RT-364.4` の (4) | 在る |
+| **同（`request_uris`）** | **無かった** | **#399 で `RT-399.1` を足した**（フォームに値を足して送っても変わらないことも測る。両版で通る） |
+| `Enable*GrantType` で閉じたグラントと、登録の組み合わせ | `RT-314.*`（Implicit を閉じた構成） | 在る（ほかのグラントを閉じた構成は、特別な起動の指定が要るので足さない） |
+| 構成ファイルの真偽値を `bool.TryParse` で読み、読めなければ false になる | 無い | **構成ファイルの書き方の問題**で、E2E の構成ファイルを替えないと測れない。`ANALYSIS-IdP.implementation.md` で扱う |
+
+---
+
+## 6. 本書の直し方
+
+- **function.md・configuration.md に行を足したら、4 節・5 節に、測るテストを書く**（無ければ「無い」と判定）
+- テストを足したら `TESTCASES.md` を作り直す（`14_TESTING.md` 10 節）
