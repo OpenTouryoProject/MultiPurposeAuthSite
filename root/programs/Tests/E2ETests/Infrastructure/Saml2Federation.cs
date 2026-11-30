@@ -32,6 +32,7 @@
 //*  2026/10/13  玄人 幸道         SSO へ行く部分を FollowSsoAsync に切り出した（#293 の段階 4）
 //*  2026/10/13  玄人 幸道         どの上流か（idpKey）を渡せるようにした（#292 の段階 1）
 //*  2026/10/29  玄人 幸道         FederateAsync / StartAsync に ReturnUrl を渡せるように、ACS のリダイレクト先を控えるようにした（#294）
+//*  2026/11/30  玄人 幸道         上流が応答を POST の自動送信フォームで返したら、そのフォームを ACS へ POST するようにした（IdP は応答を POST だけで返す。#445）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -109,8 +110,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         ///
         /// 1. 下流のサインイン画面を開く（AntiForgery と導線の有無を見る）
         /// 2. **`id_federation_saml2_signin` を押す** → 上流の SSO へリダイレクト
-        /// 3. 上流が `SAMLResponse` を返す（**Redirect Binding なので、クエリに載って戻る**）
-        /// 4. **下流の ACS へ、その URL をそのまま叩く**（ブラウザのリダイレクトと同じ）
+        /// 3. 上流が `SAMLResponse` を返す（**POST Binding の自動送信フォーム**。#445。Redirect Binding で返す上流なら、クエリに載って戻る）
+        /// 4. **下流の ACS へ、そのフォームを POST する**（ブラウザの自動送信と同じ。Redirect なら、その URL をそのまま叩く）
         ///
         /// **`IdPClient` は `CookieContainer` を 1 つ持つ**ので、
         /// **上流・下流の Cookie を同時に持つ**（ブラウザと同じ状態）。
@@ -222,8 +223,23 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
                 if (sso.Headers.Location == null)
                 {
+                    string body = await sso.Content.ReadAsStringAsync();
+
+                    //  **下流の ACS へ POST する自動送信フォーム**（POST Binding の応答。#445）か。
+                    //    **IdP は応答を POST だけで返す**（SAML Profiles §4.1.2 の手順 5）。
+                    string action = Html.FormAttribute(body, "action");
+                    Dictionary<string, string> hidden = Html.HiddenInputs(body);
+
+                    if (!string.IsNullOrEmpty(action) && hidden.ContainsKey("SAMLResponse")
+                        && 0 <= action.IndexOf(Saml2Federation.AcsActionPath, System.StringComparison.OrdinalIgnoreCase))
+                    {
+                        result.AcsUrl = action;
+                        result.AcsForm = hidden;
+                        break;
+                    }
+
                     // **画面が返っている**（上流のサインイン画面など）。
-                    result.SsoBody = await sso.Content.ReadAsStringAsync();
+                    result.SsoBody = body;
                     result.LandedOn = url;
                     return result;
                 }
@@ -250,8 +266,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 return result;
             }
 
-            // (4) 下流の ACS（**上流が指した先をそのまま叩く**）
-            HttpResponseMessage acs = await client.GetAsync(result.AcsUrl);
+            // (4) 下流の ACS（**POST の応答ならフォームを POST し、Redirect の応答なら上流が指した先をそのまま叩く**）
+            HttpResponseMessage acs = (result.AcsForm != null)
+                ? await client.PostFormAsync(result.AcsUrl, result.AcsForm)
+                : await client.GetAsync(result.AcsUrl);
 
             result.AcsStatusCode = acs.StatusCode;
             result.AcsLocation = (acs.Headers.Location == null) ? null : acs.Headers.Location.ToString();
@@ -337,6 +355,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <summary>ACS がサインインさせなかったときの HTML</summary>
         public string AcsBody { get; set; }
 
+        /// <summary>上流が POST の自動送信フォームで返したときの hidden（`SAMLResponse`・`RelayState`。Redirect で返したときは null。#445）</summary>
+        public Dictionary<string, string> AcsForm { get; set; }
+
         /// <summary>上流へ送った `AuthnRequest`（XML。読めなければ null）</summary>
         public string AuthnRequestXml
         {
@@ -346,7 +367,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <summary>上流から返った `SAMLResponse`（XML。読めなければ null）</summary>
         public string ResponseXml
         {
-            get { return Saml2.FromRedirectQuery(this.AcsUrl); }
+            get
+            {
+                //  **POST の応答はフォームの値から、Redirect の応答はクエリから読む**（#445）。
+                return (this.AcsForm != null && this.AcsForm.ContainsKey("SAMLResponse"))
+                    ? Saml2.FromPostValue(this.AcsForm["SAMLResponse"])
+                    : Saml2.FromRedirectQuery(this.AcsUrl);
+            }
         }
 
         /// <summary>アサーションを受け取り、サインインまで進んだか</summary>

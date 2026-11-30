@@ -3344,6 +3344,10 @@ SPRP←(4)←下流IdP←(3)←上流IdP
 | **(2)** 送る要求 | 宛先は `IdFederationSaml2RequestEndpoint`（またはメタデータの `SingleSignOnService`）。**署名鍵は `SpRp_RsaPfxFilePath`**（Open棟梁 の `SAML2Client.CreateRedirectRequest` が読む） |
 | **(3)** 受ける応答 | 検証鍵は `IdFederationSaml2CerFilePath`（またはメタデータの `KeyDescriptor`）。**期待する Issuer は `IdFederationSaml2IssuerId`** |
 
+**(3) の応答は HTTP-POST Binding で求める**（要求の `ProtocolBinding`。#445）。**SAML Profiles §4.1.2 の手順 5 は、応答に HTTP-Redirect を使うことを禁じる。** **以前は HTTP-Redirect を求めていた。**
+受け口（`IdFederationSaml2ResponseEndpoint`）は GET と POST の両方を受けるので、Redirect で返す上流とも連携できる。
+**この IdP の側も、#445 から、応答を POST だけで返す**（要求の `ProtocolBinding` によらない）。
+
 | 設定キー | 雛形の値 | |
 |---|---|---|
 | `IdFederationSaml2RequestEndpoint` | `https://localhost:44301/saml2request` | **`AuthnRequest` を送る先**（上流の SSO の口） |

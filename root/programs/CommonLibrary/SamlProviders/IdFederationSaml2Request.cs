@@ -31,6 +31,7 @@
 //*  2026/10/14  玄人 幸道         新規（#292 の段階 4-a。Open棟梁 #606 の追随）
 //*  2026/11/14  玄人 幸道         送り先（上流の SSO の口）を Destination に入れる版の SAML2Client.CreateRedirectRequest にした（SAML Bindings §3.4.5.2。OpenTouryo#693。#391）
 //*  2026/11/17  玄人 幸道         要求の Issuer（この SP の entityID）を IssuerOf にまとめた（応答の Audience と照合する。#389）
+//*  2026/11/30  玄人 幸道         要求の ProtocolBinding（応答の受け取り方）を HTTP-POST にした（SAML Profiles §4.1.2 の手順 5 は、応答の HTTP-Redirect を禁じる。#445）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -79,6 +80,10 @@ namespace MultiPurposeAuthSite.SamlProviders
         ///
         /// **`NameIDFormat` は `EmailAddress`**（#286 の決め事）。
         ///
+        /// **`ProtocolBinding`（応答の受け取り方）は HTTP-POST**（#445）。**要求そのものは Redirect Binding で送る。**
+        /// **SAML Profiles §4.1.2 の手順 5 は、`<Response>` に HTTP-Redirect を使うことを禁じる**ので、禁じられた形を求めない。
+        /// **以前は HTTP-Redirect を求めていた。** 受け口（`AccountController.IdFederation` の ACS）は、GET と POST の両方を受ける。
+        ///
         /// **`Destination` に送り先を入れる**（#391）。**署名した要求には `Destination` が要る**
         /// （SAML Bindings §3.4.5.2）。**以前は入れていなかった**（Open棟梁 の従来の版。OpenTouryo#693 で `[Obsolete]` になった）。
         /// **送り先が空なら作らない**（Open棟梁 の版も空を受けない。呼び出し側は、空なら送らずにエラー画面にしている）。
@@ -103,7 +108,7 @@ namespace MultiPurposeAuthSite.SamlProviders
                 //  **鍵を渡さない**（**Open棟梁 が共通設定から読む**。従来どおり）。
                 return SAML2Client.CreateRedirectRequest(
                     SAML2Enum.RequestOrResponse.Request,
-                    SAML2Enum.ProtocolBinding.HttpRedirect,
+                    SAML2Enum.ProtocolBinding.HttpPost,
                     SAML2Enum.NameIDFormat.EmailAddress,
                     issuer, "", destination, relayState, out id);
             }
@@ -111,7 +116,7 @@ namespace MultiPurposeAuthSite.SamlProviders
             //  **この上流用の鍵で署名する**（Open棟梁 #606 の口）。
             return SAML2Client.CreateRedirectRequest(
                 SAML2Enum.RequestOrResponse.Request,
-                SAML2Enum.ProtocolBinding.HttpRedirect,
+                SAML2Enum.ProtocolBinding.HttpPost,
                 SAML2Enum.NameIDFormat.EmailAddress,
                 issuer, "", destination, relayState, digitalSign, out id);
         }
