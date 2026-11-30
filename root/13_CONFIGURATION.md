@@ -2693,6 +2693,19 @@ net48 版と書き方が揃うので、両方を扱うスクリプトはそち�
 `max_age` を使うフロー（FAPI2）は `auth_time` Cookie を見るので、
 http で動かすと認可エンドポイントがエラー画面になる。
 
+**ID 連携（この配備が RP・SP の役）の途中の状態も、`SameSite=None; Secure` の Cookie に置く**（`id_federation_state`。接頭辞が掛かる。#449）。
+**上流からの戻り（OIDC の `form_post`・SAML2 の POST）は、上流のサイトから始まる POST** なので、
+**セッションの Cookie（net10.0 は `SameSite=Strict`、net48 は `Lax`）は送られない。** 以前はセッションに置いていたので、**上流が別のサイトにあると、戻りで連携が失敗した。**
+
+| | |
+|---|---|
+| 中身 | `state`・`nonce`・`code_verifier`・要求の ID・上流・戻り先（**改ざんできない形で包む**。net10.0 は DataProtection、net48 は `MachineKey`） |
+| 期限 | **20 分**（上流でサインインし、同意するまで）。**戻りで 1 回だけ読んで消す** |
+| 無いとき | **戻りを断る**（期限切れ・連携を始めていないブラウザ・http で保持されなかった）。エラー画面になり、OPERATION のログに `has no state of its start` が残る |
+| 複数インスタンス | **net10.0 は DataProtection の鍵を共有する**（`DataProtectionKeyPath`。#251）。**net48 は `machineKey` をそろえる** |
+
+**http では保持されないので、ID 連携も通らない**（上の Cookie と同じ）。**同時に進められる連携は 1 つ**（後から始めた連携が、前の状態を上書きする。セッションのときと同じ）。**戻り先（`ReturnUrl`）も Cookie に入る**ので、**ブラウザの Cookie の上限（おおむね 4KB）を超えるほど長い戻り先では、状態が保存されず、戻りで断られる**（以前はセッションに入れていたので上限が無かった）。
+
 ### リバース プロキシや TLS 終端の背後に置く（#279）
 
 **プロキシが https で受けて、アプリへは http で渡す配備**
@@ -4249,7 +4262,7 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 |---|---|---|---|
 | `UserStoreType` | `mem` | `sql` / `ora` / `npg` | `mem` は**再起動で消える**。**`mem` のままだと `IsDebug` が常に true になる**（下の注意 1） |
 | `IsDebug` | `true` | `false` | テスト利用者の生成、メール / SMS の送信の代替、ログの扱いが変わる |
-| `SessionStoreType` | `mem`（#256） | **複数インスタンスなら `redis` / `sql`** | **画面のセッションの置き場**（7 節「セッションの置き場」）。**`mem` は複数インスタンスで共有されない** — ID 連携の `state` / `nonce` / `code_verifier`、管理画面の `access_token`、FIDO2 の challenge が読めず、**途中で失敗する**。**書かなければ `mem`**（既存の配備は従来どおり）。`sql` は `Create_SessionCache.sql` が要る。**`ora` / `npg` 用の実装は標準に無いので `redis`。** **net10.0 版だけ**（net48 版は `Web.config` の `sessionState`） |
+| `SessionStoreType` | `mem`（#256） | **複数インスタンスなら `redis` / `sql`** | **画面のセッションの置き場**（7 節「セッションの置き場」）。**`mem` は複数インスタンスで共有されない** — 管理画面の `access_token`、FIDO2 の challenge が読めず、**途中で失敗する**（ID 連携の途中の状態は、#449 で Cookie に移した。5 節「https で動かすこと」）。**書かなければ `mem`**（既存の配備は従来どおり）。`sql` は `Create_SessionCache.sql` が要る。**`ora` / `npg` 用の実装は標準に無いので `redis`。** **net10.0 版だけ**（net48 版は `Web.config` の `sessionState`） |
 | `DataProtectionKeyPath` | `""`（空） | **コンテナでは必須**（#251） | **DataProtection の鍵の置き場。** 空なら `%LOCALAPPDATA%` 配下（**コンテナでは揮発 → 再起動で全員サインアウト**）。**net48 の `machineKey` と同じ役割**だが、**鍵そのものは書かない**（置き場を共有する。鍵は自動生成・自動ローテーション）。**効くのは画面のセッション**（認証 Cookie / AntiForgery / メール確認のリンク）で、**access_token・PPID・refresh_token には影響しない**。**鍵リングは平文の XML**。**#279 で、アプリケーション名を固定した**（`SetApplicationName`） — 既定は**コンテンツ ルートのパスから導かれる**ため、**同じ置き場を見ていても、配備先のパスが違うと復号できない**（コンテナの入れ替えやスケール アウトで全員サインアウト）。**裏返しとして、別の配備と同じ置き場を共有すると Cookie を相互に復号できる**ので、**配備ごとに別の置き場を与えること**（`CookieNamePrefix` / `AuthCookieName` と同じ話）。**net10.0 版だけ** |
 | `UseHttpsRedirection` | `""`（空＝呼ばない） | **TLS 終端を前段に置くなら `on`** | **http で来た要求を https へリダイレクトする**（#279。上流 Open棟梁 #549）。**空なら呼ばない**（従来どおり）。**効かせるには転送先のポートが判る必要がある** — `ASPNETCORE_HTTPS_PORT`（**単数形**）か `UseForwardedHeaders` 経由。**判らないと、例外にならずリダイレクトしない**（気付きにくい）。5 節「リバース プロキシや TLS 終端の背後に置く」。**net10.0 版だけ** |
 | `CookieSecurePolicy` | `""`（空） | **`always`** | **すべての Cookie に `Secure` を付ける**（#279）。空なら、各 Cookie 自身の宣言に従う（認証まわりは元から `Secure`）。**`always` にすると、平文 HTTP ではサインインできなくなる**ので、開発では空のままにする。**net10.0 版だけ**（net48 版は `Web.config` の `<httpCookies requireSSL>`） |

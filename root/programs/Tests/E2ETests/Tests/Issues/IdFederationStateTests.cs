@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/30  玄人 幸道         新規（#449）
+//*  2026/11/30  玄人 幸道         RT-449.3 に、控えた値が在るときの InResponseTo・RelayState の不一致を足した（#449）
 //**********************************************************************************
 
 using System;
@@ -137,7 +138,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         #region RT-449.3
 
-        /// <summary>RT-449.3 SAML2：連携を始めていないブラウザに、上流の応答を渡しても、サインインしない</summary>
+        /// <summary>RT-449.3 SAML2：連携を始めていないブラウザに、上流の応答を渡しても、サインインしない（始めたブラウザでも、別の開始の応答・書き換えた RelayState は受けない）</summary>
         /// <param name="targetKey">core / netfx</param>
         /// <returns>Task</returns>
         [SkippableTheory]
@@ -154,7 +155,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     "**応答は、そのブラウザで始めた連携のものだけを受ける**（開始で控えた `RelayState` と要求の ID が無ければ断る）。"
                     + "**以前は、控えた値が無いと `RelayState`・`InResponseTo` の照合が効かず**、"
                     + "**渡されたブラウザが上流の利用者としてサインインした**（ログイン CSRF）。"
-                    + "対照として、始めたブラウザでは同じ応答を受ける",
+                    + "**控えた値が在るときは、別の開始の応答（`InResponseTo` が違う）と、書き換えた `RelayState` を断る。**"
+                    + "対照として、始めたブラウザでは、その開始の応答を受ける",
                     "SAML Profiles §4.1.4.3 / #449");
 
                 r.Target(starter.Target.DisplayName + " ← 上流 " + upstream);
@@ -165,22 +167,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 Assert.True(upstreamSignedIn, "前提: 上流にサインインできること");
 
-                Saml2FederationResult fed = await Saml2Federation.StartAsync(starter);
-
-                Assert.False(string.IsNullOrEmpty(fed.SsoUrl), "前提: 上流へ送られること");
-
-                fed = await Saml2Federation.FollowSsoAsync(starter, fed.SsoUrl, fed);
-
-                bool gotResponse = fed.AcsForm != null && fed.AcsForm.ContainsKey("SAMLResponse");
-
-                r.Verify("前提：上流が応答を返す（POST の自動送信フォーム）", gotResponse,
-                    "返す", gotResponse ? "返した" : "**返さない**（測れない）");
-
-                Assert.True(gotResponse, "前提: 上流が応答を返すこと");
+                Saml2FederationResult first = await IdFederationStateTests.Saml2ResponseAsync(starter);
 
                 r.Step("(2) 連携を始めていないブラウザで、その応答を ACS へ送る");
 
-                HttpResponseMessage acs = await victim.PostFormAsync(fed.AcsUrl, fed.AcsForm);
+                HttpResponseMessage acs = await victim.PostFormAsync(first.AcsUrl, first.AcsForm);
 
                 r.Observe("ACS の応答", ((int)acs.StatusCode).ToString()
                     + (acs.Headers.Location != null ? " → " + acs.Headers.Location : ""));
@@ -190,17 +181,71 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Verify("連携を始めていないブラウザは、サインインしない", !victimSignedIn,
                     "サインインしない", victimSignedIn ? "**サインインした**" : "サインインしない");
 
-                r.Step("(3) 対照：始めたブラウザで、同じ応答を ACS へ送る");
+                r.Step("(3) 始めたブラウザで、前の開始の応答を、後の開始の RelayState を付けて送る（InResponseTo が違う）");
 
-                await starter.PostFormAsync(fed.AcsUrl, fed.AcsForm);
+                Saml2FederationResult older = await IdFederationStateTests.Saml2ResponseAsync(starter);
+                Saml2FederationResult newer = await IdFederationStateTests.Saml2ResponseAsync(starter);
+
+                Dictionary<string, string> mixed = new Dictionary<string, string>(older.AcsForm);
+                mixed["RelayState"] = newer.AcsForm.ContainsKey("RelayState") ? newer.AcsForm["RelayState"] : "";
+
+
+                await starter.PostFormAsync(older.AcsUrl, mixed);
+
+                bool signedInByOlder = await IdFederation.IsSignedInAsync(starter);
+
+                r.Verify("別の開始の応答（InResponseTo が違う）は、受けない", !signedInByOlder,
+                    "サインインしない", signedInByOlder ? "**サインインした**" : "サインインしない");
+
+                Assert.False(signedInByOlder, "前提: 続く手順のため、ここでサインインしていないこと");
+
+                r.Step("(4) 始めたブラウザで、RelayState を書き換えた応答を送る");
+
+                Saml2FederationResult tampered = await IdFederationStateTests.Saml2ResponseAsync(starter);
+
+                Dictionary<string, string> tamperedForm = new Dictionary<string, string>(tampered.AcsForm);
+                tamperedForm["RelayState"] = "tampered" + (tamperedForm.ContainsKey("RelayState") ? tamperedForm["RelayState"] : "");
+
+                await starter.PostFormAsync(tampered.AcsUrl, tamperedForm);
+
+                bool signedInByTampered = await IdFederation.IsSignedInAsync(starter);
+
+                r.Verify("RelayState を書き換えた応答は、受けない", !signedInByTampered,
+                    "サインインしない", signedInByTampered ? "**サインインした**" : "サインインしない");
+
+                Assert.False(signedInByTampered, "前提: 続く手順のため、ここでサインインしていないこと");
+
+                r.Step("(5) 対照：始めたブラウザで、その開始の応答をそのまま送る");
+
+                Saml2FederationResult last = await IdFederationStateTests.Saml2ResponseAsync(starter);
+
+                await starter.PostFormAsync(last.AcsUrl, last.AcsForm);
 
                 bool starterSignedIn = await IdFederation.IsSignedInAsync(starter);
 
-                r.Verify("始めたブラウザは、サインインする", starterSignedIn,
+                r.Verify("始めたブラウザは、その開始の応答でサインインする", starterSignedIn,
                     "サインインする", starterSignedIn ? "サインインした" : "**サインインしない**");
 
                 r.Done();
             }
+        }
+
+        /// <summary>SAML2 の ID 連携を始め、上流の応答（ACS への POST の自動送信フォーム）を得る</summary>
+        /// <param name="client">始めるブラウザ（上流にサインイン済み）</param>
+        /// <returns>Saml2FederationResult</returns>
+        private static async Task<Saml2FederationResult> Saml2ResponseAsync(IdPClient client)
+        {
+            Saml2FederationResult fed = await Saml2Federation.StartAsync(client);
+
+            Assert.False(string.IsNullOrEmpty(fed.SsoUrl), "前提: 上流へ送られること");
+
+            fed = await Saml2Federation.FollowSsoAsync(client, fed.SsoUrl, fed, false);
+
+            bool gotResponse = fed.AcsForm != null && fed.AcsForm.ContainsKey("SAMLResponse");
+
+            Assert.True(gotResponse, "前提: 上流が応答を返すこと（POST の自動送信フォーム）");
+
+            return fed;
         }
 
         #endregion

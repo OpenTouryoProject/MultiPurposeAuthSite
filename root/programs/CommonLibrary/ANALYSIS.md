@@ -123,7 +123,7 @@ namespace MultiPurposeAuthSite // ルートでないとダメ？
 | `SamlProviders/` | **STS（SAML2 仕様）**。ID 連携（SAML2）の SP 側も | `CmnEndpoints` `CmnSaml2Response` `CmnSamlMetadata` `IdFederationSaml2*` |
 | `TokenProviders/` | **STS（OAuth2・OIDC 仕様）**。ID 連携（OIDC）の RP 側も | `CmnEndpoints` `CmnAccessToken` `CmnIdToken` `AuthorizationCodeProvider` `RefreshTokenProvider` `RevocationProvider` `IdFederationJwks` |
 | `Util/Sts/` | **STS 関連の部品** | `Helper` `PPIDExtension` `UserClaims` `RateLimitProvider` `AuthFailureProvider` `SecretProtector` `IdTokenAudience` `OnlySts` |
-| `Util/IdP/` | **IdP 関連の部品**（アカウント・サインイン・ID 連携の上流の登録） | `AccountLink` `UserCreationLock` `MailThrottle` `TwoFactorPushProvider` `AuthTimeCookie` `IdFederationUpstreamProvider` `CheckRole` `CustomizedConfirmationProvider` `GetContentOfLetter` `UserIdentifier` |
+| `Util/IdP/` | **IdP 関連の部品**（アカウント・サインイン・ID 連携の上流の登録） | `AccountLink` `UserCreationLock` `MailThrottle` `TwoFactorPushProvider` `AuthTimeCookie` `IdFederationStateCookie` `IdFederationUpstreamProvider` `CheckRole` `CustomizedConfirmationProvider` `GetContentOfLetter` `UserIdentifier` |
 | `Util/Test/` | **自己テスト・E2E のための部品**（本番の処理からは呼ばない） | `SelfTestClient` `TestClients` `TestFrontChannelLogoutBox` `TestLogoutTokenBox` |
 | `ViewModels/` | 画面のモデル 32 件 | `BaseViewModel` ほか |
 

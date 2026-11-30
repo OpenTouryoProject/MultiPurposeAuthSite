@@ -33,6 +33,7 @@
 //*  2026/10/13  玄人 幸道         どの上流か（idpKey）を渡せるようにした（#292 の段階 1）
 //*  2026/10/29  玄人 幸道         FederateAsync / StartAsync に ReturnUrl を渡せるように、ACS のリダイレクト先を控えるようにした（#294）
 //*  2026/11/30  玄人 幸道         上流が応答を POST の自動送信フォームで返したら、そのフォームを ACS へ POST するようにした（IdP は応答を POST だけで返す。#445）
+//*  2026/11/30  玄人 幸道         FollowSsoAsync に、ACS へ渡さずに応答だけを得る指定（postToAcs）を足した（#449）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -187,13 +188,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <param name="client">IdPClient（下流）</param>
         /// <param name="ssoUrl">上流の SSO の URL（`SAMLRequest` を含む）</param>
         /// <param name="result">詰める入れ物（null なら作る）</param>
+        /// <param name="postToAcs">ACS へ渡すか（false なら、上流の応答（`AcsUrl`・`AcsForm`）を得たところで返す。#449）</param>
         /// <returns>結果</returns>
         /// <remarks>
         /// **`FederateAsync` の (3) と (4) である。**
         /// **要求を細工して投げる側から呼べるように、切り出してある**（#293 の段階 4）。
         /// </remarks>
         public static async Task<Saml2FederationResult> FollowSsoAsync(
-            IdPClient client, string ssoUrl, Saml2FederationResult result = null)
+            IdPClient client, string ssoUrl, Saml2FederationResult result = null, bool postToAcs = true)
         {
             result = result ?? new Saml2FederationResult();
             result.SsoUrl = ssoUrl;
@@ -263,6 +265,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             if (result.AcsUrl == null)
             {
                 result.LandedOn = url;
+                return result;
+            }
+
+            if (!postToAcs)
+            {
+                //  **応答だけを得る**（別のブラウザから渡す・書き換えて渡すテストのため。#449）。
                 return result;
             }
 

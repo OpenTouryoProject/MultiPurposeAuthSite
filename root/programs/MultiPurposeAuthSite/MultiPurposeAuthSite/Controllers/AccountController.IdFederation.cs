@@ -467,7 +467,7 @@ namespace MultiPurposeAuthSite.Controllers
                 {
                     // **合わないときに理由を残す**（#253）。**値そのものは出さない**（有無と長さだけ）。
                     Logging.MyOperationTrace(string.Format(
-                        "The state of the authorization response did not match the session. (response: {0}, session: {1})",
+                        "The state of the authorization response did not match the state of its start. (response: {0}, started: {1})",
                         LogSanitizer.Describe(state),
                         LogSanitizer.Describe(this.GetIdFederationState(Const.IdFederationSigninState))));
                 }

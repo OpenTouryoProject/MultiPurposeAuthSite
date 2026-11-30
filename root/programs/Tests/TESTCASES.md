@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=c45c7be8-5ea6-4093-9fcb-5c6cc027cbd0&code=bogus
+1. GET /Account/EmailConfirmation?userId=87af4d42-c76a-4ff9-841a-2f6a0065d0a0&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=c45c7be8-5ea6-4093-9fcb-5c6cc027cbd0&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=c45c7be8-5ea6-4093-9fcb-5c6cc027cbd0&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=87af4d42-c76a-4ff9-841a-2f6a0065d0a0&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=87af4d42-c76a-4ff9-841a-2f6a0065d0a0&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -14526,6 +14526,82 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **補足**
 
 - **適合性テストでは測れない**（`request_parameter_supported=false` の広告に合わせて、該当のモジュールが SKIPPED になる）。#399 の testcase の分析で見つけた。
+
+## RT-449.1 ID 連携の上流が別のサイトにあっても、戻りでサインインできる（oidc・同じサイト（対照））
+
+| | |
+|---|---|
+| 観点 | **上流からの戻りは、上流のサイトから始まる POST** である。**途中の状態を、その POST でも送られる Cookie（`SameSite=None; Secure`）に置いているか**（以前はセッションに置き、セッションの Cookie（net10.0 は `Strict`、net48 は `Lax`）が送られずに失敗した） |
+| 根拠 | #449 |
+| テスト | `RT449_1_上流が別のサイトでもID連携の戻りでサインインできる` |
+
+**手順**
+
+1. 下流のサインインの画面から、ID 連携（oidc）を始める
+1. 上流でサインインする（同意の画面が出れば許可する）
+1. 下流でサインインしているか
+
+**検証（合否を判定する）**
+
+- 下流でサインインしている
+
+**観測（判定しない）**
+
+- 使っているブラウザ
+- 下流の Cookie（名前・SameSite）
+- 戻りの要求に付いた Cookie の名前
+- 戻りの後の画面
+
+## RT-449.2 OIDC の ID 連携：連携を始めていないブラウザに、上流の認可応答（state なし）を渡しても、サインインしない
+
+| | |
+|---|---|
+| 観点 | **戻りは、そのブラウザで始めた連携のものだけを受ける**（開始で控えた `state` が無ければ断る）。**以前は、要求の `state` も無ければ照合が通り**、`nonce`・PKCE の無い要求で得た `code` なら、**渡されたブラウザが上流の利用者としてサインインした**（ログイン CSRF） |
+| 根拠 | RFC 6749 §10.12 / #449 |
+| テスト | `RT449_2_OIDCの連携を始めていないブラウザは認可応答を受けない` |
+
+**手順**
+
+1. 別のブラウザで、上流にサインインし、連携の認可要求の形を得る
+1. state・nonce・PKCE を外した認可要求で、上流から code を得る（form_post）
+1. 連携を始めていないブラウザで、その form_post を送る
+
+**検証（合否を判定する）**
+
+- 前提：上流が code を返す（form_post）
+- 連携を始めていないブラウザは、サインインしない
+
+**観測（判定しない）**
+
+- form_post に state が在るか
+- 戻りの応答
+
+## RT-449.3 SAML2 の ID 連携：連携を始めていないブラウザに、上流の応答を渡しても、サインインしない
+
+| | |
+|---|---|
+| 観点 | **応答は、そのブラウザで始めた連携のものだけを受ける**（開始で控えた `RelayState` と要求の ID が無ければ断る）。**以前は、控えた値が無いと `RelayState`・`InResponseTo` の照合が効かず**、**渡されたブラウザが上流の利用者としてサインインした**（ログイン CSRF）。**控えた値が在るときは、別の開始の応答（`InResponseTo` が違う）と、書き換えた `RelayState` を断る。**対照として、始めたブラウザでは、その開始の応答を受ける |
+| 根拠 | SAML Profiles §4.1.4.3 / #449 |
+| テスト | `RT449_3_SAML2の連携を始めていないブラウザは応答を受けない` |
+
+**手順**
+
+1. 別のブラウザで、上流にサインインし、連携を始めて、上流の応答を得る
+1. 連携を始めていないブラウザで、その応答を ACS へ送る
+1. 始めたブラウザで、前の開始の応答を、後の開始の RelayState を付けて送る（InResponseTo が違う）
+1. 始めたブラウザで、RelayState を書き換えた応答を送る
+1. 対照：始めたブラウザで、その開始の応答をそのまま送る
+
+**検証（合否を判定する）**
+
+- 連携を始めていないブラウザは、サインインしない
+- 別の開始の応答（InResponseTo が違う）は、受けない
+- RelayState を書き換えた応答は、受けない
+- 始めたブラウザは、その開始の応答でサインインする
+
+**観測（判定しない）**
+
+- ACS の応答
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

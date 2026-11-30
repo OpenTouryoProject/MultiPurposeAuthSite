@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/30  玄人 幸道         新規（#449）
+//*  2026/11/30  玄人 幸道         別のサイトからの戻りが起きたことを確かめるようにし、観点を直した（別モデルのレビュー。#449）
 //**********************************************************************************
 
 using System;
@@ -105,7 +106,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
             TestReport r = this.Report("RT-449.1",
                 "ID 連携の上流が別のサイトにあっても、戻りでサインインできる（" + protocol + "・"
                 + (crossSite ? "別のサイト" : "同じサイト（対照）") + "）",
-                "途中の状態はセッションに在る。**別のサイトからの POST で、セッションの Cookie が送られるか**",
+                "**上流からの戻りは、上流のサイトから始まる POST** である。**途中の状態を、その POST でも送られる Cookie（`SameSite=None; Secure`）に置いているか**"
+                + "（以前はセッションに置き、セッションの Cookie（net10.0 は `Strict`、net48 は `Lax`）が送られずに失敗した）",
                 "#449");
 
             string endpointPath = protocol == "oidc"
@@ -232,7 +234,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                     await Task.Delay(200);
                 }
 
-                r.Observe("戻りを別のサイトのページから送った", relayed != null ? "送った" : "送っていない");
+                if (crossSite)
+                {
+                    //  **差し替えが起きたことを確かめる**（起きなければ、同じサイトの連携を測っただけになる）。
+                    r.Verify("前提：戻りを別のサイトのページから送った", relayed != null && returned,
+                        "送った", relayed == null ? "**差し替えが起きなかった**（測れていない）"
+                            : (returned ? "送った" : "**戻りの要求が無い**"));
+
+                    Assert.True(relayed != null && returned, "前提: 戻りを別のサイトのページから送ること");
+                }
                 r.Observe("戻りの要求に付いた Cookie の名前",
                     returnCookie == null ? "（戻りが無い）"
                     : string.Join(", ", returnCookie.Split(';').Select(c => c.Split('=')[0].Trim())));
