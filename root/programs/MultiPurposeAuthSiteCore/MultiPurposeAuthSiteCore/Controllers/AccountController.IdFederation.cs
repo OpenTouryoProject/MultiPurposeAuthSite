@@ -26,6 +26,7 @@
 //*  2026/11/17  玄人 幸道         SAML2 の ID 連携は、応答の Audience を自分の entityID（要求の Issuer）と照合する（OpenTouryo#693 の版。#389）
 //*  2026/11/17  玄人 幸道         SAML2 の ID 連携の要求を、上流の SSO の口のクエリに足す形でつなぐ（SAML Bindings §3.4.4.1。#393）
 //*  2026/11/17  玄人 幸道         OIDC の ID 連携で上流の鍵が決まらなければ断る（鍵を指定しない IdToken.Verify に進まない。1:1 の構成の名残をなくした。#358）
+//*  2026/11/30  玄人 幸道         ID 連携の途中の状態を、セッションから SameSite=None の Cookie に移し、状態が無い戻りは断る（上流が別のサイトでも戻れるように。#449）
 //**********************************************************************************
 
 /*
@@ -37,7 +38,7 @@
  *   → 受け口（IDFederationRedirectEndPoint / IDFederationAssertionConsumerService。応答の検証まで）
  *   → 利用者の結び付け（SignInByIdFederationOidc / SignInByIdFederationSaml2）
  *
- * - 上流は複数持てる（#292）。どの上流へ送ったかを Session に控え、受け口（各 1 本）はそれで相手を引く。
+ * - 上流は複数持てる（#292）。どの上流へ送ったかを途中の状態の Cookie に控え、受け口（各 1 本）はそれで相手を引く（#449。以前はセッション）。
  * - 連携キーは (上流の Issuer, 主体の識別子)。OIDC は (iss, sub)、SAML2 は (EntityID, NameID)（#140 / #286）。
  * - 利用者の鍵はメアド（#151）。既存の利用者に結ぶのは、メアドが検証済みのときだけ（#140）。
  * - OIDC の認可要求には PKCE（S256）と 32 文字の state を付け、prompt=none は付けない（#140 / #287）。認可応答の iss を検証する（RFC 9207）。
@@ -125,21 +126,21 @@ namespace MultiPurposeAuthSite.Controllers
             //   **32 文字にした**（#140）。10 文字では短い。
             //   PKCE があるので CSRF は守られるが、**推測しにくい方がよい。**
             string state = GetPassword.Generate(32, 0);
-            HttpContext.Session.SetString(Const.IdFederationSigninState, state);
+            this.SetIdFederationState(Const.IdFederationSigninState, state);
 
             //  **どの上流へ送ったかを控える**（#292）。
             //    **折り返し口は 1 本**なので、**戻ってきた側はこれで相手を引く。**
-            HttpContext.Session.SetString(Const.IdFederationSigninUpstream, upstream.Key);
+            this.SetIdFederationState(Const.IdFederationSigninUpstream, upstream.Key);
 
             //  **連携を始めた画面の ReturnUrl を控える**（#294。戻ってきたら、ここへ返す。以前は常に Home へ戻した）。
-            HttpContext.Session.SetString(Const.IdFederationSigninReturnUrl, returnUrl ?? "");
+            this.SetIdFederationState(Const.IdFederationSigninReturnUrl, returnUrl ?? "");
 
             // redirect_uri
             string redirect_uri = Config.IdFederationRedirectEndpoint;
 
             // nonce // 記号は入れない。
             string nonce = GetPassword.Generate(20, 0);
-            HttpContext.Session.SetString(Const.IdFederationSigninNonce, nonce);
+            this.SetIdFederationState(Const.IdFederationSigninNonce, nonce);
 
             // ID連携に必要なscope
             string scope = Const.IdFederationScopes;
@@ -149,7 +150,10 @@ namespace MultiPurposeAuthSite.Controllers
             //   クライアントでも PKCE を付けることを求める**（コードの横取りに備える）。
             //   相手が PKCE を見ない OP でも、**余分なパラメタとして無視されるだけ**なので壊れない。
             string codeVerifier = GetPassword.Base64UrlSecret(50);
-            HttpContext.Session.SetString(Const.IdFederationSigninVerifier, codeVerifier);
+            this.SetIdFederationState(Const.IdFederationSigninVerifier, codeVerifier);
+
+            //  **控えた状態を、Cookie に書く**（#449）。
+            this.SaveIdFederationState();
 
             return Redirect(
                 upstream.AuthorizeEndpoint +
@@ -188,15 +192,23 @@ namespace MultiPurposeAuthSite.Controllers
             {
                 #region どの上流から戻ってきたか
 
-                // **開始処理が Session に控えた鍵**で引く（折り返し口は 1 本）。
-                // **Session が切れていれば、既定の上流**（1 件の配備では、その 1 件）。
-                string upstreamKeyInSession =
-                    HttpContext.Session.GetString(Const.IdFederationSigninUpstream);
+                // **開始で控えた状態が無ければ断る**（#449）。
+                //   **以前は、無ければ照合の値も無いまま進んだ**（要求の `state` も無ければ、照合が通った）。
+                //   **この利用者のブラウザで始めた連携の戻りだけを受ける**（RFC 6749 §10.12）。
+                if (string.IsNullOrEmpty(this.GetIdFederationState(Const.IdFederationSigninState)))
+                {
+                    Logging.MyOperationTrace(
+                        "The OIDC ID federation has no state of its start. (the state cookie is missing, expired or unreadable)");
+
+                    return View("Error");
+                }
+
+                // **開始処理が控えた鍵**で引く（折り返し口は 1 本）。
+                string upstreamKeyInState =
+                    this.GetIdFederationState(Const.IdFederationSigninUpstream);
 
                 IdFederationUpstream upstream = IdFederationUpstreams.GetOrDefault(
-                    upstreamKeyInSession, IdFederationUpstream.Oidc);
-
-                HttpContext.Session.SetString(Const.IdFederationSigninUpstream, ""); // 誤動作防止
+                    upstreamKeyInState, IdFederationUpstream.Oidc);
 
                 if (upstream == null)
                 {
@@ -249,10 +261,9 @@ namespace MultiPurposeAuthSite.Controllers
                 string client_secret = upstream.ClientSecret;
 
                 // stateの検証
-                if (state == (string)HttpContext.Session.GetString(Const.IdFederationSigninState))
+                if (state == this.GetIdFederationState(Const.IdFederationSigninState))
                 {
                     // state正常
-                    HttpContext.Session.SetString(Const.IdFederationSigninState, ""); // 誤動作防止
 
                     #region Code → Token
 
@@ -260,8 +271,7 @@ namespace MultiPurposeAuthSite.Controllers
                     string redirect_uri = Config.IdFederationRedirectEndpoint;
 
                     // PKCE の code_verifier を渡す（#140）。
-                    string codeVerifier = HttpContext.Session.GetString(Const.IdFederationSigninVerifier);
-                    HttpContext.Session.SetString(Const.IdFederationSigninVerifier, ""); // 誤動作防止
+                    string codeVerifier = this.GetIdFederationState(Const.IdFederationSigninVerifier);
 
                     // Tokenエンドポイントにアクセス。自己テストの WebAPI 呼び出し（SelfTestWebApi）は使わない（#140）。
                     //   SelfTestWebApi は、自己ホストをコンテナ化した配備（Windows 以外で OAuth2Containerizated* を設定）では、
@@ -359,7 +369,7 @@ namespace MultiPurposeAuthSite.Controllers
                             out sub, out nonce, out jobj);
 
                         bool nonceMatched =
-                            (nonce == (string)HttpContext.Session.GetString(Const.IdFederationSigninNonce));
+                            (nonce == this.GetIdFederationState(Const.IdFederationSigninNonce));
 
                         //  **`aud` は、呼び出し側でも確認する**（#286・#337）。
                         //    **以前は `IdToken.Verify` がこの配備では `aud` を見なかった**（OpenTouryo#601）。
@@ -387,7 +397,6 @@ namespace MultiPurposeAuthSite.Controllers
                             return View("Error");
                         }
 
-                        HttpContext.Session.SetString(Const.IdFederationSigninNonce, ""); // 誤動作防止
                     }
                     else
                     {
@@ -464,7 +473,7 @@ namespace MultiPurposeAuthSite.Controllers
                     Logging.MyOperationTrace(string.Format(
                         "The state of the authorization response did not match the session. (response: {0}, session: {1})",
                         LogSanitizer.Describe(state),
-                        LogSanitizer.Describe(HttpContext.Session.GetString(Const.IdFederationSigninState))));
+                        LogSanitizer.Describe(this.GetIdFederationState(Const.IdFederationSigninState))));
                 }
             }
             else
@@ -506,8 +515,7 @@ namespace MultiPurposeAuthSite.Controllers
             string email, string name, string preferredUserName, string emailVerified)
         {
             //  **戻り先は、先に読み出しておく**（#294）。**サインインの後のセッションの初期化（InitSessionAfterlogin）が、セッションを捨てる**ため。
-            this._idFederationReturnUrl = HttpContext.Session.GetString(Const.IdFederationSigninReturnUrl);
-            HttpContext.Session.SetString(Const.IdFederationSigninReturnUrl, ""); // 誤動作防止
+            this._idFederationReturnUrl = this.GetIdFederationState(Const.IdFederationSigninReturnUrl);
 
             //  **同じ利用者（メアド）を、同時に作らない**（#294。`UserCreationLock`。プロセスの中だけ）。
             using (await UserCreationLock.AcquireAsync(email))
@@ -806,16 +814,19 @@ namespace MultiPurposeAuthSite.Controllers
             string queryString = SamlProviders.IdFederationSaml2Request
                 .CreateRedirectRequest(upstream, ssoUrl, state, out id);
 
-            HttpContext.Session.SetString(Const.IdFederationSaml2State, state);
+            this.SetIdFederationState(Const.IdFederationSaml2State, state);
 
             //  **どの上流へ送ったかを控える**（#292。ACS は 1 本）。
-            HttpContext.Session.SetString(Const.IdFederationSaml2Upstream, upstream.Key);
+            this.SetIdFederationState(Const.IdFederationSaml2Upstream, upstream.Key);
 
             //  **連携を始めた画面の ReturnUrl を控える**（#294。OIDC 側と同じ）。
-            HttpContext.Session.SetString(Const.IdFederationSigninReturnUrl, returnUrl ?? "");
+            this.SetIdFederationState(Const.IdFederationSigninReturnUrl, returnUrl ?? "");
 
             // **応答の InResponseTo と照合する**（#276 と同じ）。
-            HttpContext.Session.SetString(Const.IdFederationSaml2RequestId, id);
+            this.SetIdFederationState(Const.IdFederationSaml2RequestId, id);
+
+            //  **控えた状態を、Cookie に書く**（#449）。
+            this.SaveIdFederationState();
 
             // **上流の SSO の口がクエリを持っていれば & でつなぐ**（SAML Bindings §3.4.4.1。#393）。
             return Redirect(SamlProviders.CmnSaml2Response.AppendQuery(ssoUrl, queryString));
@@ -847,12 +858,24 @@ namespace MultiPurposeAuthSite.Controllers
         {
             #region どの上流から戻ってきたか
 
-            // **開始処理が Session に控えた鍵**で引く（ACS は 1 本）。
-            IdFederationUpstream upstream = IdFederationUpstreams.GetOrDefault(
-                HttpContext.Session.GetString(Const.IdFederationSaml2Upstream),
-                IdFederationUpstream.Saml2);
+            // **開始で控えた状態（RelayState と要求の ID）が無ければ断る**（#449）。
+            //   **以前は、無ければ照合の値を空のまま検証に渡し、`RelayState`・`InResponseTo` の照合が効かなかった**
+            //   （求めていない応答も受けた）。**この利用者のブラウザで始めた連携の応答だけを受ける**（SAML Profiles §4.1.4.3）。
+            string state = this.GetIdFederationState(Const.IdFederationSaml2State);
+            string requestId = this.GetIdFederationState(Const.IdFederationSaml2RequestId);
 
-            HttpContext.Session.SetString(Const.IdFederationSaml2Upstream, ""); // 誤動作防止
+            if (string.IsNullOrEmpty(state) || string.IsNullOrEmpty(requestId))
+            {
+                Logging.MyOperationTrace(
+                    "The SAML2 ID federation has no state of its start. (the state cookie is missing, expired or unreadable)");
+
+                return View("Error");
+            }
+
+            // **開始処理が控えた鍵**で引く（ACS は 1 本）。
+            IdFederationUpstream upstream = IdFederationUpstreams.GetOrDefault(
+                this.GetIdFederationState(Const.IdFederationSaml2Upstream),
+                IdFederationUpstream.Saml2);
 
             if (upstream == null)
             {
@@ -876,13 +899,6 @@ namespace MultiPurposeAuthSite.Controllers
                 //   **受け取ったままの値を使う**（#294。`Saml2Request` と net48 版の `RawUrl` に揃えた）。
                 queryString = (Request.QueryString.Value ?? "").TrimStart('?');
             }
-
-            string state = HttpContext.Session.GetString(Const.IdFederationSaml2State);
-            string requestId = HttpContext.Session.GetString(Const.IdFederationSaml2RequestId);
-
-            // 誤動作防止（1 度しか使わない）。
-            HttpContext.Session.SetString(Const.IdFederationSaml2State, "");
-            HttpContext.Session.SetString(Const.IdFederationSaml2RequestId, "");
 
             //  上流の署名を検証する鍵（**全部集めて、順に試す**。#291 / #292）
             //    上流の値は n 件設定（IdFederationUpstreams の行・管理画面の行）から来る。
@@ -1014,8 +1030,7 @@ namespace MultiPurposeAuthSite.Controllers
             string email, string preferredUserName, string emailVerified)
         {
             //  **戻り先は、先に読み出しておく**（#294）。**サインインの後のセッションの初期化（InitSessionAfterlogin）が、セッションを捨てる**ため。
-            this._idFederationReturnUrl = HttpContext.Session.GetString(Const.IdFederationSigninReturnUrl);
-            HttpContext.Session.SetString(Const.IdFederationSigninReturnUrl, ""); // 誤動作防止
+            this._idFederationReturnUrl = this.GetIdFederationState(Const.IdFederationSigninReturnUrl);
 
             //  **同じ利用者（メアド）を、同時に作らない**（#294。`UserCreationLock`。プロセスの中だけ）。
             using (await UserCreationLock.AcquireAsync(email))
@@ -1219,9 +1234,91 @@ namespace MultiPurposeAuthSite.Controllers
 
         #endregion
 
+        #region 途中の状態（#449）
+
+        /// <summary>開始で控える状態（`SaveIdFederationState` で Cookie に書く）</summary>
+        private Dictionary<string, string> _idFederationStateToSave = null;
+
+        /// <summary>戻りで読んだ状態（**1 つの要求で 1 回だけ Cookie から読む**）</summary>
+        private Dictionary<string, string> _idFederationStateLoaded = null;
+
+        /// <summary>開始で、状態を控える（まだ書かない）</summary>
+        /// <param name="key">鍵（`Const.IdFederation*`）</param>
+        /// <param name="value">値</param>
+        /// <remarks>
+        /// **以前はセッションに入れていた。** **上流が別のサイトにあると、戻り（別のサイトからの POST）で
+        /// セッションの Cookie（`SameSite=Strict`）が送られず、読めなかった**（#449）。
+        /// </remarks>
+        private void SetIdFederationState(string key, string value)
+        {
+            if (this._idFederationStateToSave == null)
+            {
+                this._idFederationStateToSave = new Dictionary<string, string>();
+            }
+
+            this._idFederationStateToSave[key] = value ?? "";
+        }
+
+        /// <summary>開始で控えた状態を、Cookie に書く（上流へ送る直前に 1 回）</summary>
+        /// <remarks>
+        /// **`SameSite=None; Secure`** で書く（**上流からの戻りは、別のサイトからの POST**）。
+        /// **前の連携の状態は上書きする**（同時に進められる連携は 1 つ。セッションのときと同じ）。
+        /// </remarks>
+        private void SaveIdFederationState()
+        {
+            DateTime now = DateTime.UtcNow;
+
+            Response.Cookies.Append(
+                Config.IdFederationStateCookieName,
+                IdFederationStateCookie.Protect(
+                    this._idFederationStateToSave ?? new Dictionary<string, string>(), now),
+                this.IdFederationStateCookieOptions(now.Add(IdFederationStateCookie.Lifetime)));
+        }
+
+        /// <summary>戻りで、開始で控えた状態を読む</summary>
+        /// <param name="key">鍵（`Const.IdFederation*`）</param>
+        /// <returns>値（**Cookie が無い・開けない・期限切れなら null**）</returns>
+        /// <remarks>
+        /// **最初に読んだときに Cookie を消す**（**1 回だけ使う**。以前の「誤動作防止」で空にしていたのと同じ）。
+        /// </remarks>
+        private string GetIdFederationState(string key)
+        {
+            if (this._idFederationStateLoaded == null)
+            {
+                this._idFederationStateLoaded = IdFederationStateCookie.Unprotect(
+                    Request.Cookies[Config.IdFederationStateCookieName], DateTime.UtcNow)
+                    ?? new Dictionary<string, string>();
+
+                Response.Cookies.Delete(
+                    Config.IdFederationStateCookieName,
+                    this.IdFederationStateCookieOptions(null));
+            }
+
+            string value = null;
+
+            return this._idFederationStateLoaded.TryGetValue(key, out value) ? value : null;
+        }
+
+        /// <summary>状態の Cookie の属性</summary>
+        /// <param name="expires">期限（消すときは null）</param>
+        /// <returns>CookieOptions</returns>
+        private CookieOptions IdFederationStateCookieOptions(DateTime? expires)
+        {
+            return new CookieOptions()
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.None,
+                Path = "/",
+                Expires = expires.HasValue ? new DateTimeOffset(expires.Value) : (DateTimeOffset?)null
+            };
+        }
+
+        #endregion
+
         #region 戻り先（#294）
 
-        /// <summary>ID 連携を始めた画面の ReturnUrl（結び付けの前に、セッションから読み出しておく）</summary>
+        /// <summary>ID 連携を始めた画面の ReturnUrl（結び付けの前に、途中の状態から読み出しておく）</summary>
         private string _idFederationReturnUrl = null;
 
         /// <summary>ID 連携でサインインした後、連携を始めた画面の ReturnUrl へ戻す</summary>

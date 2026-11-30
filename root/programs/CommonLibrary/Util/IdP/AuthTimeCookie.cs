@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/28  玄人 幸道         新規（#294）
 //*  2026/10/31  玄人 幸道         Extensions/Sts から Util/IdP へ移した（配置の見直し。#294）
+//*  2026/11/30  玄人 幸道         包む・開くを internal にした（ID 連携の途中の状態の Cookie でも使う。#449）
 //**********************************************************************************
 
 using System;
@@ -174,7 +175,7 @@ namespace MultiPurposeAuthSite.Util.IdP
         /// <param name="purpose">用途</param>
         /// <param name="plain">平文</param>
         /// <returns>包んだ値</returns>
-        private static string Protect(string purpose, string plain)
+        internal static string Protect(string purpose, string plain)
         {
 #if NETFX
             byte[] protectedBytes = MachineKey.Protect(Encoding.UTF8.GetBytes(plain), purpose);
@@ -188,7 +189,7 @@ namespace MultiPurposeAuthSite.Util.IdP
         /// <param name="purpose">用途</param>
         /// <param name="protectedValue">包んだ値</param>
         /// <returns>平文（開けなければ null）</returns>
-        private static string Unprotect(string purpose, string protectedValue)
+        internal static string Unprotect(string purpose, string protectedValue)
         {
             if (string.IsNullOrEmpty(protectedValue))
             {
