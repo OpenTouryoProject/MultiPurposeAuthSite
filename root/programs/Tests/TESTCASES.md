@@ -6884,7 +6884,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=6fa64ad3-ac49-4da6-a68e-e9d9e6fb0fa6&code=bogus
+1. GET /Account/EmailConfirmation?userId=5e2b25e6-6ebd-410a-8e4e-6af67673cc97&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6893,8 +6893,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=6fa64ad3-ac49-4da6-a68e-e9d9e6fb0fa6&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=6fa64ad3-ac49-4da6-a68e-e9d9e6fb0fa6&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=5e2b25e6-6ebd-410a-8e4e-6af67673cc97&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=5e2b25e6-6ebd-410a-8e4e-6af67673cc97&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -14558,6 +14558,39 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 存在しない利用者 : HTTP 400
 - 存在しない利用者 : invalid_grant
 - error_description が同じ
+
+## RT-446.1 request パラメタ（値で渡す Request Object）を付けた認可要求は、GET でも POST でも未サインインでも、外側のパラメタだけで続けずに、request_not_supported のエラー画面になる（RP へ返さない）。同じ要求から request を除けば、認可コードが返る
+
+| | |
+|---|---|
+| 観点 | **この OP は `request` に対応しない**（Discovery の `request_parameter_supported` は false。`request_uri` だけ）。**対応しない OP は `request_not_supported` を返す**（OIDC Core 1.0 §6.1 の MUST）。**以前は `request` を黙って無視し、外側のパラメタで認可を続けていた**ので、RP が Request Object に入れた値が使われなかった。**`redirect_uri` を照合する前なので、RP へは返さない**（#362 と同じ）。**PAR（`/par`）は `request` を受ける**（RFC 9126）。 |
+| 根拠 | OIDC Core 1.0 §6.1 / OIDC Core 1.0 §3.1.2.6（request_not_supported）/ #446 |
+| テスト | `RT44601_requestパラメタはrequest_not_supportedで断る` |
+
+**手順**
+
+1. 対照 : 同じクエリのパラメタで、request を付けずに送る
+1. GET /authorize に、クエリのパラメタと request を付けて送る
+1. POST /authorize（フォームの本文）に、同じパラメタと request を付けて送り、送り返された GET を開く
+1. 未サインインで、GET /authorize に request を付けて送る（サインインの画面へ進まずに断る）
+
+**検証（合否を判定する）**
+
+- request が無ければ、認可コードが返る（対照）
+- **code を返さない**（クエリだけで続けない）
+- **RP へ返さない**（Location が無い）
+- **エラー画面に request_not_supported が出る**
+- POST は 303 で GET へ送り返す（#359）
+- **code を返さない**（クエリだけで続けない）
+- **RP へ返さない**（Location が無い）
+- **エラー画面に request_not_supported が出る**
+- **code を返さない**（クエリだけで続けない）
+- **RP へ返さない**（Location が無い）
+- **エラー画面に request_not_supported が出る**
+
+**補足**
+
+- **適合性テストでは測れない**（`request_parameter_supported=false` の広告に合わせて、該当のモジュールが SKIPPED になる）。#399 の testcase の分析で見つけた。
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

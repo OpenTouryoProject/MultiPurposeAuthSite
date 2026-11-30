@@ -29,10 +29,12 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/12  玄人 幸道         新規（#362）
+//*  2026/11/30  玄人 幸道         RT-446.1（request パラメタは request_not_supported で断る。GET・POST）を足した（#446）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Threading.Tasks;
 
 using MultiPurposeAuthSite.Tests.E2E.Infrastructure;
@@ -50,6 +52,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// **以前は、引けない request_uri（外部の URL・存在しない `urn:`）でも、`request_uri` が無い要求としてクエリだけで続けていた**ので、
     /// **RP が Request Object に入れた `state`・`nonce` が応答から落ちた**（適合性テストの `oidcc-request-uri-signed-rs256`）。
     /// **外部の request_uri を取りに行く（OIDC Core 1.0 §6.2）のは、別の Issue で扱う。**
+    ///
+    /// **`RT-446.1`** : **`request`（値で渡す Request Object）は、`request_not_supported` で断る**（OIDC Core 1.0 §6.1。#446）。
     /// </remarks>
     public class RequestUriTests : TargetTestBase
     {
@@ -180,7 +184,111 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             }
         }
 
+        /// <summary>RT-446.1 request パラメタ（値で渡す Request Object）は、request_not_supported で断る</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT44601_requestパラメタはrequest_not_supportedで断る(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                ClientRegistration reg = Flows.Registration(client, KnownClients.TestClient);
+
+                TestReport r = this.Report("RT-446.1",
+                    "request パラメタ（値で渡す Request Object）を付けた認可要求は、GET でも POST でも未サインインでも、外側のパラメタだけで続けずに、request_not_supported のエラー画面になる（RP へ返さない）。"
+                    + "同じ要求から request を除けば、認可コードが返る",
+                    "**この OP は `request` に対応しない**（Discovery の `request_parameter_supported` は false。`request_uri` だけ）。"
+                    + "**対応しない OP は `request_not_supported` を返す**（OIDC Core 1.0 §6.1 の MUST）。"
+                    + "**以前は `request` を黙って無視し、外側のパラメタで認可を続けていた**ので、RP が Request Object に入れた値が使われなかった。"
+                    + "**`redirect_uri` を照合する前なので、RP へは返さない**（#362 と同じ）。**PAR（`/par`）は `request` を受ける**（RFC 9126）。",
+                    "OIDC Core 1.0 §6.1 / OIDC Core 1.0 §3.1.2.6（request_not_supported）/ #446");
+
+                r.Note("**適合性テストでは測れない**（`request_parameter_supported=false` の広告に合わせて、該当のモジュールが SKIPPED になる）。#399 の testcase の分析で見つけた。");
+
+                r.Target("client_name=" + KnownClients.TestClient + " / request=（このクライアントの鍵で署名した Request Object）");
+
+                string request = await RequestObjectBuilder.CreateAsync(client, reg.ClientId,
+                    new Dictionary<string, object>()
+                    {
+                        { "response_type", "code" },
+                        { "redirect_uri", reg.RedirectUri },
+                        { "scope", "openid" },
+                        { "state", "state-rt4461-ro" }
+                    });
+
+                Assert.False(string.IsNullOrEmpty(request), "前提: Request Object を作れること");
+
+                r.Step("(1) 対照 : 同じクエリのパラメタで、request を付けずに送る");
+
+                AuthZResponse control = await RequestUriTests.AuthorizeWithRequestAsync(client, reg, null, "state-rt4461-control");
+
+                r.Verify("request が無ければ、認可コードが返る（対照）", !string.IsNullOrEmpty(control.Code),
+                    "code あり", string.IsNullOrEmpty(control.Code) ? "**無い**（" + control.ToString() + "）" : "あり");
+
+                r.Step("(2) GET /authorize に、クエリのパラメタと request を付けて送る");
+
+                AuthZResponse get = await RequestUriTests.AuthorizeWithRequestAsync(client, reg, request, "state-rt4461-get");
+
+                RequestUriTests.VerifyRefused(r, get, "request_not_supported");
+
+                r.Step("(3) POST /authorize（フォームの本文）に、同じパラメタと request を付けて送り、送り返された GET を開く");
+
+                HttpResponseMessage post = await client.PostFormAsync("/authorize", new Dictionary<string, string>()
+                {
+                    { "response_type", "code" },
+                    { "client_id", reg.ClientId },
+                    { "scope", "openid" },
+                    { "redirect_uri", reg.RedirectUri },
+                    { "state", "state-rt4461-post" },
+                    { "request", request }
+                });
+                AuthZResponse redirected = await IdPClient.ToAuthZResponseAsync(post);
+
+                r.VerifyEqual("POST は 303 で GET へ送り返す（#359）", "303", ((int)post.StatusCode).ToString());
+
+                AuthZResponse followed = await IdPClient.ToAuthZResponseAsync(await client.GetAsync(redirected.Location));
+
+                RequestUriTests.VerifyRefused(r, followed, "request_not_supported");
+
+                r.Step("(4) 未サインインで、GET /authorize に request を付けて送る（サインインの画面へ進まずに断る）");
+
+                //  **断るのは、サインインの確認より前**（`request` の有無は、要求の検証の最初に見る）。
+                using (IdPClient anonymous = this.Client(targetKey))
+                {
+                    AuthZResponse unsigned = await RequestUriTests.AuthorizeWithRequestAsync(anonymous, reg, request, "state-rt4461-anonymous");
+
+                    RequestUriTests.VerifyRefused(r, unsigned, "request_not_supported");
+                }
+
+                r.Done();
+            }
+        }
+
         #region 補助
+
+        /// <summary>クエリのパラメタと request を付けて認可要求を送る（同意画面が出たら許可する）</summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="reg">クライアント</param>
+        /// <param name="request">request（null なら付けない）</param>
+        /// <param name="state">state</param>
+        /// <returns>AuthZResponse</returns>
+        /// <remarks>**クエリだけでも成り立つ要求にする**（以前の「request を無視して続ける」動きなら、code が返る）。</remarks>
+        private static async Task<AuthZResponse> AuthorizeWithRequestAsync(
+            IdPClient client, ClientRegistration reg, string request, string state)
+        {
+            AuthZResponse res = await client.AuthorizeAsync(new Dictionary<string, string>()
+            {
+                { "response_type", "code" },
+                { "client_id", reg.ClientId },
+                { "scope", "openid" },
+                { "redirect_uri", reg.RedirectUri },
+                { "state", state },
+                { "request", request }
+            });
+
+            return res.NeedsConsent ? await client.GrantConsentAsync(res) : res;
+        }
 
         /// <summary>クエリのパラメタと request_uri を付けて認可要求を送る（同意画面が出たら許可する）</summary>
         /// <param name="client">IdPClient</param>

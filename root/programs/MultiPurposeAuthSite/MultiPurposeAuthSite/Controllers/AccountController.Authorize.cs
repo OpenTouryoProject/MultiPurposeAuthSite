@@ -36,6 +36,7 @@
 //*  2026/11/21  玄人 幸道         redirect_uri へエラーを返すときも、預けた request_uri を消すようにした（拒否の後に使い回せた。#420）
 //*  2026/11/25  玄人 幸道         Front-Channel Logout の画面が進む先を、http・https の絶対 URI か同じサイトの相対パスに絞った（#426）
 //*  2026/11/26  玄人 幸道         form_post の応答は redirect_uri が http・https のときだけ出す（javascript: などを <form action> に出さない。#433）
+//*  2026/11/30  玄人 幸道         request パラメタ（値で渡す Request Object）を黙って無視せず、request_not_supported のエラー画面にした（OIDC Core 1.0 §6.1。#446）
 //**********************************************************************************
 
 /*
@@ -360,11 +361,17 @@ namespace MultiPurposeAuthSite.Controllers
 
             //  **外部の request_uri は、取りに行って検証し、預けた `urn:` に置き換える**（#374。OIDC Core 1.0 §6.2）。
             //    **以後はその `urn:` で続ける**（送り返しても、取りに行き直さない）。**登録の無い URL は、以前どおり断る**（#362）。
-            Sts.ExternalRequestUri.Result external = await Sts.ExternalRequestUri.ResolveAsync(client_id, request_uri);
+            //  **request（値で渡す Request Object）は受けない**（#446。OIDC Core 1.0 §6.1 : 対応しない OP は `request_not_supported` を返す。MUST）。
+            //    **在れば、外部の request_uri も取りに行かずに断る。** **redirect_uri を照合する前なので、RP へは返さずエラー画面にする**（#362 と同じ）。
+            //    **PAR（`/par`）は `request` を受ける**（RFC 9126。`CmnRequestObjectEndpoint`）。**以前は黙って無視し、外側のパラメタで続けていた。**
+            bool requestByValue = !string.IsNullOrEmpty(query[OAuth2AndOIDCConst.request]);
+
+            Sts.ExternalRequestUri.Result external = await Sts.ExternalRequestUri.ResolveAsync(
+                client_id, requestByValue ? null : request_uri);
 
             //  **置き換えられたら、`request_uri` だけを `urn:` にした同じ認可の URL へ送り直す**（#374。別モデルのレビューの指摘）。
             //    **サインイン・再認証は、いまの要求の URL へ戻ってくる**ので、外部の URL のままだと、**戻るたびに取りに行き直す。**
-            if (external.Error == null && external.RequestUri != request_uri)
+            if (!requestByValue && external.Error == null && external.RequestUri != request_uri)
             {
                 return new RedirectResult(this.AuthorizeEndpointUrlWithRequestUri(external.RequestUri));
             }
@@ -373,7 +380,12 @@ namespace MultiPurposeAuthSite.Controllers
             bool pushed = false;
             bool signedRequestObject = false;
 
-            if (external.Error != null)
+            if (requestByValue)
+            {
+                err = AccountController.RequestNotSupported;
+                errDescription = "The request parameter is not supported. Pass the request object by reference (request_uri, e.g. PAR).";
+            }
+            else if (external.Error != null)
             {
                 err = external.Error;
                 errDescription = external.ErrorDescription;
@@ -707,12 +719,23 @@ namespace MultiPurposeAuthSite.Controllers
 
             //  **外部の request_uri は、取りに行って検証し、預けた `urn:` に置き換える**（#374。OIDC Core 1.0 §6.2）。
             //    **以後はその `urn:` で続ける**（送り返しても、取りに行き直さない）。**登録の無い URL は、以前どおり断る**（#362）。
-            Sts.ExternalRequestUri.Result external = await Sts.ExternalRequestUri.ResolveAsync(client_id, request_uri);
+            //  **request（値で渡す Request Object）は受けない**（#446。OIDC Core 1.0 §6.1 : 対応しない OP は `request_not_supported` を返す。MUST）。
+            //    **在れば、外部の request_uri も取りに行かずに断る。** **redirect_uri を照合する前なので、RP へは返さずエラー画面にする**（#362 と同じ）。
+            //    **PAR（`/par`）は `request` を受ける**（RFC 9126。`CmnRequestObjectEndpoint`）。**以前は黙って無視し、外側のパラメタで続けていた。**
+            bool requestByValue = !string.IsNullOrEmpty(query[OAuth2AndOIDCConst.request]);
+
+            Sts.ExternalRequestUri.Result external = await Sts.ExternalRequestUri.ResolveAsync(
+                client_id, requestByValue ? null : request_uri);
             request_uri = external.RequestUri;
             bool pushed = false;
             bool signedRequestObject = false;
 
-            if (external.Error != null)
+            if (requestByValue)
+            {
+                err = AccountController.RequestNotSupported;
+                errDescription = "The request parameter is not supported. Pass the request object by reference (request_uri, e.g. PAR).";
+            }
+            else if (external.Error != null)
             {
                 err = external.Error;
                 errDescription = external.ErrorDescription;
@@ -812,6 +835,9 @@ namespace MultiPurposeAuthSite.Controllers
 
         /// <summary>error : request_uri_not_supported（OIDC Core 1.0 §3.1.2.6。#362）</summary>
         private const string RequestUriNotSupported = "request_uri_not_supported";
+
+        /// <summary>error : request_not_supported（OIDC Core 1.0 §3.1.2.6・§6.1。#446）</summary>
+        private const string RequestNotSupported = "request_not_supported";
 
         /// <summary>error : invalid_request_uri（OIDC Core 1.0 §3.1.2.6。#362）</summary>
         private const string InvalidRequestUri = "invalid_request_uri";

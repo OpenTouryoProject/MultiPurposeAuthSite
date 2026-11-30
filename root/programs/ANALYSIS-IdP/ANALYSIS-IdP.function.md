@@ -32,7 +32,7 @@
 | Implicit・ROPC | RFC 6749 で定義。OAuth 2.1・RFC 9700 は使わないことを勧める | **持っているが、雛形では無効**（`EnableImplicitGrantType`・`EnableResourceOwnerPasswordCredentialsGrantType`） | 既定が違う | history の D-12（#220） |
 | Token Exchange（RFC 8693）・RAR（RFC 9396）・Grant Management | 任意 | 持たない | 未対応 | 適合性テストの「足さないもの」（[`container/CTS/README.md`](../../../container/CTS/README.md)） |
 | AS のメタデータ（RFC 8414 の `/.well-known/oauth-authorization-server`） | 任意 | **持たない。** メタデータは OIDC Discovery（`/.well-known/openid-configuration`）だけ | 未対応 | コードに口が無い（2026-11-30 に grep で確かめた） |
-| 認可要求の POST | OIDC Core 1.0 §3.1.2.1 は GET と POST の両方を求める | **受けるが、中で GET に詰め替えて処理している** | 要確認 | #372（POST のまま処理する。未着手） |
+| 認可要求の POST | OIDC Core 1.0 §3.1.2.1 は GET と POST の両方を求める | **受けるが、中で GET に詰め替えて処理している**（#359） | 設計の選択 | #372（POST のまま処理する案。**`wontfix`（やらないと決めた）**） |
 | アクセス トークンの `aud` を資源の側でどう扱うか | RFC 9068・RFC 9700 §2.3・RFC 7662 §4 | 整理していない | 要確認 | #288（未着手） |
 
 ### 1.2 クライアント認証
@@ -75,7 +75,7 @@
 
 | 項目 | 標準 | MPAS | 種類 | 根拠・経緯 |
 |---|---|---|---|---|
-| `request` パラメタ（値で渡す Request Object） | OIDC Core 1.0 §6.1（任意。**ただし、対応しない OP は `request_not_supported` を返すこと（MUST）**） | **対応しない**（`request_parameter_supported=false`）。`request_uri`（PAR・`/ros`・登録した外部の URL）だけ。**送られても `request_not_supported` を返さず、黙って無視する** | 残っている不適合 | **#446**（#399 の testcase の分析で見つけた）。**適合性テストでは SKIPPED になり見つからない**。FAPI 1.0 Advanced の `by_value` は回さない |
+| `request` パラメタ（値で渡す Request Object） | OIDC Core 1.0 §6.1（任意。**ただし、対応しない OP は `request_not_supported` を返すこと（MUST）**） | **対応しない**（`request_parameter_supported=false`）。`request_uri`（PAR・`/ros`・登録した外部の URL）だけ。**送られたら、`request_not_supported` のエラー画面にする**（RP へは返さない。#362 と同じ）。PAR は `request` を受ける（RFC 9126） | **直した（#446）** | 以前は黙って無視し、外側のパラメタで続けていた（#399 の testcase の分析で見つけた）。`RT-446.1`。**適合性テストでは SKIPPED になり見つからない**。FAPI 1.0 Advanced の `by_value` は回さない |
 | `claims` パラメタ | OIDC Core 1.0 §5.5（任意） | **フォームでは受けない**（`claims_parameter_supported=false`）。**Request Object・PAR の中でだけ、JSON のオブジェクトとして受ける**（形を確かめて預かる）が、**個々のクレームの要求は反映しない**（`CmnIdToken` の `claims` の処理は空のまま。2026-11-30 にコードで確かめた） | 未対応（一部） | `CmnRequestObjectEndpoint.IsClaimsObjectOrAbsent`（#294） |
 | `prompt=select_account` | OIDC Core 1.0 §3.1.2.1 | **アカウントの選択ではなく、同意の画面を出す**（その画面に「別のアカウントでログイン」がある）。複数のセッションを持たない | 残っている不適合 | #273（未着手） |
 | `acr_values`・`acr` | OIDC Core 1.0 §3.1.2.1（任意） | 受けない・出さない | 未対応 | コードに無い（2026-11-30 に grep で確かめた） |
