@@ -1876,7 +1876,7 @@ Content-Type: application/json
 | **`jwks`** | **受け付ける**（段階 3）。**RSA 1 本 ＋ EC 1 本まで**（列が 1 本ずつ）。**同じ種類が 2 本来たら断る** |
 | **`tls_client_auth_subject_dn`** | **受け付ける**（段階 3。RFC 8705 §2.1.2）。**照合は完全一致** |
 | **`token_endpoint_auth_signing_alg`** | **受け付ける**（段階 3）。**`RS256` / `ES256`**。**空なら絞らない**（#262） |
-| **`jwks_uri`** | **断る**（`invalid_client_metadata`）。**鍵を URL から引く実装が無い** — **クライアント認証の経路が同期**で、取得を差し込めない（**別 Issue**）。**受け取って無視すると、`private_key_jwt` が黙って通らなくなる** |
+| **`jwks_uri`** | **受け付ける**（#309。以前は断っていた）。**`jwks` との併記は断る**（RFC 7591 §2）。**`https` に限り（ループバックだけ `http`）、行き先が内部のアドレスなら断る**（#376）。下の「クライアントの鍵を `jwks_uri` から引く」 |
 | **`software_statement`** | **受け付ける**（段階 4）。**信頼する発行者が署名した JWT**で、**主張した値は本文（plain JSON）に勝つ**。**信頼する発行者を 1 件も設定していなければ断る**（`unapproved_software_statement`。従来どおり）。**下の「`software_statement`」** |
 | **`post_logout_redirect_uris`** | **ログアウト後の戻り先**（RP-Initiated Logout 1.0 §3.1。配列）。**`redirect_uris` と同じく、絶対 URI でフラグメント禁止**。**さらに `https` に限る（ループバックの `http` だけ許す。空白も断る）**（#426。**Front-Channel Logout の画面が、リンクと `meta refresh` に出す**ため）。**ネイティブ アプリの独自スキーム（`com.example.app:/…`）も断る**（`redirect_uris` は受ける。ネイティブ アプリをログアウトの後に戻したいなら、管理画面で登録する。画面は http・https か同じサイトの相対パスにしか進まないので、独自スキームへは戻らず Home へ進む）。**列 `PostLogoutRedirectUri` に空白区切りで入る**（#426。下の「`post_logout_redirect_uri`」）。**`PUT` で省けば消える** |
 | **`frontchannel_logout_uri`** | **ブラウザ経由でログアウトを伝える先**（Front-Channel Logout 1.0 §2）。**`https` のみ（ループバックの `http` だけ許す）**（#426。#310 では受けなかった）。**フラグメント禁止**（§2 の MUST NOT）。**スキーム・ホスト・ポートは、登録した `redirect_uris` のどれかと同じ**（§2 の MUST。**関係の無いサイトを、OP の画面の `iframe` に開かせない**）。**`PUT` で省けば消える** |
@@ -2641,10 +2641,10 @@ POST /register
 | ~~**`client_credentials` 経路**~~ | **✅ 段階 5-b で実装済み**（**所有者は「認証したクライアントの所有者」から引く** ＋ 構成ファイルの `owner`） |
 | ~~**発行者ごとに許す範囲を絞る**~~ | **✅ 段階 6 で実装済み**（`allowed_scope` / `allowed_grant_types`） |
 | ~~**発行者の鍵の入れ替え**~~ | **✅ 段階 6 で実装済み**（`cer_file_path` を n 本） |
-| **発行者の登録を DB ＋ 管理画面へ** | **別 Issue**（#308。`IdFederationUpstreams` が #292 の段階 2 で通った道） |
-| **`jwks_uri`**（鍵を URL から引く） | **別 Issue**（#309。**クライアント認証の経路を非同期にする**。`/token` ほか全ての口から同期で呼ばれている） |
+| ~~**発行者の登録を DB ＋ 管理画面へ**~~ | **✅ #308 で実装済み**（下の「発行者は、DB ＋ 画面でも持てる」） |
+| ~~**`jwks_uri`**（鍵を URL から引く）~~ | **✅ #309 で実装済み**（上の「クライアントの鍵を `jwks_uri` から引く」） |
 | **管理画面からの編集に、発行者の上限を効かせる** | **やらない**（**画面の登録は statement を持たず、どの発行者の上限を当てるかが決まらない**）。**動的登録の行を画面から書き替えたら、監査ログに残す**（段階 6） |
-| OIDC DCR §2 の残り（`application_type` / ログアウトの URI など） | D-1-2 と併せて |
+| OIDC DCR §2 の残り（`application_type` など） | **ログアウトの URI は ✅ #426 で受けるようにした**（上の「受け付けるメタデータ」）。`application_type` は受けない（無視する） |
 
 ## 5. ルート URI と、自己テストの折り返し（重要）
 
