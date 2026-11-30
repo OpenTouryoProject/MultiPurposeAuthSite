@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/07  玄人 幸道         新規（#275）
 //*  2026/11/17  玄人 幸道         自己テストの SP 役の Audience の照合を「✓ 自分の entityID」で確かめる（#389）
+//*  2026/11/30  玄人 幸道         応答を Redirect で受ける SA-1.1・SA-1.3 を外した（IdP は応答を POST だけで返す。SAML Profiles §4.1.2 の手順 5。#445）
 //**********************************************************************************
 
 using System;
@@ -45,21 +46,23 @@ using Xunit.Abstractions;
 namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 {
     /// <summary>
-    /// SA-1. SP-initiated Web Browser SSO が、**4 通りのバインディングすべて**で成立する。
+    /// SA-1. SP-initiated Web Browser SSO が、**要求の 2 通りのバインディング**で成立する（応答は POST）。
     /// </summary>
     /// <remarks>
-    /// **要求と応答で、それぞれ Redirect / POST が選べる**ので 4 通りある
-    /// （SAML 2.0 Bindings 3.4 / 3.5）。
+    /// **要求は Redirect / POST が選べる**（SAML 2.0 Bindings 3.4 / 3.5）。**応答は POST だけ**である
+    /// （**SAML Profiles §4.1.2 の手順 5 は、応答に HTTP-Redirect を使うことを禁じる**。#445）。
     ///
     /// | | 要求 | 応答 |
     /// |---|---|---|
-    /// | `SA-1.1` | Redirect | Redirect |
     /// | `SA-1.2` | Redirect | POST |
-    /// | `SA-1.3` | POST | Redirect |
     /// | `SA-1.4` | **POST** | **POST** |
     ///
+    /// **`SA-1.1`（Redirect / Redirect）と `SA-1.3`（POST / Redirect）は、#445 で外した**
+    /// （IdP が応答を Redirect で返さなくなり、自己テストのボタンも外した。Redirect を求める要求にも POST で返ることは `RT-445.1`）。
+    /// **本体（`RunAsync`）の、応答を Redirect で受ける分岐は残してある**（今は使わない）。
+    ///
     /// **`SA-1.4` は、#246 の項目 2 でボタンを足したのに、テストが無かった組み合わせ**である
-    /// （`RT-246.4` / `.5` / `.7` が残りの 3 つ）。
+    /// （`RT-246.5` が POST の画面を測る。`RT-246.4`・`.7` は #445 で外した）。
     ///
     /// **`RT-246.*` とは観点が違う。**
     /// あちらは**自己テストの画面が目視できる形になっていること**（#246 の項目 3）。
@@ -77,17 +80,6 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
         {
         }
 
-        /// <summary>SA-1.1 Redirect 要求 → Redirect 応答</summary>
-        /// <param name="targetKey">core / netfx</param>
-        /// <returns>Task</returns>
-        [SkippableTheory]
-        [MemberData(nameof(AllTargets))]
-        public async Task SA0101_Redirect要求とRedirect応答で成立する(string targetKey)
-        {
-            await this.RunAsync(targetKey, "SA-1.1", "Saml2RedirectRedirectBinding",
-                requestViaPost: false, responseViaRedirect: true);
-        }
-
         /// <summary>SA-1.2 Redirect 要求 → POST 応答</summary>
         /// <param name="targetKey">core / netfx</param>
         /// <returns>Task</returns>
@@ -97,17 +89,6 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
         {
             await this.RunAsync(targetKey, "SA-1.2", "Saml2RedirectPostBinding",
                 requestViaPost: false, responseViaRedirect: false);
-        }
-
-        /// <summary>SA-1.3 POST 要求 → Redirect 応答</summary>
-        /// <param name="targetKey">core / netfx</param>
-        /// <returns>Task</returns>
-        [SkippableTheory]
-        [MemberData(nameof(AllTargets))]
-        public async Task SA0103_Post要求とRedirect応答で成立する(string targetKey)
-        {
-            await this.RunAsync(targetKey, "SA-1.3", "Saml2PostRedirectBinding",
-                requestViaPost: true, responseViaRedirect: true);
         }
 
         /// <summary>SA-1.4 POST 要求 → POST 応答（テストが無かった組み合わせ）</summary>

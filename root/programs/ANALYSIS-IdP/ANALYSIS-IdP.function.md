@@ -118,7 +118,7 @@
 | Single Logout | SAML Profiles（任意） | 持たない | 未対応 | コードに無い（2026-11-30 に grep で確かめた） |
 | Artifact Binding | 任意 | 持たない（要求・応答とも Redirect と POST だけ） | 未対応 | 同上 |
 | IdP 起点の SSO（要求の無い応答） | 任意 | 持たない（SP 起点だけ） | 未対応 | 同上 |
-| **応答の Binding** | **SAML Profiles §4.1.2 の手順 5 は、`<Response>` に HTTP-Redirect Binding を使うことを禁じる**（MUST NOT。HTTP-POST か HTTP-Artifact。§4.1.3.5 も同じ 2 つを挙げる） | **要求の `ProtocolBinding` に従い、無ければ HTTP-Redirect で応答を返す**（`SamlProviders/CmnEndpoints.CreateSamlResponse`） | 残っている不適合 | **#445**（#399 で、コードを読んで見つけた） |
+| **応答の Binding** | **SAML Profiles §4.1.2 の手順 5 は、`<Response>` に HTTP-Redirect Binding を使うことを禁じる**（MUST NOT。HTTP-POST か HTTP-Artifact。§4.1.3.5 も同じ 2 つを挙げる） | **要求の `ProtocolBinding` によらず、HTTP-POST だけで返す**（`SamlProviders/CmnEndpoints.CreateSamlResponse`。Redirect を求める要求も断らない） | **直した（#445）** | 以前は要求の `ProtocolBinding` に従い、無ければ HTTP-Redirect で返していた（#399 で、コードを読んで見つけた）。`RT-445.1` |
 | 返す先（ACS URL） | SAML Profiles の Web Browser SSO Profile | **常に事前登録の値。** 要求の ACS URL は照合にだけ使う | — | #276 |
 | `Audience` | SAML Profiles §4.1.4.2 | SP の entityID | — | #389 |
 

@@ -20,6 +20,7 @@
 //*  2026/10/29  玄人 幸道         Redirect Binding の署名の対象を、受け取ったままのクエリにした（#294）
 //*  2026/11/16  玄人 幸道         Destination が合わない要求を、エラー画面で捨てるようにした（#392）
 //*  2026/11/17  玄人 幸道         Redirect Binding の応答を、ACS URL のクエリに足す形でつなぐ（SAML Bindings §3.4.4.1。#393）
+//*  2026/11/30  玄人 幸道         SAML2 の応答を HTTP-POST だけで返すようにした（Redirect の分岐を外した。SAML Profiles §4.1.2 の手順 5。#445）
 //**********************************************************************************
 
 /*
@@ -165,11 +166,10 @@ namespace MultiPurposeAuthSite.Controllers
         /// <remarks>
         /// **応答を組み立てて返すところを 1 本にまとめた**（#276）。
         ///
-        /// **`CreateSamlResponse` は 3 通りを返す。**
+        /// **`CreateSamlResponse` は 2 通りを返す**（#445 で `HttpRedirect` を返さなくなった）。
         ///
         /// | 戻り値 | 意味 | 返し方 |
         /// |---|---|---|
-        /// | `HttpRedirect` | Redirect Binding で返す | クエリ文字列付きのリダイレクト |
         /// | `HttpPost` | POST Binding で返す | 自動送信フォーム |
         /// | **`null`** | **応答を返す先が決まらない** | **エラー画面** |
         ///
@@ -190,12 +190,8 @@ namespace MultiPurposeAuthSite.Controllers
                 iss, relayState, inResponseTo,
                 out rtnUrl, out samlResponse, out queryString, samlRequest, samlNsMgr);
 
-            if (protocolBinding == SAML2Enum.ProtocolBinding.HttpRedirect)
-            {
-                // Redirect（**登録済みの ACS URL がクエリを持っていれば & でつなぐ**。SAML Bindings §3.4.4.1。#393）
-                return Redirect(SamlProviders.CmnSaml2Response.AppendQuery(rtnUrl, queryString));
-            }
-            else if (protocolBinding == SAML2Enum.ProtocolBinding.HttpPost)
+            //  **応答は HTTP-POST だけ**（SAML Profiles §4.1.2 の手順 5。#445）。**以前は HTTP-Redirect でも返していた。**
+            if (protocolBinding == SAML2Enum.ProtocolBinding.HttpPost)
             {
                 // Post
                 ViewData["RelayState"] = relayState;

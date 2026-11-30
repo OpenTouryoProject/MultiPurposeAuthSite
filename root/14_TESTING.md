@@ -1514,7 +1514,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | | 測ること |
 |---|---|
 | **`RT-389.1`** | **POST Binding の応答の `Audience` が要求の `Issuer`（"http://" ＋ client_id）と一致し、ACS URL ではない。`Recipient` は ACS URL**（SAML Profiles §4.1.4.2） |
-| **`RT-389.2`** | **Redirect Binding の応答でも同じ**（`CreateRedirectResponse` に `audience` を渡す分岐） |
+| ~~`RT-389.2`~~ | **#445 で外した**（IdP は応答を HTTP-POST だけで返す。Redirect を求めた要求の `Audience` は `RT-445.1` が測る） |
 
 - **IdP の役**：`SamlProviders.CmnEndpoints.CreateSamlResponse` が、要求の `Issuer` を `audience` を受ける版の `SAML2Client.CreateRedirectResponse`・`CreatePostResponse`（OpenTouryo#693）に渡す。**`iss`（client_id）は `http://` を外した値なので使わない**
 - **SP の役**（自己テスト・ID 連携）：`Audience` を自分の entityID と照合する版の `VerifyResponseWithReason` にした。**自己テストの画面の Audience の行は「✓ 自分の entityID」**（`SA-1.*` が測る）
@@ -1532,7 +1532,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 
 | | 測ること |
 |---|---|
-| **`RT-391.1`** | **自己テストの SP の 4 通りの要求**（Redirect・POST）の `Destination` が、**要求を送った先（リダイレクト先・フォームの `action`）と同じ**（SAML Bindings §3.4.5.2・§3.5.5.2 の MUST） |
+| **`RT-391.1`** | **自己テストの SP の 2 通りの要求**（Redirect・POST。#445 で、応答を Redirect で受ける 2 つのボタンを外した）の `Destination` が、**要求を送った先（リダイレクト先・フォームの `action`）と同じ**（SAML Bindings §3.4.5.2・§3.5.5.2 の MUST） |
 | **`SA-6.1`（足した確かめ）** | **ID 連携の `AuthnRequest` の `Destination` が、上流の SSO の口と同じ** |
 
 - **Open棟梁 の部品の更新（OpenTouryo#693）で、従来の `SAML2Client.CreateRedirectRequest`・`CreatePostRequest` が `[Obsolete]` になった。** `destination` を受ける版に替え、ビルドの `CS0618` を 0 件に戻した

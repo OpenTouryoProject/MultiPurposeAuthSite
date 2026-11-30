@@ -23,6 +23,7 @@
 //*  2026/11/04  玄人 幸道         自己テストのクライアント（normal 以外）を、名前ではなく client_mode で選ぶ
 //*  2026/11/07  玄人 幸道         FAPI1・FAPI2 の自己テストは、private_key_jwt を明示した登録を優先して選ぶ（#341）
 //*  2026/11/08  玄人 幸道         FAPI2 の MTLS のボタンを足した（tls_client_auth を明示した fapi2 の登録だけを選ぶ。#345）
+//*  2026/11/30  玄人 幸道         自己テストの SAML2 から、応答を Redirect で受ける 2 つのボタンを外した（#445）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -221,22 +222,13 @@ namespace MultiPurposeAuthSite.Controllers
                     if (!string.IsNullOrEmpty(this.ClientName))
                     {
                         #region SAML2
-                        if (!string.IsNullOrEmpty(Request.Form.Get("submit.Saml2RedirectRedirectBinding")))
-                        {
-                            return this.Saml2RedirectRedirectBinding();
-                        }
-                        else if (!string.IsNullOrEmpty(Request.Form.Get("submit.Saml2RedirectPostBinding")))
+                        if (!string.IsNullOrEmpty(Request.Form.Get("submit.Saml2RedirectPostBinding")))
                         {
                             return this.Saml2RedirectPostBinding();
                         }
                         else if (!string.IsNullOrEmpty(Request.Form.Get("submit.Saml2PostPostBinding")))
                         {
                             return this.Saml2PostPostBinding();
-                        }
-                        else if (!string.IsNullOrEmpty(Request.Form.Get("submit.Saml2PostRedirectBinding")))
-                        {
-                            // **4 つ目の組み合わせ**（#246 の項目 2）
-                            return this.Saml2PostRedirectBinding();
                         }
                         #endregion
 

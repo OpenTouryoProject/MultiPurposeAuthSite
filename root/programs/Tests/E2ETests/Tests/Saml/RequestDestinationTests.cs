@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/14  玄人 幸道         新規（#391）
 //*  2026/11/16  玄人 幸道         IdP の側の照合（#392）への参照に直した（コメントのみ）
+//*  2026/11/30  玄人 幸道         RT-391.1 から、#445 で外した 2 つのボタン（応答を Redirect で受けるもの）を除いた（要求の Redirect・POST は残る 2 つで測る）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -79,20 +80,18 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-391.1",
-                    "**自己テストの SP の 4 通りの SAML2 の要求（Redirect・POST）に、送った先と同じ Destination が入る**",
+                    "**自己テストの SP の 2 通りの SAML2 の要求（Redirect・POST）に、送った先と同じ Destination が入る**",
                     "**SAML Bindings §3.4.5.2（Redirect）・§3.5.5.2（POST）は、署名した要求の Destination を、"
                     + "送り先の URL にすることを求める（MUST）。**"
                     + "**以前は Open棟梁 の従来の版（OpenTouryo#693 で Obsolete）を使い、Destination を入れていなかった。**",
                     "SAML Bindings §3.4.5.2 / §3.5.5.2 / #391");
 
-                r.Target("POST /Home/Saml2OAuth2Starters（submit.Saml2RedirectRedirectBinding など 4 つ）");
+                r.Target("POST /Home/Saml2OAuth2Starters（submit.Saml2RedirectPostBinding・submit.Saml2PostPostBinding）");
 
                 foreach (KeyValuePair<string, bool> button in new Dictionary<string, bool>()
                 {
-                    { "Saml2RedirectRedirectBinding", false },
                     { "Saml2RedirectPostBinding", false },
-                    { "Saml2PostPostBinding", true },
-                    { "Saml2PostRedirectBinding", true }
+                    { "Saml2PostPostBinding", true }
                 })
                 {
                     r.Step("submit." + button.Key + "（要求は " + (button.Value ? "POST" : "Redirect") + "）");

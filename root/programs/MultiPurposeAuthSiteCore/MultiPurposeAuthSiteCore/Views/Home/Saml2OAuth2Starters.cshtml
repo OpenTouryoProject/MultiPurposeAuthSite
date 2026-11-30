@@ -118,16 +118,10 @@
             <li>
                 SAML2
                 <ul>
-                    <li><input type="submit" name="submit.Saml2RedirectRedirectBinding" value="Saml2 Redirect Redirect Binding" class="btn btn-link" /></li>
                     <li><input type="submit" name="submit.Saml2RedirectPostBinding" value="Saml2 Redirect Post Binding" class="btn btn-link" /></li>
                     <li>
                         <input type="submit" name="submit.Saml2PostPostBinding" value="Saml2 Post Post Binding" class="btn btn-link" />
                         <br />※ Saml2 Post Post Binding will not pass if you are not logged in. It is provided for library testing purposes.
-                    </li>
-                    @* **4 つ目の組み合わせ**（要求は POST、応答は Redirect）。#246 の項目 2 *@
-                    <li>
-                        <input type="submit" name="submit.Saml2PostRedirectBinding" value="Saml2 Post Redirect Binding" class="btn btn-link" />
-                        <br />※ 要求を POST で送り、<b>応答は Redirect（GET）で受ける</b>。サインインが要る点は上と同じ。
                     </li>
                 </ul>
             </li>

@@ -367,7 +367,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 | `Tests/Issues/UserClaimsTests.cs` | `RT-230` | `profile` / `address` のクレームを設定で対応付ける。スコープで括られること、空は返さないこと、`claims_supported` が対応付けから作られること |
 | `Tests/Issues/MaxAgeTests.cs` | `RT-247` | **`max_age` を超えたときの応答**（再認証へ送る／`prompt=none` なら `login_required`／数値でなければ `invalid_request`）。**繰り返しにならないこと**も見る |
 | `Tests/Issues/ConsentScreenTests.cs` | `RT-246` | **認可画面（同意）が「何を確かめる画面か」を出す**（`prompt` / `max_age` の効き方）／**結果画面がクライアント認証の方式を出す**（`RT-246.6`） |
-| `Tests/Issues/Saml2AssertionTests.cs` | `RT-246` | **自己テストが SAML2 のアサーションを画面に出す**（Redirect / POST / 要求 POST ＋ 応答 Redirect の 3 経路。判定・署名の検証・Issuer の一致・XML・属性。`RT-246.4` 〜 `RT-246.7`） |
+| `Tests/Issues/Saml2AssertionTests.cs` | `RT-246` | **自己テストが SAML2 のアサーションを画面に出す**（POST の経路。判定・署名の検証・Issuer の一致・XML・属性。`RT-246.5`。**応答を Redirect で受ける `RT-246.4`・`.7` は #445 で外した**） |
 | `Tests/Issues/CibaRequestTests.cs` | `RT-233` / `RT-234` / `RT-243` / `RT-246` | CIBA の認証要求を `request`（署名付き JWT）で直接受け取る（CIBA Core §7.1.1）。`request_uri` との優先順位、署名の検証。**`aud` の検証・`jti` の使い切り・クライアント認証**（`RT-234`）。**自己テストの CIBA ボタン**（判定と理由が画面に出る。`RT-246.2`） |
 | `Tests/Issues/EndSessionTests.cs` | `RT-232` | **RP からのログアウト**（`/end_session`）。Discovery の広告、GET と POST の両方、`post_logout_redirect_uri` の完全一致、`id_token_hint` が無いときの確認画面、`client_id` の食い違い、サインインしていないときもエラーにしないこと。**自己テストの口**（Starters のボタン ＝ `RT-232.8`、認可コードの結果画面のボタン ＝ `RT-232.9`） |
 | `Tests/Issues/BasicCredentialsTests.cs` | `RT-237` | `client_secret_basic` の資格情報を **RFC 6749 §2.3.1 のとおり復号して照合する**。符号化した Basic で通ること、**符号化しない Basic でも通ること**（互換）、`:` だけを含む秘密は符号化してもしなくても通ること（最初の `:` で分ける。OpenTouryo#643）、`:` と `+` を含む秘密は符号化しなくても復号前の値の照合で通ること（Open棟梁 4.0 でやめる。OpenTouryo#645） |
@@ -472,7 +472,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 
 | ファイル | 識別子 | 対象 |
 |---|---|---|
-| `Tests/Saml/WebSsoBindingTests.cs` | `SA-1` | **4 通りのバインディング**（要求・応答それぞれ Redirect / POST）。**SP 側の照合**（`Audience` / `Recipient` / `InResponseTo` / `RelayState`）と、**アサーションの有効期限の幅**（#276） |
+| `Tests/Saml/WebSsoBindingTests.cs` | `SA-1` | **要求の 2 通りのバインディング**（Redirect / POST。応答は POST。**`SA-1.1`・`.3`（応答 Redirect）は #445 で外した**）。**SP 側の照合**（`Audience` / `Recipient` / `InResponseTo` / `RelayState`）と、**アサーションの有効期限の幅**（#276） |
 | `Tests/Saml/MetadataTests.cs` | `SA-2` | `/samlmetadata`（`entityID` が Discovery の `issuer` と一致・署名用の証明書・`NameIDFormat` 3 種・SSO の口 2 件・CORS） **`SA-2.2` は、退役前の署名証明書も並べて広告すること**（#292 の段階 3。鍵の入れ替えに要る） |
 | `Tests/Saml/NameIdFormatTests.cs` | `SA-3` | `NameIDPolicy` の値ごとの `NameID`（`unspecified` / `emailAddress` / **`persistent` は RP ごとに違う PPID**） |
 | `Tests/Saml/SignInFlowTests.cs` | `SA-4` | **未サインイン → サインイン画面 → アサーション**（SP-initiated SSO の本来の形） |
@@ -481,6 +481,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 | `Tests/Saml/RequestDestinationTests.cs` | `RT-391` | **SP の役で作る SAML2 の要求に、送った先と同じ `Destination` を入れる**（#391。SAML Bindings §3.4.5.2・§3.5.5.2）。自己テストの 4 通り（`RT-391.1`）。**ID 連携の要求は `SA-6.1` が測る** |
 | `Tests/Saml/RequestDestinationCheckTests.cs` | `RT-392` | **SAML2 の IdP は、要求の `Destination` を受けた口の URL と照合し、合わなければ捨てる**（#392。SAML Core 3.2.1・SAML Bindings §3.4.5.2）。署名の無い要求の違う `Destination`（`RT-392.1`）、署名した要求の無い・違う `Destination`（`RT-392.2`。テストの側で SP の鍵で署名する） |
 | `Tests/Issues/Saml2AudienceEntityIdTests.cs` | `RT-389` | **SAML2 の応答の `Audience` は、SP の entityID（要求の `Issuer`）**（#389。SAML Profiles §4.1.4.2）。ACS URL ではない。`Recipient` は ACS URL（`RT-389.1`。Redirect Binding は `RT-389.2`） |
+| `Tests/Saml/ResponseBindingTests.cs` | `RT-445` | **SAML2 の IdP は、`<Response>` を HTTP-POST だけで返す**（#445。SAML Profiles §4.1.2 の手順 5 の MUST NOT）。**`ProtocolBinding` が HTTP-Redirect でも、無くても、自動送信フォームで返し、署名は XML の中**（`RT-445.1`） |
 | `Tests/Issues/JwksUriTests.cs` | `RT-374` | **動的登録の `request_uris`**（`RT-374.1`）と、**登録した外部の `request_uri` を取りに行って使う**（`RT-374.2`。登録していない・署名の無い・取れないものは断る）（#374。OIDC Core 1.0 §6.2） |
 | `Tests/Issues/JwksUriTests.cs` | `RT-410` | **JWT Bearer のグラントの `assertion` を、`jwks_uri` の鍵**（`RT-410.1`）**と、PS256・ES256**（`RT-410.2`）**でも検証する。** `jwks_uri` に無い鍵・署名の合わないものは `invalid_client`（#410。RFC 7523 §3） |
 | `Tests/Issues/JwksUriTests.cs` | `RT-408` | **鍵を `jwks_uri` だけで登録したクライアントの、Request Object**（外部の `request_uri`・PAR の `request`。`RT-408.1`）**と CIBA の署名した要求**（`RT-408.2`。種データの `TestClient4_6`）**を、`jwks_uri` の鍵で検証する**（#408。OIDC Registration 1.0 §2） |
@@ -494,7 +495,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 | `Tests/Saml/Saml2RequestIdTests.cs` | `RT-390` | **SAML2 の応答に、形の合わない要求の `ID`・NameID を入れない**（#390。SAML Core 1.3.4）。NCName でない `ID` は `Requester` で `InResponseTo` を空に（鍵の無い SP `RT-390.1`・鍵を登録した SP のエラー応答 `RT-390.2`）。NameID（EmailAddress の形式のメアド）に `<`・`&` を含むならアサーションを作らない（`RT-390.3`。使い捨ての利用者を作って消す） |
 | `Tests/Saml/AttributeStatementTests.cs` | `SA-7` | **アサーションの `AttributeStatement`**（#286 の段階 4）。**メアド・利用者名・`email_verified` を属性で返すこと**（`urn:oid:…` ＋ `FriendlyName` ＋ `NameFormat`）／**`persistent` の `NameID` でも属性でメアドが分かること**（段階 4 の目的）。**自己テストの口で測る**ので、上流コンテナは要らない |
 
-> **`RT-246.4` / `.5` / `.7` は `Tests/Issues/` に残してある。**
+> **`RT-246.5` は `Tests/Issues/` に残してある**（`.4`・`.7` は #445 で外した）。
 > あちらは**自己テストの画面が目視できる形になっていること**（#246 の項目 3）で、**観点が違う。**
 > **消すと、画面の退行を拾えなくなる。**
 
