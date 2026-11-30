@@ -62,6 +62,7 @@
 //*  2026/11/25  玄人 幸道         動的登録のログアウトのメタデータの名前（post_logout_redirect_uris・*_logout_session_required）を足した（#426）
 //*  2026/11/24  玄人 幸道         テスト用の資源の口の名前を足した（#425）
 //*  2026/11/30  玄人 幸道         ID 連携の途中の状態を、セッションから Cookie に移した（キーの説明と Cookie の名前。#449）
+//*  2026/11/30  玄人 幸道         サインインを待つ SAML2 の POST の要求の Cookie の名前と、続きの口の印を足した（#448）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
@@ -925,6 +926,12 @@ namespace MultiPurposeAuthSite.Co
         /// **下のキーは、この Cookie の中の鍵**である（**以前はセッションのキー**だった。#449。`IdFederationStateCookie`）。
         /// </remarks>
         public const string IdFederationState = "id_federation_state";
+
+        /// <summary>サインインを待つ SAML2 の POST の要求を入れる Cookie の名前（**接頭辞が掛かる**。`Config.Saml2PendingRequestCookieName`。#448）</summary>
+        public const string Saml2PendingRequest = "saml2_pending_request";
+
+        /// <summary>預けた SAML2 の POST の要求で続ける口の印（`Saml2Request` のクエリ。#448）</summary>
+        public const string Saml2Resume = "saml2_resume";
 
         /// <summary>OIDC の ID 連携の state</summary>
         public const string IdFederationSigninState = "id_federation_signin_state";

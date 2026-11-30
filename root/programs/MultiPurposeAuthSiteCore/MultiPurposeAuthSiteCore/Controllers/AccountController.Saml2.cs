@@ -21,6 +21,7 @@
 //*  2026/11/16  玄人 幸道         Destination が合わない要求を、エラー画面で捨てるようにした（#392）
 //*  2026/11/17  玄人 幸道         Redirect Binding の応答を、ACS URL のクエリに足す形でつなぐ（SAML Bindings §3.4.4.1。#393）
 //*  2026/11/30  玄人 幸道         SAML2 の応答を HTTP-POST だけで返すようにした（Redirect の分岐を外した。SAML Profiles §4.1.2 の手順 5。#445）
+//*  2026/11/30  玄人 幸道         未サインインの POST の要求を、確かめてから Cookie に預け、サインインの後に続ける（#448）
 //**********************************************************************************
 
 /*
@@ -32,6 +33,7 @@
 
 using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Log;
+using MultiPurposeAuthSite.Util.IdP;
 using Saml = MultiPurposeAuthSite.SamlProviders;
 
 using System;
@@ -40,6 +42,8 @@ using System.Threading.Tasks;
 using System.Security.Claims;
 
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 using Touryo.Infrastructure.Framework.Authentication;
@@ -55,6 +59,17 @@ namespace MultiPurposeAuthSite.Controllers
         /// <param name="relayState">string</param>
         /// <param name="sigAlg">string</param>
         /// <returns>ActionResult</returns>
+        /// <remarks>
+        /// **未サインインの扱い**（#448）。**以前はクラスの `[Authorize]` に任せていた**ので、
+        /// **HTTP-POST Binding の要求（本文に在る）は、サインインの後に消えていた**（戻り先はパスとクエリだけ）。
+        ///
+        /// | 要求 | 未サインイン | サインイン済み |
+        /// |---|---|---|
+        /// | GET（HTTP-Redirect Binding） | **サインインへ**（従来どおり。要求はクエリに在るので、戻り先に残る） | 応答する |
+        /// | POST（HTTP-POST Binding） | **確かめて（署名・`Destination`）、通れば Cookie に預けてサインインへ。戻り先は続きの口**。通らなければ、従来どおりエラーの応答 | 応答する |
+        /// | GET の続きの口（`?saml2_resume=1`） | サインインへ（預けた要求は残る） | **預けた要求を 1 回だけ引き出し、POST の要求として確かめ直して応答する** |
+        /// </remarks>
+        [AllowAnonymous]
         public async Task<ActionResult> Saml2Request(string samlRequest, string relayState, string sigAlg)
         {
             bool verified = false;
@@ -70,17 +85,42 @@ namespace MultiPurposeAuthSite.Controllers
 
             // Cookie認証チケットからClaimsPrincipalを取得しておく。
             AuthenticateResult ticket = await HttpContext.AuthenticateAsync();
-            ClaimsPrincipal principal = (ticket != null) ? ticket.Principal : null;
+            ClaimsPrincipal principal = (ticket != null && ticket.Succeeded) ? ticket.Principal : null;
+            bool signedIn = principal != null && principal.Identity != null && principal.Identity.IsAuthenticated;
 
-            // ClaimsIdentityを生成
-            ClaimsIdentity identity = new ClaimsIdentity(principal.Claims,
+            bool isPost = (Request.Method.ToLower() == "post");
+            bool isResume = !isPost && Request.Query.ContainsKey(Const.Saml2Resume);
+
+            if (!signedIn && !isPost)
+            {
+                //  **GET（Redirect Binding・続きの口）は、従来どおりサインインへ**（#448。以前のクラスの `[Authorize]` と同じ）。
+                return Challenge();
+            }
+
+            if (isResume)
+            {
+                //  **預けた POST の要求で続ける**（#448）。**1 回だけ読み、消す。**
+                if (!this.TakeSaml2PendingRequest(out samlRequest, out relayState))
+                {
+                    Logging.MyOperationTrace(
+                        "The pending SAML2 request was not found. (the cookie is missing, expired or unreadable)");
+
+                    return View("Error");
+                }
+
+                isPost = true;
+            }
+
+            // ClaimsIdentityを生成（**未サインインなら空**。エラーの応答だけに使う。#448）
+            ClaimsIdentity identity = new ClaimsIdentity(
+                (principal != null) ? principal.Claims : new Claim[0],
                  OAuth2AndOIDCConst.Bearer, ClaimsIdentity.DefaultNameClaimType, ClaimsIdentity.DefaultRoleClaimType);
 
             SAML2Enum.StatusCode statusCode = SAML2Enum.StatusCode.Success;
 
             try
             {
-                if (Request.Method.ToLower() == "get")
+                if (!isPost)
                 {
                     // DecodeRedirect
                     //   **署名の対象は、受け取ったままのクエリ**（#294。SAML Bindings 3.4.4.1）。
@@ -92,7 +132,7 @@ namespace MultiPurposeAuthSite.Controllers
                     verified = Saml.CmnEndpoints.VerifySamlRequest(
                         queryString, "", out iss, out id, out samlRequest2, out discard);
                 }
-                else if (Request.Method.ToLower() == "post")
+                else
                 {
                     // VerifySamlRequest（展開と読み込みも行う）
                     verified = Saml.CmnEndpoints.VerifySamlRequest(
@@ -115,6 +155,12 @@ namespace MultiPurposeAuthSite.Controllers
                 // レスポンス生成
                 if (verified)
                 {
+                    //  **未サインインの POST の要求は、預けてサインインへ**（#448）。
+                    if (!signedIn)
+                    {
+                        return this.PendSaml2Request(samlRequest, relayState);
+                    }
+
                     // Assertion > AttributeStatement > Attribute > AttributeValueに
                     // クレームを足すなら、ココで、identity.Claimsに値を詰めたりする。
 
@@ -153,6 +199,73 @@ namespace MultiPurposeAuthSite.Controllers
                 return View("Error");
             }
         }
+
+        #region サインインを待つ POST の要求（#448）
+
+        /// <summary>確かめた POST の要求を Cookie に預け、サインインの画面へ送る（戻り先は続きの口）</summary>
+        /// <param name="samlRequest">`SAMLRequest`（POST で受けたもの）</param>
+        /// <param name="relayState">`RelayState`</param>
+        /// <returns>ActionResult（サインインの画面へのリダイレクト。預けられなければエラー画面）</returns>
+        private ActionResult PendSaml2Request(string samlRequest, string relayState)
+        {
+            DateTime now = DateTime.UtcNow;
+
+            string value = Saml2PendingRequestCookie.Protect(samlRequest, relayState, now);
+
+            if (value == null)
+            {
+                //  **Cookie に入らない**（大きすぎる）。**理由を残す。**
+                Logging.MyOperationTrace(
+                    "The SAML2 request sent by POST could not be kept until sign-in. (too large for a cookie)");
+
+                return View("Error");
+            }
+
+            Response.Cookies.Append(Config.Saml2PendingRequestCookieName, value,
+                this.Saml2PendingRequestCookieOptions(now.Add(Saml2PendingRequestCookie.Lifetime)));
+
+            //  **戻り先は、預けた要求で続ける口**（ローカルの URL。サインインの画面が `RedirectToLocal` で戻す）。
+            //  **アプリの基底のパス（PathBase）を付ける**（`~` から組む）。
+            string resume = Url.Content("~" + Config.Saml2RequestEndpoint) + "?" + Const.Saml2Resume + "=1";
+
+            return RedirectToAction("Login", "Account", new { ReturnUrl = resume });
+        }
+
+        /// <summary>預けた POST の要求を引き出す（1 回だけ。読んだら消す）</summary>
+        /// <param name="samlRequest">`SAMLRequest`</param>
+        /// <param name="relayState">`RelayState`</param>
+        /// <returns>引き出せたか</returns>
+        private bool TakeSaml2PendingRequest(out string samlRequest, out string relayState)
+        {
+            bool found = Saml2PendingRequestCookie.Unprotect(
+                Request.Cookies[Config.Saml2PendingRequestCookieName], DateTime.UtcNow,
+                out samlRequest, out relayState);
+
+            Response.Cookies.Delete(Config.Saml2PendingRequestCookieName,
+                this.Saml2PendingRequestCookieOptions(null));
+
+            return found;
+        }
+
+        /// <summary>預けた要求の Cookie の属性</summary>
+        /// <param name="expires">期限（消すときは null）</param>
+        /// <returns>CookieOptions</returns>
+        /// <remarks>
+        /// **`SameSite=None; Secure`**（**書くのは、SP のサイトから始まった POST への応答**である。ID 連携の状態の Cookie と同じ。#449）。
+        /// </remarks>
+        private CookieOptions Saml2PendingRequestCookieOptions(DateTime? expires)
+        {
+            return new CookieOptions()
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.None,
+                Path = "/",
+                Expires = expires.HasValue ? new DateTimeOffset(expires.Value) : (DateTimeOffset?)null
+            };
+        }
+
+        #endregion
 
         /// <summary>SAML2 の応答を返す（#276）</summary>
         /// <param name="identity">ClaimsIdentity</param>
