@@ -1876,7 +1876,7 @@ Content-Type: application/json
 | **`jwks`** | **受け付ける**（段階 3）。**RSA 1 本 ＋ EC 1 本まで**（列が 1 本ずつ）。**同じ種類が 2 本来たら断る** |
 | **`tls_client_auth_subject_dn`** | **受け付ける**（段階 3。RFC 8705 §2.1.2）。**照合は完全一致** |
 | **`token_endpoint_auth_signing_alg`** | **受け付ける**（段階 3）。**`RS256` / `ES256`**。**空なら絞らない**（#262） |
-| **`jwks_uri`** | **断る**（`invalid_client_metadata`）。**鍵を URL から引く実装が無い** — **クライアント認証の経路が同期**で、取得を差し込めない（**別 Issue**）。**受け取って無視すると、`private_key_jwt` が黙って通らなくなる** |
+| **`jwks_uri`** | **受け付ける**（#309。以前は断っていた）。**`jwks` との併記は断る**（RFC 7591 §2）。**`https` に限り（ループバックだけ `http`）、行き先が内部のアドレスなら断る**（#376）。下の「クライアントの鍵を `jwks_uri` から引く」 |
 | **`software_statement`** | **受け付ける**（段階 4）。**信頼する発行者が署名した JWT**で、**主張した値は本文（plain JSON）に勝つ**。**信頼する発行者を 1 件も設定していなければ断る**（`unapproved_software_statement`。従来どおり）。**下の「`software_statement`」** |
 | **`post_logout_redirect_uris`** | **ログアウト後の戻り先**（RP-Initiated Logout 1.0 §3.1。配列）。**`redirect_uris` と同じく、絶対 URI でフラグメント禁止**。**さらに `https` に限る（ループバックの `http` だけ許す。空白も断る）**（#426。**Front-Channel Logout の画面が、リンクと `meta refresh` に出す**ため）。**ネイティブ アプリの独自スキーム（`com.example.app:/…`）も断る**（`redirect_uris` は受ける。ネイティブ アプリをログアウトの後に戻したいなら、管理画面で登録する。画面は http・https か同じサイトの相対パスにしか進まないので、独自スキームへは戻らず Home へ進む）。**列 `PostLogoutRedirectUri` に空白区切りで入る**（#426。下の「`post_logout_redirect_uri`」）。**`PUT` で省けば消える** |
 | **`frontchannel_logout_uri`** | **ブラウザ経由でログアウトを伝える先**（Front-Channel Logout 1.0 §2）。**`https` のみ（ループバックの `http` だけ許す）**（#426。#310 では受けなかった）。**フラグメント禁止**（§2 の MUST NOT）。**スキーム・ホスト・ポートは、登録した `redirect_uris` のどれかと同じ**（§2 の MUST。**関係の無いサイトを、OP の画面の `iframe` に開かせない**）。**`PUT` で省けば消える** |
@@ -2641,10 +2641,10 @@ POST /register
 | ~~**`client_credentials` 経路**~~ | **✅ 段階 5-b で実装済み**（**所有者は「認証したクライアントの所有者」から引く** ＋ 構成ファイルの `owner`） |
 | ~~**発行者ごとに許す範囲を絞る**~~ | **✅ 段階 6 で実装済み**（`allowed_scope` / `allowed_grant_types`） |
 | ~~**発行者の鍵の入れ替え**~~ | **✅ 段階 6 で実装済み**（`cer_file_path` を n 本） |
-| **発行者の登録を DB ＋ 管理画面へ** | **別 Issue**（#308。`IdFederationUpstreams` が #292 の段階 2 で通った道） |
-| **`jwks_uri`**（鍵を URL から引く） | **別 Issue**（#309。**クライアント認証の経路を非同期にする**。`/token` ほか全ての口から同期で呼ばれている） |
+| ~~**発行者の登録を DB ＋ 管理画面へ**~~ | **✅ #308 で実装済み**（下の「発行者は、DB ＋ 画面でも持てる」） |
+| ~~**`jwks_uri`**（鍵を URL から引く）~~ | **✅ #309 で実装済み**（上の「クライアントの鍵を `jwks_uri` から引く」） |
 | **管理画面からの編集に、発行者の上限を効かせる** | **やらない**（**画面の登録は statement を持たず、どの発行者の上限を当てるかが決まらない**）。**動的登録の行を画面から書き替えたら、監査ログに残す**（段階 6） |
-| OIDC DCR §2 の残り（`application_type` / ログアウトの URI など） | D-1-2 と併せて |
+| OIDC DCR §2 の残り（`application_type` など） | **ログアウトの URI は ✅ #426 で受けるようにした**（上の「受け付けるメタデータ」）。`application_type` は受けない（無視する） |
 
 ## 5. ルート URI と、自己テストの折り返し（重要）
 
@@ -2692,6 +2692,19 @@ net48 版と書き方が揃うので、両方を扱うスクリプトはそち�
 
 `max_age` を使うフロー（FAPI2）は `auth_time` Cookie を見るので、
 http で動かすと認可エンドポイントがエラー画面になる。
+
+**ID 連携（この配備が RP・SP の役）の途中の状態も、`SameSite=None; Secure` の Cookie に置く**（`id_federation_state`。接頭辞が掛かる。#449）。
+**上流からの戻り（OIDC の `form_post`・SAML2 の POST）は、上流のサイトから始まる POST** なので、
+**セッションの Cookie（net10.0 は `SameSite=Strict`、net48 は `Lax`）は送られない。** 以前はセッションに置いていたので、**上流が別のサイトにあると、戻りで連携が失敗した。**
+
+| | |
+|---|---|
+| 中身 | `state`・`nonce`・`code_verifier`・要求の ID・上流・戻り先（**改ざんできない形で包む**。net10.0 は DataProtection、net48 は `MachineKey`） |
+| 期限 | **20 分**（上流でサインインし、同意するまで）。**戻りで 1 回だけ読んで消す** |
+| 無いとき | **戻りを断る**（期限切れ・連携を始めていないブラウザ・http で保持されなかった）。エラー画面になり、OPERATION のログに `has no state of its start` が残る |
+| 複数インスタンス | **net10.0 は DataProtection の鍵を共有する**（`DataProtectionKeyPath`。#251）。**net48 は `machineKey` をそろえる** |
+
+**http では保持されないので、ID 連携も通らない**（上の Cookie と同じ）。**同時に進められる連携は 1 つ**（後から始めた連携が、前の状態を上書きする。セッションのときと同じ）。**戻り先（`ReturnUrl`）も Cookie に入る**ので、**ブラウザの Cookie の上限（おおむね 4KB）を超えるほど長い戻り先では、状態が保存されず、戻りで断られる**（以前はセッションに入れていたので上限が無かった）。
 
 ### リバース プロキシや TLS 終端の背後に置く（#279）
 
@@ -3093,6 +3106,24 @@ SessionStoreType が SqlServer なので、SessionStoreConnectionString が必�
 - **この配備の SP の役（自己テスト・ID 連携）は、`Audience` を自分の entityID（"http://" ＋ client_id）と照合する**
 - **SAML2 の ID 連携の上流 IdP も、`Audience` に entityID（この配備が要求に入れる `Issuer`）を入れなければならない。** **#389 より前の版の汎用認証サイトなど、`Audience` に ACS URL を入れる上流とは、`AudienceMismatch` で通らない**（上流を先に更新する。この配備の側で ACS URL に戻す設定は無い）
 
+**応答は HTTP-POST Binding だけで返す**（#445。SAML Profiles §4.1.2 の手順 5 は、`<Response>` に HTTP-Redirect を使うことを禁じる）。
+- **要求の `ProtocolBinding` が HTTP-Redirect でも、断らずに POST で返す**（Open棟梁 の部品に `UnsupportedBinding` が無く、断ると Redirect を求める SP が SSO できなくなるため）
+- **以前は要求の `ProtocolBinding` に従い、無ければ HTTP-Redirect で返していた。** **ACS が GET（Redirect Binding）しか受けない SP は、SSO できなくなる**（その SP は仕様に反する）。移行：SP の ACS で POST を受ける
+- 署名は XML の中に入る（Redirect の応答の `SigAlg`・`Signature` のクエリは付かない）
+
+**未サインインの利用者に HTTP-POST Binding で届いた要求は、Cookie に預けて、サインインの後に続ける**（#448）。
+**以前は、サインインの画面へ送ると要求が消え（本文の `SAMLRequest` は戻り先に残らない）、SSO が続かなかった。** HTTP-Redirect Binding の要求は、クエリに在るので従来どおり続く。
+
+| | |
+|---|---|
+| 預けるもの | **署名と `Destination` を確かめた**要求（`SAMLRequest`・`RelayState`）。**改ざんできない形で包んだ Cookie**（`saml2_pending_request`。接頭辞が掛かる。`SameSite=None; Secure`。net10.0 は DataProtection、net48 は `MachineKey`） |
+| 戻り先 | 続きの口（`<Saml2RequestEndpoint>?saml2_resume=1`）。**サインインの後に 1 回だけ引き出し、署名から確かめ直して応答する** |
+| 期限 | **20 分**（サインインを終えるまで） |
+| 預けられないとき | **要求が大きく、Cookie の上限（おおむね 4KB）を超える**と、エラー画面になり、OPERATION のログに `could not be kept until sign-in` が残る（要求の XML は Deflate で縮めて預けるので、署名した普通の要求は収まる） |
+| 確かめに通らない要求 | **サインインを求めずに、エラーの応答（`Requester` など）を返す**（以前は、サインインの後に返していた） |
+
+**預けられる要求は 1 つ**（同じブラウザで、サインインの前に別の POST の要求が届くと、後の要求で上書きされる）。**http では Cookie が保持されないので、未サインインの POST の要求は続かない**（5 節「https で動かすこと」）。**net10.0 を複数台で動かすなら、DataProtection の鍵を共有する**（#251。net48 は `machineKey` をそろえる）。
+
 > `saml_name_id_format` という登録項目が雛形に書かれているが、**実装は読んでいない。**
 > **`NameID` の形は、要求の `NameIDPolicy` だけで決まる。**
 
@@ -3343,6 +3374,10 @@ SPRP←(4)←下流IdP←(3)←上流IdP
 |---|---|
 | **(2)** 送る要求 | 宛先は `IdFederationSaml2RequestEndpoint`（またはメタデータの `SingleSignOnService`）。**署名鍵は `SpRp_RsaPfxFilePath`**（Open棟梁 の `SAML2Client.CreateRedirectRequest` が読む） |
 | **(3)** 受ける応答 | 検証鍵は `IdFederationSaml2CerFilePath`（またはメタデータの `KeyDescriptor`）。**期待する Issuer は `IdFederationSaml2IssuerId`** |
+
+**(3) の応答は HTTP-POST Binding で求める**（要求の `ProtocolBinding`。#445）。**SAML Profiles §4.1.2 の手順 5 は、応答に HTTP-Redirect を使うことを禁じる。** **以前は HTTP-Redirect を求めていた。**
+受け口（`IdFederationSaml2ResponseEndpoint`）は GET と POST の両方を受けるので、Redirect で返す上流とも連携できる。
+**この IdP の側も、#445 から、応答を POST だけで返す**（要求の `ProtocolBinding` によらない）。
 
 | 設定キー | 雛形の値 | |
 |---|---|---|
@@ -4240,7 +4275,7 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 |---|---|---|---|
 | `UserStoreType` | `mem` | `sql` / `ora` / `npg` | `mem` は**再起動で消える**。**`mem` のままだと `IsDebug` が常に true になる**（下の注意 1） |
 | `IsDebug` | `true` | `false` | テスト利用者の生成、メール / SMS の送信の代替、ログの扱いが変わる |
-| `SessionStoreType` | `mem`（#256） | **複数インスタンスなら `redis` / `sql`** | **画面のセッションの置き場**（7 節「セッションの置き場」）。**`mem` は複数インスタンスで共有されない** — ID 連携の `state` / `nonce` / `code_verifier`、管理画面の `access_token`、FIDO2 の challenge が読めず、**途中で失敗する**。**書かなければ `mem`**（既存の配備は従来どおり）。`sql` は `Create_SessionCache.sql` が要る。**`ora` / `npg` 用の実装は標準に無いので `redis`。** **net10.0 版だけ**（net48 版は `Web.config` の `sessionState`） |
+| `SessionStoreType` | `mem`（#256） | **複数インスタンスなら `redis` / `sql`** | **画面のセッションの置き場**（7 節「セッションの置き場」）。**`mem` は複数インスタンスで共有されない** — 管理画面の `access_token`、FIDO2 の challenge が読めず、**途中で失敗する**（ID 連携の途中の状態は、#449 で Cookie に移した。5 節「https で動かすこと」）。**書かなければ `mem`**（既存の配備は従来どおり）。`sql` は `Create_SessionCache.sql` が要る。**`ora` / `npg` 用の実装は標準に無いので `redis`。** **net10.0 版だけ**（net48 版は `Web.config` の `sessionState`） |
 | `DataProtectionKeyPath` | `""`（空） | **コンテナでは必須**（#251） | **DataProtection の鍵の置き場。** 空なら `%LOCALAPPDATA%` 配下（**コンテナでは揮発 → 再起動で全員サインアウト**）。**net48 の `machineKey` と同じ役割**だが、**鍵そのものは書かない**（置き場を共有する。鍵は自動生成・自動ローテーション）。**効くのは画面のセッション**（認証 Cookie / AntiForgery / メール確認のリンク）で、**access_token・PPID・refresh_token には影響しない**。**鍵リングは平文の XML**。**#279 で、アプリケーション名を固定した**（`SetApplicationName`） — 既定は**コンテンツ ルートのパスから導かれる**ため、**同じ置き場を見ていても、配備先のパスが違うと復号できない**（コンテナの入れ替えやスケール アウトで全員サインアウト）。**裏返しとして、別の配備と同じ置き場を共有すると Cookie を相互に復号できる**ので、**配備ごとに別の置き場を与えること**（`CookieNamePrefix` / `AuthCookieName` と同じ話）。**net10.0 版だけ** |
 | `UseHttpsRedirection` | `""`（空＝呼ばない） | **TLS 終端を前段に置くなら `on`** | **http で来た要求を https へリダイレクトする**（#279。上流 Open棟梁 #549）。**空なら呼ばない**（従来どおり）。**効かせるには転送先のポートが判る必要がある** — `ASPNETCORE_HTTPS_PORT`（**単数形**）か `UseForwardedHeaders` 経由。**判らないと、例外にならずリダイレクトしない**（気付きにくい）。5 節「リバース プロキシや TLS 終端の背後に置く」。**net10.0 版だけ** |
 | `CookieSecurePolicy` | `""`（空） | **`always`** | **すべての Cookie に `Secure` を付ける**（#279）。空なら、各 Cookie 自身の宣言に従う（認証まわりは元から `Secure`）。**`always` にすると、平文 HTTP ではサインインできなくなる**ので、開発では空のままにする。**net10.0 版だけ**（net48 版は `Web.config` の `<httpCookies requireSSL>`） |

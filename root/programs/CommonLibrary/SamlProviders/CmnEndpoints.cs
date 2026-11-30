@@ -40,6 +40,7 @@
 //*  2026/11/17  玄人 幸道         応答の Audience を、ACS の URL から SP の entityID（要求の Issuer）にした（SAML Profiles §4.1.4.2。OpenTouryo#693。#389）
 //*  2026/11/17  玄人 幸道         鍵を登録していない SP の、署名の無い要求を断るようにした（メタデータの WantAuthnRequestsSigned=true と揃えた。#400）
 //*  2026/11/20  玄人 幸道         部品が値を DOM の API で入れるようになったこと（OpenTouryo#700）を、#390 の確かめのコメントに書いた。振る舞いは変えていない（#412）
+//*  2026/11/30  玄人 幸道         応答を、要求の ProtocolBinding によらず HTTP-POST だけで返すようにした（SAML Profiles §4.1.2 の手順 5。#445）
 //**********************************************************************************
 
 #if NETFX
@@ -176,12 +177,12 @@ namespace MultiPurposeAuthSite.SamlProviders
         /// <param name="inResponseTo">string</param>
         /// <param name="rtnUrl">out string</param>
         /// <param name="samlResponse">out string</param>
-        /// <param name="queryString">out string</param>
+        /// <param name="queryString">out string（**常に空**。応答を HTTP-Redirect で返さなくなったため。#445）</param>
         /// <param name="samlRequest">XmlDocument</param>
         /// <param name="samlNsMgr">XmlNamespaceManager</param>
         /// <param name="hashAlgorithmName">HashAlgorithmName</param>
         /// <returns>
-        /// SAML2Enum.ProtocolBinding（返す先のバインディング）。
+        /// SAML2Enum.ProtocolBinding（返す先のバインディング。**`HttpPost` だけ**。#445）。
         /// **null は「応答を返す先が決まらない」**ことを表す（#276）。
         /// </returns>
         public static SAML2Enum.ProtocolBinding? CreateSamlResponse(
@@ -193,7 +194,6 @@ namespace MultiPurposeAuthSite.SamlProviders
             XmlDocument samlRequest, XmlNamespaceManager samlNsMgr,
             HashAlgorithmName? hashAlgorithmName = null) // 既定値の変更 SHA1 → SHA256
         {
-            string rtnProtocol = "";
             string nameIdPolicy = "";
 
             rtnUrl = "";
@@ -247,11 +247,13 @@ namespace MultiPurposeAuthSite.SamlProviders
             SAML2Enum.StringToEnum(nameIdPolicy, out nameIDFormat);
             if (!nameIDFormat.HasValue) nameIDFormat = SAML2Enum.NameIDFormat.Unspecified;
 
-            // rtnProtocol
-            rtnProtocol = SAML2Bindings.GetProtocolBindingInRequest(samlRequest, samlNsMgr);
-            SAML2Enum.ProtocolBinding? protocolBinding = null;
-            SAML2Enum.StringToEnum(rtnProtocol, out protocolBinding);
-            if (!protocolBinding.HasValue) protocolBinding = SAML2Enum.ProtocolBinding.HttpRedirect;
+            //  **応答は、HTTP-POST だけで返す**（#445）。
+            //    **SAML Profiles §4.1.2 の手順 5 は、`<Response>` に HTTP-Redirect Binding を使うことを禁じる**（MUST NOT。
+            //    応答は多くのブラウザの URL の長さの上限を超えやすい）。**§4.1.3.5 も、HTTP-POST と HTTP-Artifact だけを挙げる**（Artifact は持たない）。
+            //    **要求の `ProtocolBinding` が HTTP-Redirect でも、POST で返す**（断らない。Open棟梁 の部品に `UnsupportedBinding` が無く、
+            //    断ると Redirect を求める SP が SSO できなくなるため。#445 で決めた）。
+            //    **以前は要求の `ProtocolBinding` に従い、無ければ HTTP-Redirect で返していた。**
+            SAML2Enum.ProtocolBinding? protocolBinding = SAML2Enum.ProtocolBinding.HttpPost;
 
             // nameIDFormat.Valueに合わせて処理（PPID）
             //  **sub の算出も属性も、エラー応答では要らない値**（Assertion を組み込まない。#278）。
@@ -302,24 +304,11 @@ namespace MultiPurposeAuthSite.SamlProviders
             //    要求の Issuer は登録と照合済み（登録が無ければ、上で応答しない）。
             string audience = SAML2Bindings.GetIssuerInRequest(samlRequest, samlNsMgr);
 
-            // 返しのProtocol Binding
-            switch (protocolBinding)
-            {
-                case SAML2Enum.ProtocolBinding.HttpRedirect:
-                    // SamlResponseのエンコと、QueryStringを生成（ + 署名）
-                    queryString = SAML2Client.CreateRedirectResponse(
-                        CmnServerParams.IssuerId, rtnUrl, audience, inResponseTo, statusCode,
-                        sub, nameIDFormat.Value, authnContextClassRef,
-                        expiresInSeconds, attributes, relayState, dsX509);
-                    break;
-                case SAML2Enum.ProtocolBinding.HttpPost:
-                    // SamlResponseのエンコと署名
-                    samlResponse = SAML2Client.CreatePostResponse(
-                        CmnServerParams.IssuerId, rtnUrl, audience, inResponseTo, statusCode,
-                        sub, nameIDFormat.Value, authnContextClassRef,
-                        expiresInSeconds, attributes, dsX509.X509Certificate.GetRSAPrivateKey());
-                    break;
-            }
+            // SamlResponseのエンコと署名（POST Binding。署名は XML の中に入る）
+            samlResponse = SAML2Client.CreatePostResponse(
+                CmnServerParams.IssuerId, rtnUrl, audience, inResponseTo, statusCode,
+                sub, nameIDFormat.Value, authnContextClassRef,
+                expiresInSeconds, attributes, dsX509.X509Certificate.GetRSAPrivateKey());
 
             return protocolBinding;
         }

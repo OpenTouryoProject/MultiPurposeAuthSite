@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/09/28  玄人 幸道         新規（#246 の項目 3）
 //*  2026/10/12  玄人 幸道         SigAlgの期待値をrsa-sha256にした（Open棟梁 #604）
+//*  2026/11/30  玄人 幸道         応答を Redirect で受ける RT-246.4・RT-246.7 を外した（IdP は応答を POST だけで返し、ボタンも外した。#445）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -62,7 +63,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | 署名の検証と Issuer の一致を、**別々に**出す | どちらで落ちたかが分かるように |
     /// | アサーションの XML（`Assertion` と `Signature`） | **実値を目視する**ため |
     /// | 属性（`Audience`・`NotOnOrAfter`・`AuthnContextClassRef` など） | 捨てていた |
-    /// | Redirect Binding（GET）と POST Binding の**両方** | 署名の対象が違う（クエリ文字列 / XML の中） |
+    /// | POST Binding | 署名は XML の中。**応答の Redirect Binding（`RT-246.4`・`.7`）は #445 で外した**（IdP は応答を POST だけで返す。SAML Profiles §4.1.2 の手順 5） |
     ///
     /// **画面（Razor）は実行時コンパイル**なので、ビルドでは誤りが出ない。ここで一度開く。
     /// </remarks>
@@ -72,41 +73,6 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="output">ITestOutputHelper</param>
         public Saml2AssertionTests(ITestOutputHelper output) : base(output)
         {
-        }
-
-        /// <summary>RT-246.4 Redirect Binding（GET）でアサーションを画面に出す</summary>
-        /// <param name="targetKey">core / netfx</param>
-        /// <returns>Task</returns>
-        [SkippableTheory]
-        [MemberData(nameof(AllTargets))]
-        public async Task RT24604_SAMLのアサーションを画面に出す_Redirect(string targetKey)
-        {
-            using (IdPClient client = await this.SignedInClientAsync(targetKey))
-            {
-                TestReport r = this.Report("RT-246.4",
-                    "自己テストが、Redirect Binding（GET）で受け取ったアサーションを画面に出す",
-                    "**#246 の項目 3 で「最も手薄」とした箇所。**"
-                    + "検証はしていたが、**結果を `?ret=認証完了（nameId=…）` という URL に載せるだけ**で、"
-                    + "**署名の検証で落ちたのか Issuer の不一致で落ちたのかが分からず、"
-                    + "読み取った属性も、アサーションの XML も捨てていた。**"
-                    + "**画面（Razor）は実行時コンパイル**なので、ビルドでは分からない。",
-                    "SAML 2.0 Core / Bindings（HTTP-Redirect）/ #246 の項目 3");
-
-                r.Target("POST /Home/Saml2OAuth2Starters に submit.Saml2RedirectRedirectBinding");
-
-                string html = await Saml2AssertionTests.RunSelfTestAsync(
-                    r, client, "Saml2RedirectRedirectBinding", redirectToAcs: true);
-
-                // **Redirect Binding は、署名がクエリ文字列に付く**ので、XML に署名の要素は無い。
-                Saml2AssertionTests.VerifyScreen(r, html, "Redirect（GET", expectXmlSignature: false);
-
-                r.Note("**Redirect Binding は、クエリ文字列そのものが署名の対象**である。"
-                    + "**`SigAlg` は実際のアルゴリズム**（既定は `rsa-sha256`）であり、"
-                    + "**受け手はそれでハッシュを選ぶ**（Open棟梁 #604）。"
-                    + "**以前は `rsa-sha1` 固定で、受け手も `rsa-sha1` だけを受けていた。**");
-
-                r.Done();
-            }
         }
 
         /// <summary>RT-246.5 POST Binding でアサーションを画面に出す</summary>
@@ -133,38 +99,6 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Note("**IdP は自動送信フォーム（`PostBinding` 画面）で返す。**"
                     + "テストは、そのフォームの hidden をそのまま POST している。");
-
-                r.Done();
-            }
-        }
-
-        /// <summary>RT-246.7 Post & Redirect Binding（4 つ目の組み合わせ）</summary>
-        /// <param name="targetKey">core / netfx</param>
-        /// <returns>Task</returns>
-        [SkippableTheory]
-        [MemberData(nameof(AllTargets))]
-        public async Task RT24607_SAMLの4つ目の組み合わせが通る(string targetKey)
-        {
-            using (IdPClient client = await this.SignedInClientAsync(targetKey))
-            {
-                TestReport r = this.Report("RT-246.7",
-                    "自己テストが、要求を POST・応答を Redirect で受ける組み合わせも試せる",
-                    "**バインディングの組み合わせは 4 通りあるが、ボタンは 3 つだけだった**"
-                    + "（Redirect-Redirect / Redirect-Post / Post-Post）。"
-                    + "**要求を POST で送り、応答を Redirect で受ける**組み合わせが抜けていた（#246 の項目 2）。"
-                    + "`ProtocolBinding` が応答の受け取り方を決めるので、指定を変えるだけで足りる。",
-                    "SAML 2.0 Bindings（HTTP-POST / HTTP-Redirect）/ #246 の項目 2");
-
-                r.Target("POST /Home/Saml2OAuth2Starters に submit.Saml2PostRedirectBinding");
-
-                string html = await Saml2AssertionTests.RunSelfTestAsync(
-                    r, client, "Saml2PostRedirectBinding",
-                    redirectToAcs: true, requestViaPost: true);
-
-                Saml2AssertionTests.VerifyScreen(r, html, "Redirect（GET", expectXmlSignature: false);
-
-                r.Note("**要求は POST、応答は Redirect。** 応答の署名はクエリ文字列に付くので、"
-                    + "XML には署名の要素が無い（`RT-246.4` と同じ）。");
 
                 r.Done();
             }

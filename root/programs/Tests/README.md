@@ -320,7 +320,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 | `Tests/Issues/HttpStatusTests.cs` | `RT-196` | エラー応答の HTTP ステータス（OAuth2 / OIDC の各エンドポイントと、認証デバイスの口） |
 | `Tests/Issues/RefreshTokenRotationTests.cs` | `RT-367` | **FAPI 2.0 の登録では refresh_token を入れ替えない**（#367。FAPI 2.0 Security Profile §5.3.2.1）。**fapi2 の登録は、新しい refresh_token を返さず、同じものを（DPoP の鍵を作り直しても）何度でも使える**こと（`RT-367.1`）、**ほかの登録は従来どおり入れ替える**こと（`RT-367.2`） |
 | `Tests/Issues/RequestObjectTests.cs` | `RT-197` | `request_uri`（JAR）経路の `redirect_uri` / PKCE の紐付け。`RT-188.4`（使い切り）もここ |
-| `Tests/Issues/RequestUriTests.cs` | `RT-362` | **引けない `request_uri` を、黙って続けずに断る**（#362。OIDC Core 1.0 §3.1.2.6）。**登録の `request_uris` に無い外部の URL は `request_uri_not_supported`**（`RT-362.1`。登録したものは #374 で取りに行く。`RT-374.2`）、**存在しない・使用済みの `urn:` は `invalid_request_uri`**（`RT-362.2`・`.3`）。どちらもエラー画面で、RP へ返さない |
+| `Tests/Issues/RequestUriTests.cs` | `RT-362` | **引けない `request_uri` を、黙って続けずに断る**（#362。OIDC Core 1.0 §3.1.2.6）。**登録の `request_uris` に無い外部の URL は `request_uri_not_supported`**（`RT-362.1`。登録したものは #374 で取りに行く。`RT-374.2`）、**存在しない・使用済みの `urn:` は `invalid_request_uri`**（`RT-362.2`・`.3`）。どちらもエラー画面で、RP へ返さない。**`RT-446.1`** : **`request`（値で渡す Request Object）は、GET でも POST でも `request_not_supported` のエラー画面**（#446。OIDC Core 1.0 §6.1） |
 | `Tests/Issues/ScopeTests.cs` | `RT-198` | 宣言外のスコープ、登録の `scope` に無いスコープを発行しない |
 | `Tests/Issues/CacheControlTests.cs` | `RT-218` | トークンを返す口の `Cache-Control: no-store` / `Pragma: no-cache` |
 | `Tests/Issues/PkceS256Tests.cs` | `RT-366` | **FAPI 2.0 の登録では、S256 の PKCE を必須にする**（#366。FAPI 2.0 Security Profile §5.3.2.2）。**fapi2 の登録の PAR は、plain・`code_challenge_method` の省略・PKCE 無しを `invalid_request` で断り**、**S256 で預けた `request_uri` は認可の口でも通る**こと（`RT-366.1`）、**fapi2 でない登録は従来どおり**（`RT-366.2`）、**PAR を使わない `/authorize` でも同じ**（`RT-366.3`） |
@@ -367,12 +367,15 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 | `Tests/Issues/UserClaimsTests.cs` | `RT-230` | `profile` / `address` のクレームを設定で対応付ける。スコープで括られること、空は返さないこと、`claims_supported` が対応付けから作られること |
 | `Tests/Issues/MaxAgeTests.cs` | `RT-247` | **`max_age` を超えたときの応答**（再認証へ送る／`prompt=none` なら `login_required`／数値でなければ `invalid_request`）。**繰り返しにならないこと**も見る |
 | `Tests/Issues/ConsentScreenTests.cs` | `RT-246` | **認可画面（同意）が「何を確かめる画面か」を出す**（`prompt` / `max_age` の効き方）／**結果画面がクライアント認証の方式を出す**（`RT-246.6`） |
-| `Tests/Issues/Saml2AssertionTests.cs` | `RT-246` | **自己テストが SAML2 のアサーションを画面に出す**（Redirect / POST / 要求 POST ＋ 応答 Redirect の 3 経路。判定・署名の検証・Issuer の一致・XML・属性。`RT-246.4` 〜 `RT-246.7`） |
+| `Tests/Issues/Saml2AssertionTests.cs` | `RT-246` | **自己テストが SAML2 のアサーションを画面に出す**（POST の経路。判定・署名の検証・Issuer の一致・XML・属性。`RT-246.5`。**応答を Redirect で受ける `RT-246.4`・`.7` は #445 で外した**） |
 | `Tests/Issues/CibaRequestTests.cs` | `RT-233` / `RT-234` / `RT-243` / `RT-246` | CIBA の認証要求を `request`（署名付き JWT）で直接受け取る（CIBA Core §7.1.1）。`request_uri` との優先順位、署名の検証。**`aud` の検証・`jti` の使い切り・クライアント認証**（`RT-234`）。**自己テストの CIBA ボタン**（判定と理由が画面に出る。`RT-246.2`） |
 | `Tests/Issues/EndSessionTests.cs` | `RT-232` | **RP からのログアウト**（`/end_session`）。Discovery の広告、GET と POST の両方、`post_logout_redirect_uri` の完全一致、`id_token_hint` が無いときの確認画面、`client_id` の食い違い、サインインしていないときもエラーにしないこと。**自己テストの口**（Starters のボタン ＝ `RT-232.8`、認可コードの結果画面のボタン ＝ `RT-232.9`） |
 | `Tests/Issues/BasicCredentialsTests.cs` | `RT-237` | `client_secret_basic` の資格情報を **RFC 6749 §2.3.1 のとおり復号して照合する**。符号化した Basic で通ること、**符号化しない Basic でも通ること**（互換）、`:` だけを含む秘密は符号化してもしなくても通ること（最初の `:` で分ける。OpenTouryo#643）、`:` と `+` を含む秘密は符号化しなくても復号前の値の照合で通ること（Open棟梁 4.0 でやめる。OpenTouryo#645） |
 | `Tests/Issues/LifetimeTests.cs` | `RT-188` | 認可コード / refresh_token / `request_uri` の**有効期限**。**`-ShortLifetimes` のときだけ回る**（下記） |
 | `Tests/Issues/IdFederationTests.cs` | `RT-140` | **ID フェデレーション**（上流の IdP へ委譲するサインイン。#250 の段階 5）。**上流は `container/E2E/` のコンテナ**で、**建っていなければ Skip する。** **上流には「同意の記録」という前提があり、作り直すと消える**ので、**テスト側で整える**（#280。[`14_TESTING.md`](../../14_TESTING.md) 5 節） |
+| `Tests/Saml/AcsRedirectResponseTests.cs` | `RT-450` | **SP の役の ACS が、HTTP-Redirect Binding の応答（GET）を確かめる**（#450。自己テストの ACS は `RT-450.1`、ID 連携の ACS は `RT-450.2`）。**#445 から IdP は応答を POST だけで返す**ので、**本物の POST の応答から、XML の中の署名を外し、その IdP の鍵（自己テストは `RsaPfxFilePath`、ID 連携は上流のコンテナの `SHA256RSA_Upstream.pfx`）でクエリを署名した Redirect の応答を作り直して渡す**（`Saml2.ToSignedRedirectResponseQuery`）。正しい応答を受け、署名の後の書き換え（`RelayState`・`SAMLResponse`・`Signature`）は署名で、別の開始の応答は `InResponseTo` で断ることを見る。`RT-450.2` は上流のコンテナが建っていなければ Skip する |
+| `Tests/Issues/Saml2PendingPostRequestTests.cs` | `RT-448` | **未サインインの利用者に HTTP-POST Binding で届いた `AuthnRequest` で、サインインの後に SSO が続く**（#448。`RT-448.1`）。**要求は自己テストの「POST & POST」で作り**（SP の鍵で署名した本物）、**別の未サインインのブラウザで送る。** サインインの画面へ送られ、戻り先が続きの口になること、サインインの後に、その要求への応答（`InResponseTo`・`Success`・`RelayState`）が返ること、2 回目は応答しないことを見る |
+| `Tests/Issues/IdFederationStateTests.cs` | `RT-449` | **ID 連携の戻りは、そのブラウザで始めた連携のものだけを受ける**（#449）。**連携を始めていないブラウザに、上流の正しい応答を渡してもサインインしない**（OIDC は `state`・`nonce`・PKCE の無い要求で得た `code`。`RT-449.2`。SAML2 は `RT-449.3`）。SAML2 は、**別の開始の応答（`InResponseTo` が違う）と、書き換えた `RelayState` も断る**こと、**始めたブラウザでは受ける**ことも見る。上流のコンテナが建っていなければ Skip する |
 | `Tests/Issues/ManageGdprTests.cs` | `RT-277` | **GDPR 対応**（`/Manage/ManageGdprData`）。**参照**は自分のデータを `user.json`（`application/json`）で返し、**パスワードの控えは入っていない**こと。**消去**は、**利用者の行ごと消える**こと（#299。子の行は外部キーの cascade が落とす）と、**その利用者ではサインインできなくなる**こと。**属性データ・クライアント登録・ロールを持たせてから消す**（**登録が在ると、以前の実装では消去が外部キーで弾かれた**）。**使い捨ての利用者を使う**（消去は元に戻せない）。**4 ストアで測る** |
 | `Tests/Issues/TokenHeaderTests.cs` | `RT-302` | **発行するトークンの JWS ヘッダ**（#302 の段階 1。D-10 / RFC 9068）。**`jku` を入れず、`kid` で引けること**を access_token / id_token / JARM の 3 つで見る。**`typ` は種類どおりであること**（access_token は `at+jwt`、id_token と JARM は `JWT`。#302 の段階 2）。**`jku` は、検証が `kid` で引くので他のケースでは代わりにならない。****`typ` は逆で、噛み合っていないと通し全体が落ちる**（歯抜けで 75 件） |
 | `Tests/Issues/JwkSetCacheTests.cs` | `RT-303` | **`/jwkcerts` のキャッシュ**（#303。E-7）。**`ETag` / `Cache-Control` / `If-None-Match` の `304`**（`RT-303.1`）と、**鍵の入れ替えに追随すること**（`RT-303.2`。`JwkSet.json` の末尾に空白を足して戻す。**鍵は変えない**ので他のテストを壊さない） |
@@ -383,6 +386,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 | `Tests/Issues/RateLimitTests.cs` | `RT-305` | **口ごとのレート制限**（#305 の段階 3）。**`client_id` ごと**（`RT-305.5`。使い捨ての利用者のクライアント登録で、窓の中で叩き切る）と**送信元ごと**（`RT-305.6`）。**`RT-305.6` は既定の通しでは Skip** — **通しの全ケースが同じ送信元**なので、`test.ps1` が 0（制限しない）を渡している（**単独で回して測る**。`14_TESTING.md`） |
 | `Tests/Issues/ManageUserAttributeTests.cs` | `RT-277` | **管理画面での属性変更**（利用者名・パスワード・メアド）。**変えたら、その値で使えること**まで見る（**新しい値で入れて、古い値では入れない**／**元に戻せる**）。**メアドは確認メールを挟む**ので、**押しただけでは変わらない**ことを押さえる。**使い捨ての利用者を `/UsersAdmin` で作り、後片付けで消す**（テスト利用者は使わない） |
 | `Tests/Issues/ManageWebAuthnTests.cs` | `RT-277` | **WebAuthn の資格情報の削除**（`/Manage/RemoveWebAuthnData`。#277 の段階 6）。**選んだものだけが、選んだ数だけ消える**こと。**種データの資格情報を使う**（上記）。**描画は `UI-1.1` で測る**（`class="form-control"` でチェックの印が消えていた件は、**ブラウザでなければ見えない**）。**net48 版は Skip**（口が無い） |
+| `Tests/WebUI/CrossSiteFederationReturnTests.cs` | `RT-449` | **上流が別のサイトでも、ID 連携の戻りでサインインできる**（#449。`RT-449.1`）。**E2E の上流は同じサイト（`localhost`）なので、上流が返す自動送信のページだけを、別のサイトのページ（Playwright の経路で返す）から送り直す。** 対照として、同じサイトの戻りも回す（両版 × OIDC・SAML2）。**HttpClient は `SameSite` を見ないので、ブラウザでしか測れない。** ブラウザか上流のコンテナが無ければ Skip する |
 | `Tests/WebUI/RemoveWebAuthnRenderingTests.cs` | `UI-1` | **ブラウザでしか測れないもの**（#277 の段階 7）。WebAuthn の削除画面で、**チェックを入れたか外したかが見て分かる**こと（入れる前と後の見た目を比べる）。**ブラウザが無ければ Skip する**（下記）。**net48 版は対象外**（口が無い） |
 | `Tests/Issues/DPoPBindingTests.cs` | `RT-311` | **`code` と `refresh_token` も DPoP の鍵に縛る**（#311 の段階 4）。**認可要求の `dpop_jkt` で `code` が縛られる**こと（`RT-311.10`。**別の鍵・証明なしは `invalid_grant`**。**断られた `code` はまだ使える**）、**秘密を持つクライアントの `refresh_token` は鍵に縛られない**こと（`RT-311.11`。RFC 9449 §5。**#367 で期待値を変えた**。以前は同じ鍵でしか使えなかった） |
 | `Tests/Issues/DPoPChallengeTests.cs` | `RT-311` | **チャレンジのスキームが `DPoP` になる**（#311 の段階 4）。**`DPoP` スキームで来た要求には `WWW-Authenticate: DPoP` ＋ `algs`**、**`Bearer` で来た要求には従来どおり `Bearer`**（`RT-311.12`） |
@@ -472,7 +476,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 
 | ファイル | 識別子 | 対象 |
 |---|---|---|
-| `Tests/Saml/WebSsoBindingTests.cs` | `SA-1` | **4 通りのバインディング**（要求・応答それぞれ Redirect / POST）。**SP 側の照合**（`Audience` / `Recipient` / `InResponseTo` / `RelayState`）と、**アサーションの有効期限の幅**（#276） |
+| `Tests/Saml/WebSsoBindingTests.cs` | `SA-1` | **要求の 2 通りのバインディング**（Redirect / POST。応答は POST。**`SA-1.1`・`.3`（応答 Redirect）は #445 で外した**）。**SP 側の照合**（`Audience` / `Recipient` / `InResponseTo` / `RelayState`）と、**アサーションの有効期限の幅**（#276） |
 | `Tests/Saml/MetadataTests.cs` | `SA-2` | `/samlmetadata`（`entityID` が Discovery の `issuer` と一致・署名用の証明書・`NameIDFormat` 3 種・SSO の口 2 件・CORS） **`SA-2.2` は、退役前の署名証明書も並べて広告すること**（#292 の段階 3。鍵の入れ替えに要る） |
 | `Tests/Saml/NameIdFormatTests.cs` | `SA-3` | `NameIDPolicy` の値ごとの `NameID`（`unspecified` / `emailAddress` / **`persistent` は RP ごとに違う PPID**） |
 | `Tests/Saml/SignInFlowTests.cs` | `SA-4` | **未サインイン → サインイン画面 → アサーション**（SP-initiated SSO の本来の形） |
@@ -481,6 +485,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 | `Tests/Saml/RequestDestinationTests.cs` | `RT-391` | **SP の役で作る SAML2 の要求に、送った先と同じ `Destination` を入れる**（#391。SAML Bindings §3.4.5.2・§3.5.5.2）。自己テストの 4 通り（`RT-391.1`）。**ID 連携の要求は `SA-6.1` が測る** |
 | `Tests/Saml/RequestDestinationCheckTests.cs` | `RT-392` | **SAML2 の IdP は、要求の `Destination` を受けた口の URL と照合し、合わなければ捨てる**（#392。SAML Core 3.2.1・SAML Bindings §3.4.5.2）。署名の無い要求の違う `Destination`（`RT-392.1`）、署名した要求の無い・違う `Destination`（`RT-392.2`。テストの側で SP の鍵で署名する） |
 | `Tests/Issues/Saml2AudienceEntityIdTests.cs` | `RT-389` | **SAML2 の応答の `Audience` は、SP の entityID（要求の `Issuer`）**（#389。SAML Profiles §4.1.4.2）。ACS URL ではない。`Recipient` は ACS URL（`RT-389.1`。Redirect Binding は `RT-389.2`） |
+| `Tests/Saml/ResponseBindingTests.cs` | `RT-445` | **SAML2 の IdP は、`<Response>` を HTTP-POST だけで返す**（#445。SAML Profiles §4.1.2 の手順 5 の MUST NOT）。**`ProtocolBinding` が HTTP-Redirect でも、無くても、自動送信フォームで返し、署名は XML の中**（`RT-445.1`） |
 | `Tests/Issues/JwksUriTests.cs` | `RT-374` | **動的登録の `request_uris`**（`RT-374.1`）と、**登録した外部の `request_uri` を取りに行って使う**（`RT-374.2`。登録していない・署名の無い・取れないものは断る）（#374。OIDC Core 1.0 §6.2） |
 | `Tests/Issues/JwksUriTests.cs` | `RT-410` | **JWT Bearer のグラントの `assertion` を、`jwks_uri` の鍵**（`RT-410.1`）**と、PS256・ES256**（`RT-410.2`）**でも検証する。** `jwks_uri` に無い鍵・署名の合わないものは `invalid_client`（#410。RFC 7523 §3） |
 | `Tests/Issues/JwksUriTests.cs` | `RT-408` | **鍵を `jwks_uri` だけで登録したクライアントの、Request Object**（外部の `request_uri`・PAR の `request`。`RT-408.1`）**と CIBA の署名した要求**（`RT-408.2`。種データの `TestClient4_6`）**を、`jwks_uri` の鍵で検証する**（#408。OIDC Registration 1.0 §2） |
@@ -494,7 +499,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 | `Tests/Saml/Saml2RequestIdTests.cs` | `RT-390` | **SAML2 の応答に、形の合わない要求の `ID`・NameID を入れない**（#390。SAML Core 1.3.4）。NCName でない `ID` は `Requester` で `InResponseTo` を空に（鍵の無い SP `RT-390.1`・鍵を登録した SP のエラー応答 `RT-390.2`）。NameID（EmailAddress の形式のメアド）に `<`・`&` を含むならアサーションを作らない（`RT-390.3`。使い捨ての利用者を作って消す） |
 | `Tests/Saml/AttributeStatementTests.cs` | `SA-7` | **アサーションの `AttributeStatement`**（#286 の段階 4）。**メアド・利用者名・`email_verified` を属性で返すこと**（`urn:oid:…` ＋ `FriendlyName` ＋ `NameFormat`）／**`persistent` の `NameID` でも属性でメアドが分かること**（段階 4 の目的）。**自己テストの口で測る**ので、上流コンテナは要らない |
 
-> **`RT-246.4` / `.5` / `.7` は `Tests/Issues/` に残してある。**
+> **`RT-246.5` は `Tests/Issues/` に残してある**（`.4`・`.7` は #445 で外した）。
 > あちらは**自己テストの画面が目視できる形になっていること**（#246 の項目 3）で、**観点が違う。**
 > **消すと、画面の退行を拾えなくなる。**
 

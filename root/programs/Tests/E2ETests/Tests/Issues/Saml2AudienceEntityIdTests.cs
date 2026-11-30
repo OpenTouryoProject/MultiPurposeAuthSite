@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/17  玄人 幸道         新規（#389）
+//*  2026/11/30  玄人 幸道         RT-389.2（Redirect Binding の応答）を外した。IdP は応答を POST だけで返す（#445。Redirect を求めた要求の Audience は RT-445.1 が測る）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -52,7 +53,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | | 測ること |
     /// |---|---|
     /// | **`RT-389.1`** | **POST Binding の応答で、`Audience` が要求の `Issuer` と一致し、ACS の URL ではない。`Recipient` は ACS の URL** |
-    /// | **`RT-389.2`** | **Redirect Binding の応答で、同じこと**（`CreateRedirectResponse` に `audience` を渡す分岐） |
+    /// | ~~`RT-389.2`~~ | **#445 で外した**（Redirect Binding の応答を作らなくなった。Redirect を求めた要求にも POST で返し、その `Audience` は `RT-445.1` が測る） |
     ///
     /// - **entityID は、要求の `Issuer` そのもの**（`http://` ＋ client_id）。IdP が client_id を引くために外す `http://` は、`Audience` では外さない
     /// - **自己テストの SP 役が entityID で照合する**ことは、`WebSsoBindingTests`（画面の「✓ 自分の entityID」）が測る
@@ -113,58 +114,6 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     "ACS の URL と違う", decoded.Audience != decoded.Recipient ? "違う" : "**ACS の URL と同じ**");
                 r.Verify("Recipient（ACS の URL）は在る", !string.IsNullOrEmpty(decoded.Recipient),
                     "在る", string.IsNullOrEmpty(decoded.Recipient) ? "**無い**" : decoded.Recipient);
-
-                r.Done();
-            }
-        }
-
-        #endregion
-
-        #region RT-389.2
-
-        /// <summary>RT-389.2 Redirect Binding の応答でも、Audience は要求の Issuer（SP の entityID）</summary>
-        /// <param name="targetKey">core / netfx</param>
-        /// <returns>Task</returns>
-        [SkippableTheory]
-        [MemberData(nameof(AllTargets))]
-        public async Task RT38902_Redirectの応答でもAudienceはSPのentityID(string targetKey)
-        {
-            using (IdPClient client = await this.SignedInClientAsync(targetKey))
-            {
-                TestReport r = this.Report("RT-389.2",
-                    "**Redirect Binding の応答でも、Audience は要求の Issuer（SP の entityID）と一致し、ACS の URL ではない**",
-                    "**SAML Profiles §4.1.4.2 は、AudienceRestriction に SP の entityID を求める。**"
-                    + "**Binding ごとに応答を作る関数が分かれている**（CreateRedirectResponse・CreatePostResponse）ので、両方を測る（RT-389.1 は POST）。",
-                    "SAML Profiles §4.1.4.2 / #389");
-
-                string clientId = KnownClients.SeededClientId(KnownClients.TestClient_21);
-
-                Assert.False(string.IsNullOrEmpty(clientId),
-                    "前提: " + KnownClients.TestClient_21 + " の client_id が分かること（種データ）");
-
-                string issuer = "http://" + clientId;
-
-                r.Target("GET /saml2request（client_name=" + KnownClients.TestClient_21 + "。Issuer=http://＋client_id。Redirect Binding で受ける）");
-
-                string xml = Saml2.BuildAuthnRequest(Saml2.NewId(), issuer, Saml2.FormatUnspecified, Saml2.BindingRedirect);
-
-                HttpResponseMessage res = await client.GetAsync("/saml2request?" + Saml2.SignedRequestQuery(client, xml));
-
-                bool redirected = (res.Headers.Location != null);
-
-                r.Verify("SP（ACS）へリダイレクトで返る", redirected,
-                    "リダイレクトする", redirected ? "リダイレクトした" : "**しなかった**（HTTP " + (int)res.StatusCode + "）");
-
-                Assert.True(redirected, "前提: 応答が SP へ返ること");
-
-                Saml2Response decoded = Saml2.ReadResponse(Saml2.FromRedirectQuery(res.Headers.Location.ToString()));
-
-                Assert.NotNull(decoded);
-
-                r.VerifyEqual("StatusCode", Saml2.StatusSuccess, decoded.StatusCode);
-                r.VerifyEqual("Audience は、要求の Issuer（SP の entityID）", issuer, decoded.Audience ?? "（無い）");
-                r.Verify("Audience は ACS の URL ではない", decoded.Audience != decoded.Recipient,
-                    "ACS の URL と違う", decoded.Audience != decoded.Recipient ? "違う" : "**ACS の URL と同じ**");
 
                 r.Done();
             }

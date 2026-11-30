@@ -126,6 +126,8 @@
     </Compile>
     <Compile Include="Util\Sts\AuthFailureProvider.cs" />
     <Compile Include="Util\IdP\AuthTimeCookie.cs" />
+    <Compile Include="Util\IdP\IdFederationStateCookie.cs" />
+    <Compile Include="Util\IdP\Saml2PendingRequestCookie.cs" />
     <Compile Include="Util\IdP\UserCreationLock.cs" />
     <Compile Include="Extensions\Sts\ClientRegistrationProvider.cs" />
     <Compile Include="Extensions\Sts\ClientRegistrationProvider.Crud.cs">

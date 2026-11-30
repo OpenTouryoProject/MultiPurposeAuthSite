@@ -33,6 +33,7 @@
     //*  2026/10/09  玄人 幸道         NameIDFormat を選べるようにした（#277 の段階 4）
     //*  2026/10/31  玄人 幸道         始められなかった理由を出す（ValidationSummary。#294）
     //*  2026/11/08  玄人 幸道         FAPI2 の MTLS のボタンを追加。FAPI2 のボタンが PKCE（S256）を使うことを明記（#345）
+    //*  2026/11/30  玄人 幸道         Post Post Binding の「未サインインでは通らない」の注記を外した（未サインインでもサインインの後に続く。#448）
     //**********************************************************************************
 *@
 
@@ -118,17 +119,8 @@
             <li>
                 SAML2
                 <ul>
-                    <li><input type="submit" name="submit.Saml2RedirectRedirectBinding" value="Saml2 Redirect Redirect Binding" class="btn btn-link" /></li>
                     <li><input type="submit" name="submit.Saml2RedirectPostBinding" value="Saml2 Redirect Post Binding" class="btn btn-link" /></li>
-                    <li>
-                        <input type="submit" name="submit.Saml2PostPostBinding" value="Saml2 Post Post Binding" class="btn btn-link" />
-                        <br />※ Saml2 Post Post Binding will not pass if you are not logged in. It is provided for library testing purposes.
-                    </li>
-                    @* **4 つ目の組み合わせ**（要求は POST、応答は Redirect）。#246 の項目 2 *@
-                    <li>
-                        <input type="submit" name="submit.Saml2PostRedirectBinding" value="Saml2 Post Redirect Binding" class="btn btn-link" />
-                        <br />※ 要求を POST で送り、<b>応答は Redirect（GET）で受ける</b>。サインインが要る点は上と同じ。
-                    </li>
+                    <li><input type="submit" name="submit.Saml2PostPostBinding" value="Saml2 Post Post Binding" class="btn btn-link" /></li>
                 </ul>
             </li>
             <li>

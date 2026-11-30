@@ -29,6 +29,8 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/23  玄人 幸道         新規（Config.cs から partial に分割。#294）
+//*  2026/11/30  玄人 幸道         ID 連携の途中の状態の Cookie の名前を足した（#449）
+//*  2026/11/30  玄人 幸道         サインインを待つ SAML2 の POST の要求の Cookie の名前を足した（#448）
 //**********************************************************************************
 
 #if NETCORE
@@ -389,6 +391,33 @@ namespace MultiPurposeAuthSite.Co
             get
             {
                 return Config.PrefixedCookieName(Const.OpSession);
+            }
+        }
+
+        /// <summary>
+        /// ID 連携の途中の状態を入れる Cookie の名前（#449）
+        /// </summary>
+        /// <remarks>
+        /// **上流からの戻り（別のサイトからの POST）でも送られるよう、`SameSite=None; Secure` で書く**
+        /// （セッションの Cookie は送られない。`IdFederationStateCookie`）。
+        /// </remarks>
+        public static string IdFederationStateCookieName
+        {
+            get
+            {
+                return Config.PrefixedCookieName(Const.IdFederationState);
+            }
+        }
+
+        /// <summary>
+        /// サインインを待つ SAML2 の POST の要求を入れる Cookie の名前（#448）
+        /// </summary>
+        /// <remarks>**中身は `Saml2PendingRequestCookie` で包む。**</remarks>
+        public static string Saml2PendingRequestCookieName
+        {
+            get
+            {
+                return Config.PrefixedCookieName(Const.Saml2PendingRequest);
             }
         }
 

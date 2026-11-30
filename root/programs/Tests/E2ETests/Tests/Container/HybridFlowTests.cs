@@ -32,6 +32,7 @@
 //*  2026/10/13  玄人 幸道         CN-5.3（SAML2 の ID 連携）を足した（#293 の段階 3）
 //*  2026/10/13  玄人 幸道         CN-5.4〜5.6（上流2件）を足した（#292 の段階 1）
 //*  2026/11/07  玄人 幸道         コメントと Skip の文言のスクリプト名を、#340 の後のものにした（#340）
+//*  2026/11/30  玄人 幸道         CN-5.3 の (3) の署名を、応答のクエリではなく XML の中で確かめるようにした（上流は応答を POST だけで返す。#445）
 //**********************************************************************************
 
 using System.Net.Http;
@@ -292,21 +293,21 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
                 r.VerifyEqual("応答の Issuer は上流である",
                     client.Config.Get("IdFederationSaml2IssuerId"), response.Issuer);
 
-                //  **署名はクエリ文字列に付く**（Redirect Binding。SAML 2.0 Bindings 3.4.4.1）。
-                //    **XML の中には無いのが正しい**ので、`HasSignature` では見ない。
-                //    **脚ごとに、署名が載っていることを見る**（#293 の 2 点目）。
+                //  **脚ごとに、署名が載っていることを見る**（#293 の 2 点目）。
+                //    **(2) の要求は Redirect Binding なので、署名はクエリ文字列に付く**（SAML 2.0 Bindings 3.4.4.1）。
+                //    **(3) の応答は POST Binding なので、署名は XML の中に入る**（#445。IdP は応答を POST だけで返す。SAML Profiles §4.1.2 の手順 5）。
+                //    **以前は (3) も Redirect Binding で、クエリの `Signature` を見ていた。**
                 string sigAlg2 = Saml2.QueryValue(fed.SsoUrl, "SigAlg");
-                string sigAlg3 = Saml2.QueryValue(fed.AcsUrl, "SigAlg");
 
                 r.Verify("(2) 下流 → 上流の AuthnRequest に署名が載っている",
                     !string.IsNullOrEmpty(Saml2.QueryValue(fed.SsoUrl, "Signature")),
                     "Signature あり（値は伏せる）",
                     string.IsNullOrEmpty(sigAlg2) ? "**無い**" : "あり（SigAlg " + sigAlg2 + "）");
 
-                r.Verify("(3) 上流 → 下流の Response に署名が載っている",
-                    !string.IsNullOrEmpty(Saml2.QueryValue(fed.AcsUrl, "Signature")),
-                    "Signature あり（値は伏せる）",
-                    string.IsNullOrEmpty(sigAlg3) ? "**無い**" : "あり（SigAlg " + sigAlg3 + "）");
+                r.Verify("(3) 上流 → 下流の Response に署名が載っている（POST Binding なので XML の中）",
+                    response.HasSignature,
+                    "XML の中に Signature あり（値は伏せる）",
+                    response.HasSignature ? "あり" : "**無い**");
 
                 r.Step("(4) 下流コンテナにサインインできている");
 

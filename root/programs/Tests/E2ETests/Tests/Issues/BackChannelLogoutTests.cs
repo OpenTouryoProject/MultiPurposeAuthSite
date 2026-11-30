@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/21  玄人 幸道         新規（#310 の段階 2）
 //*  2026/11/01  玄人 幸道         根拠の節を原典で確かめて直した（#315）
+//*  2026/11/30  玄人 幸道         受信箱を使う ClientRegistrationTests と同じコレクションに入れ、直列にした（#447）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -64,9 +65,20 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// （**どちらも `IsLockedDownTestEndpoints` で閉じる**ので、閉じている配備では Skip する）。
     ///
     /// **通知は背景で送られる**（**要求の経路では待たない**）ので、**届くまで待つ。**
+    ///
+    /// **受信箱はサイトに 1 つで、テストの間で共有する。** **受信箱を使うクラスは `LogoutBoxCollection` に入れて直列にする**（#447）。
+    /// 並べて走らせると、ほかのクラス（`RT-426` の動的登録のクライアント）の通知が混ざり、`RT-310.5` の `aud` が合わなくなった。
     /// </remarks>
+    [Collection(BackChannelLogoutTests.LogoutBoxCollection)]
     public class BackChannelLogoutTests : TargetTestBase
     {
+        /// <summary>Back-Channel Logout の受信箱（`/Account/BackChannelLogoutBox`）を使うテストのコレクション（#447）</summary>
+        /// <remarks>
+        /// **受信箱はサイトに 1 つ**で、`clear=true` で空にし、届いた数と中身を見る。
+        /// **使うクラスは、このコレクションに入れる**（`BackChannelLogoutTests`・`ClientRegistrationTests`）。
+        /// </remarks>
+        internal const string LogoutBoxCollection = "Back-Channel Logout の受信箱を使うテスト";
+
         /// <summary>events クレームの事象の型（Back-Channel Logout 1.0 §2.4）</summary>
         private const string BackChannelLogoutEvent
             = "http://schemas.openid.net/event/backchannel-logout";

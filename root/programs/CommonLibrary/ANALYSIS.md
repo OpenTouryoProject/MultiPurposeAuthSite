@@ -123,7 +123,7 @@ namespace MultiPurposeAuthSite // ルートでないとダメ？
 | `SamlProviders/` | **STS（SAML2 仕様）**。ID 連携（SAML2）の SP 側も | `CmnEndpoints` `CmnSaml2Response` `CmnSamlMetadata` `IdFederationSaml2*` |
 | `TokenProviders/` | **STS（OAuth2・OIDC 仕様）**。ID 連携（OIDC）の RP 側も | `CmnEndpoints` `CmnAccessToken` `CmnIdToken` `AuthorizationCodeProvider` `RefreshTokenProvider` `RevocationProvider` `IdFederationJwks` |
 | `Util/Sts/` | **STS 関連の部品** | `Helper` `PPIDExtension` `UserClaims` `RateLimitProvider` `AuthFailureProvider` `SecretProtector` `IdTokenAudience` `OnlySts` |
-| `Util/IdP/` | **IdP 関連の部品**（アカウント・サインイン・ID 連携の上流の登録） | `AccountLink` `UserCreationLock` `MailThrottle` `TwoFactorPushProvider` `AuthTimeCookie` `IdFederationUpstreamProvider` `CheckRole` `CustomizedConfirmationProvider` `GetContentOfLetter` `UserIdentifier` |
+| `Util/IdP/` | **IdP 関連の部品**（アカウント・サインイン・ID 連携の上流の登録） | `AccountLink` `UserCreationLock` `MailThrottle` `TwoFactorPushProvider` `AuthTimeCookie` `IdFederationStateCookie` `Saml2PendingRequestCookie` `IdFederationUpstreamProvider` `CheckRole` `CustomizedConfirmationProvider` `GetContentOfLetter` `UserIdentifier` |
 | `Util/Test/` | **自己テスト・E2E のための部品**（本番の処理からは呼ばない） | `SelfTestClient` `TestClients` `TestFrontChannelLogoutBox` `TestLogoutTokenBox` |
 | `ViewModels/` | 画面のモデル 32 件 | `BaseViewModel` ほか |
 
@@ -572,7 +572,7 @@ JWK Set（`/jwkcerts` が返す `JwkSet.json`）は
 **管理画面の「SAML2 アサーションを取る」（`GetSaml2Assertion`）も、同時に落とした。**
 **これは決済とは別のもの**である（#277 の段階 5 で足した）。
 **落としたのは、自己テスト画面と重複する**ためである。
-**SAML2 の代表プロファイルは、自己テスト画面に 4 通りのバインディングで在る。**
+**SAML2 の代表プロファイルは、自己テスト画面に在る**（要求は Redirect と POST の 2 通り、応答は POST だけ。#445 で応答を Redirect で受ける 2 つを外した）。
 **管理画面のボタンは「利用者自身のクライアント登録で流す」点だけが違っていた**が、
 **その差に、画面を 2 つ持つだけの値は無いと判断した。**
 

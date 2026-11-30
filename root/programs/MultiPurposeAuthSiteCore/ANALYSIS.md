@@ -444,8 +444,8 @@ AccountController.Login/Register  →  CreateData()   （SemaphoreSlim で 1 本
     `RelayState`（送った `state` との照合）、そして**アサーションの XML**（字下げのみ整形）を出す
   - **署名の付き方はバインディングで違う。** Redirect（GET）は**クエリ文字列**に付き（`SigAlg`）、
     POST は **XML の中**に付く（`SignatureValue`）。画面はどちらで受けたかを出す
-  - E2E は `RT-246.4`（Redirect）/ `RT-246.5`（POST）/ `RT-246.7`（要求は POST・応答は Redirect）で、
-    **各経路の画面**を測る
+  - E2E は `RT-246.5`（POST）で**画面**を測る（応答を Redirect で受ける `RT-246.4`・`RT-246.7` は、IdP が応答を POST だけで返すようになったので #445 で外した。
+    Redirect の画面の分岐は、ID 連携の上流が Redirect で返すときのために残してある）
 - `DeviceAuthZResponse.cshtml` … Device Authorization Grant の user_code 表示（QR は `qrcode.js`）。
   **`interval` と `expires_in` も出し、`interval` を hidden で次の POST へ持ち回す**（#246 の 3-b）
 - **Device Authorization Grant のポーリングも、判定と理由を画面に出す**（#246 の 3-a。CIBA と同じ）

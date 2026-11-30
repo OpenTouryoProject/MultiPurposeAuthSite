@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/07  玄人 幸道         新規（#279）
+//*  2026/11/30  玄人 幸道         押す自己テストのボタンを Saml2RedirectPostBinding にした（Saml2RedirectRedirectBinding を #445 で外した。測ることは変わらない）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -112,7 +113,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 // **自己テストのパラメタ Cookie は SameSite=None を宣言している**
                 //   （`HomeController` の `_cookieOptions`）。**格上げの有無がここで見える。**
                 HttpResponseMessage res = await client.StartSelfTestAsync(
-                    "Saml2RedirectRedirectBinding", "normal");
+                    "Saml2RedirectPostBinding", "normal");
 
                 IEnumerable<string> setCookies;
 

@@ -17,6 +17,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/31  玄人 幸道         新規（HomeController.cs から partial に分割。#294）
 //*  2026/11/14  玄人 幸道         自己テストの SAML2 の要求に、送り先を Destination として入れる（SAML Bindings §3.4.5.2・§3.5.5.2。OpenTouryo#693。#391）
+//*  2026/11/30  玄人 幸道         応答を Redirect で受ける 2 つの組み合わせ（Redirect & Redirect・Post & Redirect）を外した（IdP は応答を POST だけで返す。#445）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -78,30 +79,6 @@ namespace MultiPurposeAuthSite.Controllers
 
         #region SAML2
 
-        /// <summary>Test Saml2 Redirect & Redirect Binding</summary>
-        /// <returns>ActionResult</returns>
-        private ActionResult Saml2RedirectRedirectBinding()
-        {
-            this.InitSaml2Params();
-
-            string id = "";
-            string queryString = SAML2Client.CreateRedirectRequest(
-                SAML2Enum.RequestOrResponse.Request,
-                SAML2Enum.ProtocolBinding.HttpRedirect,
-                this.ToNameIDFormat(),
-                this.Issuer, this.RedirectUri, this.Saml2Destination, this.State, out id);
-
-            // **応答の InResponseTo と照合する**（#276）。
-            this.SamlRequestId = id;
-
-            this.SaveSaml2Params();
-
-            // Redirect
-            return Redirect(
-                Config.OAuth2AuthorizationServerEndpointsRootURI
-                + Config.Saml2RequestEndpoint + "?" + queryString);
-        }
-
         /// <summary>Test Saml2 Redirect & Post Binding</summary>
         /// <returns>ActionResult</returns>
         private ActionResult Saml2RedirectPostBinding()
@@ -135,36 +112,6 @@ namespace MultiPurposeAuthSite.Controllers
             string id = "";
             string samlRequest = SAML2Client.CreatePostRequest(
                 SAML2Enum.ProtocolBinding.HttpPost,
-                this.ToNameIDFormat(),
-                this.Issuer, this.RedirectUri, this.Saml2Destination, this.State, out id);
-
-            // **応答の InResponseTo と照合する**（#276）。
-            this.SamlRequestId = id;
-
-            this.SaveSaml2Params();
-
-            // Post
-            ViewData["RelayState"] = this.State;
-            ViewData["SAMLRequest"] = samlRequest;
-            ViewData["Action"] = Config.OAuth2AuthorizationServerEndpointsRootURI + Config.Saml2RequestEndpoint;
-
-            return View("PostBinding");
-        }
-
-        /// <summary>Test Saml2 Post & Redirect Binding</summary>
-        /// <returns>ActionResult</returns>
-        /// <remarks>
-        /// **4 つ目の組み合わせ**（#246 の項目 2）。
-        /// 要求を POST で送り、**応答は Redirect（GET）で受ける**。
-        /// `ProtocolBinding` が応答の受け取り方を決めるので、`HttpRedirect` を渡す。
-        /// </remarks>
-        private ActionResult Saml2PostRedirectBinding()
-        {
-            this.InitSaml2Params();
-
-            string id = "";
-            string samlRequest = SAML2Client.CreatePostRequest(
-                SAML2Enum.ProtocolBinding.HttpRedirect,
                 this.ToNameIDFormat(),
                 this.Issuer, this.RedirectUri, this.Saml2Destination, this.State, out id);
 
