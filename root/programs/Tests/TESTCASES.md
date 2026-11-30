@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=87af4d42-c76a-4ff9-841a-2f6a0065d0a0&code=bogus
+1. GET /Account/EmailConfirmation?userId=1a8fad1f-a18c-48a1-b476-f1b82a1ce1bf&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=87af4d42-c76a-4ff9-841a-2f6a0065d0a0&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=87af4d42-c76a-4ff9-841a-2f6a0065d0a0&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=1a8fad1f-a18c-48a1-b476-f1b82a1ce1bf&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=1a8fad1f-a18c-48a1-b476-f1b82a1ce1bf&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -14526,6 +14526,69 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **補足**
 
 - **適合性テストでは測れない**（`request_parameter_supported=false` の広告に合わせて、該当のモジュールが SKIPPED になる）。#399 の testcase の分析で見つけた。
+
+## RT-448.1 未サインインの利用者に HTTP-POST Binding で届いた AuthnRequest で、サインインの後に SSO が続く
+
+| | |
+|---|---|
+| 観点 | **POST の要求は本文に在り、サインインの戻り先（パスとクエリ）に残らない。****以前は、サインインの後に要求が消え、SSO が続かなかった。****確かめた要求を預け、サインインの後に、その要求（`InResponseTo` が要求の `ID`）への応答を返す。****預けた要求は 1 回だけ使う** |
+| 根拠 | SAML Profiles §4.1.3.4・§4.1.3.5 / #448 |
+| テスト | `RT448_1_未サインインのPOSTの要求でサインインの後にSSOが続く` |
+
+**手順**
+
+1. 自己テストで、署名した POST の要求を作る（サインイン済みのブラウザ）
+1. 未サインインのブラウザで、その要求を IdP へ POST する
+1. サインインして、戻り先へ進む
+1. もう一度、続きの口へ進む（預けた要求は 1 回だけ）
+
+**検証（合否を判定する）**
+
+- 前提：要求の自動送信フォームが返る
+- サインインの画面へ送られる
+- 戻り先が、預けた要求で続ける口
+- SP の ACS への応答（POST の自動送信フォーム）が返る
+- 応答の InResponseTo が、預けた要求の ID
+- 応答の StatusCode が Success
+- RelayState が、要求の RelayState
+- 2 回目は応答を返さない
+
+## RT-448.2 未サインインで、署名が合わない POST の要求を送ると、預けずに、サインインを求めずにエラーを返す
+
+| | |
+|---|---|
+| 観点 | **未サインインの POST の要求は、確かめてから預ける**（以前はクラスの `[Authorize]` が先に止めていた口で、**いまは未サインインの外から届く**）。**確かめに通らない要求は、預けず（Cookie を出さない）、サインインの画面へも送らない**（エラーの応答か、エラー画面） |
+| 根拠 | SAML Profiles §4.1.3.5 / #448 |
+| テスト | `RT448_2_確かめに通らない未サインインのPOSTの要求は預けない` |
+
+**手順**
+
+1. 自己テストで署名した POST の要求を作り、署名の対象（ID）を書き換える
+1. 未サインインのブラウザで、その要求を IdP へ POST する
+
+**検証（合否を判定する）**
+
+- サインインの画面へは送らない
+- 要求を預けない（Cookie を出さない）
+- 成功の応答を返さない
+
+## RT-448.3 続きの口（?saml2_resume=1）は、未サインインならサインインへ送り、預けた要求が無ければ応答しない
+
+| | |
+|---|---|
+| 観点 | **未サインインの GET は、従来の `[Authorize]` と同じくサインインへ送る**（戻り先に続きの口が残る）。**サインイン済みでも、預けた要求（Cookie）が無ければ、応答（`SAMLResponse`）を返さない** |
+| 根拠 | #448 |
+| テスト | `RT448_3_続きの口は未サインインならサインインへ送り預けた要求が無ければ応答しない` |
+
+**手順**
+
+1. 未サインインで、続きの口へ GET する
+1. サインイン済みで、預けた要求なしに、続きの口へ GET する
+
+**検証（合否を判定する）**
+
+- サインインの画面へ送り、戻り先に続きの口が残る
+- 応答を返さない
 
 ## RT-449.1 ID 連携の上流が別のサイトにあっても、戻りでサインインできる（oidc・同じサイト（対照））
 

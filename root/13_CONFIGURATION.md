@@ -3111,6 +3111,19 @@ SessionStoreType が SqlServer なので、SessionStoreConnectionString が必�
 - **以前は要求の `ProtocolBinding` に従い、無ければ HTTP-Redirect で返していた。** **ACS が GET（Redirect Binding）しか受けない SP は、SSO できなくなる**（その SP は仕様に反する）。移行：SP の ACS で POST を受ける
 - 署名は XML の中に入る（Redirect の応答の `SigAlg`・`Signature` のクエリは付かない）
 
+**未サインインの利用者に HTTP-POST Binding で届いた要求は、Cookie に預けて、サインインの後に続ける**（#448）。
+**以前は、サインインの画面へ送ると要求が消え（本文の `SAMLRequest` は戻り先に残らない）、SSO が続かなかった。** HTTP-Redirect Binding の要求は、クエリに在るので従来どおり続く。
+
+| | |
+|---|---|
+| 預けるもの | **署名と `Destination` を確かめた**要求（`SAMLRequest`・`RelayState`）。**改ざんできない形で包んだ Cookie**（`saml2_pending_request`。接頭辞が掛かる。`SameSite=None; Secure`。net10.0 は DataProtection、net48 は `MachineKey`） |
+| 戻り先 | 続きの口（`<Saml2RequestEndpoint>?saml2_resume=1`）。**サインインの後に 1 回だけ引き出し、署名から確かめ直して応答する** |
+| 期限 | **20 分**（サインインを終えるまで） |
+| 預けられないとき | **要求が大きく、Cookie の上限（おおむね 4KB）を超える**と、エラー画面になり、OPERATION のログに `could not be kept until sign-in` が残る（要求の XML は Deflate で縮めて預けるので、署名した普通の要求は収まる） |
+| 確かめに通らない要求 | **サインインを求めずに、エラーの応答（`Requester` など）を返す**（以前は、サインインの後に返していた） |
+
+**預けられる要求は 1 つ**（同じブラウザで、サインインの前に別の POST の要求が届くと、後の要求で上書きされる）。**http では Cookie が保持されないので、未サインインの POST の要求は続かない**（5 節「https で動かすこと」）。**net10.0 を複数台で動かすなら、DataProtection の鍵を共有する**（#251。net48 は `machineKey` をそろえる）。
+
 > `saml_name_id_format` という登録項目が雛形に書かれているが、**実装は読んでいない。**
 > **`NameID` の形は、要求の `NameIDPolicy` だけで決まる。**
 

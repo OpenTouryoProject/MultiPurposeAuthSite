@@ -119,6 +119,7 @@
 | Artifact Binding | 任意 | 持たない（要求・応答とも Redirect と POST だけ） | 未対応 | 同上 |
 | IdP 起点の SSO（要求の無い応答） | 任意 | 持たない（SP 起点だけ） | 未対応 | 同上 |
 | **応答の Binding** | **SAML Profiles §4.1.2 の手順 5 は、`<Response>` に HTTP-Redirect Binding を使うことを禁じる**（MUST NOT。HTTP-POST か HTTP-Artifact。§4.1.3.5 も同じ 2 つを挙げる） | **要求の `ProtocolBinding` によらず、HTTP-POST だけで返す**（`SamlProviders/CmnEndpoints.CreateSamlResponse`。Redirect を求める要求も断らない） | **直した（#445）** | 以前は要求の `ProtocolBinding` に従い、無ければ HTTP-Redirect で返していた（#399 で、コードを読んで見つけた）。`RT-445.1` |
+| 未サインインの利用者への POST の要求 | 認証の後に、その要求で応答する（SAML Profiles §4.1.3.4・§4.1.3.5） | **確かめた要求を包んだ Cookie に預け、サインインの後に続ける**（20 分。1 回だけ） | 直した（#448） | 以前は、サインインの画面へ送ると本文の `SAMLRequest` が残らず、サインインの後に要求が消えていた（Redirect Binding はクエリに在るので続いていた） |
 | 返す先（ACS URL） | SAML Profiles の Web Browser SSO Profile | **常に事前登録の値。** 要求の ACS URL は照合にだけ使う | — | #276 |
 | `Audience` | SAML Profiles §4.1.4.2 | SP の entityID | — | #389 |
 

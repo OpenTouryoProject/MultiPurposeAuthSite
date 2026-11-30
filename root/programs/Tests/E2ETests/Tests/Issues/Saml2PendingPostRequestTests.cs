@@ -29,6 +29,8 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/30  玄人 幸道         新規（#448）
+//*  2026/11/30  玄人 幸道         根拠の節を、SAML Profiles §4.1.3.4・§4.1.3.5 に直した（原典で確かめた。#448）
+//*  2026/11/30  玄人 幸道         RT-448.2・.3 を足した（確かめに通らない要求・続きの口。別モデルのレビュー。#448）
 //**********************************************************************************
 
 using System;
@@ -80,7 +82,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     + "**以前は、サインインの後に要求が消え、SSO が続かなかった。**"
                     + "**確かめた要求を預け、サインインの後に、その要求（`InResponseTo` が要求の `ID`）への応答を返す。**"
                     + "**預けた要求は 1 回だけ使う**",
-                    "SAML Profiles §4.1.3.1・§4.1.4.3 / #448");
+                    "SAML Profiles §4.1.3.4・§4.1.3.5 / #448");
 
                 r.Target(browser.Target.DisplayName + " POST " + "（Saml2Request）");
 
@@ -166,6 +168,143 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         }
 
         #endregion
+
+        #region RT-448.2
+
+        /// <summary>RT-448.2 未サインインで、確かめに通らない POST の要求を送ると、預けずに、サインインを求めずにエラーを返す</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT448_2_確かめに通らない未サインインのPOSTの要求は預けない(string targetKey)
+        {
+            using (IdPClient sp = await this.SignedInClientAsync(targetKey))
+            using (IdPClient browser = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-448.2",
+                    "未サインインで、署名が合わない POST の要求を送ると、預けずに、サインインを求めずにエラーを返す",
+                    "**未サインインの POST の要求は、確かめてから預ける**（以前はクラスの `[Authorize]` が先に止めていた口で、"
+                    + "**いまは未サインインの外から届く**）。**確かめに通らない要求は、預けず（Cookie を出さない）、"
+                    + "サインインの画面へも送らない**（エラーの応答か、エラー画面）",
+                    "SAML Profiles §4.1.3.5 / #448");
+
+                r.Step("(1) 自己テストで署名した POST の要求を作り、署名の対象（ID）を書き換える");
+
+                HttpResponseMessage started = await sp.StartSelfTestAsync("Saml2PostPostBinding", "normal");
+                string form = await started.Content.ReadAsStringAsync();
+                string action = Html.FormAttribute(form, "action");
+                Dictionary<string, string> hidden = Html.HiddenInputs(form);
+
+                Assert.True(hidden != null && hidden.ContainsKey("SAMLRequest"), "前提: 要求の自動送信フォームが返ること");
+
+                string xml = Saml2.FromPostValue(hidden["SAMLRequest"]) ?? "";
+                string tamperedXml = Regex.Replace(xml, "( ID=\")(?<id>[^\"]+)(\")", "${1}${id}x${3}");
+
+                Assert.True(tamperedXml != xml, "前提: 要求の ID を書き換えられること");
+
+                Dictionary<string, string> tampered = new Dictionary<string, string>(hidden);
+                tampered["SAMLRequest"] = Saml2.ToPostValue(tamperedXml);
+
+                r.Step("(2) 未サインインのブラウザで、その要求を IdP へ POST する");
+
+                HttpResponseMessage posted = await browser.PostFormAsync(browser.ToLocalUrl(action), tampered);
+                string location = (posted.Headers.Location != null) ? posted.Headers.Location.ToString() : "";
+
+                bool toLogin = location.Contains("/Account/Login");
+
+                r.Verify("サインインの画面へは送らない", !toLogin,
+                    "送らない", toLogin ? "**送った**（" + location + "）" : (int)posted.StatusCode + " " + location);
+
+                bool pended = HasSetCookie(posted, "saml2_pending_request");
+
+                r.Verify("要求を預けない（Cookie を出さない）", !pended,
+                    "出さない", pended ? "**出した**" : "出さない");
+
+                Dictionary<string, string> responseHidden = Html.HiddenInputs(await posted.Content.ReadAsStringAsync());
+                string status = (responseHidden != null && responseHidden.ContainsKey("SAMLResponse"))
+                    ? (Saml2.ReadResponse(Saml2.FromPostValue(responseHidden["SAMLResponse"])).StatusCode ?? "（無い）")
+                    : "（エラー画面）";
+
+                r.Verify("成功の応答を返さない", !status.EndsWith(":Success"),
+                    "エラーの応答かエラー画面", status);
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-448.3
+
+        /// <summary>RT-448.3 続きの口は、未サインインならサインインへ送り、預けた要求が無ければ応答しない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT448_3_続きの口は未サインインならサインインへ送り預けた要求が無ければ応答しない(string targetKey)
+        {
+            using (IdPClient anonymous = this.Client(targetKey))
+            using (IdPClient signedIn = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-448.3",
+                    "続きの口（?saml2_resume=1）は、未サインインならサインインへ送り、預けた要求が無ければ応答しない",
+                    "**未サインインの GET は、従来の `[Authorize]` と同じくサインインへ送る**（戻り先に続きの口が残る）。"
+                    + "**サインイン済みでも、預けた要求（Cookie）が無ければ、応答（`SAMLResponse`）を返さない**",
+                    "#448");
+
+                string resume = Saml2.RequestEndpointOf(anonymous) + "?saml2_resume=1";
+
+                r.Target("GET " + resume);
+
+                r.Step("(1) 未サインインで、続きの口へ GET する");
+
+                HttpResponseMessage res = await anonymous.GetAsync(anonymous.ToLocalUrl(resume));
+                string location = (res.Headers.Location != null) ? res.Headers.Location.ToString() : "";
+
+                bool toLogin = location.Contains("/Account/Login") && Uri.UnescapeDataString(location).Contains("saml2_resume");
+
+                r.Verify("サインインの画面へ送り、戻り先に続きの口が残る", toLogin,
+                    "送る", toLogin ? "送った" : "**" + (int)res.StatusCode + " " + location + "**");
+
+                r.Step("(2) サインイン済みで、預けた要求なしに、続きの口へ GET する");
+
+                HttpResponseMessage none = await signedIn.GetAsync(signedIn.ToLocalUrl(resume));
+                Dictionary<string, string> noneHidden = Html.HiddenInputs(await none.Content.ReadAsStringAsync());
+
+                bool answered = noneHidden != null && noneHidden.ContainsKey("SAMLResponse");
+
+                r.Verify("応答を返さない", !answered,
+                    "返さない", answered ? "**返した**" : "返さない（" + (int)none.StatusCode + "）");
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        /// <summary>応答に、名前を含む Cookie を書く Set-Cookie が在るか</summary>
+        /// <param name="res">応答</param>
+        /// <param name="name">名前（の一部）</param>
+        /// <returns>在るか</returns>
+        private static bool HasSetCookie(HttpResponseMessage res, string name)
+        {
+            IEnumerable<string> values;
+
+            if (!res.Headers.TryGetValues("Set-Cookie", out values))
+            {
+                return false;
+            }
+
+            foreach (string v in values)
+            {
+                if (v.Contains(name + "=") && !v.StartsWith(name + "=;") && !v.Contains(name + "=;"))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         /// <summary>サインインの画面の URL から、ReturnUrl を取り出す</summary>
         /// <param name="location">サインインの画面の URL</param>
