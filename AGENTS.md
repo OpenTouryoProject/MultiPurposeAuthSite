@@ -209,7 +209,7 @@ gh issue create --repo OpenTouryoProject/MultiPurposeAuthSite --title <title> --
 報告は **Private vulnerability reporting**（非公開の security advisory）で行う。
 
 **見落としやすいのは、文書経由で公開されることである。**
-`ANALYSIS.md` / `ANALYSIS-IdP.md` は公開ファイルであり、**コミットした時点で公開になる。**
+`ANALYSIS.md` / `ANALYSIS-IdP.md`（`ANALYSIS-IdP/` の下を含む。#399）は公開ファイルであり、**コミットした時点で公開になる。**
 未修正の弱点をそこに書くことは、公開の Issue に書くのと同じ効果を持つ。
 **「記録として書いただけ」は、公開しない理由にならない。**
 
