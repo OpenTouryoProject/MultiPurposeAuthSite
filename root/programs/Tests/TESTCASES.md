@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=fbcd9c00-0b87-4300-9543-545b6c02f25d&code=bogus
+1. GET /Account/EmailConfirmation?userId=2c3da52f-3d79-4b88-85ee-55c0f94cdc83&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=fbcd9c00-0b87-4300-9543-545b6c02f25d&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=fbcd9c00-0b87-4300-9543-545b6c02f25d&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=2c3da52f-3d79-4b88-85ee-55c0f94cdc83&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=2c3da52f-3d79-4b88-85ee-55c0f94cdc83&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -14777,6 +14777,57 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - 受けない（ABNORMAL_END）
 - **理由に、まだ始まっていないことと NotBefore の値を出す**（「署名が不正」ではない）
+
+## RT-455.1 RP のサイトから POST した /end_session でも、ログアウトして RP へ戻る（同じサイト（対照））
+
+| | |
+|---|---|
+| 観点 | **RP-Initiated Logout 1.0 §2 は GET と POST の両方を MUST とする。****RP のサイトからの POST には、認証 Cookie（`SameSite=Lax`）が付かない**ので、**以前はログアウトせずに RP へ戻していた**（OP のセッションが残った）。**サインインが見えなければ、同じサイトから送り直させる** |
+| 根拠 | RP-Initiated Logout 1.0 §2 / #455 |
+| テスト | `RT455_1_RPのサイトからPOSTしたend_sessionでもログアウトする` |
+
+**手順**
+
+1. ブラウザでサインインする
+1. 同じサイトのページの自動送信フォームで、/end_session に POST する（id_token_hint・登録済みの post_logout_redirect_uri・state）
+1. 続けて、サインインが要る画面を開く
+
+**検証（合否を判定する）**
+
+- 登録された戻り先へ戻る
+- state をそのまま返す
+- OP のセッションが終わっている（サインインの画面へ送られる）
+
+**観測（判定しない）**
+
+- 使っているブラウザ
+- 認証 Cookie（名前・SameSite）
+- /end_session への POST の数（送り直しを含む）
+
+## RT-455.2 サインインが見えない POST の /end_session は、受けた値と印を詰めた自動送信のページで送り直させ、送り直した要求は従来どおり処理する
+
+| | |
+|---|---|
+| 観点 | **送り直しのページは、受けた値をそのまま、自分の口へ送る**（判定は送り直した要求で行う）。**印がある要求は送り直さない**（循環しない。本当に未サインインなら、従来どおり戻り先へ戻す。§4 : サインインしていなくてもエラーではない） |
+| 根拠 | RP-Initiated Logout 1.0 §2・§4 / #455 |
+| テスト | `RT455_2_サインインが見えないPOSTは同じサイトから送り直させる` |
+
+**手順**
+
+1. サインインしていないクライアントで POST する
+1. そのフォームを送る（サインインしていないまま）
+
+**検証（合否を判定する）**
+
+- HTTP 200（送り直しのページ）
+- 送り先が自分の /end_session
+- id_token_hint を受けたまま詰める
+- post_logout_redirect_uri を受けたまま詰める
+- state を受けたまま詰める
+- 受けていない client_id は詰めない
+- 送り直しの印を詰める
+- HTTP 302（もう送り直させない）
+- 登録された戻り先へ戻す（従来どおり）
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

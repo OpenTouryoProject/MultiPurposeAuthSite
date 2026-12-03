@@ -971,6 +971,20 @@ sub = BASE64URL( SHA-256( client_id + user_id + salt ) )
 
 **E2E** : **`RT-453.1`**（RS256 を対照に、RS512・PS384・PS512・ES384・ES512 の Hybrid の id_token）、**`RT-453.2`**（SAML2 の `NotBefore` が未来の応答の理由）。
 
+### A-20. RP のサイトから POST した `/end_session` で、ログアウトせずに RP へ戻していた **[Core/Fx]** — **✅ 修正済み（#455）**
+
+**RP-Initiated Logout 1.0 §2 は、`/end_session` が GET と POST の両方を受けることを MUST とする。**
+**RP のサイトのページからの POST には、認証 Cookie が付かない**（net10.0 は `SameSite=Lax`。ASP.NET Core の既定。**net48 は属性が無く、Chrome は `Lax` として扱い、作られてから 2 分の間だけ別のサイトからの POST にも付ける**）。
+**`EndSessionCore` はサインインしていないと見て、サインアウトも Front-Channel Logout の伝達もせずに、`post_logout_redirect_uri` へ戻していた。** RP はログアウトできたと受け取るが、OP のセッションは残った。
+**E2E は HttpClient で `SameSite` を見ずに Cookie を送る**ので、`RT-232.3`（POST でもログアウトを受ける）は通っていた（#449 と同じ形。Open棟梁 で、HttpClient の E2E が SameSite の問題を見落とした件の横展開で見つけた）。
+
+**POST でサインインが見えなければ、受けた値と送り直しの印を詰めた自動送信のページを返し、同じサイトから同じ口へ送り直させるようにした**（同じサイトからの POST には `Lax` の Cookie が付く）。**印がある要求は送り直さない**（本当に未サインインなら従来どおり）。
+**認証 Cookie の `SameSite` は変えていない**（`None` にすると、別のサイトからの要求すべてに付くようになる）。
+**サインインが見えない POST の応答は、302（戻り先へ）から 200（送り直しのページ）に変わった。** Cookie を持たない HttpClient などで POST する RP は、302 を受けなくなる（ページの印付きのフォームを送れば、従来どおり 302 で戻る。JavaScript が無ければボタンを出す）。
+
+**E2E** : **`RT-455.1`**（ブラウザで、別のサイトのページから POST してログアウトして戻ること。同じサイトを対照に）、**`RT-455.2`**（送り直しのページの中身と、送り直した要求の扱い）。
+**同じ原因で、SAML2 の HTTP-POST Binding の要求でも認証 Cookie が付かない**（net10.0 で SSO が効かない。#456）。
+
 ### `sub` の対応表（`SubjectIdentifier`）**[Lib]** — **✅ 実装（#151 の段階 2）**
 
 **`sub` が「導出」から「データ」になった。**
