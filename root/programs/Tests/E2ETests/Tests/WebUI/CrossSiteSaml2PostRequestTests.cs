@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/03  玄人 幸道         新規（#456）
+//*  2026/12/03  玄人 幸道         起動していない対象は、対象を使う前に Skip するようにした（Linux で net48 版を Skip せずに落ちた。#457）
 //**********************************************************************************
 
 using System;
@@ -94,7 +95,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
         [MemberData(nameof(Cases))]
         public async Task RT456_1_SPのサイトからのPOSTの要求でもサインイン済みならSSOする(string targetKey, bool crossSite)
         {
-            TargetInfo target = TestEnv.Target(targetKey);
+            TargetInfo target = this.ReachableTarget(targetKey);
             string targetOrigin = new Uri(target.BaseUrl).GetLeftPart(UriPartial.Authority);
 
             TestReport r = this.Report("RT-456.1",

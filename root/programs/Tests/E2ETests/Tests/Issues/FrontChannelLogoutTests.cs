@@ -31,6 +31,7 @@
 //*  2026/10/21  玄人 幸道         新規（#310 の段階 3）
 //*  2026/11/01  玄人 幸道         根拠の節を原典で確かめて直した（#315）
 //*  2026/12/03  玄人 幸道         ブラウザが iframe を開いて戻り先へ進むことを測る RT-457.2 を足した（#457）
+//*  2026/12/03  玄人 幸道         起動していない対象は、対象を使う前に Skip するようにした（Linux で net48 版を Skip せずに落ちた。#457）
 //**********************************************************************************
 
 using System;
@@ -419,7 +420,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT457_2_ブラウザがiframeでRPを開いて戻り先へ進む(string targetKey)
         {
-            TargetInfo target = TestEnv.Target(targetKey);
+            TargetInfo target = this.ReachableTarget(targetKey);
             string targetOrigin = new Uri(target.BaseUrl).GetLeftPart(UriPartial.Authority);
 
             using (IdPClient client = this.Client(targetKey))

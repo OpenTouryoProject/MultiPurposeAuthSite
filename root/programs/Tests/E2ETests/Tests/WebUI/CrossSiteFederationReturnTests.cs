@@ -31,11 +31,14 @@
 //*  2026/11/30  玄人 幸道         新規（#449）
 //*  2026/11/30  玄人 幸道         別のサイトからの戻りが起きたことを確かめるようにし、観点を直した（別モデルのレビュー。#449）
 //*  2026/12/03  玄人 幸道         戻りの応答を受けるまで待ってから確かめるようにした（固定の 2 秒の待ちをやめた。#454）
+//*  2026/12/03  玄人 幸道         差し替えるのを戻り口へ送る自動送信のページだけにし、302 ではなく開き直す形にした（Linux の CI で落ちた。#457）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 using Microsoft.Playwright;
@@ -133,6 +136,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                         return;
                     }
 
+                    //  **リダイレクトは、ここで追う**（既定）。**ブラウザが追ったリダイレクトの先は、経路を通らない**ので、差し替えられない。
                     IAPIResponse res = await route.FetchAsync();
                     string type = res.Headers.ContainsKey("content-type") ? res.Headers["content-type"] : "";
 
@@ -140,14 +144,21 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                     {
                         string body = await res.TextAsync();
 
-                        if (body.Contains(targetOrigin) && body.Contains(endpointPath))
+                        //  **下流の戻り口へ送る自動送信のページだけを差し替える**（フォームの action で見る。#457）。
+                        //  **以前は下流の URL を含むページを全部差し替えていた**（戻り先の URL を値に持つ同意の画面なども当たりうる）。
+                        if (CrossSiteFederationReturnTests.IsReturnForm(body, targetOrigin + endpointPath))
                         {
                             relayed = body;
 
+                            //  **302 で別のサイトへ転送せず、テストが別のサイトのページを開き直す**（#457）。
+                            //  **Linux の CI の Chromium では、経路で作った 302 の先（別のサイトのページ）へ移らず、**
+                            //  **ブラウザが上流の `/authorize` を開き直していた**（上流のログ。ここで追ったリダイレクトの `Set-Cookie` はブラウザに渡らないので、
+                            //  **未サインインとして扱われ、戻りが起きなかった**）。**開く先をテストが決める。**
                             await route.FulfillAsync(new RouteFulfillOptions()
                             {
-                                Status = 302,
-                                Headers = new Dictionary<string, string>() { { "Location", CrossOrigin + "/relay" } }
+                                Status = 200,
+                                ContentType = "text/html; charset=utf-8",
+                                Body = "<!DOCTYPE html><html><body>relaying</body></html>"
                             });
 
                             return;
@@ -208,27 +219,36 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                 await page.FillAsync("#Password", target.Config.Get("TestUserPWD"));
                 await page.ClickAsync("#normal_signin");
 
-                await WaitUntilAsync(() => returned || page.Url.Contains("authorize")
-                    && 0 < page.Locator("input[name='submit.Grant']").CountAsync().GetAwaiter().GetResult());
-
-                if (!returned && 0 < await page.Locator("input[name='submit.Grant']").CountAsync())
-                {
-                    await page.ClickAsync("input[name='submit.Grant']");
-                }
-
+                //  **同意の画面が出れば許可し、差し替えたら別のサイトのページを開き直す。**
                 //  **自動送信が別のサイトのページで動かなければ、手で送る**（それでも始まりは別のサイト）。
-                DateTime deadline = DateTime.UtcNow.AddSeconds(WaitSeconds);
+                bool relayOpened = false;
+                DateTime lastRelaySubmit = DateTime.MinValue;
+                DateTime deadline = DateTime.UtcNow.AddSeconds(WaitSeconds * 2);
 
                 while (!returned && DateTime.UtcNow < deadline)
                 {
-                    if (page.Url.StartsWith(CrossOrigin))
+                    try
                     {
-                        await Task.Delay(2000);
-
-                        if (!returned && page.Url.StartsWith(CrossOrigin))
+                        if (crossSite && relayed != null && !relayOpened)
                         {
+                            //  **差し替えたら、別のサイトのページを開き直す**（そのページの自動送信が、戻りの POST になる）。
+                            relayOpened = true;
+                            lastRelaySubmit = DateTime.UtcNow;
+                            await page.GotoAsync(CrossOrigin + "/relay", new PageGotoOptions() { WaitUntil = WaitUntilState.Commit });
+                        }
+                        else if (0 < await page.Locator("input[name='submit.Grant']").CountAsync())
+                        {
+                            await page.ClickAsync("input[name='submit.Grant']");
+                        }
+                        else if (page.Url.StartsWith(CrossOrigin + "/relay") && 2 < (DateTime.UtcNow - lastRelaySubmit).TotalSeconds)
+                        {
+                            lastRelaySubmit = DateTime.UtcNow;
                             await page.EvaluateAsync("() => document.forms[0].submit()");
                         }
+                    }
+                    catch (PlaywrightException)
+                    {
+                        //  画面の移動の最中（読み直す）。
                     }
 
                     await Task.Delay(200);
@@ -239,7 +259,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                     //  **差し替えが起きたことを確かめる**（起きなければ、同じサイトの連携を測っただけになる）。
                     r.Verify("前提：戻りを別のサイトのページから送った", relayed != null && returned,
                         "送った", relayed == null ? "**差し替えが起きなかった**（測れていない）"
-                            : (returned ? "送った" : "**戻りの要求が無い**"));
+                            : (returned ? "送った" : "**戻りの要求が無い**（" + page.Url + "）"));
 
                     Assert.True(relayed != null && returned, "前提: 戻りを別のサイトのページから送ること");
                 }
@@ -271,6 +291,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
 
                 r.Done();
             }
+        }
+
+        /// <summary>下流の戻り口へ送る自動送信のページか（フォームの action で見る。#457）</summary>
+        /// <param name="body">上流の応答の HTML</param>
+        /// <param name="returnUrl">下流の戻り口の URL</param>
+        /// <returns>そうなら true</returns>
+        private static bool IsReturnForm(string body, string returnUrl)
+        {
+            Match m = Regex.Match(body ?? "", "<form[^>]*\\saction=\"(?<a>[^\"]*)\"", RegexOptions.IgnoreCase);
+
+            return m.Success && WebUtility.HtmlDecode(m.Groups["a"].Value).StartsWith(returnUrl, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>条件が満たされるまで待つ</summary>
