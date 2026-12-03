@@ -1,0 +1,55 @@
+﻿@*
+    //**********************************************************************************
+    //* テンプレート
+    //**********************************************************************************
+
+    // 以下のLicenseに従い、このProjectをTemplateとして使用可能です。Release時にCopyright表示してSublicenseして下さい。
+    // https://github.com/OpenTouryoProject/MultiPurposeAuthSite/blob/master/license/LicenseForTemplates.txt
+
+    //**********************************************************************************
+    //* クラス名        ：EndSessionResubmit
+    //* クラス日本語名  ：POST の /end_session を、同じサイトから送り直させる View
+    //*
+    //* 作成日時        ：－
+    //* 作成者          ：－
+    //* 更新履歴        ：－
+    //*
+    //*  日時        更新者            内容
+    //*  ----------  ----------------  -------------------------------------------------
+    //*  2026/12/03  玄人 幸道         新規（#455）
+    //**********************************************************************************
+*@
+@*
+    **RP のサイトからの POST には、認証 Cookie（SameSite=Lax）が付かない**（#455）。
+    **このページ（同じサイト）から同じ口へ送り直す**と、Cookie が付く。**印（mpas_end_session_resubmitted）を付けて、もう送り直させない。**
+    **値は受けたまま詰める**（判定は送り直した要求で行う）。**空の値は送らない**（受けた要求に無かったものとして扱う）。
+    **2 つの View を同じ内容に保つ**（net48 版の Views/Web.config に MultiPurposeAuthSite.Co の名前空間が入っていないので、印の名前は直に書く）。
+*@
+@{
+    Layout = "";
+}
+<!DOCTYPE html>
+<html>
+<body onload="javascript: document.forms[0].submit();">
+    <form method="post" action="@ViewBag.Action">
+@if (!string.IsNullOrEmpty((string)ViewBag.IdTokenHint))
+{
+        <input type="hidden" name="id_token_hint" value="@ViewBag.IdTokenHint" />
+}
+@if (!string.IsNullOrEmpty((string)ViewBag.ClientId))
+{
+        <input type="hidden" name="client_id" value="@ViewBag.ClientId" />
+}
+@if (!string.IsNullOrEmpty((string)ViewBag.PostLogoutRedirectUri))
+{
+        <input type="hidden" name="post_logout_redirect_uri" value="@ViewBag.PostLogoutRedirectUri" />
+}
+@if (!string.IsNullOrEmpty((string)ViewBag.State))
+{
+        <input type="hidden" name="state" value="@ViewBag.State" />
+}
+        <input type="hidden" name="mpas_end_session_resubmitted" value="1" />
+        <noscript><input type="submit" value="Continue" /></noscript>
+    </form>
+</body>
+</html>
