@@ -792,6 +792,9 @@ docker exec mpas-store-sqlserver-1 /opt/mssql-tools18/bin/sqlcmd -S localhost -U
 > **net48 版（IIS Express）はテスト用 CA の手当てが要る**ので、
 > **`-NetFxMtls` を付けたときだけケースを作る**（**Skip にもしない**。14_TESTING.md 5 節）。
 > **前提の判定は `MtlsTests.SkipIfNoMtls` を共用する**（同じことを 2 か所に書かないため）。
+> **net48 版では、登録する DN を `KnownClients.MtlsSubjectDn` に固定する**（#460）。
+> net10.0 版は実行のたびに新しい DN の証明書をその場で作るが、**net48 版は `SetupNetFxMtls.ps1` の `Prepare` が作った証明書しか使えない**
+> （以前は実行ごとの DN のまま、`-NetFxMtls` の通しで「証明書がありません」で落ちていた）。
 
 ###### 既存のテストに及んだ影響（**同じ事情が、配備にも及ぶ**）
 
@@ -4464,13 +4467,21 @@ IIS は信頼できない証明書を、アプリより前で **HTTP 403.16** �
 > **既定の通し（410 / 0 / 3）と比べて、`FA-6` の netfx が 5 件増え、`RT-246.3` の netfx が Skip に回った。**
 > 手順は [`SetupNetFxMtls.ps1`](SetupNetFxMtls.ps1)（下記）。
 >
+> **測り直した（2026/12/04。#460）** : **1356 成功 / 失敗 0 / Skip 12**
+> （Skip は既定の通しと同じもの。レート制限・構成ファイルの所有者など、配備の設定や版で決まるもの）。
+> **#459 の確かめで回したときは、`RT-307.15`・`RT-346.12` の netfx が落ちていた**（1354 / 2 / 12。原因は `RT-307.15` の節と、下の「要求させる口」の注記）。
+> **CI は `-NetFxMtls` を回さない**ので、手元で回すまで気付けなかった。
+>
 > **管理者権限と後片付けが要るため、通しの一部にはしていない。**
 > **`-NetFxMtls` を付けない限り、`FA-6` の net48 版は測られない**（net10.0 版は毎回測っている）。
 > **失効の情報（CRL）を持たない証明書でも、IIS は通した。**
 >
-> **クライアント証明書を要求させるのは `/token` と `/userinfo` だけ**
-> （`applicationhost.config` の `location path="MPAS48/token"` / `"MPAS48/userinfo"`）。
-> `/token` は mTLS のクライアント認証、`/userinfo` は証明書に紐づくトークン（`cnf`）の照合に要る。
+> **クライアント証明書を要求させるのは、テストが証明書を付けて呼ぶ口だけ（`/token`・`/userinfo`・`/device_authz`）**
+> （`applicationhost.config` の `location path="MPAS48/token"` / `"MPAS48/userinfo"` / `"MPAS48/device_authz"`）。
+> `/token` と `/device_authz` は mTLS のクライアント認証、`/userinfo` は証明書に紐づくトークン（`cnf`）の照合に要る。
+> **掛けていない口には証明書が渡らず、`tls_client_auth` の認証は `invalid_client` になる** —
+> **`RT-346.12`（`/device_authz` を証明書で認証する）の netfx が、そのために落ちていた**（#460）。
+> **証明書を付けて別の口（`/par`・`/ciba_authz`・`/introspect`・`/revoke` など）を呼ぶテストを足したら、`test.ps1` にも口を足す。**
 > **サイト全体に掛けない。** net48 版の FAPI2 の自己テスト（サーバが自分自身を HTTPS で呼ぶ）が
 > 証明書を求められて止まり、`RT-197.1` が 60 秒で時間切れになる（実測で切り分けた）。
 >

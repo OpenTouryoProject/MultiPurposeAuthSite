@@ -1035,14 +1035,17 @@ function New-IisExpressConfig
 
     # **mTLS のテストのとき（-NetFxMtls）だけ、クライアント証明書を要求させる**（#226）。
     #   SslNegotiateCert は「要求するが、無くても通す」。
-    #   **掛けるのは /token と /userinfo だけ。** サイト全体に掛けると、net48 版の FAPI2 の自己テスト
+    #   **掛けるのは、テストが証明書を付けて呼ぶ口だけ**（/token・/userinfo・/device_authz）。サイト全体に掛けると、net48 版の FAPI2 の自己テスト
     #   （サーバが自分自身を HTTPS で呼ぶ）が証明書を求められて止まり、RT-197.1 が時間切れになる（実測）。
+    #   **掛けていない口には、証明書が渡らない**（tls_client_auth の認証は invalid_client になる。#460）。
+    #   **証明書を付けて別の口（/par・/ciba_authz・/introspect・/revoke など）を呼ぶテストを足したら、ここにも足す。**
     #   管理者権限は要らない（このファイルは test.ps1 が自前で作るもの）。
     if ($ClientCertificate) {
-        # /token   : mTLS のクライアント認証
-        # /userinfo: 証明書に紐づくトークン（cnf）の照合
+        # /token       : mTLS のクライアント認証
+        # /userinfo    : 証明書に紐づくトークン（cnf）の照合
+        # /device_authz: mTLS のクライアント認証（RT-346.12。#460）
         # ※ 変数名は $path にしない。**引数の $Path（保存先）を上書きする**（大文字小文字を区別しない）
-        foreach ($locationPath in 'MPAS48/token', 'MPAS48/userinfo') {
+        foreach ($locationPath in 'MPAS48/token', 'MPAS48/userinfo', 'MPAS48/device_authz') {
             $location = $doc.CreateElement('location')
             $location.SetAttribute('path', $locationPath)
             $location.InnerXml = '<system.webServer><security><access sslFlags="Ssl, SslNegotiateCert" /></security></system.webServer>'

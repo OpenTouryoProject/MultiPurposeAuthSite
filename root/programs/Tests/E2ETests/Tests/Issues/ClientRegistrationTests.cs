@@ -46,6 +46,7 @@
 //*  2026/11/27  玄人 幸道         RT-437.1 に (5)（符号化していない非 ASCII は両版とも 400、符号化した形は 201）を足した（#437）
 //*  2026/12/03  玄人 幸道         RT-459.1（redirect_uris 以外の URI の項目は、http・https の絶対 URI だけ。符号化していない非 ASCII は両版とも 400）を足した（#459）
 //*  2026/11/30  玄人 幸道         Back-Channel Logout の受信箱を使うので、BackChannelLogoutTests と同じコレクションに入れた（#447）
+//*  2026/12/04  玄人 幸道         RT-307.15 の net48 版は、登録する DN を KnownClients.MtlsSubjectDn に固定した（-NetFxMtls で証明書が見つからなかった。#460）
 //**********************************************************************************
 
 using System;
@@ -2257,6 +2258,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// **既定では net10.0 版だけを測る**（`MtlsTests` と同じ前提）。
         /// **net48 版（IIS Express）は、テスト用 CA の手当てが要る**ので、
         /// **`-NetFxMtls` を付けたときだけケースを作る。**
+        /// **net48 版では、登録する DN を `KnownClients.MtlsSubjectDn` に固定する**（#460）—
+        /// 証明書をその場で作れず、`SetupNetFxMtls.ps1 -Action Prepare` が作った証明書しか使えないため。
         /// </remarks>
         [SkippableTheory]
         [MemberData(nameof(MtlsTests.MtlsTargets), MemberType = typeof(MtlsTests))]
@@ -2279,7 +2282,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token, ctx) =>
                 {
-                    string dn = "CN=mpas-e2e-rt307-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                    //  **net48 版は、Prepare が作った固定の DN の証明書しか使えない**（#460）。
+                    //  **net10.0 版は、実行ごとの DN の証明書をその場で作る。**
+                    string dn = client.Target.Key == TestEnv.NetFxKey
+                        ? KnownClients.MtlsSubjectDn
+                        : "CN=mpas-e2e-rt307-" + Guid.NewGuid().ToString("N").Substring(0, 8);
 
                     r.Step("(1) tls_client_auth と Subject DN を登録する");
 
