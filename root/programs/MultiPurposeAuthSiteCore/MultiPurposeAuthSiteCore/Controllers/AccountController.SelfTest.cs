@@ -26,6 +26,7 @@
 //*  2026/11/07  玄人 幸道         「FAPI1 PC, PKCE」のボタンで、code_verifier も送る（OpenTouryo#670。#341）
 //*  2026/11/08  玄人 幸道         FAPI2 の引き換えと、結果の画面の更新・取り消し・照会を、登録の方法で送る。FAPI2 は code_verifier も送る（OpenTouryo#676。#345）
 //*  2026/11/17  玄人 幸道         自己テストの SP 役は、応答の Audience を自分の entityID と照合する（#389）
+//*  2026/12/03  玄人 幸道         IdToken.Verify を、必須のハッシュ・クレームを受ける版にし、None を明示した（トークン エンドポイントの ID トークンでは任意。OpenTouryo#734。#459）
 //**********************************************************************************
 
 /*
@@ -477,9 +478,13 @@ namespace MultiPurposeAuthSite.Controllers
 
                             if (!string.IsNullOrEmpty(model.IdToken))
                             {
+                                //  **ハッシュ・クレームは必須にしない**（`HashClaimType.None`。OpenTouryo#734。#459）。
+                                //    **トークン エンドポイントから受けた ID トークン**であり、OIDC Core 1.0 §3.1.3.6（Code フロー。at_hash は OPTIONAL）・
+                                //    §3.3.3.6（Hybrid。"The at_hash and c_hash Claims MAY be omitted from the ID Token returned from the Token Endpoint"）。
+                                //    **在れば照合する**（受けない版と同じ）。**必須にするのは、認可エンドポイントから受ける ID トークン**（§3.3.2.11）。
                                 if (!IdToken.Verify(
                                     model.IdToken, model.AccessToken, code, state,
-                                    null, CmnServerParams.IssuerId, clientId_InSessionOrCookie,
+                                    null, CmnServerParams.IssuerId, clientId_InSessionOrCookie, HashClaimType.None,
                                     out out_sub, out string out_nonce, out out_jobj)
                                     || (!string.IsNullOrEmpty(nonce_InSessionOrCookie) && out_nonce != nonce_InSessionOrCookie)) // #294 : 以前は条件が逆（nonce の不一致を見逃した）
                                 {

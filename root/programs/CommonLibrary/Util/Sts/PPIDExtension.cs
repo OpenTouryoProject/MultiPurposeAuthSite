@@ -30,6 +30,7 @@
 //*  2026/10/12  玄人 幸道         SAML2 の属性で使う利用者を返すオーバーロードを足した（#286 の段階 4）
 //*  2026/10/31  玄人 幸道         Util から Util/Sts へ移した（配置の見直し。#294）
 //*  2026/11/12  玄人 幸道         sector_identifier_uri が在れば、そのホストを pairwise の Sector にした（OIDC Core 1.0 §8.1。#364）
+//*  2026/12/03  玄人 幸道         Sector のホストを、ほかの箇所と違い Uri.TryCreate のまま読む理由を書いた（保存済みの値で sub を変えないため。#459）
 //**********************************************************************************
 
 #if NETFX
@@ -302,6 +303,10 @@ namespace MultiPurposeAuthSite.Util.Sts
             Uri uri;
 
             //  **ホスト名が Sector の列に入らない長さなら使わない**（構成ファイルの値は、登録の口の検査を通らないため）。
+            //  **ここだけは、Open棟梁 の UriOperator.TryCreateAbsoluteUri（OpenTouryo#728）に寄せず、Uri.TryCreate のまま読む**（#459）。
+            //    部品は、符号化していない非 ASCII を含む URL を読めないとする。2026/12 までの net10.0 版の動的登録はそうした値を受けていたので、
+            //    部品で読むと、保存済みのクライアントの Sector が clientId に変わり、利用者の pairwise の sub が黙って変わる。
+            //    登録の口は #459 で http・https の ASCII の絶対 URI に限ったので、これから入る値は、どちらで読んでも同じホストになる。
             if (!string.IsNullOrEmpty(sectorIdentifierUri)
                 && Uri.TryCreate(sectorIdentifierUri, UriKind.Absolute, out uri)
                 && !string.IsNullOrEmpty(uri.Host)

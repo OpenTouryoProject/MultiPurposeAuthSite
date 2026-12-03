@@ -82,7 +82,7 @@
 | PKCE の `plain` | `RT-220.1`・`RT-220.2`・`RT-366.*` | 在る |
 | 公開クライアントの PKCE | `RT-294.51`・`RT-294.52` | 在る |
 | `user_code` の大文字小文字（E-17） | 無い | **残っている不適合（記録に留めている）。** 測ると mem・Oracle・PostgreSQL で落ちるので足さない |
-| 動的登録の URL の確かめ（`redirect_uris`・`post_logout_redirect_uris`） | `RT-433`・`RT-426.3`・`RT-437.1`・`RT-307.4` | 在る |
+| 動的登録の URL の確かめ（`redirect_uris`・`post_logout_redirect_uris`・ほかの URI の項目） | `RT-433`・`RT-426.3`・`RT-437.1`・`RT-307.4`・`RT-459.1` | 在る。**URL の読み方（OS・版によらない）は、単体テスト `ClientDisplayTests`・`FrontChannelLogoutTests`・`OutboundUrlPolicyTests`**（#459） |
 | 承認の画面に出すもの（D-18） | `RT-427.*`・`RT-430.*` | 在る |
 | **`request` パラメタ（値渡し）** | **`RT-446.1`**（#446 で足した。適合性テストでは SKIPPED） | 在る。**#399 で不適合を見つけ、#446 で直した**（OIDC Core 1.0 §6.1 の MUST。以前は `request_not_supported` を返さず、黙って無視していた） |
 | `claims` パラメタ | 無い | 未対応の機能（Request Object・PAR の中で受けるが、反映しない。function.md に書いた）。反映しないことを測るテストは足さない（任意の機能で、広告どおり） |

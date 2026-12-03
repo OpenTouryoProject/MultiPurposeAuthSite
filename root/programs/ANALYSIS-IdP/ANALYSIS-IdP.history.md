@@ -3971,6 +3971,7 @@ MPAS は、この部品で応答を作り、IdP の鍵で署名して返す。�
 | E-16 | **CIBA でプッシュを送れなかったとき、保存した要求が期限まで残る**（`OAuth2EndpointController.CibaAuthorizeAsync`）。**クライアントには `server_error` を返し、`auth_req_id` を渡さない**ので、**誰も使えない要求が残るだけで実害は無い。****消すには `CibaProvider` に削除の口（mem と DB の 3 方言）が要る**ので、#294 では記録に留めた |
 | E-17 | **デバイス認可の `user_code` を、mem・Oracle・PostgreSQL では大文字小文字を区別して照合する**（SQL Server は照合順序で区別しない）。**`user_code` は英数字 8 文字（大文字と小文字が混ざる）**で、RFC 8628 §6.1 は**区別しない入力を推奨（SHOULD）**している。**場所は `DeviceAuthZProvider` と検証画面**（`OAuth2EndpointController` の範囲外）なので、#294 では記録に留めた |
 | E-18 | **✅ 解けた（#406）。** **OP が外へ出す要求を分類し、分類ごとにプロキシの組（`Internet`・`Intranet`・`Debug`・`None`）を設定（`ProxyFor*`）で選べるようにした。** 以前は 1 つの共有の HttpClient（`Intranet`）が、インターネットの宛先（RP が登録した URL・Back-Channel Logout）と内部の宛先（ID 連携の上流・自己テスト）を兼ね、RP の口にも OP のクライアント証明書を出しえた。マトリックスは `13_CONFIGURATION.md` |
+| E-19 | **✅ 修正済み（#459）。** **動的登録の URI の項目（`redirect_uris` 以外）を、`IsWellFormedUriString` だけで確かめていた**ので、**符号化していない非 ASCII を、net48 版は断り net10.0 版は受け**、**`javascript:`・`data:`・`file:` も登録できた**（使う箇所では絞っていたので、行き先にはならなかった）。**Open棟梁 の `UriOperator.TryCreateAbsoluteUri`（OpenTouryo#728。#437 の読み方を部品にしたもの）で読み、http・https に限った**（`RT-459.1`）。**URL を読むほかの 6 か所**（`OutboundUrlPolicy`・`ClientDisplay`・`FrontChannelLogout`・`CmnEndpoints.ToOrigin`・両版の form_post の判定）**も同じ部品にそろえ**（**pairwise の Sector（`PPIDExtension`）だけは、保存済みの値で `sub` を変えないよう、以前の読み方のまま**。別モデルのレビューで見つかった）、**秘密の比較を `FixedTimeComparer`（OpenTouryo#735）に、`IdToken.Verify` を必須のハッシュを受ける版（OpenTouryo#734。トークン エンドポイントの ID トークンなので `None`）にした**（Open棟梁 の部品の取り込み漏れ） |
 
 ---
 

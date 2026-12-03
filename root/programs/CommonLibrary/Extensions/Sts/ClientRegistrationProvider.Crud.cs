@@ -39,6 +39,7 @@
 //*  2026/11/20  玄人 幸道         jwks_uri を温めるとき、専用の HttpClient（OutboundUrlPolicy.HttpClient）で取りに行くようにした（OpenTouryo#718。#405）
 //*  2026/11/24  玄人 幸道         PUT で、画面に出す名前（client_name）も全置換にした（#430）
 //*  2026/11/25  玄人 幸道         PUT で、ログアウトの 3 つ（post_logout_redirect_uris・frontchannel_logout_uri・backchannel_logout_uri）も全置換にした（RFC 7592 §2.2。#426）
+//*  2026/12/03  玄人 幸道         秘密・登録のアクセス トークンの比較を、Open棟梁 の FixedTimeComparer にした（OpenTouryo#735。#459）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -587,7 +588,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 string requestedSecret = ClientRegistrationProvider.GetString(
                     metadata, OAuth2AndOIDCConst.client_secret);
 
-                if (!ClientRegistrationProvider.FixedTimeEquals(requestedSecret, current.ClientSecret))
+                if (!Touryo.Infrastructure.Public.Security.FixedTimeComparer.AreEqual(requestedSecret, current.ClientSecret)) // 定数時間の比較（OpenTouryo#735。#459）
                 {
                     err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_client_metadata);
                     err.Add(OAuth2AndOIDCConst.error_description,
@@ -819,7 +820,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             //    **どれも同じ応答にする**（**どれだったかを教えない**）。
             if (registration == null
                 || string.IsNullOrEmpty(registration.RegistrationAccessToken)
-                || !ClientRegistrationProvider.FixedTimeEquals( // FixedTimeはタイミング攻撃防止の意
+                || !Touryo.Infrastructure.Public.Security.FixedTimeComparer.AreEqual( // 定数時間の比較（タイミング攻撃防止。OpenTouryo#735。#459）
                     ClientRegistrationProvider.Hash(bearerToken), registration.RegistrationAccessToken))
             {
                 err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_token);

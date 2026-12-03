@@ -38,6 +38,7 @@
 //*  2026/11/26  玄人 幸道         form_post の応答は redirect_uri が http・https のときだけ出す（javascript: などを <form action> に出さない。#433）
 //*  2026/11/30  玄人 幸道         request パラメタ（値で渡す Request Object）を黙って無視せず、request_not_supported のエラー画面にした（OIDC Core 1.0 §6.1。#446）
 //*  2026/12/03  玄人 幸道         DeviceAuthZVerify のコメントの認証 Cookie の SameSite を実際の値に直した（#455）
+//*  2026/12/03  玄人 幸道         form_post にしてよいかの判定（IsHttpOrHttps）を、Open棟梁 の UriOperator.TryCreateAbsoluteUri で読むようにした（OpenTouryo#728。#459）
 //**********************************************************************************
 
 /*
@@ -1312,8 +1313,8 @@ namespace MultiPurposeAuthSite.Controllers
         /// </remarks>
         private static bool IsHttpOrHttps(string uri)
         {
-            return Uri.TryCreate(uri, UriKind.Absolute, out Uri u)
-                && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps);
+            //  **読み方は Open棟梁 の `UriOperator.TryCreateAbsoluteUri`**（OS・版によらない。#459）。
+            return UriOperator.TryCreateAbsoluteUri(uri, out Uri _, Uri.UriSchemeHttp, Uri.UriSchemeHttps);
         }
 
         /// <summary>form_post の画面（FormPost.cshtml）の ViewData のキー</summary>

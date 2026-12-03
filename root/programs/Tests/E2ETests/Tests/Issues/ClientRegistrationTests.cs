@@ -44,7 +44,9 @@
 //*  2026/11/26  玄人 幸道         RT-433（form_post の応答は http/https の redirect_uri のときだけ出す。javascript: は <form action> に出さない）を足した（#433）
 //*  2026/11/27  玄人 幸道         RT-437.1（//host・C:/x・file:/// の redirect_uri は OS によらず 400。カスタム スキームは通す）を足した（#437）
 //*  2026/11/27  玄人 幸道         RT-437.1 に (5)（符号化していない非 ASCII は両版とも 400、符号化した形は 201）を足した（#437）
+//*  2026/12/03  玄人 幸道         RT-459.1（redirect_uris 以外の URI の項目は、http・https の絶対 URI だけ。符号化していない非 ASCII は両版とも 400）を足した（#459）
 //*  2026/11/30  玄人 幸道         Back-Channel Logout の受信箱を使うので、BackChannelLogoutTests と同じコレクションに入れた（#447）
+//*  2026/12/04  玄人 幸道         RT-307.15 の net48 版は、登録する DN を KnownClients.MtlsSubjectDn に固定した（-NetFxMtls で証明書が見つからなかった。#460）
 //**********************************************************************************
 
 using System;
@@ -86,6 +88,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | **`RT-307.3`** | **2 件目以降も登録できる**（**1 利用者 n クライアント**。#307 の段階 5-a） |
     /// | **`RT-307.4`** | **メタデータの誤りは `400`**（`jwks_uri` / `redirect_uris` 無し / 対応しない組み合わせ） |
     /// | **`RT-437.1`** | **`//host`・`C:/x`・`file:///`・符号化していない非 ASCII の `redirect_uri` も `400`**（OS・版によらない。#437） |
+    /// | **`RT-459.1`** | **`redirect_uris` 以外の URI の項目（9 つ）は、http・https の絶対 URI だけ**。符号化していない非 ASCII・`javascript:`・`data:`・`file:` は `400`（版によらない。#459） |
     /// | **`RT-307.5`** | **専用トークンは scope も有効期限も絞られている**（**応答の `expires_in` も**。#294） |
     /// | **`RT-307.6`** | **登録した `response_types` が効く** |
     /// | **`RT-307.7`** | **登録した `grant_types` が効く** |
@@ -1114,6 +1117,98 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         client, endpoint, token, DynamicClientRegistration.Metadata("https://localhost:44300/e2e/rt437/%E6%97%A5%E6%9C%AC"));
 
                     r.VerifyEqual("符号化した値は 201", "201", ((int)encoded.StatusCode).ToString());
+                });
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-459.1
+
+        /// <summary>RT-459.1 redirect_uris 以外の URI の項目は、http・https の絶対 URI だけを受ける</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT45901_redirect_uris以外のURIの項目はhttpかhttpsだけを受ける(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-459.1",
+                    "`redirect_uris` 以外の URI の項目（9 つ）は、http・https の絶対 URI だけを受ける（符号化していない非 ASCII・`javascript:`・`data:`・`file:` は `400`）",
+                    "**RFC 7591 §2 は、これらを Web ページ・画像・文書・鍵の URL と定める。**"
+                    + "**以前は `IsWellFormedUriString` だけで判定し、`javascript:`・`data:`・`file:` も登録でき**（使う箇所では絞っていた）、"
+                    + "**符号化していない非 ASCII を、net48 版は断り net10.0 版は受けていた**（.NET Framework と .NET で結果が分かれる）。"
+                    + "**読み方を Open棟梁 の `UriOperator.TryCreateAbsoluteUri` にそろえ、両版で同じに断る**。"
+                    + "**ほかの理由で先に断られていないかを、`error_description` で確かめる**",
+                    "RFC 7591 §2 / RFC 3986 §2 / #459");
+
+                r.Target("POST registration_endpoint（redirect_uris 以外の URI の項目）");
+
+                const string reason = "absolute http or https URI";
+                const string nonAscii = "https://localhost:44300/e2e/rt459/日本";
+
+                await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token, ctx) =>
+                {
+                    List<KeyValuePair<string, KeyValuePair<string, object>>> cases = new List<KeyValuePair<string, KeyValuePair<string, object>>>();
+
+                    //  **9 つの項目それぞれに、符号化していない非 ASCII と `javascript:` を送る。**
+                    foreach (string name in new string[]
+                    {
+                        "jwks_uri", "sector_identifier_uri", "frontchannel_logout_uri", "backchannel_logout_uri",
+                        "client_uri", "logo_uri", "tos_uri", "policy_uri"
+                    })
+                    {
+                        cases.Add(new KeyValuePair<string, KeyValuePair<string, object>>(
+                            name + "：符号化していない非 ASCII", new KeyValuePair<string, object>(name, nonAscii)));
+                        cases.Add(new KeyValuePair<string, KeyValuePair<string, object>>(
+                            name + "：javascript:", new KeyValuePair<string, object>(name, "javascript:void(459)")));
+                    }
+
+                    cases.Add(new KeyValuePair<string, KeyValuePair<string, object>>(
+                        "request_uris：符号化していない非 ASCII", new KeyValuePair<string, object>("request_uris", new string[] { nonAscii })));
+                    cases.Add(new KeyValuePair<string, KeyValuePair<string, object>>(
+                        "request_uris：javascript:", new KeyValuePair<string, object>("request_uris", new string[] { "javascript:void(459)" })));
+
+                    //  **ほかのスキームは、画面に出す項目の 1 つで測る**（判定は 9 つで同じ関数）。
+                    cases.Add(new KeyValuePair<string, KeyValuePair<string, object>>(
+                        "logo_uri：data:", new KeyValuePair<string, object>("logo_uri", "data:image/png;base64,iVBORw0KGgo=")));
+                    cases.Add(new KeyValuePair<string, KeyValuePair<string, object>>(
+                        "logo_uri：file:", new KeyValuePair<string, object>("logo_uri", "file:///e2e/rt459/logo.png")));
+                    cases.Add(new KeyValuePair<string, KeyValuePair<string, object>>(
+                        "logo_uri：IDN のホスト（Punycode にしていない）", new KeyValuePair<string, object>("logo_uri", "https://例.jp/e2e/rt459/logo.png")));
+
+                    int i = 0;
+
+                    foreach (KeyValuePair<string, KeyValuePair<string, object>> bad in cases)
+                    {
+                        r.Step("(" + (++i).ToString() + ") " + bad.Key);
+
+                        JsonResponse res = await DynamicClientRegistration.RegisterAsync(
+                            client, endpoint, token, JsonSerializer.Serialize(new Dictionary<string, object>()
+                            {
+                                { "redirect_uris", new string[] { UriA } },
+                                { bad.Value.Key, bad.Value.Value }
+                            }));
+
+                        r.VerifyEqual("HTTP 400", "400", ((int)res.StatusCode).ToString());
+                        r.VerifyEqual("invalid_client_metadata", "invalid_client_metadata", res.Error ?? "（無い）");
+                        r.Verify("断る理由（error_description）", (res.ErrorDescription ?? "").Contains(reason),
+                            "「" + reason + "」を含む", res.ErrorDescription ?? "（無い）");
+                    }
+
+                    r.Step("(" + (++i).ToString() + ") 符号化した非 ASCII（https）の logo_uri は通す");
+
+                    JsonResponse encoded = await DynamicClientRegistration.RegisterAsync(
+                        client, endpoint, token, JsonSerializer.Serialize(new Dictionary<string, object>()
+                        {
+                            { "redirect_uris", new string[] { UriA } },
+                            { "logo_uri", "https://localhost:44300/e2e/rt459/%E6%97%A5%E6%9C%AC.png" }
+                        }));
+
+                    r.VerifyEqual("HTTP 201", "201", ((int)encoded.StatusCode).ToString());
                 });
 
                 r.Done();
@@ -2163,6 +2258,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// **既定では net10.0 版だけを測る**（`MtlsTests` と同じ前提）。
         /// **net48 版（IIS Express）は、テスト用 CA の手当てが要る**ので、
         /// **`-NetFxMtls` を付けたときだけケースを作る。**
+        /// **net48 版では、登録する DN を `KnownClients.MtlsSubjectDn` に固定する**（#460）—
+        /// 証明書をその場で作れず、`SetupNetFxMtls.ps1 -Action Prepare` が作った証明書しか使えないため。
         /// </remarks>
         [SkippableTheory]
         [MemberData(nameof(MtlsTests.MtlsTargets), MemberType = typeof(MtlsTests))]
@@ -2185,7 +2282,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token, ctx) =>
                 {
-                    string dn = "CN=mpas-e2e-rt307-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                    //  **net48 版は、Prepare が作った固定の DN の証明書しか使えない**（#460）。
+                    //  **net10.0 版は、実行ごとの DN の証明書をその場で作る。**
+                    string dn = client.Target.Key == TestEnv.NetFxKey
+                        ? KnownClients.MtlsSubjectDn
+                        : "CN=mpas-e2e-rt307-" + Guid.NewGuid().ToString("N").Substring(0, 8);
 
                     r.Step("(1) tls_client_auth と Subject DN を登録する");
 

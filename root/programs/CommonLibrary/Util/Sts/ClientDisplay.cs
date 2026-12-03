@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/24  玄人 幸道         新規（#427）
 //*  2026/11/24  玄人 幸道         画面に出す名前（client_display_name・ClientDisplayName）を出すようにした（#430）
+//*  2026/12/03  玄人 幸道         URL を Open棟梁 の UriOperator.TryCreateAbsoluteUri で読むようにした（OS・版によらない読み方。OpenTouryo#728。#459）
 //**********************************************************************************
 
 using System;
@@ -201,8 +202,7 @@ namespace MultiPurposeAuthSite.Util.Sts
         public static string HttpsOnly(string value)
         {
             if (string.IsNullOrEmpty(value)
-                || !Uri.TryCreate(value.Trim(), UriKind.Absolute, out Uri uri)
-                || uri.Scheme != Uri.UriSchemeHttps
+                || !UriOperator.TryCreateAbsoluteUri(value.Trim(), out Uri uri, Uri.UriSchemeHttps) // OS・版によらない読み方（#459）
                 || !string.IsNullOrEmpty(uri.UserInfo))
             {
                 return null;
