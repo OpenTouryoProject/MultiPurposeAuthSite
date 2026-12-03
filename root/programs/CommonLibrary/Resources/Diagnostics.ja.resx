@@ -138,6 +138,9 @@
   <data name="Saml2Expired" xml:space="preserve">
     <value>アサーションの有効期限が切れている（NotOnOrAfter={0}）。</value>
   </data>
+  <data name="Saml2NotYetValid" xml:space="preserve">
+    <value>アサーションの有効期間がまだ始まっていない、または NotBefore が読めない（NotBefore={0}）。</value>
+  </data>
   <data name="Saml2SignatureInvalid" xml:space="preserve">
     <value>署名または XML（スキーマ）の検証で落ちた。</value>
   </data>

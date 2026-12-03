@@ -24,6 +24,7 @@
 //*  2026/11/01  玄人 幸道         Extensions/Sts へ移したエンドポイントの部品（CmnLogoutEndpoint）を呼ぶ（#321）
 //*  2026/11/02  玄人 幸道         WebAuthn の種データを、その利用者のサインインの時だけ作るようにした（#325）
 //*  2026/11/06  玄人 幸道         Open棟梁 の OAuth2AndOIDCConst に在る名前は、そちらを使うようにした（OpenTouryo#663。#337）
+//*  2026/12/03  玄人 幸道         POST の /end_session でサインインが見えなければ、同じサイトから送り直させる（認証 Cookie が付かない。#455）
 //**********************************************************************************
 
 /*
@@ -487,16 +488,51 @@ namespace MultiPurposeAuthSite.Controllers
         /// </summary>
         /// <param name="formData">IFormCollection</param>
         /// <returns>ActionResult</returns>
+        /// <remarks>
+        /// **RP のサイトからの POST には、認証 Cookie（`SameSite=Lax`）が付かない**（#455）。
+        /// **以前はサインインしていないと見て、ログアウトせずに RP へ戻していた**（RP はログアウトできたと受け取り、OP のセッションが残った）。
+        /// **サインインが見えなければ、同じサイトのページから同じ口へ送り直させる**（同じサイトからの POST には `Lax` の Cookie が付く）。
+        /// **送り直した要求（印 `Const.EndSessionResubmitted` がある）は送り直さない**（本当に未サインインなら、従来どおり）。
+        /// 認証 Cookie の `SameSite` は変えない（ほかの口へ影響させない）。
+        /// </remarks>
         [HttpPost]
         [AllowAnonymous]
         public async Task<ActionResult> EndSession(IFormCollection formData)
         {
+            if (!User.Identity.IsAuthenticated && !formData.ContainsKey(Const.EndSessionResubmitted))
+            {
+                return this.EndSessionResubmitView(
+                    formData[OAuth2AndOIDCConst.id_token_hint],
+                    formData[OAuth2AndOIDCConst.client_id],
+                    formData[OAuth2AndOIDCConst.post_logout_redirect_uri],
+                    formData[OAuth2AndOIDCConst.state]);
+            }
+
             return await this.EndSessionCore(
                 formData[OAuth2AndOIDCConst.id_token_hint],
                 formData[OAuth2AndOIDCConst.client_id],
                 formData[OAuth2AndOIDCConst.post_logout_redirect_uri],
                 formData[OAuth2AndOIDCConst.state],
                 false);
+        }
+
+        /// <summary>POST の `/end_session` を、同じサイトのページから送り直させる画面（#455）</summary>
+        /// <param name="idTokenHint">id_token_hint</param>
+        /// <param name="clientId">client_id</param>
+        /// <param name="postLogoutRedirectUri">post_logout_redirect_uri</param>
+        /// <param name="state">state</param>
+        /// <returns>ActionResult</returns>
+        /// <remarks>**受けた値を、そのまま詰める**（判定は送り直した要求で行う）。送り先は自分の口（PathBase を付ける）。</remarks>
+        private ActionResult EndSessionResubmitView(
+            string idTokenHint, string clientId, string postLogoutRedirectUri, string state)
+        {
+            ViewBag.Action = Url.Content("~" + Config.OAuth2EndSessionEndpoint);
+            ViewBag.IdTokenHint = idTokenHint;
+            ViewBag.ClientId = clientId;
+            ViewBag.PostLogoutRedirectUri = postLogoutRedirectUri;
+            ViewBag.State = state;
+
+            return View("EndSessionResubmit");
         }
 
         /// <summary>

@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=c01d916c-cfc8-4603-a17f-3c4e5eb00314&code=bogus
+1. GET /Account/EmailConfirmation?userId=37be569b-8234-4de0-868a-96efd127563a&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=c01d916c-cfc8-4603-a17f-3c4e5eb00314&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=c01d916c-cfc8-4603-a17f-3c4e5eb00314&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=37be569b-8234-4de0-868a-96efd127563a&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=37be569b-8234-4de0-868a-96efd127563a&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -14539,12 +14539,14 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 1. 自己テストで、署名した POST の要求を作る（サインイン済みのブラウザ）
 1. 未サインインのブラウザで、その要求を IdP へ POST する
+1. (2') 未サインインのまま、続きの口へ進む
 1. サインインして、戻り先へ進む
 1. もう一度、続きの口へ進む（預けた要求は 1 回だけ）
 
 **検証（合否を判定する）**
 
 - 前提：要求の自動送信フォームが返る
+- 続きの口へ送られる（#456）
 - サインインの画面へ送られる
 - 戻り先が、預けた要求で続ける口
 - SP の ACS への応答（POST の自動送信フォーム）が返る
@@ -14606,6 +14608,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **検証（合否を判定する）**
 
+- 前提：戻りの応答を受けた（下流のオリジンへ移った）
 - 下流でサインインしている
 
 **観測（判定しない）**
@@ -14711,6 +14714,228 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - サインインしない
 - サインインしない
 - サインインしない
+
+## RT-453.1 id_token の at_hash・c_hash・s_hash を、id_token の署名の alg のハッシュ（384 は SHA-384、512 は SHA-512）で作る
+
+| | |
+|---|---|
+| 観点 | **ハッシュは alg が決める。** **以前は alg によらず SHA-256** で、登録の `id_token_signed_response_alg` が 384・512 のクライアントでは、**仕様と違う値になり、仕様どおりに照合する RP（OpenTouryo#730 の後の Open棟梁 を含む）に断られた。****RS256 のクライアントは対照**（値は以前と変わらない）。テスト側は、実装の `CreateHash` を使わずに計算する。 |
+| 根拠 | OIDC Core 1.0 §3.1.3.6 / §3.3.2.11 / #453 |
+| テスト | `RT45301_id_tokenのハッシュは署名のalgのハッシュで作る` |
+
+**手順**
+
+1. RS256：同意を通し、GET /authorize に response_type=code id_token token を prompt=none で送る
+1. RS512：同意を通し、GET /authorize に response_type=code id_token token を prompt=none で送る
+1. PS384：同意を通し、GET /authorize に response_type=code id_token token を prompt=none で送る
+1. PS512：同意を通し、GET /authorize に response_type=code id_token token を prompt=none で送る
+1. ES384：同意を通し、GET /authorize に response_type=code id_token token を prompt=none で送る
+1. ES512：同意を通し、GET /authorize に response_type=code id_token token を prompt=none で送る
+
+**検証（合否を判定する）**
+
+- RS256：id_token の alg が登録の値
+- **RS256：at_hash が、access_token の RS256 のハッシュの左半分と一致する**
+- **RS256：c_hash が、code の RS256 のハッシュの左半分と一致する**
+- RS256：s_hash が、state の RS256 のハッシュの左半分と一致する
+- RS512：id_token の alg が登録の値
+- **RS512：at_hash が、access_token の RS512 のハッシュの左半分と一致する**
+- **RS512：c_hash が、code の RS512 のハッシュの左半分と一致する**
+- RS512：s_hash が、state の RS512 のハッシュの左半分と一致する
+- PS384：id_token の alg が登録の値
+- **PS384：at_hash が、access_token の PS384 のハッシュの左半分と一致する**
+- **PS384：c_hash が、code の PS384 のハッシュの左半分と一致する**
+- PS384：s_hash が、state の PS384 のハッシュの左半分と一致する
+- PS512：id_token の alg が登録の値
+- **PS512：at_hash が、access_token の PS512 のハッシュの左半分と一致する**
+- **PS512：c_hash が、code の PS512 のハッシュの左半分と一致する**
+- PS512：s_hash が、state の PS512 のハッシュの左半分と一致する
+- ES384：id_token の alg が登録の値
+- **ES384：at_hash が、access_token の ES384 のハッシュの左半分と一致する**
+- **ES384：c_hash が、code の ES384 のハッシュの左半分と一致する**
+- ES384：s_hash が、state の ES384 のハッシュの左半分と一致する
+- ES512：id_token の alg が登録の値
+- **ES512：at_hash が、access_token の ES512 のハッシュの左半分と一致する**
+- **ES512：c_hash が、code の ES512 のハッシュの左半分と一致する**
+- ES512：s_hash が、state の ES512 のハッシュの左半分と一致する
+
+**補足**
+
+- **以前の値（SHA-256 の左半分）は、384・512 では長さも違う**（16 バイト → 24・32 バイト）。**対照の RS256 は、以前と同じ値**である。
+
+## RT-453.2 自己テストの ACS が、NotBefore が未来の応答を断り、理由に NotBefore を出す
+
+| | |
+|---|---|
+| 観点 | **OpenTouryo#733 から、Open棟梁 の SP 側の検証が NotBefore を確かめる**（理由 `NotYetValid`）。**以前は理由の表示に場合が無く、「署名が不正」と出していた**（断ることは同じ）。**IdP の鍵で署名し直した Redirect の応答**（RT-450 の足場）で、Conditions の NotBefore だけを 1 時間先にして渡す |
+| 根拠 | SAML Core 2.5.1.2 / #453 |
+| テスト | `RT453_2_自己テストのACSがNotBeforeが未来の応答を断り理由を出す` |
+
+**手順**
+
+1. Conditions の NotBefore を 1 時間先にし、IdP の鍵で署名し直して渡す
+
+**検証（合否を判定する）**
+
+- 受けない（ABNORMAL_END）
+- **理由に、まだ始まっていないことと NotBefore の値を出す**（「署名が不正」ではない）
+
+## RT-455.1 RP のサイトから POST した /end_session でも、ログアウトして RP へ戻る（同じサイト（対照））
+
+| | |
+|---|---|
+| 観点 | **RP-Initiated Logout 1.0 §2 は GET と POST の両方を MUST とする。****RP のサイトからの POST には、認証 Cookie（`SameSite=Lax`）が付かない**ので、**以前はログアウトせずに RP へ戻していた**（OP のセッションが残った）。**サインインが見えなければ、同じサイトから送り直させる** |
+| 根拠 | RP-Initiated Logout 1.0 §2 / #455 |
+| テスト | `RT455_1_RPのサイトからPOSTしたend_sessionでもログアウトする` |
+
+**手順**
+
+1. ブラウザでサインインする
+1. 同じサイトのページの自動送信フォームで、/end_session に POST する（id_token_hint・登録済みの post_logout_redirect_uri・state）
+1. 続けて、サインインが要る画面を開く
+
+**検証（合否を判定する）**
+
+- 登録された戻り先へ戻る
+- state をそのまま返す
+- OP のセッションが終わっている（サインインの画面へ送られる）
+
+**観測（判定しない）**
+
+- 使っているブラウザ
+- 認証 Cookie（名前・SameSite）
+- /end_session への POST の数（送り直しを含む）
+
+## RT-455.2 サインインが見えない POST の /end_session は、受けた値と印を詰めた自動送信のページで送り直させ、送り直した要求は従来どおり処理する
+
+| | |
+|---|---|
+| 観点 | **送り直しのページは、受けた値をそのまま、自分の口へ送る**（判定は送り直した要求で行う）。**印がある要求は送り直さない**（循環しない。本当に未サインインなら、従来どおり戻り先へ戻す。§4 : サインインしていなくてもエラーではない） |
+| 根拠 | RP-Initiated Logout 1.0 §2・§4 / #455 |
+| テスト | `RT455_2_サインインが見えないPOSTは同じサイトから送り直させる` |
+
+**手順**
+
+1. サインインしていないクライアントで POST する
+1. そのフォームを送る（サインインしていないまま）
+
+**検証（合否を判定する）**
+
+- HTTP 200（送り直しのページ）
+- 送り先が自分の /end_session
+- id_token_hint を受けたまま詰める
+- post_logout_redirect_uri を受けたまま詰める
+- state を受けたまま詰める
+- 受けていない client_id は詰めない
+- 送り直しの印を詰める
+- HTTP 302（もう送り直させない）
+- 登録された戻り先へ戻す（従来どおり）
+
+## RT-456.1 SP のサイトから HTTP-POST Binding で届いた AuthnRequest でも、サインイン済みならパスワードを求めずに応答する（同じサイト（対照））
+
+| | |
+|---|---|
+| 観点 | **SP のサイトからの POST には、認証 Cookie（`SameSite=Lax`）が付かない。****以前は要求を預けてサインインの画面へ直に送り、net10.0 版は毎回パスワードを求めた**（SSO が効かなかった）。**続きの口（GET）へ送り、そこに付く認証 Cookie で、サインイン済みなら応答する** |
+| 根拠 | SAML Profiles §4.1.3.4・§4.1.3.5 / #456 |
+| テスト | `RT456_1_SPのサイトからのPOSTの要求でもサインイン済みならSSOする` |
+
+**手順**
+
+1. ブラウザでサインインする
+1. 同じサイトのページの自動送信フォームで、自己テストで作った署名した AuthnRequest を IdP へ POST する
+
+**検証（合否を判定する）**
+
+- パスワードを求めない（サインインの画面に送られない）
+- SP の ACS へ応答を送る
+- 応答の InResponseTo が、要求の ID
+- 応答の StatusCode が Success
+
+**観測（判定しない）**
+
+- 使っているブラウザ
+
+## RT-457.1 下流 IdP の一巡（OIDC の RP → 下流 → OIDC の上流 → 下流 → RP）が通る（同じサイト（対照））
+
+| | |
+|---|---|
+| 観点 | **RP・SP と上流が別のサイトにあると、一巡のうち、別のサイトから届く要求（始まりの要求・上流からの戻りの POST）には `Lax`・`Strict` の Cookie が付かない。****それでも、途中の状態（ID 連携の状態・預けた SAML2 の要求）を失わず、RP・SP へ応答を返すか** |
+| 根拠 | OIDC Core 1.0 §3.1.2.5 / SAML Profiles §4.1.3.5 / #457 |
+| テスト | `RT457_1_下流IdPの一巡が別のサイトを挟んでも通る` |
+
+**手順**
+
+1. RP のページ（同じサイト）から、下流へ要求を送る。下流のサインインの画面へ送られる
+1. 下流のサインインの画面から、ID 連携（oidc）を始め、上流でサインインする
+1. 上流から下流へ戻り（同じサイトから）、RP へ応答が返る（同意の画面が出れば許可する）
+
+**検証（合否を判定する）**
+
+- 前提：下流のサインインの画面へ送られた
+- RP の redirect_uri へ code が返る
+- 返った state が、要求の state
+
+**観測（判定しない）**
+
+- 使っているブラウザ
+- 戻りの要求に付いた下流の Cookie の名前
+
+## RT-457.2 **ブラウザが `/end_session` の画面で、登録された `frontchannel_logout_uri` を `iframe` で（`iss`・`sid` を付けて）開き、その後に登録された戻り先へ進む**
+
+| | |
+|---|---|
+| 観点 | **`RT-310.8` は画面から URL を取り出して自分で叩いている。****ブラウザが実際に `iframe` を開くか（画面の作り・CSP・`X-Frame-Options`）と、meta refresh で進むかは、ブラウザでしか分からない** |
+| 根拠 | OIDC Front-Channel Logout 1.0 §2 / #457 |
+| テスト | `RT457_2_ブラウザがiframeでRPを開いて戻り先へ進む` |
+
+**手順**
+
+1. ブラウザでサインインし、受け口を登録した RP に、ブラウザでトークンを発行する（同意の画面が出れば許可する）
+1. ブラウザで、RP からのログアウト（/end_session）を開き、戻り先へ進むまで待つ
+1. ブラウザが開いた iframe と、進んだ先
+
+**検証（合否を判定する）**
+
+- ブラウザが frontchannel_logout_uri を開いた
+- iframe の中で開いた
+- 受け口が応えた（2xx）
+- iss が付いている
+- sid は、その RP の id_token と同じ値
+- 登録された post_logout_redirect_uri へ進んだ
+- 進んだ先に state が付いている
+- iframe を開いてから進んだ
+
+**観測（判定しない）**
+
+- 使っているブラウザ
+
+**補足**
+
+- **受信箱を空にしてから測る**（前のケースの記録が混ざらないように）。
+
+## RT-457.3 RP のページの iframe の中で `prompt=none` を送ったとき、サインイン済みの利用者に何を返すか（同じサイト（対照）。観測）
+
+| | |
+|---|---|
+| 観点 | **別のサイトの iframe の中の要求には、`Lax` の認証 Cookie が付かない。****サイレント認証（RP が iframe で `prompt=none` を送る）が、どう振る舞うかを残す**（ブラウザの方針で決まるので、判定は付けない） |
+| 根拠 | OIDC Core 1.0 §3.1.2.6 / #457 |
+| テスト | `RT457_3_RPのiframeの中のprompt_noneを観測する` |
+
+**手順**
+
+1. ブラウザでサインインし、トップレベルで一度認可する（同意を記録する。同意の画面が出れば許可する）
+1. RP のページ（同じサイト）の iframe の中で、`prompt=none` の認可要求を送る
+
+**検証（合否を判定する）**
+
+- 前提：iframe の中から、RP へ応答が返った
+
+**観測（判定しない）**
+
+- 使っているブラウザ
+- iframe の中の認可要求に付いた Cookie の名前
+- RP へ返った応答
+- 応答の state
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

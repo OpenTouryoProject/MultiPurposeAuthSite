@@ -63,6 +63,7 @@
 //*  2026/11/24  玄人 幸道         テスト用の資源の口の名前を足した（#425）
 //*  2026/11/30  玄人 幸道         ID 連携の途中の状態を、セッションから Cookie に移した（キーの説明と Cookie の名前。#449）
 //*  2026/11/30  玄人 幸道         サインインを待つ SAML2 の POST の要求の Cookie の名前と、続きの口の印を足した（#448）
+//*  2026/12/03  玄人 幸道         POST の /end_session を同じサイトから送り直したことの印を足した（#455）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
@@ -631,6 +632,13 @@ namespace MultiPurposeAuthSite.Co
 
         /// <summary>backchannel_logout_session_required（Back-Channel Logout 1.0 §2.2。動的登録で受けるが持たない。#426）</summary>
         public const string ClientBackChannelLogoutSessionRequired = "backchannel_logout_session_required";
+
+        /// <summary>POST の `/end_session` を、同じサイトのページから送り直したことの印（フォームの項目。#455）</summary>
+        /// <remarks>
+        /// **RP のサイトからの POST には、認証 Cookie（`SameSite=Lax`）が付かない。** サインインが見えなければ、
+        /// 受けたパラメタとこの印を詰めた自動送信のページを返し、同じサイトから送り直させる。**印があれば送り直さない**（循環しない）。
+        /// </remarks>
+        public const string EndSessionResubmitted = "mpas_end_session_resubmitted";
 
         #endregion
 

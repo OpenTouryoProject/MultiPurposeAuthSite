@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/09/08  玄人 幸道         新規（E2Eテスト基盤）
 //*  2026/09/10  玄人 幸道         c_hash / at_hash の計算を追加（拡張仕様のテスト）
+//*  2026/12/03  玄人 幸道         c_hash / at_hash を、id_token の alg のハッシュで計算する版を追加（#453）
 //**********************************************************************************
 
 using System;
@@ -132,7 +133,41 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <returns>ハッシュ値（BASE64URL）</returns>
         public static string HalfHash(string value)
         {
-            using (SHA256 sha = SHA256.Create())
+            return Jwt.HalfHash(value, "RS256");
+        }
+
+        /// <summary>
+        /// c_hash / at_hash / s_hash に入るべき値を、id_token の alg のハッシュで計算する（#453）。
+        ///
+        /// OIDC Core §3.1.3.6（at_hash）・§3.3.2.11（c_hash）・FAPI 1.0 Advanced §5.1.1（s_hash） :
+        /// alg の末尾の数（256・384・512）が、ハッシュ（SHA-256・384・512）を決める。
+        /// 実装側の IdToken.CreateHash は使わない（同じコードで作って同じコードで確かめないため）。
+        /// </summary>
+        /// <param name="value">code / access_token / state</param>
+        /// <param name="alg">id_token の JOSE ヘッダの alg（RS・PS・ES の 256 / 384 / 512）</param>
+        /// <returns>ハッシュ値（BASE64URL）</returns>
+        public static string HalfHash(string value, string alg)
+        {
+            HashAlgorithm sha;
+
+            if (alg != null && alg.EndsWith("384", StringComparison.Ordinal))
+            {
+                sha = SHA384.Create();
+            }
+            else if (alg != null && alg.EndsWith("512", StringComparison.Ordinal))
+            {
+                sha = SHA512.Create();
+            }
+            else if (alg != null && alg.EndsWith("256", StringComparison.Ordinal))
+            {
+                sha = SHA256.Create();
+            }
+            else
+            {
+                throw new ArgumentException("ハッシュの決まらない alg です：" + (alg ?? "null"), "alg");
+            }
+
+            using (sha)
             {
                 byte[] hash = sha.ComputeHash(Encoding.ASCII.GetBytes(value));
                 byte[] half = new byte[hash.Length / 2];

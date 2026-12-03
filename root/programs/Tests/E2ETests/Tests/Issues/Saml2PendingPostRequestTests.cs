@@ -31,6 +31,7 @@
 //*  2026/11/30  玄人 幸道         新規（#448）
 //*  2026/11/30  玄人 幸道         根拠の節を、SAML Profiles §4.1.3.4・§4.1.3.5 に直した（原典で確かめた。#448）
 //*  2026/11/30  玄人 幸道         RT-448.2・.3 を足した（確かめに通らない要求・続きの口。別モデルのレビュー。#448）
+//*  2026/12/03  玄人 幸道         RT-448.1 で、預けた後は続きの口へ送られ、そこからサインインの画面へ送られることを確かめるようにした（#456）
 //**********************************************************************************
 
 using System;
@@ -53,7 +54,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// <remarks>
     /// **以前は、未サインインならクラスの `[Authorize]` がサインインの画面へ送り、戻り先（パスとクエリ）に
     /// 本文の `SAMLRequest` が残らず、サインインの後に要求が消えていた**（#448）。
-    /// **いまは、確かめた要求を Cookie に預け、戻り先を続きの口（`?saml2_resume=1`）にする。**
+    /// **いまは、確かめた要求を Cookie に預け、続きの口（`?saml2_resume=1`）へ送る**（#456 で、サインインの画面へ直に送るのをやめた）。
+    /// **続きの口は、未サインインならサインインへ送り、戻り先を続きの口にする。**
     ///
     /// **要求は、自己テストの「POST & POST」のボタンで作る**（SP の鍵で署名した、本物の要求）。
     /// **作ったブラウザとは別の、未サインインのブラウザで IdP へ送る。**
@@ -109,12 +111,26 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Step("(2) 未サインインのブラウザで、その要求を IdP へ POST する");
 
                 HttpResponseMessage posted = await browser.PostFormAsync(browser.ToLocalUrl(action), hidden);
-                string location = (posted.Headers.Location != null) ? posted.Headers.Location.ToString() : "";
+                string toResume = (posted.Headers.Location != null) ? posted.Headers.Location.ToString() : "";
+
+                //  **預けた後は、サインインの画面ではなく続きの口へ送る**（#456。SP のサイトからの POST には認証 Cookie が付かないので、
+                //  サインイン済みでもここに来る。続きの口へのトップレベルの GET には付く）。
+                bool resumeFirst = toResume.Contains("saml2_resume") && !toResume.Contains("/Account/Login");
+
+                r.Verify("続きの口へ送られる（#456）", resumeFirst,
+                    "続きの口", resumeFirst ? "続きの口" : "**" + (int)posted.StatusCode + " " + toResume + "**");
+
+                Assert.True(resumeFirst, "前提: 続きの口へ送られること");
+
+                r.Step("(2') 未サインインのまま、続きの口へ進む");
+
+                HttpResponseMessage resumedAnonymous = await browser.GetAsync(toResume);
+                string location = (resumedAnonymous.Headers.Location != null) ? resumedAnonymous.Headers.Location.ToString() : "";
 
                 bool toLogin = location.Contains("/Account/Login");
 
                 r.Verify("サインインの画面へ送られる", toLogin,
-                    "サインインの画面", toLogin ? "サインインの画面" : "**" + (int)posted.StatusCode + " " + location + "**");
+                    "サインインの画面", toLogin ? "サインインの画面" : "**" + (int)resumedAnonymous.StatusCode + " " + location + "**");
 
                 Assert.True(toLogin, "前提: サインインの画面へ送られること");
 

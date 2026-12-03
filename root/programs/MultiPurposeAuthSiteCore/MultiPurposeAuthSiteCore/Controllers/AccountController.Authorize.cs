@@ -37,6 +37,7 @@
 //*  2026/11/25  玄人 幸道         Front-Channel Logout の画面が進む先を、http・https の絶対 URI か同じサイトの相対パスに絞った（#426）
 //*  2026/11/26  玄人 幸道         form_post の応答は redirect_uri が http・https のときだけ出す（javascript: などを <form action> に出さない。#433）
 //*  2026/11/30  玄人 幸道         request パラメタ（値で渡す Request Object）を黙って無視せず、request_not_supported のエラー画面にした（OIDC Core 1.0 §6.1。#446）
+//*  2026/12/03  玄人 幸道         DeviceAuthZVerify のコメントの認証 Cookie の SameSite を実際の値に直した（#455）
 //**********************************************************************************
 
 /*
@@ -1429,7 +1430,7 @@ namespace MultiPurposeAuthSite.Controllers
         /// <returns>ActionResult</returns>
         /// <remarks>
         /// **AntiForgery トークンを検証する**（#294）。
-        /// 以前は画面にトークンを埋めていたが、検証していなかった（認証 Cookie は `SameSite=None`）。
+        /// 以前は画面にトークンを埋めていたが、検証していなかった（**認証 Cookie の `SameSite` に頼らない**。net10.0 は `Lax`、net48 は属性が無い。#455 で直した。以前のこのコメントは `None` としていた）。
         /// </remarks>
         [HttpPost]
         [ValidateAntiForgeryToken]

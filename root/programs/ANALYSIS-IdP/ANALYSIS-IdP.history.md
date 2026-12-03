@@ -959,6 +959,43 @@ sub = BASE64URL( SHA-256( client_id + user_id + salt ) )
 
 **E2E** : **`RT-443.1`**（パスワードの誤り・利用者が居ない）、**`RT-305.8`**（ロックアウト中）。
 
+### A-19. alg が 384・512 の id_token の at_hash・c_hash・s_hash を、SHA-256 で作っていた **[Lib]** — **✅ 修正済み（#453）**
+
+**at_hash・c_hash・s_hash のハッシュは、id_token の JOSE ヘッダの alg が決める**（OIDC Core 1.0 §3.1.3.6・§3.2.2.9・§3.3.2.10。s_hash は FAPI 1.0 Advanced §5.1.1。RS384・PS384・ES384 は SHA-384、512 は SHA-512）。
+**`CmnIdToken.ChangeToIdTokenFromAccessToken` は、alg によらず SHA-256**（Open棟梁 の `IdToken.CreateHash(value)`）で作っていた。
+**登録の `id_token_signed_response_alg` で 384・512 を選んだクライアント（#129）の id_token**（暗号化した id_token の中の JWS も。#355）で、仕様と違う値になっていた。
+**OpenTouryo#730（OpenTouryo#742 で取り込んだ）から、Open棟梁 の `IdToken.Verify` も alg のハッシュで照合する**ので、この版の Open棟梁 を使う RP は、ハッシュの照合で断る（OpenTouryo#742 の「MPAS への影響」で知った）。
+
+**alg を受ける `IdToken.CreateHash(value, alg)` で作るようにした。** alg が 256 なら値は変わらない。**以前の値（SHA-256）で照合していた RP は、384・512 の id_token で落ちるようになる。**
+同じ取り込みで、SAML2 の SP の役の検証が `NotBefore` を確かめるようになった（OpenTouryo#733）ので、判定の理由（`CmnSaml2Response.ReasonOf`）に `NotYetValid` を足した（以前は「署名が不正」と出していた。断ることは同じ）。
+
+**E2E** : **`RT-453.1`**（RS256 を対照に、RS512・PS384・PS512・ES384・ES512 の Hybrid の id_token）、**`RT-453.2`**（SAML2 の `NotBefore` が未来の応答の理由）。
+
+### A-20. RP のサイトから POST した `/end_session` で、ログアウトせずに RP へ戻していた **[Core/Fx]** — **✅ 修正済み（#455）**
+
+**RP-Initiated Logout 1.0 §2 は、`/end_session` が GET と POST の両方を受けることを MUST とする。**
+**RP のサイトのページからの POST には、認証 Cookie が付かない**（net10.0 は `SameSite=Lax`。ASP.NET Core の既定。**net48 は属性が無く、Chrome は `Lax` として扱い、作られてから 2 分の間だけ別のサイトからの POST にも付ける**）。
+**`EndSessionCore` はサインインしていないと見て、サインアウトも Front-Channel Logout の伝達もせずに、`post_logout_redirect_uri` へ戻していた。** RP はログアウトできたと受け取るが、OP のセッションは残った。
+**E2E は HttpClient で `SameSite` を見ずに Cookie を送る**ので、`RT-232.3`（POST でもログアウトを受ける）は通っていた（#449 と同じ形。Open棟梁 で、HttpClient の E2E が SameSite の問題を見落とした件の横展開で見つけた）。
+
+**POST でサインインが見えなければ、受けた値と送り直しの印を詰めた自動送信のページを返し、同じサイトから同じ口へ送り直させるようにした**（同じサイトからの POST には `Lax` の Cookie が付く）。**印がある要求は送り直さない**（本当に未サインインなら従来どおり）。
+**認証 Cookie の `SameSite` は変えていない**（`None` にすると、別のサイトからの要求すべてに付くようになる）。
+**サインインが見えない POST の応答は、302（戻り先へ）から 200（送り直しのページ）に変わった。** Cookie を持たない HttpClient などで POST する RP は、302 を受けなくなる（ページの印付きのフォームを送れば、従来どおり 302 で戻る。JavaScript が無ければボタンを出す）。
+
+**E2E** : **`RT-455.1`**（ブラウザで、別のサイトのページから POST してログアウトして戻ること。同じサイトを対照に）、**`RT-455.2`**（送り直しのページの中身と、送り直した要求の扱い）。
+**同じ原因で、SAML2 の HTTP-POST Binding の要求でも認証 Cookie が付かない**（net10.0 で SSO が効かない。#456 で直した。A-21）。
+
+### A-21. SP のサイトから HTTP-POST Binding で届いた `AuthnRequest` に、サインイン済みでもパスワードを求めていた **[Core/Fx]** — **✅ 修正済み（#456）**
+
+**SP のサイトのページからの POST には、認証 Cookie（`SameSite=Lax`）が付かない**（A-20 と同じ原因）。**`Saml2Request` はサインイン済みの利用者を未サインインと見て、要求を預け（#448）、サインインの画面へ直に送っていた。**
+**net10.0 版のサインインの画面はパスワードを求める**ので、**毎回パスワードを入れ直すことになり、SSO が効かなかった**（応答を断ったり、別の利用者で応答したりはしない）。
+net48 版は SSO が続くことがあったが、サインインの画面の振る舞いではない（Login の GET に先へ進める処理は無い。OWIN が Cookie を発行し直したときに戻り先へ送ったと見ている。推測）。
+
+**預けた後は、サインインの画面ではなく、続きの口（`GET /saml2request?saml2_resume=1`）へ送るようにした。** トップレベルの GET には `Lax` の Cookie が付くので、サインイン済みなら応答し、未サインインなら続きの口が従来どおりサインインへ送る（1 往復増える）。
+**サインインの画面を、サインイン済みなら戻り先へ進めるようにはしなかった**（`prompt=login`・`max_age` の再認証は、サインイン済みのままこの画面を使う）。
+
+**E2E** : **`RT-456.1`**（ブラウザで、サインイン済みの利用者に別のサイトのページから POST の要求を送り、パスワードを求めずに応答を ACS へ送ること。同じサイトを対照に）。`RT-448.1` は、預けた後に続きの口へ送られ、そこからサインインの画面へ送られる形に直した。
+
 ### `sub` の対応表（`SubjectIdentifier`）**[Lib]** — **✅ 実装（#151 の段階 2）**
 
 **`sub` が「導出」から「データ」になった。**

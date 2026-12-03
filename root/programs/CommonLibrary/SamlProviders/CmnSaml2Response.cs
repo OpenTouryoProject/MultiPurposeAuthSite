@@ -34,6 +34,7 @@
 //*  2026/10/14  玄人 幸道         鍵の列を受ける版を足した（#292 の段階 3）
 //*  2026/11/17  玄人 幸道         ReasonOf に SP の entityID を受け、Audience の不一致の理由に出す（#389）
 //*  2026/11/17  玄人 幸道         Redirect Binding の送り先の URL にクエリ文字列を足す AppendQuery を足した（クエリを持つ送り先では & でつなぐ。#393）
+//*  2026/12/03  玄人 幸道         ReasonOf に NotYetValid（NotBefore が未来・読めない。OpenTouryo#733）の理由を足した（#453）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -164,6 +165,12 @@ namespace MultiPurposeAuthSite.SamlProviders
                     // **NotOnOrAfter が無い・読めない**（従来どおり、署名の検証で落ちたものとして扱う）。
                     return Resources.Diagnostics.Saml2SignatureInvalid;
 
+                case SAML2VerifyResult.Reasons.NotYetValid:
+                    //  **NotBefore が、時計のずれの許容幅を超えて未来か、読めない**（SAML Core 2.5.1.2。OpenTouryo#733。#453）。
+                    //  **以前は `default` に落ち、「署名が不正」と出していた**（断ることは同じ）。
+                    return string.Format(Resources.Diagnostics.Saml2NotYetValid,
+                        CmnSaml2Response.OrNone(CmnSaml2Response.NotBeforeOf(result)));
+
                 case SAML2VerifyResult.Reasons.IssuerMismatch:
                     return string.Format(Resources.Diagnostics.Saml2IssuerMismatch,
                         CmnSaml2Response.OrNone(result.Issuer), expectedIssuer);
@@ -210,6 +217,15 @@ namespace MultiPurposeAuthSite.SamlProviders
         {
             return (result.NotOnOrAfter == null)
                 ? "" : ((DateTime)result.NotOnOrAfter).ToString("yyyy-MM-dd HH:mm:ss");
+        }
+
+        /// <summary>NotBefore（表示する形。無い・読めなければ空。#453）</summary>
+        /// <param name="result">`SAML2Client.VerifyResponseWithReason` の結果</param>
+        /// <returns>yyyy-MM-dd HH:mm:ss（UTC）</returns>
+        public static string NotBeforeOf(SAML2VerifyResult result)
+        {
+            return (result.NotBefore == null)
+                ? "" : ((DateTime)result.NotBefore).ToString("yyyy-MM-dd HH:mm:ss");
         }
 
         /// <summary>XML を字下げして文字列にする（目視のため）</summary>

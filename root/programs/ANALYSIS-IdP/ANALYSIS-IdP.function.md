@@ -77,6 +77,7 @@
 |---|---|---|---|---|
 | `request` パラメタ（値で渡す Request Object） | OIDC Core 1.0 §6.1（任意。**ただし、対応しない OP は `request_not_supported` を返すこと（MUST）**） | **対応しない**（`request_parameter_supported=false`）。`request_uri`（PAR・`/ros`・登録した外部の URL）だけ。**送られたら、`request_not_supported` のエラー画面にする**（RP へは返さない。#362 と同じ）。PAR は `request` を受ける（RFC 9126） | **直した（#446）** | 以前は黙って無視し、外側のパラメタで続けていた（#399 の testcase の分析で見つけた）。`RT-446.1`。**適合性テストでは SKIPPED になり見つからない**。FAPI 1.0 Advanced の `by_value` は回さない |
 | `claims` パラメタ | OIDC Core 1.0 §5.5（任意） | **フォームでは受けない**（`claims_parameter_supported=false`）。**Request Object・PAR の中でだけ、JSON のオブジェクトとして受ける**（形を確かめて預かる）が、**個々のクレームの要求は反映しない**（`CmnIdToken` の `claims` の処理は空のまま。2026-11-30 にコードで確かめた） | 未対応（一部） | `CmnRequestObjectEndpoint.IsClaimsObjectOrAbsent`（#294） |
+| RP の iframe の中の `prompt=none`（サイレント認証） | OIDC Core 1.0 §3.1.2.1・§3.1.2.6（仕様は iframe の中を区別しない） | **別のサイトの RP の iframe の中では、サインイン済みでも `login_required` を返す。** 認証 Cookie が `SameSite=Lax`（net48 は属性が無く、Chrome は `Lax` として扱う）なので、iframe の中の要求には付かない。同じサイトの iframe では `code` を返す | 意図的な違い（ブラウザの方針による） | #457（`RT-457.3` で観測。ブラウザの方針しだいで変わるので、判定はしない）。トークンの更新は `refresh_token` を使う |
 | `prompt=select_account` | OIDC Core 1.0 §3.1.2.1 | **アカウントの選択ではなく、同意の画面を出す**（その画面に「別のアカウントでログイン」がある）。複数のセッションを持たない | 残っている不適合 | #273（未着手） |
 | `acr_values`・`acr` | OIDC Core 1.0 §3.1.2.1（任意） | 受けない・出さない | 未対応 | コードに無い（2026-11-30 に grep で確かめた） |
 | `display` | 任意 | `page` だけを広告する | 未対応（一部） | `CmnDiscoveryEndpoint` |

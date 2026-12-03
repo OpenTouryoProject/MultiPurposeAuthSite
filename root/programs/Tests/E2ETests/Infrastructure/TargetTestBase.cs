@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/09/08  玄人 幸道         新規（E2Eテスト基盤）
 //*  2026/10/04  玄人 幸道         クライアント作成時に種データを作らせる（#264）
+//*  2026/12/03  玄人 幸道         起動していない対象を Skip して対象を返す ReachableTarget を足した（ブラウザのテストが Linux で net48 版を Skip せずに落ちた。#457）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -91,6 +92,25 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         protected TestReport Report(string id, string title, string viewpoint, string basis)
         {
             return new TestReport(this.Output, id, title, viewpoint, basis);
+        }
+
+        /// <summary>
+        /// テスト対象を返す。対象が起動していなければ、テストを Skip する（#457）。
+        /// </summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>TargetInfo</returns>
+        /// <remarks>
+        /// **クライアントより先に対象の URL・設定を使うテスト**（ブラウザのテスト）のために在る。
+        /// **`TestEnv.Target(targetKey).BaseUrl` は、対象の構成ファイルが無いと例外を投げる**ので、
+        /// net48 版が無い Linux では、Skip ではなく失敗になっていた（#457 の CI で見つかった）。
+        /// </remarks>
+        protected TargetInfo ReachableTarget(string targetKey)
+        {
+            TargetInfo target = TestEnv.Target(targetKey);
+
+            Skip.IfNot(target.IsReachable(), target.UnavailableReason ?? "対象が起動していません。");
+
+            return target;
         }
 
         /// <summary>

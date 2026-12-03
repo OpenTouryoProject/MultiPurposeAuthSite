@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/01  玄人 幸道         新規（#450）
+//*  2026/12/03  玄人 幸道         RT-453.2（NotBefore が未来の応答を断り、理由を出す）を足した（#453）
 //**********************************************************************************
 
 using System;
@@ -61,6 +62,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | 正しく署名した応答 | 受け付ける |
     /// | 署名の後に `RelayState` を書き換えた／`SAMLResponse` を別の応答に替えた／`Signature` を壊した | 受けない（署名が合わない） |
     /// | 別の開始の応答を、正しく署名して渡す | 受けない（`InResponseTo` が合わない。POST の応答と同じ照合が効く） |
+    /// | `NotBefore` を未来にして、正しく署名して渡す（RT-453.2） | 受けない。理由に `NotBefore` を出す（OpenTouryo#733） |
     /// </remarks>
     public class AcsRedirectResponseTests : TargetTestBase
     {
@@ -158,6 +160,76 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
                 r.Done();
             }
+        }
+
+        /// <summary>RT-453.2 自己テストの ACS が、NotBefore が未来の応答を断り、その理由を出す</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT453_2_自己テストのACSがNotBeforeが未来の応答を断り理由を出す(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            using (X509Certificate2 cert = Saml2.LoadIdPCertificate(client))
+            using (RSA rsa = cert.GetRSAPrivateKey())
+            {
+                TestReport r = this.Report("RT-453.2",
+                    "自己テストの ACS が、NotBefore が未来の応答を断り、理由に NotBefore を出す",
+                    "**OpenTouryo#733 から、Open棟梁 の SP 側の検証が NotBefore を確かめる**（理由 `NotYetValid`）。"
+                    + "**以前は理由の表示に場合が無く、「署名が不正」と出していた**（断ることは同じ）。"
+                    + "**IdP の鍵で署名し直した Redirect の応答**（RT-450 の足場）で、Conditions の NotBefore だけを 1 時間先にして渡す",
+                    "SAML Core 2.5.1.2 / #453");
+
+                r.Target(client.Target.DisplayName + " GET /Account/AssertionConsumerService");
+
+                r.Step("(1) Conditions の NotBefore を 1 時間先にし、IdP の鍵で署名し直して渡す");
+
+                SelfTestResponse res = await SelfTestPostResponseAsync(client);
+                DateTime future = DateTime.UtcNow.AddHours(1);
+                string xml = WithNotBefore(res.Xml, future);
+
+                string html = await GetHtmlAsync(client,
+                    res.AcsUrl, Saml2.ToSignedRedirectResponseQuery(xml, rsa, res.RelayState));
+
+                r.Verify("受けない（ABNORMAL_END）", !IsNormal(html) && html.Contains("ABNORMAL_END"),
+                    "ABNORMAL_END", Judge(html));
+
+                string expected = "NotBefore=" + future.ToString("yyyy-MM-dd HH:mm:ss");
+
+                r.Verify("**理由に、まだ始まっていないことと NotBefore の値を出す**（「署名が不正」ではない）",
+                    html.Contains("まだ始まっていない") && html.Contains(expected) && !html.Contains("署名または XML（スキーマ）の検証で落ちた"),
+                    "「まだ始まっていない」と " + expected,
+                    html.Contains("署名または XML（スキーマ）の検証で落ちた") ? "**「署名が不正」の理由**"
+                        : (html.Contains(expected) ? "理由が違う" : "**NotBefore の値が無い**"));
+
+                r.Done();
+            }
+        }
+
+        /// <summary>応答の XML の Conditions の NotBefore を書き換える（#453）</summary>
+        /// <param name="xml">応答の XML</param>
+        /// <param name="notBefore">NotBefore（UTC）</param>
+        /// <returns>書き換えた XML（**XML の中の署名は合わなくなる**。Redirect で署名し直して使う）</returns>
+        /// <remarks>
+        /// **SubjectConfirmationData には入れない**（SAML Profiles §4.1.4.2 は、Web SSO の bearer の SubjectConfirmationData に
+        /// NotBefore を入れることを禁じる。**仕様にあり得る形で測る**。#453 の別モデルのレビュー）。
+        /// </remarks>
+        private static string WithNotBefore(string xml, DateTime notBefore)
+        {
+            System.Xml.XmlDocument doc = new System.Xml.XmlDocument() { PreserveWhitespace = true, XmlResolver = null };
+            doc.LoadXml(xml);
+
+            int count = 0;
+
+            foreach (System.Xml.XmlElement e in doc.SelectNodes("//*[local-name()='Conditions']"))
+            {
+                e.SetAttribute("NotBefore", notBefore.ToString("yyyy-MM-ddTHH:mm:ssZ"));
+                count++;
+            }
+
+            Assert.True(count > 0, "前提: 応答に Conditions が在ること");
+
+            return doc.OuterXml;
         }
 
         /// <summary>自己テストの「POST &amp; POST」で、IdP の POST の応答を得る（ACS へは渡さない）</summary>
