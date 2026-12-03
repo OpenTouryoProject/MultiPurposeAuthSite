@@ -1176,6 +1176,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         "logo_uri：data:", new KeyValuePair<string, object>("logo_uri", "data:image/png;base64,iVBORw0KGgo=")));
                     cases.Add(new KeyValuePair<string, KeyValuePair<string, object>>(
                         "logo_uri：file:", new KeyValuePair<string, object>("logo_uri", "file:///e2e/rt459/logo.png")));
+                    cases.Add(new KeyValuePair<string, KeyValuePair<string, object>>(
+                        "logo_uri：IDN のホスト（Punycode にしていない）", new KeyValuePair<string, object>("logo_uri", "https://例.jp/e2e/rt459/logo.png")));
 
                     int i = 0;
 

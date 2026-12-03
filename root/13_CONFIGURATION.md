@@ -1865,12 +1865,12 @@ Content-Type: application/json
 
 | メタデータ | 扱い |
 |---|---|
-| **`redirect_uris`**（必須） | **絶対 URI で、フラグメント禁止**（RFC 6749 §3.1.2）。**ワイルドカードは受けない。** **`code` を使う登録は `redirect_uri_code`、`token` / `id_token` を使う登録は `redirect_uri_token` の列に入る**（両方使うなら両方に） |
+| **`redirect_uris`**（必須） | **絶対 URI で、フラグメント禁止**（RFC 6749 §3.1.2）。**ワイルドカードは受けない。** **`file` は断り、ネイティブ アプリのカスタム スキーム（RFC 8252）は通す**（#437。読み方は Open棟梁 の `UriOperator.TryCreateAbsoluteUri`。#459）。 **`code` を使う登録は `redirect_uri_code`、`token` / `id_token` を使う登録は `redirect_uri_token` の列に入る**（両方使うなら両方に） |
 | **`grant_types`** | **既定は `authorization_code`**（§2）。**この配備が広告しているものだけ** |
 | **`response_types`** | **既定は `code`**。**`code` を使うなら `authorization_code`、`token` / `id_token` を使うなら `implicit` が要る**（§2 の対応） |
 | `scope` | **`scopes_supported` の範囲内**。**`client_registration` と `auth` は断る** |
 | `client_uri` / `contacts` / `software_id` / `software_version` | **保存して返すだけ** |
-| `logo_uri` / `tos_uri` / `policy_uri` | **保存して返し、承認の画面（同意・認可の要求から来たサインイン）に出す**（OIDC Registration 1.0 §2。#427。**`client_name` は、識別の名前 `ClientName` ではなく、画面に出す名前の列に入れて出す**。下の「画面に出す名前」。#430）。**登録では絶対 URI であることしか見ない**が、**画面には https の絶対 URI だけを出す**（それ以外は出さない） |
+| `logo_uri` / `tos_uri` / `policy_uri` | **保存して返し、承認の画面（同意・認可の要求から来たサインイン）に出す**（OIDC Registration 1.0 §2。#427。**`client_name` は、識別の名前 `ClientName` ではなく、画面に出す名前の列に入れて出す**。下の「画面に出す名前」。#430）。**動的登録では http・https の絶対 URI に限る**（下の注。#459）。**管理画面・構成ファイルの登録は絶対 URI であることしか見ない**が、**画面には https の絶対 URI だけを出す**（それ以外は出さない） |
 | `subject_type` / `id_token_signed_response_alg` | 既にある列に入る（扱えない値は断る） |
 | **`token_endpoint_auth_method`** | **4 つとも登録できる**（段階 3）。**`none`（パブリック）も登録できる**（#294）。**`private_key_jwt` は `jwks`、`tls_client_auth` は `tls_client_auth_subject_dn` が要る**（無ければ断る）。**下の「クライアント認証の方法」** |
 | **`jwks`** | **受け付ける**（段階 3）。**RSA 1 本 ＋ EC 1 本まで**（列が 1 本ずつ）。**同じ種類が 2 本来たら断る** |
@@ -1884,6 +1884,14 @@ Content-Type: application/json
 | `frontchannel_logout_session_required` / `backchannel_logout_session_required` | **真偽値なら受けるが、保存しない**（**この実装は必ず `iss` と `sid` を付ける**）。**応答では、URL が在るときだけ `true` を返す**（#426） |
 | **`client_name`** | **画面に出す名前の列（`ClientDisplayName`）に入れ、応答の `client_name` で返す**（#430。OIDC Registration 1.0 §2。**256 文字まで**）。**承認の画面（同意・認可の要求から来たサインイン）に出す**（#427 のロゴ・リンクと並べて）。**`ClientName` の列（識別の名前）には入れない** — **そちらは利用者名**で、**`Helper.GetClientName` が「登録が在るか」の判定に使っている**（#430 までは、`client_name` を受け取っても無視していた）。**`PUT` で省けば消える** |
 | 上記以外 | **無視する**（§3.2.1） |
+
+- **URI の項目は、`redirect_uris` を除いて、http・https の絶対 URI だけを受ける**（`jwks_uri`・`sector_identifier_uri`・`frontchannel_logout_uri`・`backchannel_logout_uri`・`client_uri`・`logo_uri`・`tos_uri`・`policy_uri`・`request_uris`。RFC 7591 §2。#459）。
+  **項目ごとの、より厳しい確かめ**（`https`・行き先のアドレスなど）は、上の表のとおり。
+  **ASCII の印字できる文字だけを受ける**ので、**日本語などは `%E6%97%A5` のように符号化し、IDN のホストは Punycode で登録する**（2026/12 まで、符号化していない非 ASCII を、net48 版は断り net10.0 版は受けていた。#459）。
+  **断るときの `error_description` は「The {項目} must be an absolute http or https URI.」**（`request_uris` は「Each request_uri must be an absolute http or https URI.」。以前は「…absolute URI.」。`error` は `invalid_client_metadata` のまま）
+- **保存済みの値も、使う箇所で同じ読み方をする**（#459）。**符号化していない非 ASCII・空白を含む URL**（以前の net10.0 版の動的登録と、管理画面・構成ファイルで入りうる）は、
+  **`jwks_uri`・`request_uri` を取りに行かない**（`private_key_jwt` の認証・Request Object が断られる）、**ロゴ・リンク・ログアウトの戻り先を画面に出さない**、**`form_post` にしない・CORS のオリジンにしない**。
+  **符号化して登録し直せば直る。** **`sector_identifier_uri` だけは以前の読み方のまま**で、pairwise の Sector（利用者の `sub`）は変わらない
 
 **応答は `201 Created`**（§3.2.1）。`client_id` / `client_secret` /
 `client_id_issued_at` / `client_secret_expires_at`（**`0` ＝ 期限なし**）と、

@@ -39,8 +39,6 @@ using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Network;
 
 using System;
-
-using Touryo.Infrastructure.Public.Str;
 using System.Collections.Concurrent;
 using System.Linq;
 using System.Net;
@@ -50,6 +48,8 @@ using System.Threading.Tasks;
 #if NETCORE
 using System.Threading;
 #endif
+
+using Touryo.Infrastructure.Public.Str;
 
 namespace MultiPurposeAuthSite.Extensions.Sts
 {

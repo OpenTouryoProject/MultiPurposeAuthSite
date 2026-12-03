@@ -1978,7 +1978,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`RT-427.3`** | **https でない値（`http:`・`javascript:`・`data:`）は出さない**（出すものが無いので、枠ごと出ない） |
 
 - **出す情報は `Util.Sts.ClientDisplay` が作り、両版の部分ビュー `_ClientDisplayPartial.cshtml` が出す**（同意の画面は `ViewBag.ClientId`、サインインの画面は `ReturnUrl` の `client_id`。`ReturnUrl` が認可の口を指すときだけ）
-- **登録は絶対 URI であることしか見ない**（動的登録・管理画面・構成ファイル）ので、**画面に出す側で https の絶対 URI だけに絞る**（#427 で決めた。登録の振る舞いは変えていない）
+- **管理画面・構成ファイルの登録は絶対 URI であることしか見ない**ので、**画面に出す側で https の絶対 URI だけに絞る**（#427 で決めた）。**動的登録は http・https の絶対 URI に限る**（#459。`RT-459.1`）
 - **テスト用のクライアント**は `TestClient_48`（https の 3 つ）・`TestClient_49`（`http:`・`javascript:`・`data:`）。**E2E は HTML だけを見る**（URL は取りに行かない）
 - **URL の境界は単体テスト `ClientDisplayTests`**（大文字の `HTTPS`・前後の空白は通す。スキーム相対・相対・利用者情報（`user:pw@`）を持つ URI は通さない。`ReturnUrl` が同じサイトの相対パスでなければ引かない）
 - **出すものが何も無いクライアントでは、枠ごと出さない**

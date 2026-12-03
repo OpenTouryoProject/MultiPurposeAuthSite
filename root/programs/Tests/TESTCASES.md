@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=37be569b-8234-4de0-868a-96efd127563a&code=bogus
+1. GET /Account/EmailConfirmation?userId=029073b8-a8db-4df4-a13c-9a3768107101&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=37be569b-8234-4de0-868a-96efd127563a&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=37be569b-8234-4de0-868a-96efd127563a&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=029073b8-a8db-4df4-a13c-9a3768107101&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=029073b8-a8db-4df4-a13c-9a3768107101&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -14936,6 +14936,106 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - iframe の中の認可要求に付いた Cookie の名前
 - RP へ返った応答
 - 応答の state
+
+## RT-459.1 `redirect_uris` 以外の URI の項目（9 つ）は、http・https の絶対 URI だけを受ける（符号化していない非 ASCII・`javascript:`・`data:`・`file:` は `400`）
+
+| | |
+|---|---|
+| 観点 | **RFC 7591 §2 は、これらを Web ページ・画像・文書・鍵の URL と定める。****以前は `IsWellFormedUriString` だけで判定し、`javascript:`・`data:`・`file:` も登録でき**（使う箇所では絞っていた）、**符号化していない非 ASCII を、net48 版は断り net10.0 版は受けていた**（.NET Framework と .NET で結果が分かれる）。**読み方を Open棟梁 の `UriOperator.TryCreateAbsoluteUri` にそろえ、両版で同じに断る**。**ほかの理由で先に断られていないかを、`error_description` で確かめる** |
+| 根拠 | RFC 7591 §2 / RFC 3986 §2 / #459 |
+| テスト | `RT45901_redirect_uris以外のURIの項目はhttpかhttpsだけを受ける` |
+
+**手順**
+
+1. jwks_uri：符号化していない非 ASCII
+1. jwks_uri：javascript:
+1. sector_identifier_uri：符号化していない非 ASCII
+1. sector_identifier_uri：javascript:
+1. frontchannel_logout_uri：符号化していない非 ASCII
+1. frontchannel_logout_uri：javascript:
+1. backchannel_logout_uri：符号化していない非 ASCII
+1. backchannel_logout_uri：javascript:
+1. client_uri：符号化していない非 ASCII
+1. client_uri：javascript:
+1. logo_uri：符号化していない非 ASCII
+1. logo_uri：javascript:
+1. tos_uri：符号化していない非 ASCII
+1. tos_uri：javascript:
+1. policy_uri：符号化していない非 ASCII
+1. policy_uri：javascript:
+1. request_uris：符号化していない非 ASCII
+1. request_uris：javascript:
+1. logo_uri：data:
+1. logo_uri：file:
+1. logo_uri：IDN のホスト（Punycode にしていない）
+1. 符号化した非 ASCII（https）の logo_uri は通す
+
+**検証（合否を判定する）**
+
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 400
+- invalid_client_metadata
+- 断る理由（error_description）
+- HTTP 201
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 
