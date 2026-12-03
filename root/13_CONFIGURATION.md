@@ -4211,6 +4211,10 @@ ALTER TABLE CibaData ADD COLUMN ClientID varchar(256) NULL;
 | net48（IIS） | サイトの `<access sslFlags="Ssl, SslNegotiateCert" />`（証明書を要求するが、無くても通す） | 信頼できない証明書は、アプリより前で **HTTP 403.16** になる |
 
 - **証明書を要求させる口は、`/token` だけでは足りない。**
+  **`tls_client_auth` のクライアントを認証する口は、すべてに要る：`/token`・`/par`・`/ciba_authz`・`/device_authz`・`/introspect`・`/revoke`**
+  （RFC 8705 §2。どの口も、トークン エンドポイントと同じクライアント認証を行う）。
+  **掛けていない口には証明書が渡らず、`tls_client_auth` のクライアントは `invalid_client` で断られる**（`/device_authz` で実測。#460）。**掛ければ、4 つの口とも証明書で認証できる**（IIS Express。#461）。
+  使う口だけでよい（`tls_client_auth` のクライアントが PAR を使わないなら、`/par` は要らない）。
   mTLS で発行したトークンは証明書に紐づく（`cnf`）ので、**そのトークンを受ける口でも照合する**（RFC 8705 §3。`ANALYSIS-IdP.md` C-19）。
   照合には証明書の提示が要るため、**`/userinfo` にも同じ設定が要る。**
   紐づいたトークンを `/ciba_result` `/SetDeviceToken` `/2fa_result` にも出すなら、それらにも要る

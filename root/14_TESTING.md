@@ -1881,6 +1881,27 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **refresh_token・ROPC・JWT Bearer・CIBA・device_code の経路** | どれも同じ `CheckSenderConstraint` を通り、縛るものは `x509` と `jkt` で決まる（経路ごとの分岐は無い）。E2E は、作る関数の違う 2 つ（`ProtectFromPayload`・`CreateFromClaims`）で測る |
 | **net48 版の mTLS** | 証明書の準備が要る（`-NetFxMtls`）。判定は `CommonLibrary` で共通 |
 
+##### `/token` 以外の口も、`tls_client_auth` で認証できる（`RT-461.*`。#461）
+
+**RFC 8705 §2 の mTLS のクライアント認証は、トークン エンドポイントに限らない。** 以前は、証明書での認証を `/token`・`/device_authz` でしか測っていなかった。
+
+| | 測ること |
+|---|---|
+| **`RT-461.1`** | **`/par`**：fapi2 の `tls_client_auth` の登録（`TestClient2_2`）が、登録した Subject の証明書で `201` と `request_uri` を得る（RFC 9126 §2）。**Subject が違う証明書では `invalid_client`** |
+| **`RT-461.2`** | **`/ciba_authz`**：fapi_ciba の `tls_client_auth` の登録（種データの `TestClient4_7`）が、登録した Subject の証明書で認証を通る（CIBA Core 1.0 §7.1）。**居ない利用者を指す要求なので `unknown_user_id`**（利用者に通知しない。`RT-408.2` と同じ測り方）。**Subject が違う証明書では `invalid_client`** |
+| **`RT-461.3`** | **`/introspect`**：normal の `tls_client_auth` の登録（`TestClient_42`）が、client_credentials で取ったトークンを、登録した Subject の証明書で照会し `active=true` を得る（RFC 7662 §2.1）。**Subject が違う証明書では `invalid_client`** |
+| **`RT-461.4`** | **`/revoke`**：同じ登録で、**Subject が違う証明書の失効は `invalid_client`**、登録した Subject の証明書の失効は `200`、その後の照会は `active=false`（RFC 7009 §2.1） |
+
+- **net48 版は `-NetFxMtls` のときだけ**（`MtlsTests.MtlsTargets`）。`test.ps1` が、これらの口にも IIS Express に証明書を求めさせる（下の「net48 版の `-NetFxMtls`」）
+- **net48 版のサイトは、自己テストで自分自身の `/par`・`/ciba_authz`・`/introspect`・`/revoke` を呼ぶ**（`SelfTestClient`・`AccountController.SelfTest`）。**これらの口に証明書を求めさせても、自己テストのテストが通ることを、`-NetFxMtls` の通しで確かめた**
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **証明書が無い要求** | `FA-6.2` が `/token` で測る。判定は口によらず `CommonLibrary` で共通 |
+| **`/ros`** | 証明書でクライアントを認証しない（net48 版で、クライアント認証のために証明書を読むのは `/token`・`/par`・`/ciba_authz`・`/device_authz`・`/introspect`・`/revoke`） |
+
 ##### 認可コードが再利用されたら、そのコードから出したトークンを失効させる（`RT-421.*`。#421）
 
 | | 測ること |
@@ -4472,16 +4493,20 @@ IIS は信頼できない証明書を、アプリより前で **HTTP 403.16** �
 > **#459 の確かめで回したときは、`RT-307.15`・`RT-346.12` の netfx が落ちていた**（1354 / 2 / 12。原因は `RT-307.15` の節と、下の「要求させる口」の注記）。
 > **CI は `-NetFxMtls` を回さない**ので、手元で回すまで気付けなかった。
 >
+> **測り直した（2026/12/04。#461）** : **1364 成功 / 失敗 0 / Skip 12**（`RT-461.1`〜`.4` の core・netfx の 8 件が増えた）。
+> **`/par`・`/ciba_authz`・`/introspect`・`/revoke` に証明書を求めさせても、net48 版の自己テスト**
+> （`RT-197.1`・`RT-246.1`（PAR）・`RT-246.2`（CIBA）・`RT-324.6`・`RT-341.*`・`RT-345.*` など）**は通った**。
+>
 > **管理者権限と後片付けが要るため、通しの一部にはしていない。**
 > **`-NetFxMtls` を付けない限り、`FA-6` の net48 版は測られない**（net10.0 版は毎回測っている）。
 > **失効の情報（CRL）を持たない証明書でも、IIS は通した。**
 >
-> **クライアント証明書を要求させるのは、テストが証明書を付けて呼ぶ口だけ（`/token`・`/userinfo`・`/device_authz`）**
-> （`applicationhost.config` の `location path="MPAS48/token"` / `"MPAS48/userinfo"` / `"MPAS48/device_authz"`）。
-> `/token` と `/device_authz` は mTLS のクライアント認証、`/userinfo` は証明書に紐づくトークン（`cnf`）の照合に要る。
+> **クライアント証明書を要求させるのは、クライアントを証明書で認証する口と、証明書に紐づくトークンを照合する口だけ**
+> （`applicationhost.config` の `location path="MPAS48/…"`。`/token`・`/par`・`/ciba_authz`・`/device_authz`・`/introspect`・`/revoke`・`/userinfo`）。
+> `/userinfo` は証明書に紐づくトークン（`cnf`）の照合、ほかは mTLS のクライアント認証に要る。**本番の手引き（`13_CONFIGURATION.md` の mTLS の節）と同じ口である。**
 > **掛けていない口には証明書が渡らず、`tls_client_auth` の認証は `invalid_client` になる** —
 > **`RT-346.12`（`/device_authz` を証明書で認証する）の netfx が、そのために落ちていた**（#460）。
-> **証明書を付けて別の口（`/par`・`/ciba_authz`・`/introspect`・`/revoke` など）を呼ぶテストを足したら、`test.ps1` にも口を足す。**
+> **`/par`・`/ciba_authz`・`/introspect`・`/revoke` は #461 で足した**（`RT-461.1`〜`.4`）。
 > **サイト全体に掛けない。** net48 版の FAPI2 の自己テスト（サーバが自分自身を HTTPS で呼ぶ）が
 > 証明書を求められて止まり、`RT-197.1` が 60 秒で時間切れになる（実測で切り分けた）。
 >

@@ -69,6 +69,7 @@
 //*  2026/11/24  玄人 幸道         TestClient_47（fapi2。client_secret_post）を追加（#424）
 //*  2026/11/24  玄人 幸道         TestClient_48・_49（logo_uri・policy_uri・tos_uri）を追加（#427）
 //*  2026/11/25  玄人 幸道         TestClient_50（post_logout_redirect_uri を 2 件）を追加（#426）
+//*  2026/12/04  玄人 幸道         TestClient4_7（tls_client_auth の fapi_ciba）を追加（#461）
 //**********************************************************************************
 
 using System;
@@ -171,6 +172,16 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// **`/ciba_authz` は秘密（Basic）で認証する**（写し元の秘密）。**構成ファイルには無い。** 種データ（`TestClients`）で登録される。
         /// </remarks>
         public const string TestClient4_6 = "TestClient4_6";
+
+        /// <summary>
+        /// FAPI_CIBA_Client（fapi_ciba）を写し、**`token_endpoint_auth_method` を `tls_client_auth`** にしたクライアント（#461）。
+        /// </summary>
+        /// <remarks>
+        /// **`/ciba_authz` を、証明書（Subject は MtlsSubjectDn）で認証できることを測る**（`RT-461.2`）。
+        /// **署名した要求は ES256**（写し元の ECDSA の公開鍵で検証される）。
+        /// **構成ファイルには無い。** 種データ（`TestClients`）で登録される。
+        /// </remarks>
+        public const string TestClient4_7 = "TestClient4_7";
 
         /// <summary>
         /// FAPI2_Client（fapi2）を写し、tls_client_auth_subject_dn をテスト専用の値（MtlsSubjectDn）にしたクライアント（#226）。
@@ -539,6 +550,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 { KnownClients.TestClient4_4, "e2e0tc44000000000000000000000000" },
                 { KnownClients.TestClient4_5, "e2e0tc45000000000000000000000000" },
                 { KnownClients.TestClient4_6, "e2e0tc46000000000000000000000000" },
+                { KnownClients.TestClient4_7, "e2e0tc47000000000000000000000000" },
                 { KnownClients.TestClient2_2, "e2e0tc22000000000000000000000000" },
                 { KnownClients.TestClient2_3, "e2e0tc23000000000000000000000000" },
                 { KnownClients.TestClient_8,  "e2e0tc08000000000000000000000000" },
@@ -1097,9 +1109,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             string overriddenRedirectUri = null;
 
             if (clientName == KnownClients.TestClient4_2 || clientName == KnownClients.TestClient4_3
-                || clientName == KnownClients.TestClient4_4)
+                || clientName == KnownClients.TestClient4_4 || clientName == KnownClients.TestClient4_7)
             {
                 // TestClient4_4 は **`private_key_jwt` で認証する**（#294）。client_secret は写す元のまま（使わない）。
+                // TestClient4_7 は **`tls_client_auth` で認証する**（#461）。同じく client_secret は使わない。
                 sourceName = KnownClients.FapiCibaClient;
             }
             else if (clientName == KnownClients.TestClient2_2 || clientName == KnownClients.TestClient2_3)

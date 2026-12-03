@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=029073b8-a8db-4df4-a13c-9a3768107101&code=bogus
+1. GET /Account/EmailConfirmation?userId=3682d240-4839-4457-8f85-60a9c2516a7b&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=029073b8-a8db-4df4-a13c-9a3768107101&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=029073b8-a8db-4df4-a13c-9a3768107101&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=3682d240-4839-4457-8f85-60a9c2516a7b&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=3682d240-4839-4457-8f85-60a9c2516a7b&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -15036,6 +15036,85 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - invalid_client_metadata
 - 断る理由（error_description）
 - HTTP 201
+
+## RT-461.1 `/par` は、`tls_client_auth` の登録を、登録した Subject の証明書で認証する（違う Subject では `invalid_client`）
+
+| | |
+|---|---|
+| 観点 | **PAR の口は、トークン エンドポイントと同じクライアント認証を行う**（RFC 9126 §2）。**以前は、証明書での認証を `/token`・`/device_authz` でしか測っていなかった**（#461）。 |
+| 根拠 | RFC 8705 §2.1 / RFC 9126 §2 / #461 |
+| テスト | `RT46101_parはtls_client_authで認証できる` |
+
+**手順**
+
+1. Subject が一致する証明書を添えて、POST /par
+1. （対照）Subject が違う証明書を添えて、POST /par
+
+**検証（合否を判定する）**
+
+- HTTP 201（RFC 9126 §2.2）
+- request_uri が返る
+- error は invalid_client（RFC 6749 §5.2）
+- request_uri は返らない
+
+## RT-461.2 `/ciba_authz` は、`tls_client_auth` の登録を、登録した Subject の証明書で認証する（違う Subject では `invalid_client`）
+
+| | |
+|---|---|
+| 観点 | **CIBA の口は、トークン エンドポイントと同じクライアント認証を行う**（CIBA Core 1.0 §7.1 の MUST）。**居ない利用者を指す署名した要求を送る**ので、認証を通れば `unknown_user_id` になる（利用者に通知しない。`RT-408.2` と同じ測り方）。 |
+| 根拠 | RFC 8705 §2.1 / CIBA Core 1.0 §7.1・§13 / #461 |
+| テスト | `RT46102_ciba_authzはtls_client_authで認証できる` |
+
+**手順**
+
+1. Subject が一致する証明書を添えて、POST /ciba_authz
+1. （対照）Subject が違う証明書を添えて、POST /ciba_authz
+
+**検証（合否を判定する）**
+
+- クライアント認証と署名の検証を通り、居ない利用者なので unknown_user_id（CIBA Core 1.0 §13）
+- error は invalid_client（CIBA Core 1.0 §13）
+
+## RT-461.3 `/introspect` は、`tls_client_auth` の登録を、登録した Subject の証明書で認証する（違う Subject では `invalid_client`）
+
+| | |
+|---|---|
+| 観点 | **照会の口は、保護された資源として呼び出し元を認証する**（RFC 7662 §2.1。クライアント認証で行う）。 |
+| 根拠 | RFC 8705 §2.1 / RFC 7662 §2.1・§2.3 / #461 |
+| テスト | `RT46103_introspectはtls_client_authで認証できる` |
+
+**手順**
+
+1. 証明書で認証して、client_credentials でトークンを取る
+1. Subject が一致する証明書を添えて、POST /introspect
+1. （対照）Subject が違う証明書を添えて、POST /introspect
+
+**検証（合否を判定する）**
+
+- HTTP 200
+- active は true（RFC 7662 §2.2）
+- error は invalid_client（RFC 7662 §2.3）
+
+## RT-461.4 `/revoke` は、`tls_client_auth` の登録を、登録した Subject の証明書で認証する（違う Subject では `invalid_client`）
+
+| | |
+|---|---|
+| 観点 | **失効の口は、秘密を持つクライアントを認証する**（RFC 7009 §2.1）。**断られた要求では、トークンは失効しない**（対照を先に送り、その後に照会で確かめる）。 |
+| 根拠 | RFC 8705 §2.1 / RFC 7009 §2.1・§2.2.1 / #461 |
+| テスト | `RT46104_revokeはtls_client_authで認証できる` |
+
+**手順**
+
+1. 証明書で認証して、client_credentials でトークンを取る
+1. （対照）Subject が違う証明書を添えて、POST /revoke
+1. Subject が一致する証明書を添えて、POST /revoke
+1. 照会して、失効したことを確かめる
+
+**検証（合否を判定する）**
+
+- error は invalid_client（RFC 7009 §2.2.1）
+- HTTP 200（RFC 7009 §2.2）
+- active は false（RFC 7662 §2.2）
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 
