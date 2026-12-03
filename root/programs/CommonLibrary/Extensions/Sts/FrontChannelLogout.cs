@@ -31,6 +31,7 @@
 //*  2026/10/21  玄人 幸道         新規（#310 の段階 3）
 //*  2026/11/06  玄人 幸道         Open棟梁 の OAuth2AndOIDCConst に在る名前は、そちらを使うようにした（OpenTouryo#663。#337）
 //*  2026/11/25  玄人 幸道         画面が進む先を、http・https の絶対 URI か同じサイトの相対パスに絞る ToContinueUrl を足した（#426）
+//*  2026/12/03  玄人 幸道         URL を Open棟梁 の UriOperator.TryCreateAbsoluteUri で読むようにした（OS・版によらない読み方。OpenTouryo#728。#459）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -43,6 +44,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 using Touryo.Infrastructure.Framework.Authentication;
+using Touryo.Infrastructure.Public.Str;
 
 namespace MultiPurposeAuthSite.Extensions.Sts
 {
@@ -188,8 +190,8 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                     || continueUrl.StartsWith("/\\", StringComparison.Ordinal)) ? null : continueUrl;
             }
 
-            if (Uri.TryCreate(continueUrl, UriKind.Absolute, out Uri uri)
-                && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
+            //  **読み方は Open棟梁 の `UriOperator.TryCreateAbsoluteUri`**（OS・版によらない。#459）。
+            if (UriOperator.TryCreateAbsoluteUri(continueUrl, out Uri _, Uri.UriSchemeHttps, Uri.UriSchemeHttp))
             {
                 return continueUrl;
             }

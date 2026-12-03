@@ -27,6 +27,7 @@
 //*  2026/11/17  玄人 幸道         SAML2 の ID 連携の要求を、上流の SSO の口のクエリに足す形でつなぐ（SAML Bindings §3.4.4.1。#393）
 //*  2026/11/17  玄人 幸道         OIDC の ID 連携で上流の鍵が決まらなければ断る（鍵を指定しない IdToken.Verify に進まない。1:1 の構成の名残をなくした。#358）
 //*  2026/11/30  玄人 幸道         ID 連携の途中の状態を、セッションから SameSite=None の Cookie に移し、状態が無い戻りは断る（上流が別のサイトでも戻れるように。#449）
+//*  2026/12/03  玄人 幸道         IdToken.Verify を、必須のハッシュ・クレームを受ける版にし、None を明示した（トークン エンドポイントの ID トークンでは任意。OpenTouryo#734。#459）
 //**********************************************************************************
 
 /*
@@ -363,9 +364,13 @@ namespace MultiPurposeAuthSite.Controllers
                         }
 
                         // 鍵を指定する版（上流の鍵・期待する iss・aud）
+                        //  **ハッシュ・クレームは必須にしない**（`HashClaimType.None`。OpenTouryo#734。#459）。
+                        //    **トークン エンドポイントから受けた ID トークン**であり、OIDC Core 1.0 §3.1.3.6（Code フロー。at_hash は OPTIONAL）・
+                        //    §3.3.3.6（Hybrid。"The at_hash and c_hash Claims MAY be omitted from the ID Token returned from the Token Endpoint"）。
+                        //    **在れば照合する**（受けない版と同じ）。**必須にするのは、認可エンドポイントから受ける ID トークン**（§3.3.2.11）。
                         bool idTokenVerified = IdToken.Verify(
                             id_token, access_token, code, state,
-                            upstreamKey, upstream.Issuer, upstream.ClientId,
+                            upstreamKey, upstream.Issuer, upstream.ClientId, HashClaimType.None,
                             out sub, out nonce, out jobj);
 
                         bool nonceMatched =

@@ -30,6 +30,7 @@
 //*  2026/10/12  玄人 幸道         SAML2 の属性で使う利用者を返すオーバーロードを足した（#286 の段階 4）
 //*  2026/10/31  玄人 幸道         Util から Util/Sts へ移した（配置の見直し。#294）
 //*  2026/11/12  玄人 幸道         sector_identifier_uri が在れば、そのホストを pairwise の Sector にした（OIDC Core 1.0 §8.1。#364）
+//*  2026/12/03  玄人 幸道         URL を Open棟梁 の UriOperator.TryCreateAbsoluteUri で読むようにした（OS・版によらない読み方。OpenTouryo#728。#459）
 //**********************************************************************************
 
 #if NETFX
@@ -303,7 +304,7 @@ namespace MultiPurposeAuthSite.Util.Sts
 
             //  **ホスト名が Sector の列に入らない長さなら使わない**（構成ファイルの値は、登録の口の検査を通らないため）。
             if (!string.IsNullOrEmpty(sectorIdentifierUri)
-                && Uri.TryCreate(sectorIdentifierUri, UriKind.Absolute, out uri)
+                && UriOperator.TryCreateAbsoluteUri(sectorIdentifierUri, out uri) // OS・版によらない読み方（#459）
                 && !string.IsNullOrEmpty(uri.Host)
                 && uri.Host.Length <= Const.MaxLengthOfSectorHost)
             {

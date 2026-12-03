@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/24  玄人 幸道         新規作成（#427）
 //*  2026/11/24  玄人 幸道         見えない文字の判定を足した（#430）
+//*  2026/12/03  玄人 幸道         符号化していない非 ASCII・空白の URL を、版によらず通さないことを足した（UriOperator.TryCreateAbsoluteUri。#459）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
@@ -108,6 +109,20 @@ namespace MultiPurposeAuthSite.Tests.Unit.Sts
         public void ReturnUrlが同じサイトの相対パスでなければ出さない(string returnUrl)
         {
             Assert.Null(ClientDisplay.FromReturnUrl(returnUrl));
+        }
+
+        /// <summary>符号化していない非 ASCII・空白を含む URL は、版によらず通さない（符号化した形は通す）</summary>
+        /// <param name="value">登録された値</param>
+        /// <param name="expected">期待する値（通さなければ null）</param>
+        [Theory]
+        [Basis("RFC 3986 §2 / #459（設計：ClientDisplay.HttpsOnly。読み方は UriOperator.TryCreateAbsoluteUri）")]
+        [InlineData("https://例.jp/logo.png", null)]
+        [InlineData("https://rp.example.com/日本.png", null)]
+        [InlineData("https://rp.example.com/a b.png", null)]
+        [InlineData("https://rp.example.com/%E6%97%A5%E6%9C%AC.png", "https://rp.example.com/%E6%97%A5%E6%9C%AC.png")]
+        public void 符号化していない非ASCIIは版によらず通さない(string value, string expected)
+        {
+            Assert.Equal(expected, ClientDisplay.HttpsOnly(value));
         }
     }
 }

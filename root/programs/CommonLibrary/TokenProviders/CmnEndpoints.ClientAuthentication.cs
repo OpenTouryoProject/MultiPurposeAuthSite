@@ -57,6 +57,7 @@
 //*  2026/11/19  玄人 幸道         JWT Bearer グラントの検証鍵の候補（JwtBearerVerifyingJws）と、候補を順に試す検証（TryVerifyJwtBearerAssertion）を足し、受ける alg を client_assertion とそろえた（#410）
 //*  2026/11/20  玄人 幸道         GetClientAssertion（#368 の回避）を外した。Open棟梁 の OAuth2AndOIDCSpec.GetClientAssertion が型を必須にした（OpenTouryo#688。#412）
 //*  2026/11/20  玄人 幸道         jwks_uri の取り直し（GetJwkAsync・RefillInBackground）を、専用の HttpClient（OutboundUrlPolicy.HttpClient）で行うようにした（OpenTouryo#718。#405）
+//*  2026/12/03  玄人 幸道         自前の FixedTimeEquals を外し、Open棟梁 の FixedTimeComparer で比べるようにした（結果は同じ。OpenTouryo#735。#459）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -194,7 +195,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                     //  **登録された方法でなければ通さない**（#307 の段階 3）。
                     //    **明示が無ければ、秘密ベースの 2 つを暗黙に許す。**
                     if (!string.IsNullOrEmpty(registeredSecret)
-                        && CmnEndpoints.FixedTimeEquals(client_secret, registeredSecret)
+                        && Touryo.Infrastructure.Public.Security.FixedTimeComparer.AreEqual(client_secret, registeredSecret) // 定数時間の比較（OpenTouryo#735。#459）
                         && CmnEndpoints.AllowsAuthMethod(
                             client_id, ClientModePolicy.Proof.ClientSecret))
                     {
@@ -840,33 +841,7 @@ namespace MultiPurposeAuthSite.TokenProviders
             string registeredSecret = Helper.GetInstance().GetClientSecret(client_id);
 
             return !string.IsNullOrEmpty(registeredSecret)
-                && CmnEndpoints.FixedTimeEquals(client_secret, registeredSecret);
-        }
-
-        /// <summary>2 つの文字列を、一致した長さで時間が変わらないように比べる（#294）</summary>
-        /// <param name="a">文字列</param>
-        /// <param name="b">文字列</param>
-        /// <returns>一致すれば true</returns>
-        /// <remarks>
-        /// **`==` は最初に食い違った所で止まる**ので、**応答の時間から一致した長さを推し量れる。**
-        /// **秘密の照合には、全部を比べてから答える比較を使う**（`CryptographicOperations.FixedTimeEquals` は net48 に無い）。
-        /// **長さの違いは隠さない**（秘密の長さは、それだけでは手掛かりにならない）。
-        /// </remarks>
-        private static bool FixedTimeEquals(string a, string b)
-        {
-            if (a == null || b == null || a.Length != b.Length)
-            {
-                return false;
-            }
-
-            int diff = 0;
-
-            for (int i = 0; i < a.Length; i++)
-            {
-                diff |= a[i] ^ b[i];
-            }
-
-            return diff == 0;
+                && Touryo.Infrastructure.Public.Security.FixedTimeComparer.AreEqual(client_secret, registeredSecret); // 定数時間の比較（OpenTouryo#735。#459）
         }
 
         #endregion

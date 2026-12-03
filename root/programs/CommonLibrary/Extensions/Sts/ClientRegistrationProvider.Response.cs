@@ -37,6 +37,7 @@
 //*  2026/11/19  玄人 幸道         応答に request_uris を返すようにした（#374）
 //*  2026/11/24  玄人 幸道         応答の client_name に、画面に出す名前を返すようにした（#430）
 //*  2026/11/25  玄人 幸道         応答にログアウトの登録項目（post_logout_redirect_uris・frontchannel/backchannel_logout_uri・*_session_required）を返すようにした（#426）
+//*  2026/12/03  玄人 幸道         自前の FixedTimeEquals を外した（Open棟梁 の FixedTimeComparer を使う。OpenTouryo#735。#459）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -98,32 +99,6 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 return Convert.ToBase64String(
                     sha256.ComputeHash(Encoding.UTF8.GetBytes(token)));
             }
-        }
-
-        /// <summary>突き合わせる（長さが違えば false）</summary>
-        /// <param name="a">値</param>
-        /// <param name="b">値</param>
-        /// <returns>同じなら true</returns>
-        /// <remarks>
-        /// **先頭から 1 文字ずつ比べて、違った所で止めてはならない** —
-        /// **掛かった時間から、どこまで合っていたかが分かる。**
-        /// **最後まで数えてから返す。**（タイミング攻撃防止）
-        /// </remarks>
-        private static bool FixedTimeEquals(string a, string b)
-        {
-            if (a == null || b == null || a.Length != b.Length)
-            {
-                return false;
-            }
-
-            int diff = 0;
-
-            for (int i = 0; i < a.Length; i++)
-            {
-                diff |= a[i] ^ b[i];
-            }
-
-            return diff == 0;
         }
 
         #endregion

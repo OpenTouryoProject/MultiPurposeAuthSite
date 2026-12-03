@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/25  玄人 幸道         新規作成（#426）
+//*  2026/12/03  玄人 幸道         符号化していない非 ASCII・空白の URL を、版によらず通さないことを足した（UriOperator.TryCreateAbsoluteUri。#459）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Extensions.Sts;
@@ -78,6 +79,19 @@ namespace MultiPurposeAuthSite.Tests.Unit.Sts
         public void それ以外は通さない(string value)
         {
             Assert.Null(FrontChannelLogout.ToContinueUrl(value));
+        }
+
+        /// <summary>符号化していない非 ASCII を含む絶対 URL は、版によらず通さない（符号化した形は通す）</summary>
+        /// <param name="value">登録された値</param>
+        /// <param name="expected">期待する値（通さなければ null）</param>
+        [Theory]
+        [Basis("RFC 3986 §2 / #459（設計：FrontChannelLogout.ToContinueUrl。読み方は UriOperator.TryCreateAbsoluteUri）")]
+        [InlineData("https://例.jp/out", null)]
+        [InlineData("https://rp.example.com/日本", null)]
+        [InlineData("https://rp.example.com/%E6%97%A5%E6%9C%AC", "https://rp.example.com/%E6%97%A5%E6%9C%AC")]
+        public void 符号化していない非ASCIIの絶対URLは版によらず通さない(string value, string expected)
+        {
+            Assert.Equal(expected, FrontChannelLogout.ToContinueUrl(value));
         }
     }
 }

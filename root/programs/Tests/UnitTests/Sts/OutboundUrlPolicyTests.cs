@@ -28,6 +28,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/18  玄人 幸道         新規作成（#376）
+//*  2026/12/03  玄人 幸道         符号化していない非 ASCII・空白の URL を、版によらず通さないことを足した（UriOperator.TryCreateAbsoluteUri。#459）
 //**********************************************************************************
 
 using System;
@@ -220,6 +221,27 @@ namespace MultiPurposeAuthSite.Tests.Unit.Sts
             {
                 TestConfig.Set(new Dictionary<string, string>());
             }
+        }
+
+        /// <summary>符号化していない非 ASCII・空白を含む URL は、版によらず取りに行かない</summary>
+        /// <param name="url">URL</param>
+        [Theory]
+        [Basis("RFC 3986 §2 / #459（設計：OutboundUrlPolicy.IsAllowed。読み方は UriOperator.TryCreateAbsoluteUri）")]
+        [InlineData("https://例.jp/jwks")]
+        [InlineData("https://rp.example.com/日本/jwks")]
+        [InlineData("https://rp.example.com/a b/jwks")]
+        [InlineData("file:///etc/jwks")]
+        public void 符号化していない非ASCIIは版によらず取りに行かない(string url)
+        {
+            Assert.False(OutboundUrlPolicy.IsAllowed(url, false, null, To("1.1.1.1")));
+        }
+
+        /// <summary>符号化した非 ASCII の URL は、ほかの条件を満たせば取りに行く</summary>
+        [Fact]
+        [Basis("RFC 3986 §2 / #459（設計：OutboundUrlPolicy.IsAllowed）")]
+        public void 符号化した非ASCIIは取りに行く()
+        {
+            Assert.True(OutboundUrlPolicy.IsAllowed("https://rp.example.com/%E6%97%A5%E6%9C%AC/jwks", false, null, To("1.1.1.1")));
         }
     }
 }

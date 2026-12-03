@@ -32,12 +32,15 @@
 //*  2026/11/18  玄人 幸道         プロキシの組を、設定（ProxyForClientRegisteredUrls）で選ぶようにした（#406）
 //*  2026/11/18  玄人 幸道         専用の HttpClient を作るときの例外を覚えないようにした（LazyThreadSafetyMode.PublicationOnly。#406）
 //*  2026/11/20  玄人 幸道         jwks_uri の取得にも、この HttpClient を渡すようになったことを書いた。振る舞いは変えていない（#405）
+//*  2026/12/03  玄人 幸道         URL を Open棟梁 の UriOperator.TryCreateAbsoluteUri で読むようにした（OS・版によらない読み方。OpenTouryo#728。#459）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Network;
 
 using System;
+
+using Touryo.Infrastructure.Public.Str;
 using System.Collections.Concurrent;
 using System.Linq;
 using System.Net;
@@ -135,7 +138,9 @@ namespace MultiPurposeAuthSite.Extensions.Sts
         /// <returns>取りに行ってよければ true</returns>
         public static bool IsAllowed(string url, bool allowLoopbackHttp, string[] allowedHosts, Func<string, IPAddress[]> resolve)
         {
-            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri))
+            //  **読み方は Open棟梁 の `UriOperator.TryCreateAbsoluteUri`**（OS・版によらない。符号化していない空白・非 ASCII も断る。#459）。
+            //    スキームは、下で https とループバックの http に絞る。
+            if (!UriOperator.TryCreateAbsoluteUri(url, out Uri uri, Uri.UriSchemeHttps, Uri.UriSchemeHttp))
             {
                 return false;
             }

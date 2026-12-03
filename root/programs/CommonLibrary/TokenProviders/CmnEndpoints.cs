@@ -108,6 +108,7 @@
 //*  2026/10/29  玄人 幸道         partial に分割した（CmnEndpoints.*.cs。#294）
 //*  2026/10/29  玄人 幸道         using を整理した（#294）
 //*  2026/11/15  玄人 幸道         x-fapi-interaction-id の値を決める FapiInteractionIdOf を足した（UUID の形でなければ新しい UUID。FAPI 1.0 Baseline §6.2.1 の 11。#384）
+//*  2026/12/03  玄人 幸道         URL を Open棟梁 の UriOperator.TryCreateAbsoluteUri で読むようにした（OS・版によらない読み方。OpenTouryo#728。#459）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -117,6 +118,7 @@ using System;
 using System.Collections.Generic;
 
 using Touryo.Infrastructure.Framework.Authentication;
+using Touryo.Infrastructure.Public.Str;
 using Touryo.Infrastructure.Public.Security.Jwt;
 
 namespace MultiPurposeAuthSite.TokenProviders
@@ -300,13 +302,8 @@ namespace MultiPurposeAuthSite.TokenProviders
                 return "";
             }
 
-            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri))
-            {
-                return "";
-            }
-
-            if (uri.Scheme != Uri.UriSchemeHttp
-                && uri.Scheme != Uri.UriSchemeHttps)
+            //  **読み方は Open棟梁 の `UriOperator.TryCreateAbsoluteUri`**（OS・版によらない。#459）。
+            if (!UriOperator.TryCreateAbsoluteUri(url, out Uri uri, Uri.UriSchemeHttp, Uri.UriSchemeHttps))
             {
                 return "";
             }
