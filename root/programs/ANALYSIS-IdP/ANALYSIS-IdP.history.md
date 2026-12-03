@@ -959,6 +959,18 @@ sub = BASE64URL( SHA-256( client_id + user_id + salt ) )
 
 **E2E** : **`RT-443.1`**（パスワードの誤り・利用者が居ない）、**`RT-305.8`**（ロックアウト中）。
 
+### A-19. alg が 384・512 の id_token の at_hash・c_hash・s_hash を、SHA-256 で作っていた **[Lib]** — **✅ 修正済み（#453）**
+
+**at_hash・c_hash・s_hash のハッシュは、id_token の JOSE ヘッダの alg が決める**（OIDC Core 1.0 §3.1.3.6・§3.2.2.9・§3.3.2.10。s_hash は FAPI 1.0 Advanced §5.1.1。RS384・PS384・ES384 は SHA-384、512 は SHA-512）。
+**`CmnIdToken.ChangeToIdTokenFromAccessToken` は、alg によらず SHA-256**（Open棟梁 の `IdToken.CreateHash(value)`）で作っていた。
+**登録の `id_token_signed_response_alg` で 384・512 を選んだクライアント（#129）の id_token**（暗号化した id_token の中の JWS も。#355）で、仕様と違う値になっていた。
+**OpenTouryo#730（OpenTouryo#742 で取り込んだ）から、Open棟梁 の `IdToken.Verify` も alg のハッシュで照合する**ので、この版の Open棟梁 を使う RP は、ハッシュの照合で断る（OpenTouryo#742 の「MPAS への影響」で知った）。
+
+**alg を受ける `IdToken.CreateHash(value, alg)` で作るようにした。** alg が 256 なら値は変わらない。**以前の値（SHA-256）で照合していた RP は、384・512 の id_token で落ちるようになる。**
+同じ取り込みで、SAML2 の SP の役の検証が `NotBefore` を確かめるようになった（OpenTouryo#733）ので、判定の理由（`CmnSaml2Response.ReasonOf`）に `NotYetValid` を足した（以前は「署名が不正」と出していた。断ることは同じ）。
+
+**E2E** : **`RT-453.1`**（RS256 を対照に、RS512・PS384・PS512・ES384・ES512 の Hybrid の id_token）、**`RT-453.2`**（SAML2 の `NotBefore` が未来の応答の理由）。
+
 ### `sub` の対応表（`SubjectIdentifier`）**[Lib]** — **✅ 実装（#151 の段階 2）**
 
 **`sub` が「導出」から「データ」になった。**

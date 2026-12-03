@@ -180,7 +180,8 @@ namespace MultiPurposeAuthSite.TokenProviders
                         //Co.Config.;
 
                         //・payloadにat_hash, c_hash, s_hashを追加する。
-                        //  **ハッシュは、この id_token の署名の alg のもの**（#453。OIDC Core 1.0 §3.1.3.6・§3.2.2.9・§3.3.2.10。
+                        //  **ハッシュは、この id_token の署名の alg のもの**（#453。OIDC Core 1.0 §3.1.3.6・§3.2.2.9・§3.3.2.10、
+                        //  s_hash は FAPI 1.0 Advanced §5.1.1。
                         //  RS384・PS384・ES384 なら SHA-384、512 なら SHA-512）。**JWE のときは中の JWS の alg**（`alg` に入っている）。
                         //  **以前は alg によらず SHA-256**（`IdToken.CreateHash(value)`）で、alg が 384・512 の id_token では
                         //  仕様と違う値だった（OpenTouryo#730 から、Open棟梁 の `IdToken.Verify` も断る）。

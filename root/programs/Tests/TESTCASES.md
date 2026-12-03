@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=c01d916c-cfc8-4603-a17f-3c4e5eb00314&code=bogus
+1. GET /Account/EmailConfirmation?userId=1f330e37-55a9-4052-b276-3a012d181859&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=c01d916c-cfc8-4603-a17f-3c4e5eb00314&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=c01d916c-cfc8-4603-a17f-3c4e5eb00314&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=1f330e37-55a9-4052-b276-3a012d181859&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=1f330e37-55a9-4052-b276-3a012d181859&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -14711,6 +14711,71 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - サインインしない
 - サインインしない
 - サインインしない
+
+## RT-453.1 id_token の at_hash・c_hash・s_hash を、id_token の署名の alg のハッシュ（384 は SHA-384、512 は SHA-512）で作る
+
+| | |
+|---|---|
+| 観点 | **ハッシュは alg が決める。** **以前は alg によらず SHA-256** で、登録の `id_token_signed_response_alg` が 384・512 のクライアントでは、**仕様と違う値になり、仕様どおりに照合する RP（OpenTouryo#730 の後の Open棟梁 を含む）に断られた。****RS256 のクライアントは対照**（値は以前と変わらない）。テスト側は、実装の `CreateHash` を使わずに計算する。 |
+| 根拠 | OIDC Core 1.0 §3.1.3.6 / §3.3.2.11 / #453 |
+| テスト | `RT45301_id_tokenのハッシュは署名のalgのハッシュで作る` |
+
+**手順**
+
+1. RS256：同意を通し、GET /authorize に response_type=code id_token token を prompt=none で送る
+1. RS512：同意を通し、GET /authorize に response_type=code id_token token を prompt=none で送る
+1. PS384：同意を通し、GET /authorize に response_type=code id_token token を prompt=none で送る
+1. PS512：同意を通し、GET /authorize に response_type=code id_token token を prompt=none で送る
+1. ES384：同意を通し、GET /authorize に response_type=code id_token token を prompt=none で送る
+1. ES512：同意を通し、GET /authorize に response_type=code id_token token を prompt=none で送る
+
+**検証（合否を判定する）**
+
+- RS256：id_token の alg が登録の値
+- **RS256：at_hash が、access_token の RS256 のハッシュの左半分と一致する**
+- **RS256：c_hash が、code の RS256 のハッシュの左半分と一致する**
+- RS256：s_hash が、state の RS256 のハッシュの左半分と一致する
+- RS512：id_token の alg が登録の値
+- **RS512：at_hash が、access_token の RS512 のハッシュの左半分と一致する**
+- **RS512：c_hash が、code の RS512 のハッシュの左半分と一致する**
+- RS512：s_hash が、state の RS512 のハッシュの左半分と一致する
+- PS384：id_token の alg が登録の値
+- **PS384：at_hash が、access_token の PS384 のハッシュの左半分と一致する**
+- **PS384：c_hash が、code の PS384 のハッシュの左半分と一致する**
+- PS384：s_hash が、state の PS384 のハッシュの左半分と一致する
+- PS512：id_token の alg が登録の値
+- **PS512：at_hash が、access_token の PS512 のハッシュの左半分と一致する**
+- **PS512：c_hash が、code の PS512 のハッシュの左半分と一致する**
+- PS512：s_hash が、state の PS512 のハッシュの左半分と一致する
+- ES384：id_token の alg が登録の値
+- **ES384：at_hash が、access_token の ES384 のハッシュの左半分と一致する**
+- **ES384：c_hash が、code の ES384 のハッシュの左半分と一致する**
+- ES384：s_hash が、state の ES384 のハッシュの左半分と一致する
+- ES512：id_token の alg が登録の値
+- **ES512：at_hash が、access_token の ES512 のハッシュの左半分と一致する**
+- **ES512：c_hash が、code の ES512 のハッシュの左半分と一致する**
+- ES512：s_hash が、state の ES512 のハッシュの左半分と一致する
+
+**補足**
+
+- **以前の値（SHA-256 の左半分）は、384・512 では長さも違う**（16 バイト → 24・32 バイト）。**対照の RS256 は、以前と同じ値**である。
+
+## RT-453.2 自己テストの ACS が、NotBefore が未来の応答を断り、理由に NotBefore を出す
+
+| | |
+|---|---|
+| 観点 | **OpenTouryo#733 から、Open棟梁 の SP 側の検証が NotBefore を確かめる**（理由 `NotYetValid`）。**以前は理由の表示に場合が無く、「署名が不正」と出していた**（断ることは同じ）。**IdP の鍵で署名し直した Redirect の応答**（RT-450 の足場）で、Conditions の NotBefore だけを 1 時間先にして渡す |
+| 根拠 | SAML Core 2.5.1.2 / #453 |
+| テスト | `RT453_2_自己テストのACSがNotBeforeが未来の応答を断り理由を出す` |
+
+**手順**
+
+1. Conditions の NotBefore を 1 時間先にし、IdP の鍵で署名し直して渡す
+
+**検証（合否を判定する）**
+
+- 受けない（ABNORMAL_END）
+- **理由に、まだ始まっていないことと NotBefore の値を出す**（「署名が不正」ではない）
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

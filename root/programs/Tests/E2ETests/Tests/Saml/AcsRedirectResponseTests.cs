@@ -177,12 +177,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                     "自己テストの ACS が、NotBefore が未来の応答を断り、理由に NotBefore を出す",
                     "**OpenTouryo#733 から、Open棟梁 の SP 側の検証が NotBefore を確かめる**（理由 `NotYetValid`）。"
                     + "**以前は理由の表示に場合が無く、「署名が不正」と出していた**（断ることは同じ）。"
-                    + "**IdP の鍵で署名し直した Redirect の応答**（RT-450 の足場）で、NotBefore だけを 1 時間先にして渡す",
+                    + "**IdP の鍵で署名し直した Redirect の応答**（RT-450 の足場）で、Conditions の NotBefore だけを 1 時間先にして渡す",
                     "SAML Core 2.5.1.2 / #453");
 
                 r.Target(client.Target.DisplayName + " GET /Account/AssertionConsumerService");
 
-                r.Step("(1) Conditions・SubjectConfirmationData の NotBefore を 1 時間先にし、IdP の鍵で署名し直して渡す");
+                r.Step("(1) Conditions の NotBefore を 1 時間先にし、IdP の鍵で署名し直して渡す");
 
                 SelfTestResponse res = await SelfTestPostResponseAsync(client);
                 DateTime future = DateTime.UtcNow.AddHours(1);
@@ -206,10 +206,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
             }
         }
 
-        /// <summary>応答の XML の NotBefore（Conditions と SubjectConfirmationData）を書き換える（#453）</summary>
+        /// <summary>応答の XML の Conditions の NotBefore を書き換える（#453）</summary>
         /// <param name="xml">応答の XML</param>
         /// <param name="notBefore">NotBefore（UTC）</param>
         /// <returns>書き換えた XML（**XML の中の署名は合わなくなる**。Redirect で署名し直して使う）</returns>
+        /// <remarks>
+        /// **SubjectConfirmationData には入れない**（SAML Profiles §4.1.4.2 は、Web SSO の bearer の SubjectConfirmationData に
+        /// NotBefore を入れることを禁じる。**仕様にあり得る形で測る**。#453 の別モデルのレビュー）。
+        /// </remarks>
         private static string WithNotBefore(string xml, DateTime notBefore)
         {
             System.Xml.XmlDocument doc = new System.Xml.XmlDocument() { PreserveWhitespace = true, XmlResolver = null };
@@ -217,14 +221,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
             int count = 0;
 
-            foreach (System.Xml.XmlElement e in doc.SelectNodes(
-                "//*[local-name()='Conditions' or local-name()='SubjectConfirmationData']"))
+            foreach (System.Xml.XmlElement e in doc.SelectNodes("//*[local-name()='Conditions']"))
             {
                 e.SetAttribute("NotBefore", notBefore.ToString("yyyy-MM-ddTHH:mm:ssZ"));
                 count++;
             }
 
-            Assert.True(count > 0, "前提: 応答に Conditions か SubjectConfirmationData が在ること");
+            Assert.True(count > 0, "前提: 応答に Conditions が在ること");
 
             return doc.OuterXml;
         }
