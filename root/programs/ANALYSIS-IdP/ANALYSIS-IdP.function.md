@@ -121,7 +121,8 @@
 | IdP 起点の SSO（要求の無い応答） | 任意 | 持たない（SP 起点だけ） | 未対応 | 同上 |
 | **応答の Binding** | **SAML Profiles §4.1.2 の手順 5 は、`<Response>` に HTTP-Redirect Binding を使うことを禁じる**（MUST NOT。HTTP-POST か HTTP-Artifact。§4.1.3.5 も同じ 2 つを挙げる） | **要求の `ProtocolBinding` によらず、HTTP-POST だけで返す**（`SamlProviders/CmnEndpoints.CreateSamlResponse`。Redirect を求める要求も断らない） | **直した（#445）** | 以前は要求の `ProtocolBinding` に従い、無ければ HTTP-Redirect で返していた（#399 で、コードを読んで見つけた）。`RT-445.1` |
 | 未サインインの利用者への POST の要求 | 認証の後に、その要求で応答する（SAML Profiles §4.1.3.4・§4.1.3.5） | **確かめた要求を包んだ Cookie に預け、サインインの後に続ける**（20 分。1 回だけ） | 直した（#448） | 以前は、サインインの画面へ送ると本文の `SAMLRequest` が残らず、サインインの後に要求が消えていた（Redirect Binding はクエリに在るので続いていた） |
-| 返す先（ACS URL） | SAML Profiles の Web Browser SSO Profile | **常に事前登録の値。** 要求の ACS URL は照合にだけ使う | — | #276 |
+| 返す先（ACS URL） | SAML Core 2.0 §3.4.1（要求の ACS URL は要求者に結び付いていることを確かめる。指定が無ければ既定の場所へ）。SP は複数の ACS を持てる（SAML Metadata 2.0 §2.4.4。既定の印が無ければ先頭が既定。§2.2.3） | **常に事前登録の値。** **登録は空白区切りの n 件**で、要求の ACS URL が登録値のどれかと完全一致すればその値へ、**無ければ先頭へ**、どれとも違えば先頭へ `Requester` を返す | 広げた（#463） | #276。**以前は 1 件しか登録できなかった**（#463） |
+| `AssertionConsumerServiceIndex` での ACS の指定 | 任意（SAML Core 2.0 §3.4.1） | 受けない（登録は並びだけで、index を持たない。指定は読まず、既定（先頭）へ返す） | 未対応 | コードに無い（2026-12-04 に確かめた。#463） |
 | `Audience` | SAML Profiles §4.1.4.2 | SP の entityID | — | #389 |
 
 ## 5. ID 連携（RP・SP の役）

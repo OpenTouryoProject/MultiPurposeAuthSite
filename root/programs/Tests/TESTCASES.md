@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=029073b8-a8db-4df4-a13c-9a3768107101&code=bogus
+1. GET /Account/EmailConfirmation?userId=c78708b5-abbc-4cb6-9c36-063998d37393&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=029073b8-a8db-4df4-a13c-9a3768107101&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=029073b8-a8db-4df4-a13c-9a3768107101&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=c78708b5-abbc-4cb6-9c36-063998d37393&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=c78708b5-abbc-4cb6-9c36-063998d37393&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -15036,6 +15036,148 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - invalid_client_metadata
 - 断る理由（error_description）
 - HTTP 201
+
+## RT-461.1 `/par` は、`tls_client_auth` の登録を、登録した Subject の証明書で認証する（違う Subject では `invalid_client`）
+
+| | |
+|---|---|
+| 観点 | **PAR の口は、トークン エンドポイントと同じクライアント認証を行う**（RFC 9126 §2）。**以前は、証明書での認証を `/token`・`/device_authz` でしか測っていなかった**（#461）。 |
+| 根拠 | RFC 8705 §2.1 / RFC 9126 §2 / #461 |
+| テスト | `RT46101_parはtls_client_authで認証できる` |
+
+**手順**
+
+1. Subject が一致する証明書を添えて、POST /par
+1. （対照）Subject が違う証明書を添えて、POST /par
+
+**検証（合否を判定する）**
+
+- HTTP 201（RFC 9126 §2.2）
+- request_uri が返る
+- error は invalid_client（RFC 6749 §5.2）
+- request_uri は返らない
+
+## RT-461.2 `/ciba_authz` は、`tls_client_auth` の登録を、登録した Subject の証明書で認証する（違う Subject では `invalid_client`）
+
+| | |
+|---|---|
+| 観点 | **CIBA の口は、トークン エンドポイントと同じクライアント認証を行う**（CIBA Core 1.0 §7.1 の MUST）。**居ない利用者を指す署名した要求を送る**ので、認証を通れば `unknown_user_id` になる（利用者に通知しない。`RT-408.2` と同じ測り方）。 |
+| 根拠 | RFC 8705 §2.1 / CIBA Core 1.0 §7.1・§13 / #461 |
+| テスト | `RT46102_ciba_authzはtls_client_authで認証できる` |
+
+**手順**
+
+1. Subject が一致する証明書を添えて、POST /ciba_authz
+1. （対照）Subject が違う証明書を添えて、POST /ciba_authz
+
+**検証（合否を判定する）**
+
+- クライアント認証と署名の検証を通り、居ない利用者なので unknown_user_id（CIBA Core 1.0 §13）
+- error は invalid_client（CIBA Core 1.0 §13）
+
+## RT-461.3 `/introspect` は、`tls_client_auth` の登録を、登録した Subject の証明書で認証する（違う Subject では `invalid_client`）
+
+| | |
+|---|---|
+| 観点 | **照会の口は、保護された資源として呼び出し元を認証する**（RFC 7662 §2.1。クライアント認証で行う）。 |
+| 根拠 | RFC 8705 §2.1 / RFC 7662 §2.1・§2.3 / #461 |
+| テスト | `RT46103_introspectはtls_client_authで認証できる` |
+
+**手順**
+
+1. 証明書で認証して、client_credentials でトークンを取る
+1. Subject が一致する証明書を添えて、POST /introspect
+1. （対照）Subject が違う証明書を添えて、POST /introspect
+
+**検証（合否を判定する）**
+
+- HTTP 200
+- active は true（RFC 7662 §2.2）
+- error は invalid_client（RFC 7662 §2.3）
+
+## RT-461.4 `/revoke` は、`tls_client_auth` の登録を、登録した Subject の証明書で認証する（違う Subject では `invalid_client`）
+
+| | |
+|---|---|
+| 観点 | **失効の口は、秘密を持つクライアントを認証する**（RFC 7009 §2.1）。**断られた要求では、トークンは失効しない**（対照を先に送り、その後に照会で確かめる）。 |
+| 根拠 | RFC 8705 §2.1 / RFC 7009 §2.1・§2.2.1 / #461 |
+| テスト | `RT46104_revokeはtls_client_authで認証できる` |
+
+**手順**
+
+1. 証明書で認証して、client_credentials でトークンを取る
+1. （対照）Subject が違う証明書を添えて、POST /revoke
+1. Subject が一致する証明書を添えて、POST /revoke
+1. 照会して、失効したことを確かめる
+
+**検証（合否を判定する）**
+
+- error は invalid_client（RFC 7009 §2.2.1）
+- HTTP 200（RFC 7009 §2.2）
+- active は false（RFC 7662 §2.2）
+
+## RT-463.1 **ACS URL を 2 件登録した SP の要求で、ACS URL が 2 件目と完全一致すれば、2 件目へ Success を返す**
+
+| | |
+|---|---|
+| 観点 | **SP は複数の ACS を持てる**（SAML Metadata 2.0 §2.4.4 の AssertionConsumerService は IndexedEndpointType）。**要求の AssertionConsumerServiceURL は、SP の登録と照らして確かめる**（SAML Core 2.0 §3.4.1）。**以前は 1 本しか登録できず、同じ SP を別のホスト名（localhost と 127.0.0.1 など）で使えなかった。** |
+| 根拠 | SAML Core 2.0 §3.4.1 / SAML Metadata 2.0 §2.4.4 / #463 |
+| テスト | `RT46301_要求のACSURLが2件目と一致すれば2件目へ返す` |
+
+**検証（合否を判定する）**
+
+- HTTP 200（自動送信フォーム）
+- フォームの action と Destination が同じ
+- StatusCode
+- Destination（応答の宛先）は 2 件目
+- Recipient は 2 件目
+
+## RT-463.2 **ACS URL を 2 件登録した SP の要求に ACS URL が無ければ、1 件目（既定）へ Success を返す。1 件目は 512 文字を超えても切れない**
+
+| | |
+|---|---|
+| 観点 | **要求が ACS を指さなければ、IdP は要求者に結び付いた既定の場所へ返す**（SAML Core 2.0 §3.4.1 の AssertionConsumerServiceIndex）。**既定を示す印（isDefault）が無ければ、既定は並びの先頭**（SAML Metadata 2.0 §2.2.3）なので、**登録の先頭を既定とする**（#463）。**1 件目を 512 文字を超える URL にし、列を 2000 文字に広げたことを、3 方言で測る。** |
+| 根拠 | SAML Core 2.0 §3.4.1 / SAML Metadata 2.0 §2.2.3 / #463 |
+| テスト | `RT46302_要求にACSURLが無ければ1件目へ返す` |
+
+**検証（合否を判定する）**
+
+- HTTP 200（自動送信フォーム）
+- フォームの action と Destination が同じ
+- StatusCode
+- Destination（応答の宛先）は 1 件目
+
+## RT-463.3 **ACS URL を 2 件登録した SP の要求で、ACS URL がどの登録値とも違えば、1 件目へ Requester を返し、要求の URL へは返さない**
+
+| | |
+|---|---|
+| 観点 | **要求に書かれた ACS URL をそのまま使うと、任意の URL へアサーションを飛ばせる**（#276）。**n 件にしても、返す先は登録値だけ。** |
+| 根拠 | SAML Core 2.0 §3.4.1 / SAML Core 3.2.1 / #276 / #463 |
+| テスト | `RT46303_要求のACSURLがどれとも違えば1件目へRequester` |
+
+**検証（合否を判定する）**
+
+- HTTP 200（自動送信フォーム）
+- フォームの action と Destination が同じ
+- StatusCode
+- Destination（応答の宛先）は 1 件目
+- エラー応答に Assertion を入れない
+
+## RT-463.4 **要求の ACS URL が 2 件目と大文字小文字だけ違えば、一致とせず、1 件目へ Requester を返す**
+
+| | |
+|---|---|
+| 観点 | **照合は登録値との完全一致**（序数。前方一致・大文字小文字を無視した比較にしない。#463）。**n 件のどれかと比べる形にしても、比べ方は 1 本のときと変えない。** |
+| 根拠 | SAML Core 2.0 §3.4.1 / #463 |
+| テスト | `RT46304_大文字小文字だけ違うACSURLは一致としない` |
+
+**検証（合否を判定する）**
+
+- HTTP 200（自動送信フォーム）
+- フォームの action と Destination が同じ
+- StatusCode
+- Destination（応答の宛先）は 1 件目
+- エラー応答に Assertion を入れない
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

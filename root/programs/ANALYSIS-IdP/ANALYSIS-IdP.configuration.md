@@ -58,7 +58,7 @@
 | 秘密 | `client_secret` | `client_secret` | `ClientSecret` | ○ | 発行するだけ | DB は暗号文（`UserStoreSecretPassword`。#297） |
 | 戻り先（認可コード） | `redirect_uris` | **`redirect_uri_code`** | `RedirectUriCode` | ○ | ○ | **標準は 1 つの配列。MPAS は応答の種類で 2 列に分ける**（DCR は `response_types` で振り分ける）。空白区切りの n 件（#306） |
 | 戻り先（token・id_token） | `redirect_uris` | **`redirect_uri_token`** | `RedirectUriToken` | ○ | ○ | 同上 |
-| SAML2 の ACS URL | — | **`redirect_uri_saml`** | `RedirectUriSaml` | ○ | — | 独自 |
+| SAML2 の ACS URL | — | **`redirect_uri_saml`** | `RedirectUriSaml` | ○ | — | 独自。空白区切りの n 件（#463）。**先頭が既定**（要求に ACS URL が無いときに返す先） |
 | ログアウトの戻り先 | `post_logout_redirect_uris` | **`post_logout_redirect_uri`**（単数・空白区切り） | `PostLogoutRedirectUri` | ○ | ○ | DCR は https に限る（#426） |
 | Front-Channel Logout | `frontchannel_logout_uri` | 同じ | `FrontChannelLogoutUri` | ○ | ○ | `*_session_required` は受けるが持たない（常に `sid` を付ける） |
 | Back-Channel Logout | `backchannel_logout_uri` | 同じ | `BackChannelLogoutUri` | ○ | ○ | |
@@ -100,7 +100,7 @@
 
 | | 構成ファイル | 管理画面 | 動的登録 |
 |---|---|---|---|
-| URL の形 | 確かめない | 絶対 URI など | 絶対 URI・フラグメント禁止・スキーム（`post_logout_redirect_uris` は https）・行き先のアドレス（`jwks_uri`・`sector_identifier_uri`・`backchannel_logout_uri`）。OS によらない形（#437） |
+| URL の形 | 確かめない | 絶対 URI など | 絶対 URI・フラグメント禁止・スキーム（`post_logout_redirect_uris` は https、`redirect_uris` は問わない（RFC 8252 のカスタム スキーム）、ほかの URI の項目は http・https。#459）・行き先のアドレス（`jwks_uri`・`sector_identifier_uri`・`backchannel_logout_uri`）。OS によらない形（#437） |
 | 画面に出す名前 | 確かめない（出す側で、見えない文字を含む名前を出さない） | 同左 | 文字列・見えない文字・256 文字（#430） |
 | alg・方法の値 | 確かめない | 選択肢から選ぶ | 一覧にない値は断る（`invalid_client_metadata`） |
 

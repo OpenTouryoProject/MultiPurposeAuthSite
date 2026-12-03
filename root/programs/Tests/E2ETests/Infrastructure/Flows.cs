@@ -69,6 +69,8 @@
 //*  2026/11/24  玄人 幸道         TestClient_47（fapi2。client_secret_post）を追加（#424）
 //*  2026/11/24  玄人 幸道         TestClient_48・_49（logo_uri・policy_uri・tos_uri）を追加（#427）
 //*  2026/11/25  玄人 幸道         TestClient_50（post_logout_redirect_uri を 2 件）を追加（#426）
+//*  2026/12/04  玄人 幸道         TestClient4_7（tls_client_auth の fapi_ciba）を追加（#461）
+//*  2026/12/04  玄人 幸道         TestClient_51（ACS URL を 2 件登録した SAML2 の SP）を追加（#463）
 //**********************************************************************************
 
 using System;
@@ -171,6 +173,16 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// **`/ciba_authz` は秘密（Basic）で認証する**（写し元の秘密）。**構成ファイルには無い。** 種データ（`TestClients`）で登録される。
         /// </remarks>
         public const string TestClient4_6 = "TestClient4_6";
+
+        /// <summary>
+        /// FAPI_CIBA_Client（fapi_ciba）を写し、**`token_endpoint_auth_method` を `tls_client_auth`** にしたクライアント（#461）。
+        /// </summary>
+        /// <remarks>
+        /// **`/ciba_authz` を、証明書（Subject は MtlsSubjectDn）で認証できることを測る**（`RT-461.2`）。
+        /// **署名した要求は ES256**（写し元の ECDSA の公開鍵で検証される）。
+        /// **構成ファイルには無い。** 種データ（`TestClients`）で登録される。
+        /// </remarks>
+        public const string TestClient4_7 = "TestClient4_7";
 
         /// <summary>
         /// FAPI2_Client（fapi2）を写し、tls_client_auth_subject_dn をテスト専用の値（MtlsSubjectDn）にしたクライアント（#226）。
@@ -395,6 +407,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <remarks>**`jwk_rsa_publickey` を持たない**（写す元が Device_Client）。**IdP がその要求を断ることを測る**（`RT-400.1`）。</remarks>
         public const string TestClient_23 = "TestClient_23";
 
+        /// <summary>ACS URL を 2 件登録した SAML2 の SP（#463）</summary>
+        /// <remarks>**`jwk_rsa_publickey` を持つ**（写す元が TestClient）。**1 件目は 512 文字を超える**（`Saml2AcsUrl51First`）。</remarks>
+        public const string TestClient_51 = "TestClient_51";
+
         /// <summary>
         /// TestClient（normal）を写し、**`token_endpoint_auth_method` を `private_key_jwt`**
         /// にしたクライアント（#307 の段階 3）。
@@ -492,6 +508,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <summary>TestClient_22 に登録した ACS URL（#275）</summary>
         public const string Saml2AcsUrl2 = "https://saml.e2e.example/acs2";
 
+        /// <summary>TestClient_51 の 1 件目（既定）の ACS URL（512 文字を超える。#463）</summary>
+        public static readonly string Saml2AcsUrl51First =
+            "https://saml.e2e.example/acs-a?p=" + new string('x', 520);
+
+        /// <summary>TestClient_51 の 2 件目の ACS URL（#463）</summary>
+        public const string Saml2AcsUrl51Second = "https://saml.e2e.example/acs-b";
+
         /// <summary>TestClient_17 の web_origins の先頭（#269）</summary>
         public const string LongRegistrationOrigin = "https://o001.example";
 
@@ -533,12 +556,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 { KnownClients.TestClient_21, "e2e0sa21000000000000000000000000" },
                 { KnownClients.TestClient_22, "e2e0sa22000000000000000000000000" },
                 { KnownClients.TestClient_23, "e2e0sa23000000000000000000000000" },
+                { KnownClients.TestClient_51, "e2e0sa51000000000000000000000000" },
                 { KnownClients.TestClient_15, "e2e0tc15000000000000000000000000" },
                 { KnownClients.TestClient4_2, "e2e0tc42000000000000000000000000" },
                 { KnownClients.TestClient4_3, "e2e0tc43000000000000000000000000" },
                 { KnownClients.TestClient4_4, "e2e0tc44000000000000000000000000" },
                 { KnownClients.TestClient4_5, "e2e0tc45000000000000000000000000" },
                 { KnownClients.TestClient4_6, "e2e0tc46000000000000000000000000" },
+                { KnownClients.TestClient4_7, "e2e0tc47000000000000000000000000" },
                 { KnownClients.TestClient2_2, "e2e0tc22000000000000000000000000" },
                 { KnownClients.TestClient2_3, "e2e0tc23000000000000000000000000" },
                 { KnownClients.TestClient_8,  "e2e0tc08000000000000000000000000" },
@@ -1097,9 +1122,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             string overriddenRedirectUri = null;
 
             if (clientName == KnownClients.TestClient4_2 || clientName == KnownClients.TestClient4_3
-                || clientName == KnownClients.TestClient4_4)
+                || clientName == KnownClients.TestClient4_4 || clientName == KnownClients.TestClient4_7)
             {
                 // TestClient4_4 は **`private_key_jwt` で認証する**（#294）。client_secret は写す元のまま（使わない）。
+                // TestClient4_7 は **`tls_client_auth` で認証する**（#461）。同じく client_secret は使わない。
                 sourceName = KnownClients.FapiCibaClient;
             }
             else if (clientName == KnownClients.TestClient2_2 || clientName == KnownClients.TestClient2_3)

@@ -289,7 +289,7 @@
     <value>Reject token requests from this client without a client certificate (RFC 8705), including refresh_token. If the site does not request client certificates, every token request is rejected.</value>
   </data>
   <data name="RedirectUriSamlDescription" xml:space="preserve">
-    <value>Where SAML2 assertions are posted (the ACS URL). The self-test uses redirect_uri_saml.</value>
+    <value>Where SAML2 assertions are posted (the ACS URL). Separate multiple URLs with spaces. The response goes to the one that exactly matches the ACS URL in the request, or to the first one if the request has none. The self-test uses the first one.</value>
   </data>
   <data name="RedirectUriCodeDescription" xml:space="preserve">
     <value>Where the authorization code is returned. It must match the registered value exactly - not one character may differ.</value>

@@ -238,9 +238,21 @@ E2E テストが、**メールでしか届かない値**（メアドの確認・
 >
 > **広げないままでも、1 本だけの登録は従来どおり入る**（512 文字まで）。
 
-> **`redirect_uri_saml`（ACS）は 1 本のまま**である。
-> **同じ形の課題だが、別の論点を持つ**（ACS は「返す先は常に登録値」。#276）ので、
-> **#306 では触っていない。**
+> **`redirect_uri_saml`（ACS）は、#463 で同じ形（n 件・空白区切り）にした**（下の「SAML2」の「返す先の守り」）。
+> **#306 では触っていなかった**（ACS は「返す先は常に登録値」という別の論点を持つ。#276）。
+> **既存のデータベースで n 件を登録するには、列 `RedirectUriSaml` を 2000 文字に広げる**（#463。**1 本だけの登録は、広げなくても従来どおり入る**（512 文字まで））。
+>
+> ```sql
+> -- SQL Server
+> ALTER TABLE [Saml2OAuth2Data] ALTER COLUMN [RedirectUriSaml] [nvarchar](2000) NULL
+>
+> -- Oracle
+> ALTER TABLE "Saml2OAuth2Data" MODIFY ("RedirectUriSaml" NVARCHAR2(2000));
+>
+> -- PostgreSQL
+> ALTER TABLE Saml2OAuth2Data ALTER COLUMN RedirectUriSaml TYPE varchar(2000);
+> ```
+>
 > **`post_logout_redirect_uri` は、#426 で同じ形（n 件・空白区切り）にした**（下の「`post_logout_redirect_uri`」）。
 
 > **`web_origins`（#265）は、元から空白・カンマ区切りの列挙**である。
@@ -3103,7 +3115,7 @@ SessionStoreType が SqlServer なので、SessionStoreConnectionString が必�
 
 | 登録項目 | |
 |---|---|
-| `redirect_uri_saml` | **ACS URL**（`AssertionConsumerServiceURL`） |
+| `redirect_uri_saml` | **ACS URL**（`AssertionConsumerServiceURL`）。**n 件を空白で区切って書ける**（`redirect_uri_*` と同じ形。#463。**以前は 1 本だった**）。**先頭が既定の値**（要求に ACS URL が無いときに返す先。自己テストも先頭を使う） |
 | `jwk_rsa_publickey` | **`AuthnRequest` の署名を検証する鍵**（OAuth2 側と共用） |
 
 **応答の `Audience` は、SP の entityID（要求の `Issuer` そのもの）**（SAML Profiles §4.1.4.2。#389）。**`Recipient` は ACS URL**（従来どおり）。
@@ -3719,8 +3731,8 @@ appSettings__IdFederationSaml2MetadataUrl=http://upstream:8080/samlmetadata
 
 | | |
 |---|---|
-| **返す先は、常に事前登録の `redirect_uri_saml`** | **要求に書かれた `AssertionConsumerServiceURL` は、登録値との照合にしか使わない**（#276）。一致するか、省略されているときだけ通す |
-| **不一致なら、登録値へ `Requester`** | **要求の URL へは返さない** |
+| **返す先は、常に事前登録の `redirect_uri_saml`** | **要求に書かれた `AssertionConsumerServiceURL` は、登録値との照合にしか使わない**（#276）。**登録値のどれかと完全一致すればその値へ**（大文字小文字も区別する。SAML Core 2.0 §3.4.1）、**省略されていれば先頭の値へ**返す（#463） |
+| **どれとも合わなければ、先頭の登録値へ `Requester`** | **要求の URL へは返さない** |
 | **登録が無ければ、応答しない** | **返す先が決まらない**ので、エラー画面を返す（SAML Core 3.2.1） |
 
 > 測定は `SA-2.1`（広告）、`SA-5.4`（鍵を登録した SP の署名の無い要求を断る）、`RT-400.1`（鍵を登録していない SP の署名の無い要求を断る）。
@@ -4211,6 +4223,10 @@ ALTER TABLE CibaData ADD COLUMN ClientID varchar(256) NULL;
 | net48（IIS） | サイトの `<access sslFlags="Ssl, SslNegotiateCert" />`（証明書を要求するが、無くても通す） | 信頼できない証明書は、アプリより前で **HTTP 403.16** になる |
 
 - **証明書を要求させる口は、`/token` だけでは足りない。**
+  **`tls_client_auth` のクライアントを認証する口は、すべてに要る：`/token`・`/par`・`/ciba_authz`・`/device_authz`・`/introspect`・`/revoke`**
+  （RFC 8705 §2。どの口も、トークン エンドポイントと同じクライアント認証を行う）。
+  **掛けていない口には証明書が渡らず、`tls_client_auth` のクライアントは `invalid_client` で断られる**（`/device_authz` で実測。#460）。**掛ければ、4 つの口とも証明書で認証できる**（IIS Express。#461）。
+  使う口だけでよい（`tls_client_auth` のクライアントが PAR を使わないなら、`/par` は要らない）。
   mTLS で発行したトークンは証明書に紐づく（`cnf`）ので、**そのトークンを受ける口でも照合する**（RFC 8705 §3。`ANALYSIS-IdP.md` C-19）。
   照合には証明書の提示が要るため、**`/userinfo` にも同じ設定が要る。**
   紐づいたトークンを `/ciba_result` `/SetDeviceToken` `/2fa_result` にも出すなら、それらにも要る

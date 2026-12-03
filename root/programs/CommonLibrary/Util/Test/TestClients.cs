@@ -59,6 +59,8 @@
 //*  2026/11/24  玄人 幸道         logo_uri・policy_uri・tos_uri を書けるようにし、それを登録した TestClient_48・_49 を追加（#427）
 //*  2026/11/24  玄人 幸道         client_display_name を書けるようにした（#430）
 //*  2026/11/25  玄人 幸道         post_logout_redirect_uri を 2 件登録した TestClient_50 を追加（#426）
+//*  2026/12/04  玄人 幸道         tls_client_auth で認証する fapi_ciba の TestClient4_7 を追加（#461）
+//*  2026/12/04  玄人 幸道         ACS URL を 2 件登録した SAML2 の SP（TestClient_51）を追加（#463）
 //**********************************************************************************
 
 using System;
@@ -188,6 +190,20 @@ namespace MultiPurposeAuthSite.Util.Test
                 Overrides = new Dictionary<string, string>()
                 {
                     { OAuth2AndOIDCConst.jwks_uri, "http://localhost:44305/rt408_2_ciba.json" }
+                }
+            },
+            new Entry()
+            {
+                // **`tls_client_auth` で認証する fapi_ciba のクライアント**（#461。`RT-461.2`）。
+                //   **`/ciba_authz` を証明書で認証できることを測る**（ほかの fapi_ciba の登録は、秘密か private_key_jwt で認証する）。
+                //   **写し元は `FAPI_CIBA_Client`** なので、署名した要求は ES256（写し元の ECDSA の公開鍵で検証される）。
+                //   Subject は E2E の KnownClients.MtlsSubjectDn と同じ値にすること。
+                ClientName = "TestClient4_7", ClientId = "e2e0tc47000000000000000000000000",
+                ClientMode = "fapi_ciba", SourceName = "FAPI_CIBA_Client",
+                Overrides = new Dictionary<string, string>()
+                {
+                    { OAuth2AndOIDCConst.tls_client_auth_subject_dn, "CN=mpas-e2e-mtls-client" },
+                    { OAuth2AndOIDCConst.token_endpoint_auth_method, "tls_client_auth" }
                 }
             },
             new Entry()
@@ -806,6 +822,20 @@ namespace MultiPurposeAuthSite.Util.Test
                 Overrides = new Dictionary<string, string>()
                 {
                     { Const.ClientRedirectUriSaml, "https://saml.e2e.example/acs3" }
+                }
+            },
+            new Entry()
+            {
+                // **ACS URL を 2 件登録した SAML2 の SP**（#463）。
+                //   **1 件目は 512 文字を超える URL**（列を 2000 文字に広げたことを、3 方言で測る）。
+                //   **要求の ACS URL が 2 件目と一致すればそこへ、無ければ 1 件目（既定）へ返す**ことを測る（`RT-463.*`）。
+                //   写す元は TestClient（`jwk_rsa_publickey` を持つ。要求は署名して送る。#400）。
+                ClientName = "TestClient_51", ClientId = "e2e0sa51000000000000000000000000",
+                ClientMode = "normal", SourceName = "TestClient",
+                Overrides = new Dictionary<string, string>()
+                {
+                    { Const.ClientRedirectUriSaml,
+                        "https://saml.e2e.example/acs-a?p=" + new string('x', 520) + " https://saml.e2e.example/acs-b" }
                 }
             }
         };
