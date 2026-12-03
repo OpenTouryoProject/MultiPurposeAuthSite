@@ -140,8 +140,10 @@ services:
       # ---------------------------------------------------------------- E2E 用のクライアント登録
       #   **ID フェデレーションを E2E で駆動するために要る**（#250 の段階 5）。
       #
-      #   **redirect_uri はクライアント 1 件に 1 つ**なので、
-      #   **下流 2 つ（net10.0 は 44300 / net48 は 44302）＝ クライアント 2 件**になる。
+      #   **下流 2 つ（net10.0 は 44300 / net48 は 44302）＝ クライアント 2 件**にしてある。
+      #   **折り返し先は n 件登録できる**（OIDC は #306、SAML2 の ACS は #463）が、**1 件にまとめられない。**
+      #   **下流（SP）の AuthnRequest は ACS URL を入れない**ので、**上流は登録の先頭へ返す**（#463）。
+      #   まとめると、**net48 版への SAML2 の応答が、net10.0 版の ACS へ届いてしまう。**
       #
       #   **E2E の下流は root で配信する**（test.ps1 が立てる Kestrel と IIS Express）。
       #   雛形に元から在る IdFederation クライアントは
@@ -150,8 +152,7 @@ services:
       - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000c1__redirect_uri_code=https://localhost:44300/Account/IDFederationRedirectEndPoint
       - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000c1__redirect_uri_token=-
       - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000c1__client_name=IdFederationE2ECore
-      #   **SAML2 の ID 連携の ACS**（#286 の段階 2）。**redirect_uri はクライアント 1 件に 1 つ**なので、
-      #   **OIDC の redirect_uri_code と並べて持つ**（口が別なので衝突しない）。
+      #   **SAML2 の ID 連携の ACS**（#286 の段階 2）。**OIDC の redirect_uri_code と並べて持つ**（口が別なので衝突しない）。
       - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000c1__redirect_uri_saml=https://localhost:44300/Account/IDFederationAssertionConsumerService
       # **AuthnRequest の署名を検証する鍵**（#293 の段階 2。値は *_Client.cer の JWK）。
       - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000c1__jwk_rsa_publickey=eyJrdHkiOiJSU0EiLCJhbGciOiJSUzI1NiIsIm4iOiJybUxucTNjaHNudThrMTFWX2FjSjlFQXhjSFU4dzZCNzRMbU5tMFdGVkVRV1htOXQ4bTZRU2ZkQlR6ZWotMXpFYmV6WllOWVNzSkZDZ283WW4tTjFXY0FEU01neTZYaFliVDhuYmJwUTc5VG1rSV91aVNVdktycnhSaVNtMklUOVJ3WjdWN2Z0VWVibUI5YmJDME9PRFpfVGJMMFpVaE1sV05xMG5BbjBwYnFlYloySmwxWHRMRFRxOVVyeWxBdWVSZ3V2ekU3Mno1Qlh3VTE4S08yeWp5dTRBSkpIOU9aLVNmUktHeVlwU3J3OEdqRFhMNm5ObnA1TU9mTk1veTF4VWVIa0xWXzJaVUgtMktYV3hCVnJQbVhFWDNWbXlwN2VWSWFrV2ZrazNpeG41c2ZDZkxyekZIRmpfMjFlX3RlT1ZRVGVYUUlRcUpxN0FaQ0d1NmlxUVEiLCJlIjoiQVFBQiIsImtpZCI6IkVzSF9xS281eWNLeVU2c2xuaEVZRkN2a2RhWXRWUXhjSmxvX1pac3VJQncifQ
@@ -175,7 +176,7 @@ services:
       # ---------------------------------------------------------------- 下流コンテナ用のクライアント（#281）
       #   **上の 2 件はホストの下流（44300 / 44302）を向いている。**
       #   **コンテナの下流（44303）は redirect_uri が違うので、別のクライアントになる**
-      #   （redirect_uri はクライアント 1 件に 1 つ。#263 のとおり 1 文字も違ってはならない）。
+      #   （上の 2 件と同じ理由で、まとめられない。#463）。
       - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000d3__client_secret=E2E_o9ztLGV4XVAJbpwJSb6jCJXwmifm5Dra
       - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000d3__redirect_uri_code=https://localhost:44303/Account/IDFederationRedirectEndPoint
       - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000d3__redirect_uri_token=-
