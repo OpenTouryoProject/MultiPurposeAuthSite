@@ -21,6 +21,7 @@
 //*  2026/11/17  玄人 幸道         Redirect Binding の応答を、ACS URL のクエリに足す形でつなぐ（SAML Bindings §3.4.4.1。#393）
 //*  2026/11/30  玄人 幸道         SAML2 の応答を HTTP-POST だけで返すようにした（Redirect の分岐を外した。SAML Profiles §4.1.2 の手順 5。#445）
 //*  2026/11/30  玄人 幸道         未サインインの POST の要求を、確かめてから Cookie に預け、サインインの後に続ける（#448）
+//*  2026/12/03  玄人 幸道         預けた POST の要求の後、サインインの画面ではなく続きの口へ送る（SP のサイトからの POST に認証 Cookie が付かず、SSO が効かなかった。#456）
 //**********************************************************************************
 
 /*
@@ -65,7 +66,7 @@ namespace MultiPurposeAuthSite.Controllers
         /// | 要求 | 未サインイン | サインイン済み |
         /// |---|---|---|
         /// | GET（HTTP-Redirect Binding） | **サインインへ**（従来どおり。要求はクエリに在るので、戻り先に残る） | 応答する |
-        /// | POST（HTTP-POST Binding） | **確かめて（署名・`Destination`）、通れば Cookie に預けてサインインへ。戻り先は続きの口**。通らなければ、従来どおりエラーの応答 | 応答する |
+        /// | POST（HTTP-POST Binding） | **確かめて（署名・`Destination`）、通れば Cookie に預けて続きの口へ**（#456。SP のサイトからの POST には認証 Cookie が付かないので、サインイン済みでもここに来る）。通らなければ、従来どおりエラーの応答 | 応答する |
         /// | GET の続きの口（`?saml2_resume=1`） | サインインへ（預けた要求は残る） | **預けた要求を 1 回だけ引き出し、POST の要求として確かめ直して応答する** |
         /// </remarks>
         [AllowAnonymous]
@@ -229,7 +230,10 @@ namespace MultiPurposeAuthSite.Controllers
             //  **アプリの基底のパスを付ける**（`~` から組む）。
             string resume = Url.Content("~" + Config.Saml2RequestEndpoint) + "?" + Const.Saml2Resume + "=1";
 
-            return RedirectToAction("Login", "Account", new { ReturnUrl = resume });
+            //  **サインインの画面ではなく、続きの口（GET）へ送る**（#456）。**SP のサイトからの POST には、認証 Cookie（`SameSite=Lax`）が付かない**ので、
+            //  **サインイン済みでも未サインインに見える。** 続きの口へのトップレベルの GET には付くので、サインイン済みなら、パスワードを求めずに応答する。
+            //  **未サインインなら、続きの口がサインインへ送る**（戻り先は続きの口。#448 と同じ）。**以前はサインインの画面へ直に送り、net10.0 版は毎回パスワードを求めた。**
+            return Redirect(resume);
         }
 
         /// <summary>預けた POST の要求を引き出す（1 回だけ。読んだら消す）</summary>
