@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/30  玄人 幸道         新規（#449）
 //*  2026/11/30  玄人 幸道         別のサイトからの戻りが起きたことを確かめるようにし、観点を直した（別モデルのレビュー。#449）
+//*  2026/12/03  玄人 幸道         戻りの応答を受けるまで待ってから確かめるようにした（固定の 2 秒の待ちをやめた。#454）
 //**********************************************************************************
 
 using System;
@@ -180,8 +181,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                     {
                         returned = true;
                         Dictionary<string, string> headers = await route.Request.AllHeadersAsync();
-                        returnCookie = headers.ContainsKey("cookie") ? headers["cookie"] : "";
-                    }
+                        returnCookie = headers.ContainsKey("cookie") ? headers["cookie"] : "";                    }
 
                     await route.ContinueAsync();
                 });
@@ -247,7 +247,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                     returnCookie == null ? "（戻りが無い）"
                     : string.Join(", ", returnCookie.Split(';').Select(c => c.Split('=')[0].Trim())));
 
-                await Task.Delay(2000);
+                //  **戻りの応答を受けるまで待つ**（#454）。`returned` は要求を送り始めた時点で立つ。
+                //  **ページが下流のオリジンに移れば、戻りの応答（サインインの Set-Cookie）を受けている。**
+                //  **以前は固定の 2 秒だけ待って次へ移っていた**ので、通しの負荷で戻りの処理が 2 秒を超えると、
+                //  処理中の戻りの要求を次の移動が打ち切り、サインインが済まなかった。
+                await WaitUntilAsync(() => page.Url.StartsWith(targetOrigin, StringComparison.OrdinalIgnoreCase));
+
+                bool responded = page.Url.StartsWith(targetOrigin, StringComparison.OrdinalIgnoreCase);
+
+                r.Verify("前提：戻りの応答を受けた（下流のオリジンへ移った）", responded,
+                    "受けた", responded ? "受けた" : "**" + WaitSeconds + " 秒待っても受けない**（" + page.Url + "）");
+
                 r.Observe("戻りの後の画面", page.Url);
 
                 r.Step("(3) 下流でサインインしているか");
