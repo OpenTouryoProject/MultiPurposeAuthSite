@@ -39,6 +39,7 @@
 //*  2026/11/10  玄人 幸道         FAPI2（JWE）の中の JWS の kid を、署名した鍵の kid にした（#352）
 //*  2026/11/10  玄人 幸道         FAPI2（JWE）の中の JWS を、登録の id_token_signed_response_alg で署名するようにした（#355）
 //*  2026/11/11  玄人 幸道         response_type=id_token のとき、scope のクレームを id_token に残すようにした（#360）
+//*  2026/12/03  玄人 幸道         at_hash・c_hash・s_hash を、署名の alg のハッシュで作るようにした（#453）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -179,13 +180,23 @@ namespace MultiPurposeAuthSite.TokenProviders
                         //Co.Config.;
 
                         //・payloadにat_hash, c_hash, s_hashを追加する。
+                        //  **ハッシュは、この id_token の署名の alg のもの**（#453。OIDC Core 1.0 §3.1.3.6・§3.2.2.9・§3.3.2.10。
+                        //  RS384・PS384・ES384 なら SHA-384、512 なら SHA-512）。**JWE のときは中の JWS の alg**（`alg` に入っている）。
+                        //  **以前は alg によらず SHA-256**（`IdToken.CreateHash(value)`）で、alg が 384・512 の id_token では
+                        //  仕様と違う値だった（OpenTouryo#730 から、Open棟梁 の `IdToken.Verify` も断る）。
+                        //  **扱わない alg では `CreateHash` が例外を投げる**ので、先に鍵の表で確かめ、従来どおり空を返す
+                        //  （入口の CheckClientMode で弾いてあるので、ここには来ない）。
+                        if (SigningKeys.Of(alg) == null)
+                        {
+                            return "";
+                        }
 
                         if (hct.HasFlag(HashClaimType.AtHash))
                         {
                             // at_hash
                             tokenClaimSet.Add(
                                 OAuth2AndOIDCConst.at_hash,
-                                IdToken.CreateHash(access_token));
+                                IdToken.CreateHash(access_token, alg));
                         }
 
                         if (hct.HasFlag(HashClaimType.CHash))
@@ -193,7 +204,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                             // c_hash
                             tokenClaimSet.Add(
                                 OAuth2AndOIDCConst.c_hash,
-                                IdToken.CreateHash(code));
+                                IdToken.CreateHash(code, alg));
                         }
 
                         if (hct.HasFlag(HashClaimType.SHash))
@@ -203,7 +214,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                             {
                                 tokenClaimSet.Add(
                                     OAuth2AndOIDCConst.s_hash,
-                                    IdToken.CreateHash(state));
+                                    IdToken.CreateHash(state, alg));
                             }
                         }
 
