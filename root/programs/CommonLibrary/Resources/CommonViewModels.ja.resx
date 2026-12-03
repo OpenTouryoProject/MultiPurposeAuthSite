@@ -289,7 +289,7 @@
     <value>このクライアントのトークン要求は、クライアント証明書（RFC 8705）を提示したものだけを受ける（refresh_token も同じ）。**サイトがクライアント証明書を求めていないと、全て断られる。**</value>
   </data>
   <data name="RedirectUriSamlDescription" xml:space="preserve">
-    <value>SAML2 のアサーションを返す先（ACS URL）。自己テストは redirect_uri_saml を使う。</value>
+    <value>SAML2 のアサーションを返す先（ACS URL）。**複数なら空白で区切る。** 要求の ACS URL とどれかが完全一致すればそこへ、要求に無ければ先頭へ返す。自己テストは先頭を使う。</value>
   </data>
   <data name="RedirectUriCodeDescription" xml:space="preserve">
     <value>認可コードを返す先。**登録値と 1 文字も違っていてはならない。**</value>

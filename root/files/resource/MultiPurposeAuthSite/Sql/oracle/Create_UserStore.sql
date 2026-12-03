@@ -139,7 +139,7 @@ CREATE TABLE "CustomizedConfirmation"(
 CREATE TABLE "Saml2OAuth2Data"(   -- 専用列に切り出した（#270）
     "ClientID" NVARCHAR2(256) NOT NULL,      -- PK
     "ClientSecret" NVARCHAR2(512) NULL,      -- 暗号文が入る（#297）
-    "RedirectUriSaml" NVARCHAR2(512) NULL,           -- Const.MaxLengthOfUri
+    "RedirectUriSaml" NVARCHAR2(2000) NULL,          -- Const.MaxLengthOfUriList（空白区切りの列挙。#463）
     "RedirectUriCode" NVARCHAR2(2000) NULL,          -- Const.MaxLengthOfUriList（空白区切りの列挙。#306）
     "RedirectUriToken" NVARCHAR2(2000) NULL,         -- Const.MaxLengthOfUriList（空白区切りの列挙。#306）
     "PostLogoutRedirectUri" NVARCHAR2(2000) NULL,    -- Const.MaxLengthOfUriList（空白区切りの列挙。#426）

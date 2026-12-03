@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=3682d240-4839-4457-8f85-60a9c2516a7b&code=bogus
+1. GET /Account/EmailConfirmation?userId=c78708b5-abbc-4cb6-9c36-063998d37393&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=3682d240-4839-4457-8f85-60a9c2516a7b&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=3682d240-4839-4457-8f85-60a9c2516a7b&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=c78708b5-abbc-4cb6-9c36-063998d37393&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=c78708b5-abbc-4cb6-9c36-063998d37393&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -15115,6 +15115,69 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - error は invalid_client（RFC 7009 §2.2.1）
 - HTTP 200（RFC 7009 §2.2）
 - active は false（RFC 7662 §2.2）
+
+## RT-463.1 **ACS URL を 2 件登録した SP の要求で、ACS URL が 2 件目と完全一致すれば、2 件目へ Success を返す**
+
+| | |
+|---|---|
+| 観点 | **SP は複数の ACS を持てる**（SAML Metadata 2.0 §2.4.4 の AssertionConsumerService は IndexedEndpointType）。**要求の AssertionConsumerServiceURL は、SP の登録と照らして確かめる**（SAML Core 2.0 §3.4.1）。**以前は 1 本しか登録できず、同じ SP を別のホスト名（localhost と 127.0.0.1 など）で使えなかった。** |
+| 根拠 | SAML Core 2.0 §3.4.1 / SAML Metadata 2.0 §2.4.4 / #463 |
+| テスト | `RT46301_要求のACSURLが2件目と一致すれば2件目へ返す` |
+
+**検証（合否を判定する）**
+
+- HTTP 200（自動送信フォーム）
+- フォームの action と Destination が同じ
+- StatusCode
+- Destination（応答の宛先）は 2 件目
+- Recipient は 2 件目
+
+## RT-463.2 **ACS URL を 2 件登録した SP の要求に ACS URL が無ければ、1 件目（既定）へ Success を返す。1 件目は 512 文字を超えても切れない**
+
+| | |
+|---|---|
+| 観点 | **要求が ACS を指さなければ、IdP は要求者に結び付いた既定の場所へ返す**（SAML Core 2.0 §3.4.1 の AssertionConsumerServiceIndex）。**既定を示す印（isDefault）が無ければ、既定は並びの先頭**（SAML Metadata 2.0 §2.2.3）なので、**登録の先頭を既定とする**（#463）。**1 件目を 512 文字を超える URL にし、列を 2000 文字に広げたことを、3 方言で測る。** |
+| 根拠 | SAML Core 2.0 §3.4.1 / SAML Metadata 2.0 §2.2.3 / #463 |
+| テスト | `RT46302_要求にACSURLが無ければ1件目へ返す` |
+
+**検証（合否を判定する）**
+
+- HTTP 200（自動送信フォーム）
+- フォームの action と Destination が同じ
+- StatusCode
+- Destination（応答の宛先）は 1 件目
+
+## RT-463.3 **ACS URL を 2 件登録した SP の要求で、ACS URL がどの登録値とも違えば、1 件目へ Requester を返し、要求の URL へは返さない**
+
+| | |
+|---|---|
+| 観点 | **要求に書かれた ACS URL をそのまま使うと、任意の URL へアサーションを飛ばせる**（#276）。**n 件にしても、返す先は登録値だけ。** |
+| 根拠 | SAML Core 2.0 §3.4.1 / SAML Core 3.2.1 / #276 / #463 |
+| テスト | `RT46303_要求のACSURLがどれとも違えば1件目へRequester` |
+
+**検証（合否を判定する）**
+
+- HTTP 200（自動送信フォーム）
+- フォームの action と Destination が同じ
+- StatusCode
+- Destination（応答の宛先）は 1 件目
+- エラー応答に Assertion を入れない
+
+## RT-463.4 **要求の ACS URL が 2 件目と大文字小文字だけ違えば、一致とせず、1 件目へ Requester を返す**
+
+| | |
+|---|---|
+| 観点 | **照合は登録値との完全一致**（序数。前方一致・大文字小文字を無視した比較にしない。#463）。**n 件のどれかと比べる形にしても、比べ方は 1 本のときと変えない。** |
+| 根拠 | SAML Core 2.0 §3.4.1 / #463 |
+| テスト | `RT46304_大文字小文字だけ違うACSURLは一致としない` |
+
+**検証（合否を判定する）**
+
+- HTTP 200（自動送信フォーム）
+- フォームの action と Destination が同じ
+- StatusCode
+- Destination（応答の宛先）は 1 件目
+- エラー応答に Assertion を入れない
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

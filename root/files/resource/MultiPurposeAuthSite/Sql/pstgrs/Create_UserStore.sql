@@ -138,7 +138,7 @@ CREATE TABLE CustomizedConfirmation(
 CREATE TABLE Saml2OAuth2Data(   -- 専用列に切り出した（#270）
     ClientID varchar(256) NOT NULL,          -- PK
     ClientSecret varchar(512) NULL,          -- 暗号文が入る（#297）
-    RedirectUriSaml varchar(512) NULL,               -- Const.MaxLengthOfUri
+    RedirectUriSaml varchar(2000) NULL,              -- Const.MaxLengthOfUriList（空白区切りの列挙。#463）
     RedirectUriCode varchar(2000) NULL,              -- Const.MaxLengthOfUriList（空白区切りの列挙。#306）
     RedirectUriToken varchar(2000) NULL,             -- Const.MaxLengthOfUriList（空白区切りの列挙。#306）
     PostLogoutRedirectUri varchar(2000) NULL,        -- Const.MaxLengthOfUriList（空白区切りの列挙。#426）

@@ -34,6 +34,7 @@
 //*  2026/10/31  玄人 幸道         IsPublicClientForCors を static の region へ移し、none は Const から取る（#294）
 //*  2026/11/06  玄人 幸道         Open棟梁 の OAuth2AndOIDCConst に在る名前は、そちらを使うようにした（OpenTouryo#663。#337）
 //*  2026/11/25  玄人 幸道         post_logout_redirect_uri を n 件（空白区切り）で返すようにした（GetClientsPostLogoutRedirectUris。#426）
+//*  2026/12/04  玄人 幸道         redirect_uri_saml（ACS URL）を n 件（空白区切り）で返すようにした（GetAssertionConsumerServiceURLs。使われていない isResourceOwner の版は除いた。#463）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.ViewModels;
@@ -316,21 +317,37 @@ namespace MultiPurposeAuthSite.Util.Sts
 
         #region GetAssertionConsumerServiceURL
 
-        /// <summary>client_idからAssertionConsumerServiceURLを取得する。</summary>
+        /// <summary>client_idから、既定のAssertionConsumerServiceURL（登録の先頭）を取得する。</summary>
         /// <param name="client_id">client_id</param>
-        /// <returns>AssertionConsumerServiceURL</returns>
+        /// <returns>AssertionConsumerServiceURL（登録が無ければ空。記号のまま）</returns>
+        /// <remarks>
+        /// **登録は n 件を空白区切りの 1 つの文字列で持つ**（redirect_uri_code / redirect_uri_token と同じ形。#463）。
+        /// **要求に ACS URL が無いときに返す先は、先頭の値**（既定を示す印が無ければ並びの先頭。SAML Metadata 2.0 §2.2.3。#463）。全件は <see cref="GetAssertionConsumerServiceURLs"/>。
+        /// </remarks>
         public string GetAssertionConsumerServiceURL(string client_id)
         {
-            return this.GetAssertionConsumerServiceURL(client_id, out bool isResourceOwner);
+            string[] urls = this.GetAssertionConsumerServiceURLs(client_id);
+            return urls.Length == 0 ? "" : urls[0];
         }
 
-        /// <summary>client_idからAssertionConsumerServiceURLを取得する。</summary>
+        /// <summary>client_idから、AssertionConsumerServiceURLを全件取得する（#463）。</summary>
         /// <param name="client_id">client_id</param>
-        /// <param name="isResourceOwner">bool</param>
-        /// <returns>AssertionConsumerServiceURL</returns>
-        public string GetAssertionConsumerServiceURL(string client_id, out bool isResourceOwner)
+        /// <returns>AssertionConsumerServiceURL の並び（登録の順。登録が無ければ 0 件。記号のまま）</returns>
+        /// <remarks>
+        /// **SP は複数の ACS を持てる**（SAML Metadata 2.0 §2.4.4 の `AssertionConsumerService` は `IndexedEndpointType`）。
+        /// **以前は 1 本だけだった**（#463 で n 件にした）。
+        /// 定数値（test_self_saml）の解決は、呼び出し側（SamlProviders.CmnEndpoints）で、選んだ要素について行う。
+        /// </remarks>
+        public string[] GetAssertionConsumerServiceURLs(string client_id)
         {
-            isResourceOwner = false;
+            return OAuth2AndOIDCSpec.SplitSpaceDelimited(this.GetAssertionConsumerServiceURLList(client_id));
+        }
+
+        /// <summary>client_idから、AssertionConsumerServiceURLの登録値（空白区切りのまま）を取得する。</summary>
+        /// <param name="client_id">client_id</param>
+        /// <returns>登録値（空白区切りのまま。無ければ空）</returns>
+        private string GetAssertionConsumerServiceURLList(string client_id)
+        {
             client_id = client_id ?? "";
 
             // *.config内を検索
@@ -350,7 +367,6 @@ namespace MultiPurposeAuthSite.Util.Sts
 
             if (model != null)
             {
-                isResourceOwner = true;
                 return model.RedirectUriSaml ?? ""; // **null を返さない**（#294）
             }
 

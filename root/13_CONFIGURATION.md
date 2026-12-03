@@ -238,9 +238,21 @@ E2E テストが、**メールでしか届かない値**（メアドの確認・
 >
 > **広げないままでも、1 本だけの登録は従来どおり入る**（512 文字まで）。
 
-> **`redirect_uri_saml`（ACS）は 1 本のまま**である。
-> **同じ形の課題だが、別の論点を持つ**（ACS は「返す先は常に登録値」。#276）ので、
-> **#306 では触っていない。**
+> **`redirect_uri_saml`（ACS）は、#463 で同じ形（n 件・空白区切り）にした**（下の「SAML2」の「返す先の守り」）。
+> **#306 では触っていなかった**（ACS は「返す先は常に登録値」という別の論点を持つ。#276）。
+> **既存のデータベースで n 件を登録するには、列 `RedirectUriSaml` を 2000 文字に広げる**（#463。**1 本だけの登録は、広げなくても従来どおり入る**（512 文字まで））。
+>
+> ```sql
+> -- SQL Server
+> ALTER TABLE [Saml2OAuth2Data] ALTER COLUMN [RedirectUriSaml] [nvarchar](2000) NULL
+>
+> -- Oracle
+> ALTER TABLE "Saml2OAuth2Data" MODIFY ("RedirectUriSaml" NVARCHAR2(2000));
+>
+> -- PostgreSQL
+> ALTER TABLE Saml2OAuth2Data ALTER COLUMN RedirectUriSaml TYPE varchar(2000);
+> ```
+>
 > **`post_logout_redirect_uri` は、#426 で同じ形（n 件・空白区切り）にした**（下の「`post_logout_redirect_uri`」）。
 
 > **`web_origins`（#265）は、元から空白・カンマ区切りの列挙**である。
@@ -3103,7 +3115,7 @@ SessionStoreType が SqlServer なので、SessionStoreConnectionString が必�
 
 | 登録項目 | |
 |---|---|
-| `redirect_uri_saml` | **ACS URL**（`AssertionConsumerServiceURL`） |
+| `redirect_uri_saml` | **ACS URL**（`AssertionConsumerServiceURL`）。**n 件を空白で区切って書ける**（`redirect_uri_*` と同じ形。#463。**以前は 1 本だった**）。**先頭が既定の値**（要求に ACS URL が無いときに返す先。自己テストも先頭を使う） |
 | `jwk_rsa_publickey` | **`AuthnRequest` の署名を検証する鍵**（OAuth2 側と共用） |
 
 **応答の `Audience` は、SP の entityID（要求の `Issuer` そのもの）**（SAML Profiles §4.1.4.2。#389）。**`Recipient` は ACS URL**（従来どおり）。
@@ -3719,8 +3731,8 @@ appSettings__IdFederationSaml2MetadataUrl=http://upstream:8080/samlmetadata
 
 | | |
 |---|---|
-| **返す先は、常に事前登録の `redirect_uri_saml`** | **要求に書かれた `AssertionConsumerServiceURL` は、登録値との照合にしか使わない**（#276）。一致するか、省略されているときだけ通す |
-| **不一致なら、登録値へ `Requester`** | **要求の URL へは返さない** |
+| **返す先は、常に事前登録の `redirect_uri_saml`** | **要求に書かれた `AssertionConsumerServiceURL` は、登録値との照合にしか使わない**（#276）。**登録値のどれかと完全一致すればその値へ**（大文字小文字も区別する。SAML Core 2.0 §3.4.1）、**省略されていれば先頭の値へ**返す（#463） |
+| **どれとも合わなければ、先頭の登録値へ `Requester`** | **要求の URL へは返さない** |
 | **登録が無ければ、応答しない** | **返す先が決まらない**ので、エラー画面を返す（SAML Core 3.2.1） |
 
 > 測定は `SA-2.1`（広告）、`SA-5.4`（鍵を登録した SP の署名の無い要求を断る）、`RT-400.1`（鍵を登録していない SP の署名の無い要求を断る）。

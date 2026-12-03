@@ -1902,6 +1902,22 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **証明書が無い要求** | `FA-6.2` が `/token` で測る。判定は口によらず `CommonLibrary` で共通 |
 | **`/ros`** | 証明書でクライアントを認証しない（net48 版で、クライアント認証のために証明書を読むのは `/token`・`/par`・`/ciba_authz`・`/device_authz`・`/introspect`・`/revoke`） |
 
+##### SAML2 の SP は、ACS URL を複数登録できる（`RT-463.*`。#463）
+
+**SP は複数の ACS を持てる**（SAML Metadata 2.0 §2.4.4）。**以前は `redirect_uri_saml` を 1 本しか登録できなかった**（OIDC の `redirect_uri_code` は #306 で n 件にした）。
+**返す先は、従来どおり登録値だけ**（#276）。要求の `AssertionConsumerServiceURL` は、登録値との照合にしか使わない。
+
+| | 測ること |
+|---|---|
+| **`RT-463.1`** | **2 件を登録した SP（種データの `TestClient_51`）の要求で、ACS URL が 2 件目と完全一致すれば、2 件目へ `Success`**（SAML Core 2.0 §3.4.1） |
+| **`RT-463.2`** | **要求に ACS URL が無ければ、1 件目（既定）へ `Success`**（SAML Core 2.0 §3.4.1・SAML Metadata 2.0 §2.2.3 は、既定の印が無ければ並びの先頭を既定とする）。**1 件目は 512 文字を超える**ので、**3 方言で、列を 2000 文字に広げたことも測る** |
+| **`RT-463.3`** | **どの登録値とも違う ACS URL なら、1 件目へ `Requester`**（要求の URL へは返さない。Assertion を入れない） |
+| **`RT-463.4`** | **2 件目と大文字小文字だけ違う ACS URL も、一致としない**（完全一致で照合する） |
+
+- 要求は `TestClient_51` の鍵（`TestClient` と同じ）で署名して送る（#400）
+- **1 本だけの登録の振る舞い**は、`SA-5.1` と既存の SAML のテストが、変わらず測る
+- **`AssertionConsumerServiceIndex` での指定は受けない**（以前から。登録は並びだけで、index を持たない）
+
 ##### 認可コードが再利用されたら、そのコードから出したトークンを失効させる（`RT-421.*`。#421）
 
 | | 測ること |

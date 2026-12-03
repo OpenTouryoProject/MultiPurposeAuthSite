@@ -41,6 +41,7 @@
 //*  2026/11/17  玄人 幸道         鍵を登録していない SP の、署名の無い要求を断るようにした（メタデータの WantAuthnRequestsSigned=true と揃えた。#400）
 //*  2026/11/20  玄人 幸道         部品が値を DOM の API で入れるようになったこと（OpenTouryo#700）を、#390 の確かめのコメントに書いた。振る舞いは変えていない（#412）
 //*  2026/11/30  玄人 幸道         応答を、要求の ProtocolBinding によらず HTTP-POST だけで返すようにした（SAML Profiles §4.1.2 の手順 5。#445）
+//*  2026/12/04  玄人 幸道         ACS URL の登録を n 件にし、要求の ACS URL が登録値のどれかと完全一致すればそこへ、無ければ先頭へ返すようにした（#463）
 //**********************************************************************************
 
 #if NETFX
@@ -208,29 +209,44 @@ namespace MultiPurposeAuthSite.SamlProviders
             //  **返す先は、常に事前登録の値である**（#276）。
             //    **要求に書かれた ACS URL は、登録値との照合にしか使わない。**
             //    （要求の値をそのまま使うと、任意の URL へアサーションを飛ばせられる。）
+            //  **登録は n 件を持てる**（空白区切り。#463）。**要求に ACS URL が無ければ、既定の値（先頭）へ返す。**
+            //    **在れば、登録値のどれかと完全一致したときだけ、その値へ返す**（SAML Core 2.0 §3.4.1。
+            //    `AssertionConsumerServiceIndex` での指定は受けない）。**以前は 1 本だけだった。**
             string temp1 = SAML2Bindings.GetAssertionConsumerServiceURLInRequest(samlRequest, samlNsMgr);
-            string temp2 = Helper.GetInstance().GetAssertionConsumerServiceURL(iss);
+            string[] registered = Helper.GetInstance().GetAssertionConsumerServiceURLs(iss);
 
-            if (string.IsNullOrEmpty(temp2))
+            if (registered.Length == 0)
             {
                 // **事前登録が無い**（iss が未登録、または ACS URL を登録していない）。
                 //   **応答を返す先が決まらないので、応答しない**（SAML Core 3.2.1）。
                 return null;
             }
 
-            if (!string.IsNullOrEmpty(temp1) && temp1 != temp2)
+            string temp2 = registered[0]; // 既定の値（先頭）
+
+            if (!string.IsNullOrEmpty(temp1))
             {
-                // **要求の ACS URL が登録値と違う。**
-                //   **登録値へ Requester のエラー応答を返す。**
-                //
-                //   **以前は null を返していた**が、**呼び出し側は
-                //   `== HttpRedirect` で分岐していた**ので、
-                //   **null が POST 側に落ち、action も SAMLResponse も空の
-                //   自動送信フォームが返っていた**（#276）。
-                statusCode = SAML2Enum.StatusCode.Requester;
+                // **照合は、記号のままの登録値との完全一致**（序数。大文字小文字も区別する）。
+                string matched = Array.Find(registered, u => string.Equals(u, temp1, StringComparison.Ordinal));
+
+                if (matched != null)
+                {
+                    temp2 = matched;
+                }
+                else
+                {
+                    // **要求の ACS URL が、どの登録値とも違う。**
+                    //   **既定の登録値へ Requester のエラー応答を返す。**
+                    //
+                    //   **以前は null を返していた**が、**呼び出し側は
+                    //   `== HttpRedirect` で分岐していた**ので、
+                    //   **null が POST 側に落ち、action も SAMLResponse も空の
+                    //   自動送信フォームが返っていた**（#276）。
+                    statusCode = SAML2Enum.StatusCode.Requester;
+                }
             }
 
-            rtnUrl = temp2; // 事前登録の値
+            rtnUrl = temp2; // 事前登録の値（要求の値は使わない。#276）
 
             // 事前登録されている。
             if (rtnUrl.ToLower() == Const.TestSelfSaml)

@@ -40,6 +40,7 @@
 //*  2026/11/19  玄人 幸道         RequestUris（request_uris）を追加した（#374）
 //*  2026/11/24  玄人 幸道         ClientDisplayName（画面に出す名前）を足した（#430）
 //*  2026/11/25  玄人 幸道         PostLogoutRedirectUri を n 件（空白区切り）持てるようにした（#426）
+//*  2026/12/04  玄人 幸道         RedirectUriSaml を n 件（空白区切り）持てるようにした（#463）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -84,8 +85,9 @@ namespace MultiPurposeAuthSite.ViewModels
         [Display(Name = "RedirectUriSaml", Description = "RedirectUriSamlDescription",
             ResourceType = typeof(Resources.CommonViewModels))]
         //[Url] localhost や IPアドレスが入力できない。
+        //  **n 件を空白区切りで入れられる**（#463）。**上限は列挙用のもの**（以前は 1 本で、Const.MaxLengthOfUri）。
         [StringLength(
-            Const.MaxLengthOfUri,
+            Const.MaxLengthOfUriList,
             ErrorMessageResourceName = "MaxLengthErrMsg",
             ErrorMessageResourceType = typeof(Resources.CommonViewModels))]
         [JsonProperty(PropertyName = Const.ClientRedirectUriSaml)]
