@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=2c3da52f-3d79-4b88-85ee-55c0f94cdc83&code=bogus
+1. GET /Account/EmailConfirmation?userId=83406a82-9949-4537-a86f-2dccb7afa4a5&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=2c3da52f-3d79-4b88-85ee-55c0f94cdc83&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=2c3da52f-3d79-4b88-85ee-55c0f94cdc83&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=83406a82-9949-4537-a86f-2dccb7afa4a5&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=83406a82-9949-4537-a86f-2dccb7afa4a5&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -14539,12 +14539,14 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 1. 自己テストで、署名した POST の要求を作る（サインイン済みのブラウザ）
 1. 未サインインのブラウザで、その要求を IdP へ POST する
+1. (2') 未サインインのまま、続きの口へ進む
 1. サインインして、戻り先へ進む
 1. もう一度、続きの口へ進む（預けた要求は 1 回だけ）
 
 **検証（合否を判定する）**
 
 - 前提：要求の自動送信フォームが返る
+- 続きの口へ送られる（#456）
 - サインインの画面へ送られる
 - 戻り先が、預けた要求で続ける口
 - SP の ACS への応答（POST の自動送信フォーム）が返る
@@ -14828,6 +14830,30 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 送り直しの印を詰める
 - HTTP 302（もう送り直させない）
 - 登録された戻り先へ戻す（従来どおり）
+
+## RT-456.1 SP のサイトから HTTP-POST Binding で届いた AuthnRequest でも、サインイン済みならパスワードを求めずに応答する（同じサイト（対照））
+
+| | |
+|---|---|
+| 観点 | **SP のサイトからの POST には、認証 Cookie（`SameSite=Lax`）が付かない。****以前は要求を預けてサインインの画面へ直に送り、net10.0 版は毎回パスワードを求めた**（SSO が効かなかった）。**続きの口（GET）へ送り、そこに付く認証 Cookie で、サインイン済みなら応答する** |
+| 根拠 | SAML Profiles §4.1.3.4・§4.1.3.5 / #456 |
+| テスト | `RT456_1_SPのサイトからのPOSTの要求でもサインイン済みならSSOする` |
+
+**手順**
+
+1. ブラウザでサインインする
+1. 同じサイトのページの自動送信フォームで、自己テストで作った署名した AuthnRequest を IdP へ POST する
+
+**検証（合否を判定する）**
+
+- パスワードを求めない（サインインの画面に送られない）
+- SP の ACS へ応答を送る
+- 応答の InResponseTo が、要求の ID
+- 応答の StatusCode が Success
+
+**観測（判定しない）**
+
+- 使っているブラウザ
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 
