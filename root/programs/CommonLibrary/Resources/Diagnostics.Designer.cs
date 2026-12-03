@@ -124,6 +124,15 @@ namespace MultiPurposeAuthSite.Resources {
         }
 
         /// <summary>
+        ///   The assertion is not yet valid, or its NotBefore cannot be read (NotBefore={0}). に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string Saml2NotYetValid {
+            get {
+                return ResourceManager.GetString("Saml2NotYetValid", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Failed the signature or XML (schema) verification. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string Saml2SignatureInvalid {

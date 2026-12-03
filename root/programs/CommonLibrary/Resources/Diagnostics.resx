@@ -138,6 +138,9 @@
   <data name="Saml2Expired" xml:space="preserve">
     <value>The assertion has expired (NotOnOrAfter={0}).</value>
   </data>
+  <data name="Saml2NotYetValid" xml:space="preserve">
+    <value>The assertion is not yet valid, or its NotBefore cannot be read (NotBefore={0}).</value>
+  </data>
   <data name="Saml2SignatureInvalid" xml:space="preserve">
     <value>Failed the signature or XML (schema) verification.</value>
   </data>
