@@ -30,14 +30,18 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/21  玄人 幸道         新規（#310 の段階 3）
 //*  2026/11/01  玄人 幸道         根拠の節を原典で確かめて直した（#315）
+//*  2026/12/03  玄人 幸道         ブラウザが iframe を開いて戻り先へ進むことを測る RT-457.2 を足した（#457）
 //**********************************************************************************
 
+using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web;
+
+using Microsoft.Playwright;
 
 using MultiPurposeAuthSite.Tests.E2E.Infrastructure;
 
@@ -393,6 +397,190 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     + "（`/Account/Logout` / `/end_session` / `prompt=login` の再認証 / "
                     + "`max_age` の再認証 / 別のアカウントでログイン）。"
                     + "**再認証の経路では、画面の後に同じ認可要求へ戻る**（測っていない）。");
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-457.2
+
+        /// <summary>RT-457.2 ブラウザが Front-Channel Logout の iframe で RP を開き、その後に戻り先へ進む</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        /// <remarks>
+        /// **`RT-310.8` は HttpClient で、画面から URL を取り出して自分で叩いている**（ブラウザの代わり）。
+        /// **ここでは、ブラウザが実際に `iframe` を開き、meta refresh で戻り先へ進むことを測る**（#457）。
+        /// **受信箱を使う**ので、このクラス（直列）に置く。認可コードは `response_mode=form_post` で受け、RP への POST を経路で止めて拾う
+        /// （リダイレクトの先の要求は、経路を通らないことがある）。
+        /// </remarks>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT457_2_ブラウザがiframeでRPを開いて戻り先へ進む(string targetKey)
+        {
+            TargetInfo target = TestEnv.Target(targetKey);
+            string targetOrigin = new Uri(target.BaseUrl).GetLeftPart(UriPartial.Authority);
+
+            using (IdPClient client = this.Client(targetKey))
+            using (WebUi.Session session = await WebUi.OpenAsync())
+            await using (IBrowserContext context = await session.NewContextAsync(target))
+            {
+                TestReport r = this.Report("RT-457.2",
+                    "**ブラウザが `/end_session` の画面で、登録された `frontchannel_logout_uri` を `iframe` で（`iss`・`sid` を付けて）開き、"
+                    + "その後に登録された戻り先へ進む**",
+                    "**`RT-310.8` は画面から URL を取り出して自分で叩いている。**"
+                    + "**ブラウザが実際に `iframe` を開くか（画面の作り・CSP・`X-Frame-Options`）と、meta refresh で進むかは、ブラウザでしか分からない**",
+                    "OIDC Front-Channel Logout 1.0 §2 / #457");
+
+                r.Observe("使っているブラウザ", session.Channel);
+
+                await FrontChannelLogoutTests.ClearBoxAsync(client, r);
+
+                ClientRegistration notified = Flows.InjectedRegistration(client, KnownClients.TestClient_28);
+                string registeredIframe = KnownClients.FrontChannelLogoutUri(client);
+                string registeredReturn = KnownClients.PostLogoutRedirectUri(client);
+
+                r.Target("client_name=" + KnownClients.TestClient_28 + "（受け口を登録）");
+
+                string code = null;
+                string iframeUrl = null;
+                bool inFrame = false;
+                int iframeStatus = 0;
+                string continueUrl = null;
+                bool iframeBeforeContinue = false;
+
+                context.Request += (sender, req) =>
+                {
+                    if (iframeUrl == null && req.Url.StartsWith(registeredIframe, StringComparison.OrdinalIgnoreCase))
+                    {
+                        iframeUrl = req.Url;
+                        inFrame = req.Frame != null && req.Frame.ParentFrame != null;
+                    }
+                };
+
+                context.Response += (sender, res) =>
+                {
+                    if (iframeUrl != null && iframeStatus == 0 && res.Url == iframeUrl)
+                    {
+                        iframeStatus = res.Status;
+                    }
+                };
+
+                await context.RouteAsync(targetOrigin + "/**", async route =>
+                {
+                    IRequest req = route.Request;
+
+                    //  **RP の受け口（form_post）には進ませない**（自己テストの RP が `code` を引き換えるのを避ける）。
+                    if (req.Method == "POST" && req.Url.StartsWith(notified.RedirectUri, StringComparison.OrdinalIgnoreCase))
+                    {
+                        Dictionary<string, string> posted = new Dictionary<string, string>();
+                        IdPClient.ParseInto(req.PostData ?? "", posted);
+                        code = posted.ContainsKey("code") ? posted["code"] : "";
+
+                        await route.FulfillAsync(new RouteFulfillOptions() { Status = 200, ContentType = "text/html; charset=utf-8", Body = "<html><body>rp</body></html>" });
+                        return;
+                    }
+
+                    if (req.Url.StartsWith(registeredReturn, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continueUrl = req.Url;
+                        iframeBeforeContinue = iframeUrl != null;
+
+                        await route.FulfillAsync(new RouteFulfillOptions() { Status = 200, ContentType = "text/html; charset=utf-8", Body = "<html><body>rp</body></html>" });
+                        return;
+                    }
+
+                    await route.ContinueAsync();
+                });
+
+                IPage page = await context.NewPageAsync();
+
+                r.Step("(1) ブラウザでサインインし、受け口を登録した RP に、ブラウザでトークンを発行する（同意の画面が出れば許可する）");
+
+                await WebUi.SignInAsync(page, target, TestEnv.TestUserName(targetKey), target.Config.Get("TestUserPWD"));
+
+                await page.GotoAsync(target.Url("/authorize?" + IdPClient.BuildQuery(new Dictionary<string, string>()
+                {
+                    { "response_type", "code" },
+                    { "response_mode", "form_post" },
+                    { "client_id", notified.ClientId },
+                    { "scope", "openid email" },
+                    { "state", "rt4572-authz" },
+                    { "nonce", "rt4572-nonce" },
+                    { "redirect_uri", notified.RedirectUri }
+                })), new PageGotoOptions() { WaitUntil = WaitUntilState.Commit });
+
+                DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+
+                while (code == null && DateTime.UtcNow < deadline)
+                {
+                    try
+                    {
+                        if (0 < await page.Locator("input[name='submit.Grant']").CountAsync())
+                        {
+                            await page.ClickAsync("input[name='submit.Grant']");
+                        }
+                    }
+                    catch (PlaywrightException)
+                    {
+                        //  画面の移動の最中（読み直す）。
+                    }
+
+                    await Task.Delay(200);
+                }
+
+                Assert.False(string.IsNullOrEmpty(code), "前提: 認可コードが RP へ返ること");
+
+                JsonResponse token = await Flows.ExchangeCodeAsync(client, notified, code, notified.RedirectUri);
+                string idToken = token.IdToken ?? "";
+                string sid = FrontChannelLogoutTests.ClaimOf(idToken, "sid");
+
+                Assert.False(string.IsNullOrEmpty(sid), "前提: id_token に sid があること");
+
+                r.Step("(2) ブラウザで、RP からのログアウト（/end_session）を開き、戻り先へ進むまで待つ");
+
+                await page.GotoAsync(target.Url("/end_session?" + IdPClient.BuildQuery(new Dictionary<string, string>()
+                {
+                    { "id_token_hint", idToken },
+                    { "post_logout_redirect_uri", registeredReturn },
+                    { "state", "rt4572-state" }
+                })), new PageGotoOptions() { WaitUntil = WaitUntilState.Commit });
+
+                deadline = DateTime.UtcNow.AddSeconds(30);
+
+                while (continueUrl == null && DateTime.UtcNow < deadline)
+                {
+                    await Task.Delay(200);
+                }
+
+                r.Step("(3) ブラウザが開いた iframe と、進んだ先");
+
+                Dictionary<string, string> query = iframeUrl == null ? new Dictionary<string, string>() : FrontChannelLogoutTests.QueryOf(iframeUrl);
+
+                r.Verify("ブラウザが frontchannel_logout_uri を開いた", iframeUrl != null,
+                    "開いた", iframeUrl != null ? "開いた" : "**開かない**（" + page.Url + "）");
+
+                r.Verify("iframe の中で開いた", inFrame,
+                    "iframe の中", iframeUrl == null ? "（開かない）" : (inFrame ? "iframe の中" : "**トップレベル**"));
+
+                r.Verify("受け口が応えた（2xx）", 200 <= iframeStatus && iframeStatus < 300,
+                    "2xx", iframeStatus == 0 ? "（応答なし）" : iframeStatus.ToString());
+
+                r.Verify("iss が付いている", query.ContainsKey("iss") && !string.IsNullOrEmpty(query["iss"]),
+                    "付いている", query.ContainsKey("iss") ? "付いている" : "**無い**");
+
+                r.Verify("sid は、その RP の id_token と同じ値", query.ContainsKey("sid") && query["sid"] == sid,
+                    "id_token と同じ", query.ContainsKey("sid") ? (query["sid"] == sid ? "同じ" : "**違う**") : "**無い**");
+
+                r.Verify("登録された post_logout_redirect_uri へ進んだ", continueUrl != null,
+                    "進んだ", continueUrl != null ? "進んだ" : "**進まない**（" + page.Url + "）");
+
+                r.Verify("進んだ先に state が付いている", continueUrl != null && continueUrl.Contains("rt4572-state"),
+                    "付いている", continueUrl == null ? "（進まない）" : (continueUrl.Contains("rt4572-state") ? "付いている" : "**無い**"));
+
+                r.Verify("iframe を開いてから進んだ", iframeBeforeContinue,
+                    "そのとおり", continueUrl == null ? "（進まない）" : (iframeBeforeContinue ? "そのとおり" : "**iframe より先に進んだ**"));
 
                 r.Done();
             }
