@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=83406a82-9949-4537-a86f-2dccb7afa4a5&code=bogus
+1. GET /Account/EmailConfirmation?userId=37be569b-8234-4de0-868a-96efd127563a&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=83406a82-9949-4537-a86f-2dccb7afa4a5&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=83406a82-9949-4537-a86f-2dccb7afa4a5&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=37be569b-8234-4de0-868a-96efd127563a&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=37be569b-8234-4de0-868a-96efd127563a&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -14854,6 +14854,88 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **観測（判定しない）**
 
 - 使っているブラウザ
+
+## RT-457.1 下流 IdP の一巡（OIDC の RP → 下流 → OIDC の上流 → 下流 → RP）が通る（同じサイト（対照））
+
+| | |
+|---|---|
+| 観点 | **RP・SP と上流が別のサイトにあると、一巡のうち、別のサイトから届く要求（始まりの要求・上流からの戻りの POST）には `Lax`・`Strict` の Cookie が付かない。****それでも、途中の状態（ID 連携の状態・預けた SAML2 の要求）を失わず、RP・SP へ応答を返すか** |
+| 根拠 | OIDC Core 1.0 §3.1.2.5 / SAML Profiles §4.1.3.5 / #457 |
+| テスト | `RT457_1_下流IdPの一巡が別のサイトを挟んでも通る` |
+
+**手順**
+
+1. RP のページ（同じサイト）から、下流へ要求を送る。下流のサインインの画面へ送られる
+1. 下流のサインインの画面から、ID 連携（oidc）を始め、上流でサインインする
+1. 上流から下流へ戻り（同じサイトから）、RP へ応答が返る（同意の画面が出れば許可する）
+
+**検証（合否を判定する）**
+
+- 前提：下流のサインインの画面へ送られた
+- RP の redirect_uri へ code が返る
+- 返った state が、要求の state
+
+**観測（判定しない）**
+
+- 使っているブラウザ
+- 戻りの要求に付いた下流の Cookie の名前
+
+## RT-457.2 **ブラウザが `/end_session` の画面で、登録された `frontchannel_logout_uri` を `iframe` で（`iss`・`sid` を付けて）開き、その後に登録された戻り先へ進む**
+
+| | |
+|---|---|
+| 観点 | **`RT-310.8` は画面から URL を取り出して自分で叩いている。****ブラウザが実際に `iframe` を開くか（画面の作り・CSP・`X-Frame-Options`）と、meta refresh で進むかは、ブラウザでしか分からない** |
+| 根拠 | OIDC Front-Channel Logout 1.0 §2 / #457 |
+| テスト | `RT457_2_ブラウザがiframeでRPを開いて戻り先へ進む` |
+
+**手順**
+
+1. ブラウザでサインインし、受け口を登録した RP に、ブラウザでトークンを発行する（同意の画面が出れば許可する）
+1. ブラウザで、RP からのログアウト（/end_session）を開き、戻り先へ進むまで待つ
+1. ブラウザが開いた iframe と、進んだ先
+
+**検証（合否を判定する）**
+
+- ブラウザが frontchannel_logout_uri を開いた
+- iframe の中で開いた
+- 受け口が応えた（2xx）
+- iss が付いている
+- sid は、その RP の id_token と同じ値
+- 登録された post_logout_redirect_uri へ進んだ
+- 進んだ先に state が付いている
+- iframe を開いてから進んだ
+
+**観測（判定しない）**
+
+- 使っているブラウザ
+
+**補足**
+
+- **受信箱を空にしてから測る**（前のケースの記録が混ざらないように）。
+
+## RT-457.3 RP のページの iframe の中で `prompt=none` を送ったとき、サインイン済みの利用者に何を返すか（同じサイト（対照）。観測）
+
+| | |
+|---|---|
+| 観点 | **別のサイトの iframe の中の要求には、`Lax` の認証 Cookie が付かない。****サイレント認証（RP が iframe で `prompt=none` を送る）が、どう振る舞うかを残す**（ブラウザの方針で決まるので、判定は付けない） |
+| 根拠 | OIDC Core 1.0 §3.1.2.6 / #457 |
+| テスト | `RT457_3_RPのiframeの中のprompt_noneを観測する` |
+
+**手順**
+
+1. ブラウザでサインインし、トップレベルで一度認可する（同意を記録する。同意の画面が出れば許可する）
+1. RP のページ（同じサイト）の iframe の中で、`prompt=none` の認可要求を送る
+
+**検証（合否を判定する）**
+
+- 前提：iframe の中から、RP へ応答が返った
+
+**観測（判定しない）**
+
+- 使っているブラウザ
+- iframe の中の認可要求に付いた Cookie の名前
+- RP へ返った応答
+- 応答の state
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 
