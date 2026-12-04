@@ -159,7 +159,7 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | REQ-CIBA-7.3-1 | 応答に `auth_req_id` を返す | fapi-ciba-id1 | `EX-8.1` | 測る |
 | REQ-CIBA-7.3-2 | `auth_req_id` は 128 ビット以上のエントロピーを持つ | — | — | 測らない（コードの設計で決まる） |
 | REQ-CIBA-7.3-3 | `auth_req_id` の文字を `A-Z`・`a-z`・`0-9`・`.`・`-`・`_` に限る | — | — | 無い |
-| REQ-CIBA-7.3-4 | 応答に `expires_in`（正の整数の JSON の数値）を返す | fapi-ciba-id1 | `RT-294.76` | 一部（型は作業 4 の共通の形の判定で測る） |
+| REQ-CIBA-7.3-4 | 応答に `expires_in`（正の整数の JSON の数値）を返す | fapi-ciba-id1 | `RT-294.76`・`ResponseShape`（`SH-CIBA-2`） | 測る（型は、すべての応答の形の判定で測る） |
 | REQ-CIBA-8-1 | 利用者を認証したら、認可の判断を得る | fapi-ciba-id1 | `EX-8.1`・`EX-8.2`・`EX-8.4` | 測る |
 | REQ-CIBA-9-1 | クライアントの通知の口は https | — | — | 測らない（ping・push に対応しない） |
 | REQ-CIBA-10-1 | 結果は登録した方式でだけ渡す | — | — | 測らない（poll だけ） |
@@ -172,7 +172,7 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | REQ-CIBA-11-3 | push の登録のトークン要求を断る | — | — | 測らない（push に対応しない） |
 | REQ-CIBA-12-1 | push のエラーの通知 | — | — | 測らない（push に対応しない） |
 | REQ-CIBA-13-1 | エラー応答の `error` は §13 の一覧のコード | — | `RT-196.16`〜`.18`・`RT-210.1` | 測る |
-| REQ-CIBA-13-2 | `error_description` の文字を %x20-21 / %x23-5B / %x5D-7E に限る | — | — | 無い（作業 4 の共通の形の判定で測る） |
+| REQ-CIBA-13-2 | `error_description` の文字を %x20-21 / %x23-5B / %x5D-7E に限る | — | `ResponseShape`（`SH-ERR-2`） | 測る（すべての応答の形の判定。トークン エンドポイントでは日本語になる（#474）が、CIBA の口では外れていない） |
 | REQ-CIBA-13-3 | `error_uri` は URI-reference の形で、%x21 / %x23-5B / %x5D-7E に限る | — | — | 無い（`error_uri` を返さないなら測らない。要確認） |
 
 ---
@@ -224,7 +224,7 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | REQ-OIDC-3.1.2.4-1 | 認証の後、RP に情報を渡す前に、認可の判断（同意）を得る | — | `RT-294.1`・`RT-272.4`・`RT-272.7` | 測る |
 | REQ-OIDC-3.1.2.5-1 | 認可コード フローの応答は、RFC 6749 §4.1.2 のパラメタ（`code`・`state`）を返す | server | `SM-5` | 測る |
 | REQ-OIDC-3.1.2.6-1 | `redirect_uri` が正しくなければ、そこへリダイレクトしない | — | `TC-1.3`・`RT-362.1`〜`.3` | 測る |
-| REQ-OIDC-3.1.2.6-2 | エラー応答に `error` を入れ、要求に `state` があれば `state` も返す | — | `RT-247.2`・`RT-272.4` | 一部（`state` は作業 4 の共通の形の判定で測る） |
+| REQ-OIDC-3.1.2.6-2 | エラー応答に `error` を入れ、要求に `state` があれば `state` も返す | — | `RT-247.2`・`RT-272.4` | 一部（`state` は測っていない。形の判定（`ResponseShape`）は JSON の応答だけで、リダイレクトの応答は見ない） |
 | REQ-OIDC-3.2.2.1-1 | Implicit でも、`redirect_uri` は登録した値と完全に一致する | implicit のプラン | `TC-1.3`（認可コード フロー） | 測る（適合性テスト） |
 | REQ-OIDC-3.2.2.1-2 | Implicit では、ネイティブ アプリでなければ `http` の `redirect_uri` を使わせない | — | — | 無い |
 | REQ-OIDC-3.2.2.5-1 | Implicit の `token_type` は `Bearer`（か、取り決めた値） | implicit のプラン | `TC-3.1` | 要確認 |
@@ -259,8 +259,8 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | REQ-OIDC-5.3-2 | UserInfo に GET と POST の両方を受ける | userinfo-get・userinfo-post-header・userinfo-post-body | `RT-294.80` | 測る |
 | REQ-OIDC-5.3-3 | UserInfo に Bearer のアクセス トークンを受ける（§5.3 は、クライアントが Bearer で送ることを求める。OP の側はそれを受けること） | userinfo-get | `TC-6.5`・`RT-196.5`・`RT-196.6` | 測る |
 | REQ-OIDC-5.3.2-1 | UserInfo のクレームを JSON のオブジェクトで返す | userinfo-get | `TC-6.5` | 測る |
-| REQ-OIDC-5.3.2-2 | UserInfo の応答に、いつも `sub` を入れる | userinfo-get | — | 測る（適合性テスト。E2E は作業 4 の共通の形の判定で測る） |
-| REQ-OIDC-5.3.2-3 | UserInfo の応答に `Content-Type` を付け、JSON なら `application/json` | — | — | 無い（作業 4 の共通の形の判定で測る） |
+| REQ-OIDC-5.3.2-2 | UserInfo の応答に、いつも `sub` を入れる | userinfo-get | `ResponseShape`（`SH-UI-1`） | 測る |
+| REQ-OIDC-5.3.2-3 | UserInfo の応答に `Content-Type` を付け、JSON なら `application/json` | — | `ResponseShape`（`SH-1`） | 測る（JSON の本文のとき） |
 | REQ-OIDC-5.3.2-4 | 署名・暗号化した UserInfo の応答の規則（`application/jwt`・署名してから暗号化） | userinfo-rs256（FAILED） | — | 測らない（署名した UserInfo は見送った。#414） |
 | REQ-OIDC-5.5-1 | `claims` パラメタの知らないメンバーは無視する | — | `RT-294.90`〜`.92` | 測らない（`claims` を反映しない。function.md） |
 | REQ-OIDC-5.5.1-1 | 求められたクレームを返さなくても、エラーにしない | claims-essential（WARNING） | `RT-294.91` | 測る |
@@ -304,7 +304,7 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | ID | 要求 | 適合性テスト | E2E・単体 | 判定 |
 |---|---|---|---|---|
 | REQ-OIDC-9-1 | クライアント認証の JWT の `aud` に、自分が含まれるかを確かめる | ensure-client-assertion-with-iss-aud-succeeds | `RT-323.1`・`RT-398.1` | 測る |
-| REQ-OIDC-9-2 | クライアント認証の JWT は 1 回だけ使わせる（取り決めが無い限り） | — | — | 不適合（function.md に記録済み。`jti` を使用済みとして記録しない。function.md の根拠は RFC 7523 §3 の MAY だけで、OIDC Core §9 の MUST を挙げていない） |
+| REQ-OIDC-9-2 | クライアント認証の JWT は 1 回だけ使わせる（取り決めが無い限り） | — | — | 不適合（#472。function.md に記録済み。`jti` を使用済みとして記録しない。function.md の根拠は RFC 7523 §3 の MAY だけで、OIDC Core §9 の MUST を挙げていない） |
 | REQ-OIDC-9-3 | `exp` を過ぎた JWT を受けない | ensure-client-assertion-with-exp-is-5-minutes-in-past-fails（FAPI 2.0 のプラン） | — | 測る（適合性テスト） |
 | REQ-OIDC-9-4 | クライアント認証の JWT の知らないクレームは無視する | — | — | 無い |
 | REQ-OIDC-9-6 | クライアント認証の JWT に、必須のクレーム（`iss`・`sub`・`aud`・`jti`・`exp`）があることを確かめる | ensure-client-assertion-with-no-sub-fails（FAPI 2.0 のプラン） | `RT-336.7`（`sub` が `client_id` でない） | 一部（`sub` の無いもの・違うものだけ。`jti` の無いものは測っていない） |
@@ -367,8 +367,8 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 |---|---:|---:|---:|---:|---:|---:|---:|
 | FAPI 2.0 Security Profile | 46 | 20 | 3 | 3 | 8 | 1 | 11 |
 | FAPI 2.0 Message Signing | 7 | 4 | 1 | 0 | 1 | 0 | 1 |
-| CIBA Core 1.0 | 36 | 19 | 1 | 2 | 4 | 0 | 10 |
-| OpenID Connect Core 1.0 | 132 | 72 | 10 | 26 | 6 | 2 | 16 |
+| CIBA Core 1.0 | 36 | 21 | 0 | 2 | 3 | 0 | 10 |
+| OpenID Connect Core 1.0 | 132 | 73 | 10 | 26 | 5 | 2 | 16 |
 
 - **次は PAR（RFC 9126）・DPoP（RFC 9449）・JARM・RFC 9700・FAPI-CIBA**（#469 の後）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節）で埋めるか、不適合なら起票する
