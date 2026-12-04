@@ -6839,7 +6839,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=392c78ef-5506-4ac2-b1ca-041ef567dff5&code=bogus
+1. GET /Account/EmailConfirmation?userId=f399becc-8575-4fbb-b04a-6a8969b5c9d6&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6848,8 +6848,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=392c78ef-5506-4ac2-b1ca-041ef567dff5&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=392c78ef-5506-4ac2-b1ca-041ef567dff5&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=f399becc-8575-4fbb-b04a-6a8969b5c9d6&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=f399becc-8575-4fbb-b04a-6a8969b5c9d6&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -15281,6 +15281,133 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - StatusCode
 - Destination（応答の宛先）は 1 件目
 - エラー応答に Assertion を入れない
+
+## RT-469.1 `/authorize` は、**どのオリジンにも CORS を許さない**（ほかの口で許しているオリジンにも）
+
+| | |
+|---|---|
+| 観点 | **認可エンドポイントはブラウザの画面の移動で使う口で、ほかのオリジンのスクリプトから読ませる口ではない。**FAPI 2.0 は、認可エンドポイントに CORS を使わないことを求める。`RT-265.1` は `/token`・`/userinfo` などの口を測るが、`/authorize` は測っていなかった。 |
+| 根拠 | FAPI 2.0 Security Profile §5.2.3 / #469 |
+| テスト | `RT46901_authorizeにCORSを付けない` |
+
+**手順**
+
+1. Origin=http://localhost:5610 で GET /authorize と、POST のプリフライト
+1. Origin=https://evil.example で GET /authorize と、POST のプリフライト
+
+**検証（合否を判定する）**
+
+- GET の Access-Control-Allow-Origin（Origin=http://localhost:5610）
+- プリフライトの Access-Control-Allow-Origin（Origin=http://localhost:5610）
+- GET の Access-Control-Allow-Origin（Origin=https://evil.example）
+- プリフライトの Access-Control-Allow-Origin（Origin=https://evil.example）
+
+## RT-469.2 **サインインの画面**は、ほかのサイトの枠（`iframe`）に入れさせず（`X-Frame-Options` か CSP の `frame-ancestors`）、フォームに偽造防止のトークンを持つ
+
+| | |
+|---|---|
+| 観点 | **OP は、利用者とやり取りする画面で、CSRF とクリックジャッキングを防ぐ**（OIDC Core 1.0 §3.1.2.3）。**フレームワークの偽造防止の部品が `X-Frame-Options: SAMEORIGIN` を付ける**ので、コードに明示の設定は無い。**その前提が崩れていないか**を、実際の応答で測る。 |
+| 根拠 | OIDC Core 1.0 §3.1.2.3 / #469 |
+| テスト | `RT46902_サインインの画面はクリックジャッキングとCSRFを防ぐ` |
+
+**手順**
+
+1. サインインの画面
+
+**検証（合否を判定する）**
+
+- サインインの画面：ほかのサイトの枠に入れさせない（X-Frame-Options か CSP の frame-ancestors）
+- サインインの画面：フォームに偽造防止のトークン（__RequestVerificationToken）が在る
+
+## RT-469.4 **知らないクレームを足した `client_assertion`** でも、クライアント認証が通る
+
+| | |
+|---|---|
+| 観点 | **OP は、クライアント認証の JWT の知らないクレームを無視する**（OIDC Core 1.0 §9 の MUST）。**断ると、クレームを足す RP（ベンダーの拡張など）が繋がらない。** |
+| 根拠 | OIDC Core 1.0 §9 / #469 |
+| テスト | `RT46904_client_assertionの知らないクレームは無視する` |
+
+**手順**
+
+1. 認可コードを得る
+1. 知らないクレーム（x_e2e_unknown）を足した client_assertion で引き換える
+
+**検証（合否を判定する）**
+
+- HTTP 200
+- access_token が返る
+
+## RT-469.5 refresh_token で出し直す ID トークンの **`auth_time` は元の認証の時刻のまま**で、**`nonce` は入れるなら元の値**
+
+| | |
+|---|---|
+| 観点 | **更新は、利用者の認証をやり直さない。**したがって `auth_time` は元の認証の時刻である（OIDC Core 1.0 §12.2 の MUST）。**`nonce` は、入れるなら元の ID トークンと同じ値**（同 §12.2。入れなくてもよい）。 |
+| 根拠 | OIDC Core 1.0 §12.2 / #469 |
+| テスト | `RT46905_更新で出すIDトークンのauth_timeとnonceは元と同じ` |
+
+**手順**
+
+1. max_age を付けて認可し、引き換える（auth_time を入れさせる）
+1. 1 秒以上あけて、refresh_token で更新する
+
+**検証（合否を判定する）**
+
+- 更新の ID トークンの auth_time は、元と同じ
+- 更新の ID トークンに nonce を入れるなら、元と同じ
+
+## RT-469.6 CIBA の認証要求に**知らないパラメタ**（フォームと、署名した `request` の中）を足しても、受け付ける
+
+| | |
+|---|---|
+| 観点 | **OP は、認証要求の知らないパラメタを無視する**（CIBA Core 1.0 §7.2 の MUST）。**断ると、拡張のパラメタを送るクライアントが繋がらない。** |
+| 根拠 | CIBA Core 1.0 §7.2 / #469 |
+| テスト | `RT46906_CIBAの知らないパラメタは無視する` |
+
+**手順**
+
+1. 利用者 : 認証デバイスを登録する
+1. クライアント : 知らないパラメタ（x_e2e_unknown）を、request の中とフォームの両方に足して POST /ciba_authz
+
+**検証（合否を判定する）**
+
+- 端末の登録 : HTTP 200
+- 端末の登録 : 本文は OK
+- HTTP 200
+- auth_req_id が返る
+
+## RT-469.7 fapi2 の登録の /par が返す expires_in（request_uri の有効期間）は、600 秒未満
+
+| | |
+|---|---|
+| 観点 | **FAPI 2.0 は、PAR の `request_uri` の有効期間を 600 秒未満にすることを求める**（有効期間は設定 `RequestObjectExpireTimeSpanFromSeconds` の 1 つで決まる。既定は 300 秒）。 |
+| 根拠 | FAPI 2.0 Security Profile §5.3.2.2 / #469 |
+| テスト | `RT46907_fapi2のPARのexpires_inは600秒未満` |
+
+**手順**
+
+1. fapi2 の登録で、認可要求を PAR に預ける
+
+**検証（合否を判定する）**
+
+- HTTP 201
+- expires_in は 1 以上 600 未満
+
+## RT-469.8 ヘッダの typ が oauth-authz-req+jwt の Request Object を、fapi2 の登録の /par が受ける
+
+| | |
+|---|---|
+| 観点 | **FAPI 2.0 Message Signing は、`typ` が `oauth-authz-req+jwt` の Request Object を受けることを求める**（RFC 9101 §4 が勧める値。**`typ` を `JWT` に限ると、仕様どおりのクライアントが繋がらない**）。 |
+| 根拠 | FAPI 2.0 Message Signing §5.3.1 / RFC 9101 §4 / #469 |
+| テスト | `RT46908_typがoauth_authz_req_jwtのRequestObjectを受ける` |
+
+**手順**
+
+1. typ=oauth-authz-req+jwt の Request Object を PAR に預ける
+
+**検証（合否を判定する）**
+
+- HTTP 201
+- request_uri が返る
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 
