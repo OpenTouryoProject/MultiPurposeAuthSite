@@ -31,6 +31,7 @@
 //*  2026/12/03  玄人 幸道         新規（#457）
 //*  2026/12/03  玄人 幸道         差し替えるのを戻り口へ送る自動送信のページだけにし、302 ではなく開き直す形にした（Linux の CI で落ちた。#457）
 //*  2026/12/04  玄人 幸道         上流のページの差し替えをやめ、下流を 127.0.0.1 で開いて上流と別のサイトにした（#465）
+//*  2026/12/04  玄人 幸道         戻りが無くて落ちたとき、画面の出来事と状態を報告書に残すようにした（#468）
 //**********************************************************************************
 
 using System;
@@ -255,6 +256,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
 
                 IPage page = await context.NewPageAsync();
 
+                //  **落ちたときの手掛かりを控える**（#468。まれにしか落ちないので、落ちた時点で残す）。
+                PageDiagnostics diag = new PageDiagnostics(page);
+
                 r.Step("(1) " + (request == "oidc" ? "RP" : "SP") + " のページ（" + (crossSite ? "別のサイト" : "同じサイト")
                     + "）から、下流へ要求を送る。下流のサインインの画面へ送られる");
 
@@ -270,13 +274,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
 
                 await page.Locator("#Email").WaitForAsync();
                 await page.FillAsync("#Email", TestEnv.TestUserName(key));
+                diag.Mark("下流の ID 連携のボタンを押す");
                 await page.ClickAsync(upstream == "oidc" ? "#id_federation_signin" : "#id_federation_saml2_signin");
+                diag.Mark("下流の ID 連携のボタンを押した");
 
                 await WaitUntilAsync(() => page.Url.StartsWith(origin));
                 await page.Locator("#Email").WaitForAsync();
                 await page.FillAsync("#Email", TestEnv.UpstreamUserName);
                 await page.FillAsync("#Password", target.Config.Get("TestUserPWD"));
+                diag.Mark("上流の #normal_signin を押す");
                 await page.ClickAsync("#normal_signin");
+                diag.Mark("上流の #normal_signin を押した");
 
                 r.Step("(3) 上流から下流へ戻り（" + (crossSite ? "別のサイトから" : "同じサイトから")
                     + "）、" + (request == "oidc" ? "RP" : "SP") + " へ応答が返る（同意の画面が出れば許可する）");
@@ -304,6 +312,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                 //  **サイトはホストで見る**（ポートを含まない）。**送り元は Origin で見る**（`RT-449.1` と同じ）。
                 bool otherSite = !string.Equals(new Uri(target.BaseUrl).Host, new Uri(origin).Host, StringComparison.OrdinalIgnoreCase);
                 bool fromUpstream = returned && string.Equals(returnOrigin, origin, StringComparison.OrdinalIgnoreCase);
+
+                if (!returned) await diag.NoteAsync(r, page);
 
                 r.Verify("前提：上流からの戻りの POST を、上流のページから送った", fromUpstream,
                     "送った", !returned ? "**戻りの要求が無い**（" + page.Url + "）" : (fromUpstream ? "送った" : "**送り元が上流でない**（Origin: " + returnOrigin + "）"));

@@ -33,6 +33,7 @@
 //*  2026/12/03  玄人 幸道         戻りの応答を受けるまで待ってから確かめるようにした（固定の 2 秒の待ちをやめた。#454）
 //*  2026/12/03  玄人 幸道         差し替えるのを戻り口へ送る自動送信のページだけにし、302 ではなく開き直す形にした（Linux の CI で落ちた。#457）
 //*  2026/12/04  玄人 幸道         上流のページの差し替えをやめ、下流を 127.0.0.1 で開いて別のサイトにした（#465）
+//*  2026/12/04  玄人 幸道         戻りが無くて落ちたとき、画面の出来事と状態を報告書に残すようにした（#468）
 //**********************************************************************************
 
 using System;
@@ -147,6 +148,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
 
                 IPage page = await context.NewPageAsync();
 
+                //  **落ちたときの手掛かりを控える**（#468。まれにしか落ちないので、落ちた時点で残す）。
+                PageDiagnostics diag = new PageDiagnostics(page);
+
                 r.Step("(1) 下流のサインインの画面から、ID 連携（" + protocol + "）を始める");
 
                 await WebUi.GotoAsync(page, target.Url("/Account/Login"));
@@ -165,7 +169,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                 await page.Locator("#Email").WaitForAsync();
                 await page.FillAsync("#Email", TestEnv.UpstreamUserName);
                 await page.FillAsync("#Password", target.Config.Get("TestUserPWD"));
+                diag.Mark("上流の #normal_signin を押す");
                 await page.ClickAsync("#normal_signin");
+                diag.Mark("上流の #normal_signin を押した");
 
                 DateTime deadline = DateTime.UtcNow.AddSeconds(WaitSeconds * 2);
 
@@ -190,6 +196,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                 //  **サイトはホストで見る**（ポートを含まない）。**送り元は Origin で見る**（ブラウザが付ける。フォームの POST には付く）。
                 bool otherSite = !string.Equals(new Uri(target.BaseUrl).Host, new Uri(origin).Host, StringComparison.OrdinalIgnoreCase);
                 bool fromUpstream = returned && string.Equals(returnOrigin, origin, StringComparison.OrdinalIgnoreCase);
+
+                if (!returned) await diag.NoteAsync(r, page);
 
                 r.Verify("前提：戻りの POST を、上流のページから送った", fromUpstream,
                     "送った", !returned ? "**戻りの要求が無い**（" + page.Url + "）" : (fromUpstream ? "送った" : "**送り元が上流でない**（Origin: " + returnOrigin + "）"));
