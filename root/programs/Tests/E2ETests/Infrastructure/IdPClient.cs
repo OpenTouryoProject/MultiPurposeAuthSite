@@ -63,6 +63,7 @@
 //*  2026/11/24  玄人 幸道         DPoP の証明を添えてトークン エンドポイントを呼ぶ TokenWithDPoPAsync を足した（#429）
 //*  2026/11/27  玄人 幸道         画面の言語を日本語にする（Accept-Language: ja-JP。英語の OS の GitHub Actions のランナーでも、画面の文言で見分けるテストが通るように。#348）
 //*  2026/12/04  玄人 幸道         すべての JSON の応答に、口ごとの形の規則（ResponseShape）を当てる（#469）
+//*  2026/12/04  玄人 幸道         リダイレクトの応答にも形の規則を当てる（#469 の作業 5）
 //**********************************************************************************
 
 using System;
@@ -922,6 +923,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             {
                 result.Where = ParameterLocation.None;
                 result.Body = await res.Content.ReadAsStringAsync();
+                ResponseShape.CheckRedirect(res.RequestMessage == null ? null : res.RequestMessage.RequestUri, result);
                 return result;
             }
 
@@ -947,6 +949,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 result.Where = ParameterLocation.None;
                 result.RedirectTo = location;
             }
+
+            // リダイレクトの規則を当てる（#469。307・token_type・error の文字）。
+            ResponseShape.CheckRedirect(res.RequestMessage == null ? null : res.RequestMessage.RequestUri, result);
 
             return result;
         }

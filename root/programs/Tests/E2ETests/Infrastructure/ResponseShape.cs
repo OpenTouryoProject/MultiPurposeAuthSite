@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/04  玄人 幸道         新規（不具合の種類「出力の形が仕様と違う」を、個々のテストに頼らずに見つける。#469 の作業 4）
+//*  2026/12/04  玄人 幸道         token_type の値・error_uri の文字と、リダイレクトの応答（307・token_type・error の文字）の規則を足した（#469 の作業 5）
 //**********************************************************************************
 
 using System;
@@ -109,8 +110,36 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 return;
             }
 
-            List<string[]> findings = Inspect(endpoint, res);
+            Report(endpoint, Inspect(endpoint, res));
+        }
 
+        /// <summary>
+        /// リダイレクトの応答（認可エンドポイントなど）に規則を当て、外れたものを報告する。
+        /// </summary>
+        /// <param name="requestUri">要求の URL</param>
+        /// <param name="res">応答</param>
+        public static void CheckRedirect(Uri requestUri, AuthZResponse res)
+        {
+            if (requestUri == null || res == null)
+            {
+                return;
+            }
+
+            string path = TargetPath(requestUri);
+
+            if (path == null)
+            {
+                return;
+            }
+
+            Report(path, InspectRedirect(res));
+        }
+
+        /// <summary>外れた規則を、いまのテストの報告に書く（既知でなければ落とす）</summary>
+        /// <param name="endpoint">口</param>
+        /// <param name="findings">外れた規則</param>
+        private static void Report(string endpoint, List<string[]> findings)
+        {
             TestReport report = _current.Value;
 
             if (report == null || findings.Count == 0)
@@ -258,6 +287,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 }
             }
 
+            JsonElement uri;
+
+            if (j.TryGetProperty("error_uri", out uri)
+                && (uri.ValueKind != JsonValueKind.String || !uri.GetString().All(c => c != 0x20 && IsErrorChar(c))))
+            {
+                f.Add(new[] { "SH-ERR-4", "RFC 6749 §5.2", "error_uri が文字列でないか、使えない文字を含む" });
+            }
+
             int[] allowed;
             string basis;
 
@@ -302,6 +339,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             }
 
             NumberMember(f, "SH-TOK-3", "RFC 6749 §5.1", j, "expires_in", false);
+            TokenType(f, "SH-TOK-5", "OIDC Core 1.0 §3.1.3.3 / RFC 9449 §5", j.TryGetProperty("token_type", out JsonElement tt) && tt.ValueKind == JsonValueKind.String ? tt.GetString() : null);
 
             string cc = res.Header("Cache-Control");
 
@@ -441,14 +479,89 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             }
         }
 
+        /// <summary>リダイレクトの応答</summary>
+        /// <param name="res">応答</param>
+        /// <returns>外れた規則（ID・根拠・実測）</returns>
+        public static List<string[]> InspectRedirect(AuthZResponse res)
+        {
+            List<string[]> f = new List<string[]>();
+
+            if ((int)res.StatusCode == 307)
+            {
+                f.Add(new[] { "SH-RED-1", "FAPI 2.0 Security Profile §5.3.2.2 / OIDC Core 1.0 §16.22",
+                    "307 でリダイレクトした（" + (res.Location ?? "(Location なし)") + "）" });
+            }
+
+            if (res.Parameters == null || res.Parameters.Count == 0)
+            {
+                return f;
+            }
+
+            string v;
+
+            if (res.Parameters.TryGetValue("token_type", out v))
+            {
+                TokenType(f, "SH-RED-2", "OIDC Core 1.0 §3.2.2.5 / RFC 9449 §5", v);
+            }
+
+            if (res.Parameters.TryGetValue("error", out v) && (v.Length == 0 || !v.All(IsErrorChar)))
+            {
+                f.Add(new[] { "SH-RED-3", "RFC 6749 §4.1.2.1・§4.2.2.1", "error に使えない文字 : " + Escape(v) });
+            }
+
+            if (res.Parameters.TryGetValue("error_description", out v))
+            {
+                string bad = new string(v.Where(c => !IsErrorChar(c)).Distinct().Take(5).ToArray());
+
+                if (bad.Length > 0)
+                {
+                    f.Add(new[] { "SH-RED-3", "RFC 6749 §4.1.2.1・§4.2.2.1", "error_description に使えない文字 : " + Escape(bad) });
+                }
+            }
+
+            return f;
+        }
+
         #endregion
 
         #region 部品
+
+        /// <summary>token_type は Bearer か DPoP（大文字小文字は区別しない。RFC 6749 §7.1）</summary>
+        private static void TokenType(List<string[]> f, string id, string basis, string value)
+        {
+            if (value != null
+                && !string.Equals(value, "Bearer", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(value, "DPoP", StringComparison.OrdinalIgnoreCase))
+            {
+                f.Add(new[] { id, basis, "token_type が " + value + "（Bearer か DPoP を期待）" });
+            }
+        }
 
         /// <summary>テスト対象の口なら、その口（/token など）を返す</summary>
         /// <param name="uri">要求の URL</param>
         /// <returns>口。対象でなければ null</returns>
         private static string EndpointOf(Uri uri)
+        {
+            switch (TargetPath(uri))
+            {
+                case "/token":
+                case "/par":
+                case "/userinfo":
+                case "/introspect":
+                case "/revoke":
+                case "/ciba_authz":
+                case "/device_authz":
+                case "/.well-known/openid-configuration":
+                    return TargetPath(uri);
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>テスト対象への要求なら、そのパスを返す</summary>
+        /// <param name="uri">要求の URL</param>
+        /// <returns>パス。対象でなければ null</returns>
+        private static string TargetPath(Uri uri)
         {
             string url = uri.GetLeftPart(UriPartial.Path);
             string path = null;
@@ -473,20 +586,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 }
             }
 
-            switch (path)
-            {
-                case "/token":
-                case "/par":
-                case "/userinfo":
-                case "/introspect":
-                case "/revoke":
-                case "/ciba_authz":
-                case "/device_authz":
-                case "/.well-known/openid-configuration":
-                    return path;
-                default:
-                    return null;
-            }
+            return path;
         }
 
         private static void Status(List<string[]> f, string id, string basis, int status, int expected)

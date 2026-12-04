@@ -85,6 +85,7 @@
 | 署名の無い id_token・Request Object（`alg=none`） | 仕様は認める | **出さない・受けない** | 意図的な違い（強めている） | 適合性テストでは SKIPPED になるのが正しい（`container/CTS/README.md`） |
 | id_token の暗号化 | 任意 | **RSA-OAEP ＋ A256GCM の組だけ** | 未対応（一部） | `CmnDiscoveryEndpoint` |
 | Request Object の暗号化 | 任意 | 受けない | 未対応 | コードに無い |
+| `offline_access` の scope | OIDC Core 1.0 §11（任意。使うなら、`prompt=consent` が無ければ無視し、同意を得てからリフレッシュ トークンを出す） | **扱わない（常に無視する）。** リフレッシュ トークンは、`offline_access` の有無によらず OAuth 2.0 の規則で出す | 未対応 | コードに無い（2026-12-04 に #469 で確かめた） |
 | `request_object_endpoint`（`/ros`） | 標準に無い | **Discovery で広告する**（PAR より前の独自の口。後方互換で残す） | 独自拡張 | #229・#379。適合性テストの Discovery の検査で WARNING になる（RFC 8414 §2。設定で 1 つだけ許している） |
 | 独自の scope（`userid`・`roles`・`auth` など） | 標準に無い | 持つ | 独自拡張 | history の C-26・C-27（#294 で縛りを強めた） |
 
