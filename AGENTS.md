@@ -134,7 +134,8 @@ Git 操作は人が手動で行う。
 
 **バグを直すコミット（`fixed #NNN`）には、見つけた手段のトレーラー `Found-By: <手段> [<補足>]` を付ける**（[`QUALITY.common.md`](QUALITY.common.md) 5 節。#335）。
 **見つけた経緯は、そのセッションのエージェントが最もよく知っている。** コミット メッセージの案に入れる。
-推測で埋めず、分からなければ人に聞く。機能の追加には付けない。語彙は `root/rules.common.psd1`。
+推測で埋めず、分からなければ人に聞く。機能の追加などバグの修正でない `fixed` は `Found-By: none`（当たる手段が無い。書き忘れの警告と区別する。#480）。
+語彙は `root/rules.common.psd1` と、このリポジトリ独自の語（`root/rules.psd1` の `IndividualVocabulary`。`individual:conformance`〔適合性テスト〕・`individual:interop`〔相互運用〕のように `individual:` を付けて書く）。
 
 **確かめ方も、トレーラーで残す**（[`QUALITY.common.md`](QUALITY.common.md) 5 節。OpenTouryoCodingAgentAssets#12）。
 テストを流したら `Tested-with: <種類>[, <種類>]`（コードを変えて流していなければ `Tested-with: none`。無いと警告）、レビュー役（`.claude/agents/` の役の定義）か人がレビューしたら
