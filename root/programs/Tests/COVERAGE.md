@@ -46,41 +46,47 @@ DB の通しには、ストアに固有の失敗が含まれる（#327・#328。
 
 | 名前空間 | リスク | net10.0 版 | net48 版 | 両版の和 |
 |---|---|---:|---:|---:|
-| TokenProviders | 高 | 79.4%（2,532 / 3,189） | 77.9%（2,484 / 3,187） | 79.4%（2,535 / 3,192） |
-| Extensions.Sts | 高 | 58.2%（2,509 / 4,308） | 58.0%（2,500 / 4,308） | 58.3%（2,510 / 4,309） |
-| SamlProviders | 高 | 73.0%（214 / 293） | 73.0%（214 / 293） | 73.1%（215 / 294） |
-| Controllers | 高 | 73.1%（4,384 / 5,998） | 71.3%（3,963 / 5,555） | 72.2%（8,347 / 11,553） |
-| Extensions.FIDO | 高 | 52.2%（273 / 523） | — | 52.2%（273 / 523） |
-| Util.Sts・Util.IdP | 中〜高 | 72.1%（1,507 / 2,089） | 70.6%（1,491 / 2,112） | 71.7%（1,533 / 2,138） |
+| TokenProviders | 高 | 79.3%（3,022 / 3,811） | 77.2%（2,940 / 3,809） | 79.3%（3,025 / 3,814） |
+| Extensions.Sts | 高 | 63.3%（3,329 / 5,259） | 63.0%（3,298 / 5,234） | 63.4%（3,337 / 5,267） |
+| SamlProviders | 高 | 77.7%（292 / 376） | 77.7%（292 / 376） | 77.7%（293 / 377） |
+| Controllers | 高 | 77.4%（4,918 / 6,354） | 75.8%（4,473 / 5,902） | 76.6%（9,391 / 12,256） |
+| Extensions.FIDO | 高 | 52.7%（237 / 450） | — | 52.7%（237 / 450） |
+| Util.Sts・Util.IdP | 中〜高 | 73.5%（1,873 / 2,549） | 71.9%（1,849 / 2,572） | 73.1%（1,900 / 2,599） |
 | Password | 中〜高 | 66.0%（31 / 47） | 45.7%（32 / 70） | 45.7%（32 / 70） |
-| Data | 中〜高 | 39.9%（902 / 2,259） | 39.2%（678 / 1,729） | 42.9%（1,073 / 2,499） |
-| Manager・Co | 中 | 71.6%（763 / 1,066） | 73.8%（844 / 1,144） | 75.7%（887 / 1,172） |
-| Network・Notifications・Entity・ViewModels・Log | 中〜低 | 63.2%（356 / 563） | 63.0%（359 / 570） | 63.1%（374 / 593） |
-| その他（表に無いもの） | 中〜低 | 79.7%（467 / 586） | 87.7%（476 / 543） | 83.5%（943 / 1,129） |
-| **計（Util.Test を除く）** | | 66.6%（13,938 / 20,921） | 66.8%（13,041 / 19,511） | 68.1%（18,722 / 27,472） |
-| Util.Test（足場） | 低 | 88.8%（884 / 995） | 86.6%（581 / 671） | 91.0%（905 / 995） |
+| Data | 中〜高 | 40.9%（1,076 / 2,631） | 40.0%（777 / 1,943） | 43.6%（1,251 / 2,871） |
+| Manager・Co | 中 | 71.5%（816 / 1,141） | 72.9%（946 / 1,297） | 74.6%（989 / 1,325） |
+| Network・Notifications・Entity・ViewModels・Log | 中〜低 | 64.4%（372 / 578） | 62.9%（368 / 585） | 63.0%（383 / 608） |
+| その他（表に無いもの） | 中〜低 | 80.7%（520 / 644） | 87.2%（492 / 564） | 83.8%（1,012 / 1,208） |
+| **計（Util.Test を除く）** | | 69.2%（16,486 / 23,840） | 69.2%（15,467 / 22,352） | 70.8%（21,850 / 30,845） |
+| Util.Test（足場） | 低 | 91.6%（1,426 / 1,557） | 87.6%（830 / 948） | 92.9%（1,447 / 1,557） |
 
 ### リスク「高」で、どちらの版でも 1 行も通らなかったメソッド
 
-#### TokenProviders（4 個・18 行）
+#### TokenProviders（9 個・53 行）
 
 | メソッド | 行 | ファイル |
 |---|---:|---|
+| `SigningKeys.LegacyCerFilePathKeysStillUsed` | 13 | `CommonLibrary/TokenProviders/SigningKeys.cs` |
+| `CmnAccessToken.JktOfPayload` | 12 | `CommonLibrary/TokenProviders/CmnAccessToken.Binding.cs` |
 | `Entry.JwkFromCer` | 10 | `CommonLibrary/TokenProviders/SigningKeys.cs` |
+| `CmnEndpoints.CheckDPoPJktOfRefreshToken` | 5 | `CommonLibrary/TokenProviders/CmnEndpoints.TokenIssuance.cs` |
 | `CmnAccessToken.SelectJwsFromCertificate` | 4 | `CommonLibrary/TokenProviders/CmnAccessToken.cs` |
+| `Entry.get_UsesLegacyCerFilePathKey` | 4 | `CommonLibrary/TokenProviders/SigningKeys.cs` |
 | `Entry.CreateJwsFromCer` | 3 | `CommonLibrary/TokenProviders/SigningKeys.cs` |
-| `Entry.get_CerFilePath` | 1 | `CommonLibrary/TokenProviders/SigningKeys.cs` |
+| `Entry.get_CerFilePathKey` | 1 | `CommonLibrary/TokenProviders/SigningKeys.cs` |
+| `Entry.get_LegacyCerFilePathKey` | 1 | `CommonLibrary/TokenProviders/SigningKeys.cs` |
 
-#### Extensions.Sts（28 個・239 行）
+#### Extensions.Sts（30 個・253 行）
 
 | メソッド | 行 | ファイル |
 |---|---:|---|
-| `Saml2OAuth2DataProvider.ToParameters` | 43 | `CommonLibrary/Extensions/Sts/Saml2OAuth2DataProvider.cs` |
+| `Saml2OAuth2DataProvider.ToParameters` | 45 | `CommonLibrary/Extensions/Sts/Saml2OAuth2DataProvider.cs` |
 | `SoftwareStatementIssuerProvider.ToParameters` | 19 | `CommonLibrary/Extensions/Sts/SoftwareStatementIssuerProvider.cs` |
 | `Saml2OAuth2DataProvider.SetList` | 17 | `CommonLibrary/Extensions/Sts/Saml2OAuth2DataProvider.cs` |
 | `SoftwareStatementIssuerProvider.SetList` | 17 | `CommonLibrary/Extensions/Sts/SoftwareStatementIssuerProvider.cs` |
 | `DPoPProofProvider.Exists` | 11 | `CommonLibrary/Extensions/Sts/DPoPProofProvider.cs` |
 | `SoftwareStatementIssuerProvider.ColumnList` | 10 | `CommonLibrary/Extensions/Sts/SoftwareStatementIssuerProvider.cs` |
+| `Saml2OAuth2DataProvider.AddFlag` | 9 | `CommonLibrary/Extensions/Sts/Saml2OAuth2DataProvider.cs` |
 | `SoftwareStatementIssuerProvider.InsertColumnList` | 9 | `CommonLibrary/Extensions/Sts/SoftwareStatementIssuerProvider.cs` |
 | `CmnDPoP.NonceOfSlot` | 7 | `CommonLibrary/Extensions/Sts/CmnDPoP.cs` |
 | `DPoPProofProvider.CreatedDateColumn` | 7 | `CommonLibrary/Extensions/Sts/DPoPProofProvider.cs` |
@@ -103,15 +109,15 @@ DB の通しには、ストアに固有の失敗が含まれる（#327・#328。
 | `SoftwareStatementIssuerProvider.ParameterList` | 4 | `CommonLibrary/Extensions/Sts/SoftwareStatementIssuerProvider.cs` |
 | `CmnDPoP.CurrentNonce` | 3 | `CommonLibrary/Extensions/Sts/CmnDPoP.cs` |
 | `DPoPProofProvider.Prefix` | 3 | `CommonLibrary/Extensions/Sts/DPoPProofProvider.cs` |
+| `OutboundUrlPolicy.IsInternalOrLoopbackV4` | 3 | `CommonLibrary/Extensions/Sts/OutboundUrlPolicy.cs` |
 
-#### SamlProviders（2 個・19 行）
+#### SamlProviders（1 個・16 行）
 
 | メソッド | 行 | ファイル |
 |---|---:|---|
 | `IdFederationSaml2Metadata.GetSigningKeyAsync` | 16 | `CommonLibrary/SamlProviders/IdFederationSaml2Metadata.cs` |
-| `CmnSaml2Response.OrNone` | 3 | `CommonLibrary/SamlProviders/CmnSaml2Response.cs` |
 
-#### Controllers（97 個・1359 行）
+#### Controllers（64 個・1045 行）
 
 | メソッド | 行 | ファイル |
 |---|---:|---|
@@ -119,8 +125,8 @@ DB の通しには、ストアに固有の失敗が含まれる（#327・#328。
 | `ManageController.ExternalLoginCallback` | 71 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/ManageController.ExternalLogin.cs` |
 | `ErrorController.Index` | 70 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/ErrorController.cs` |
 | `ManageController.AddPhoneNumber` | 50 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/ManageController.TwoFactor.cs` |
-| `ManageController.EmailConfirmation` | 47 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/ManageController.Account.cs` |
-| `ManageController.EmailConfirmation` | 47 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/ManageController.Account.cs` |
+| `ManageController.EmailConfirmation` | 48 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/ManageController.Account.cs` |
+| `ManageController.EmailConfirmation` | 48 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/ManageController.Account.cs` |
 | `ManageController.RemoveLogin` | 46 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/ManageController.ExternalLogin.cs` |
 | `ManageController.RemoveLogin` | 45 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/ManageController.ExternalLogin.cs` |
 | `ManageController.AddPhoneNumber` | 44 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/ManageController.TwoFactor.cs` |
@@ -130,65 +136,32 @@ DB の通しには、ストアに固有の失敗が含まれる（#327・#328。
 | `ManageController.VerifyPhoneNumber` | 32 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/ManageController.TwoFactor.cs` |
 | `ManageController.SetPassword` | 29 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/ManageController.Account.cs` |
 | `ManageController.SetPassword` | 29 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/ManageController.Account.cs` |
-| `RolesAdminController.Edit` | 28 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/RolesAdminController.cs` |
-| `RolesAdminController.Edit` | 28 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/RolesAdminController.cs` |
 | `ManageController.RemovePhoneNumber` | 23 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/ManageController.TwoFactor.cs` |
 | `ErrorController.Index` | 23 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/ErrorController.cs` |
 | `ManageController.RemovePhoneNumber` | 23 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/ManageController.TwoFactor.cs` |
-| `ManageController.RemoveUnstructuredData` | 21 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/ManageController.Data.cs` |
-| `ManageController.RemoveUnstructuredData` | 21 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/ManageController.Data.cs` |
+| `OAuth2ResourceServerController.TestHybridFlow` | 19 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/OAuth2ResourceServerController.cs` |
+| `OAuth2ResourceServerController.TestHybridFlow` | 19 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/OAuth2ResourceServerController.cs` |
 | `ManageController.ExternalLogin` | 17 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/ManageController.ExternalLogin.cs` |
-| `OAuth2ResourceServerController.TestHybridFlow` | 16 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/OAuth2ResourceServerController.cs` |
-| `OAuth2ResourceServerController.TestHybridFlow` | 16 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/OAuth2ResourceServerController.cs` |
 | `ManageController.ExternalLogin` | 15 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/ManageController.ExternalLogin.cs` |
 | `ManageController.SendChangeCompletedEmail` | 15 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/ManageController.Helper.cs` |
 | `ManageController.SendChangeCompletedEmail` | 15 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/ManageController.Helper.cs` |
 | `ManageController.ManageTwoFactorAuthenticator` | 15 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/ManageController.TwoFactor.cs` |
-| `HomeController.PKCE_Plain` | 12 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/HomeController.OAuth2.cs` |
-| `HomeController.PKCE_Plain` | 12 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/HomeController.OAuth2.cs` |
 | `ManageController.ReplaceClaimAsync` | 11 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/ManageController.Helper.cs` |
 | `ManageController.ReplaceClaimAsync` | 11 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/ManageController.Helper.cs` |
-| `HomeController.ClientCredentialsFlow` | 10 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/HomeController.Another.cs` |
-| `HomeController.JWTBearerTokenFlow` | 10 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/HomeController.Another.cs` |
-| `HomeController.AssembleFAPI1Starter` | 10 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/HomeController.Fapi.cs` |
-| `HomeController.ClientCredentialsFlow` | 10 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/HomeController.Another.cs` |
-| `HomeController.JWTBearerTokenFlow` | 10 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/HomeController.Another.cs` |
-| `HomeController.AssembleFAPI1Starter` | 10 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/HomeController.Fapi.cs` |
 | `AccountController.LogExternalLoginClaimsMissing` | 9 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/AccountController.ExternalLogin.cs` |
 | `AccountController.LogExternalLoginClaimsMissing` | 9 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/AccountController.ExternalLogin.cs` |
-| `HomeController.AuthorizationCodeFAPI1` | 7 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/HomeController.Fapi.cs` |
-| `HomeController.AuthorizationCodeFAPI1_OIDC` | 7 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/HomeController.Fapi.cs` |
-| `HomeController.Hybrid_OIDC1` | 7 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/HomeController.OAuth2.cs` |
-| `HomeController.Hybrid_OIDC2` | 7 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/HomeController.OAuth2.cs` |
-| `HomeController.Hybrid_OIDC3` | 7 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/HomeController.OAuth2.cs` |
-| `HomeController.Implicit` | 7 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/HomeController.OAuth2.cs` |
-| `HomeController.Implicit_OIDC1` | 7 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/HomeController.OAuth2.cs` |
-| `HomeController.Implicit_OIDC2` | 7 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/HomeController.OAuth2.cs` |
-| `HomeController.AuthorizationCodeFAPI1` | 7 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/HomeController.Fapi.cs` |
-| `HomeController.AuthorizationCodeFAPI1_OIDC` | 7 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/HomeController.Fapi.cs` |
-| `HomeController.Hybrid_OIDC1` | 7 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/HomeController.OAuth2.cs` |
-| `HomeController.Hybrid_OIDC2` | 7 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/HomeController.OAuth2.cs` |
-| `HomeController.Hybrid_OIDC3` | 7 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/HomeController.OAuth2.cs` |
-| `HomeController.Implicit` | 7 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/HomeController.OAuth2.cs` |
-| `HomeController.Implicit_OIDC1` | 7 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/HomeController.OAuth2.cs` |
-| `HomeController.Implicit_OIDC2` | 7 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/HomeController.OAuth2.cs` |
-| `UsersAdminController.List` | 7 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/UsersAdminController.cs` |
 | `AccountController.ExternalSignInFailed` | 6 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/AccountController.ExternalLogin.cs` |
 | `AccountController.LogExternalLoginUserFailed` | 6 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/AccountController.ExternalLogin.cs` |
 | `ManageController.AddErrors` | 6 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/ManageController.Helper.cs` |
-| `UsersAdminController.Details` | 6 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/UsersAdminController.cs` |
-| `UsersAdminController.List` | 6 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/UsersAdminController.cs` |
 | `AccountController.ExternalSignInFailed` | 6 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/AccountController.ExternalLogin.cs` |
 | `AccountController.LogExternalLoginUserFailed` | 6 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/AccountController.ExternalLogin.cs` |
 | `ManageController.AddErrors` | 6 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/ManageController.Helper.cs` |
-| `UsersAdminController.Details` | 6 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/UsersAdminController.cs` |
 | `ValuesController.Get` | 6 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/ValuesController.cs` |
 | `PositionData..ctor` | 5 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/ErrorController.cs` |
 | `ManageController.get_SessionCookieName` | 4 | `MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/Controllers/ManageController.cs` |
 | `AccountController.SendRegisterCompletedEmail` | 3 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/AccountController.Helper.cs` |
 | `PositionData.get_key` | 3 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/ErrorController.cs` |
 | `PositionData.get_value` | 3 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/ErrorController.cs` |
-| `HomeController.Index` | 3 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/HomeController.cs` |
 | `HomeController.Scroll` | 3 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/HomeController.cs` |
 | `HomeController.get_AuthenticationManager` | 3 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/HomeController.cs` |
 | `HomeController.get_RoleManager` | 3 | `MultiPurposeAuthSite/MultiPurposeAuthSite/Controllers/HomeController.cs` |
