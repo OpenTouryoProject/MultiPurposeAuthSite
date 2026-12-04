@@ -59,6 +59,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | **`RT-469.2`** | `REQ-OIDC-3.1.2.3-3` | **サインインの画面は、ほかのサイトの枠に入らず、フォームに偽造防止のトークンを持つ** |
     /// | **`RT-469.4`** | `REQ-OIDC-9-4` | **クライアント認証の JWT の知らないクレームは無視する**（認証が通る） |
     /// | **`RT-469.5`** | `REQ-OIDC-12.2-3`・`12.2-4` | **更新で出す ID トークンの `auth_time`・`nonce` は、元の ID トークンと同じ** |
+    /// | **`RT-469.7`** | `REQ-FAPI2-SP-5.3.2.2-12` | **fapi2 の登録の PAR の `expires_in` は 600 秒未満** |
+    /// | **`RT-469.8`** | `REQ-FAPI2-MS-5.3.1-5` | **ヘッダの `typ` が `oauth-authz-req+jwt` の Request Object を受ける**（fapi2 の PAR） |
     /// | **`RT-469.6`** | `REQ-CIBA-7.2-4` | **CIBA の認証要求の知らないパラメタは無視する**（`RequirementCibaTests`。認証デバイスのテストと順に流す） |
     ///
     /// **仕様と合わないと分かった要求は、ここに入れずに起票する**（#469 で決めた。直す Issue で `RT-<Issue>` として入れる）。
@@ -306,6 +308,128 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Done();
             }
+        }
+
+        #endregion
+
+        #region RT-469.7・RT-469.8
+
+        /// <summary>RT-469.7 fapi2 の登録の PAR の expires_in は 600 秒未満</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT46907_fapi2のPARのexpires_inは600秒未満(string targetKey)
+        {
+            using (IdPClient client = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-469.7",
+                    "fapi2 の登録の /par が返す expires_in（request_uri の有効期間）は、600 秒未満",
+                    "**FAPI 2.0 は、PAR の `request_uri` の有効期間を 600 秒未満にすることを求める**"
+                    + "（有効期間は設定 `RequestObjectExpireTimeSpanFromSeconds` の 1 つで決まる。既定は 300 秒）。",
+                    "FAPI 2.0 Security Profile §5.3.2.2 / #469");
+
+                ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient_32);
+
+                r.Target("POST /par（client_name=" + KnownClients.TestClient_32 + "。fapi2。private_key_jwt）");
+
+                r.Step("(1) fapi2 の登録で、認可要求を PAR に預ける");
+
+                JsonResponse par = await RequirementTests.Fapi2ParAsync(client, reg, "JWT");
+
+                r.VerifyEqual("HTTP 201", "201", ((int)par.StatusCode).ToString());
+
+                long seconds;
+                bool parsed = long.TryParse(par.String("expires_in"), out seconds);
+
+                r.Verify("expires_in は 1 以上 600 未満", parsed && 0 < seconds && seconds < 600,
+                    "1〜599", "expires_in = " + (par.String("expires_in") ?? "なし"));
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-469.8 typ が oauth-authz-req+jwt の Request Object を受ける</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT46908_typがoauth_authz_req_jwtのRequestObjectを受ける(string targetKey)
+        {
+            using (IdPClient client = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-469.8",
+                    "ヘッダの typ が oauth-authz-req+jwt の Request Object を、fapi2 の登録の /par が受ける",
+                    "**FAPI 2.0 Message Signing は、`typ` が `oauth-authz-req+jwt` の Request Object を受けることを求める**"
+                    + "（RFC 9101 §4 が勧める値。**`typ` を `JWT` に限ると、仕様どおりのクライアントが繋がらない**）。",
+                    "FAPI 2.0 Message Signing §5.3.1 / RFC 9101 §4 / #469");
+
+                ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient_32);
+
+                r.Target("POST /par（client_name=" + KnownClients.TestClient_32 + "。fapi2。Request Object は PS256・typ=oauth-authz-req+jwt）");
+
+                r.Step("(1) typ=oauth-authz-req+jwt の Request Object を PAR に預ける");
+
+                JsonResponse par = await RequirementTests.Fapi2ParAsync(client, reg, "oauth-authz-req+jwt");
+
+                r.VerifyEqual("HTTP 201", "201", ((int)par.StatusCode).ToString());
+
+                r.Verify("request_uri が返る", !string.IsNullOrEmpty(par.String("request_uri")),
+                    "返る", string.IsNullOrEmpty(par.String("request_uri")) ? "**返らない**（" + par.ToString() + "）" : "返った");
+
+                r.Done();
+            }
+        }
+
+        /// <summary>fapi2 の登録（private_key_jwt）で、PS256 の Request Object を PAR に預ける</summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="reg">クライアント</param>
+        /// <param name="typ">Request Object のヘッダの typ</param>
+        /// <returns>応答</returns>
+        /// <remarks>`FapiRedirectUriRequiredTests` の部品と同じ形（S256 の PKCE・redirect_uri・aud は issuer）。typ を選べるようにした。</remarks>
+        private static async Task<JsonResponse> Fapi2ParAsync(IdPClient client, ClientRegistration reg, string typ)
+        {
+            JsonResponse discovery = await client.GetJsonAsync("/.well-known/openid-configuration");
+            string endpoint = discovery.String("pushed_authorization_request_endpoint");
+            Assert.False(string.IsNullOrEmpty(endpoint), "前提: PAR の口が広告されていること");
+
+            string issuer = await client.IssuerAsync();
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            string request = JwsSigner.SignPS256(client, new Dictionary<string, object>()
+            {
+                { "iss", reg.ClientId },
+                { "aud", issuer },
+                { "client_id", reg.ClientId },
+                { "iat", now },
+                { "nbf", now },
+                { "exp", now + 300 },
+                { "jti", Guid.NewGuid().ToString("N") },
+                { "response_type", "code" },
+                { "redirect_uri", reg.RedirectUri },
+                { "scope", "openid" },
+                { "state", "state-rt469" },
+                { "nonce", "nonce-rt469" },
+                { "code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" },
+                { "code_challenge_method", "S256" }
+            }, typ);
+
+            string assertion = JwsSigner.SignPS256(client, new Dictionary<string, object>()
+            {
+                { "iss", reg.ClientId },
+                { "sub", reg.ClientId },
+                { "aud", issuer },
+                { "jti", Guid.NewGuid().ToString("N") },
+                { "iat", now },
+                { "exp", now + 300 }
+            });
+
+            return await client.PostJsonAsync(client.ToLocalUrl(endpoint), new Dictionary<string, string>()
+            {
+                { "request", request },
+                { "client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" },
+                { "client_assertion", assertion }
+            });
         }
 
         #endregion
