@@ -58,8 +58,6 @@ labels: bug
 
 <!--
 どこで・何で見つけたか。分かれば、直すコミットのトレーラー Found-By: にそのまま使います（QUALITY.md 5 節）。
-語彙（一次情報は root/rules.common.psd1 の Found-By の規則）:
-  spec-check / type-review / test-added / test-failure / review-other-model / review-same-model /
-  static-analysis / downstream / upstream / user-report
-例: user-report（利用者からの報告）、downstream（サンプル・アプリの作業で見つけた）
+語彙と意味は、root/rules.common.psd1 の Found-By の規則と、root/rules.psd1 の IndividualVocabulary（このリポジトリ独自の語。individual: を付けて書く）にあります。
+例: user-report（利用者からの報告）、downstream（サンプル・アプリの作業で見つけた）、individual:conformance（適合性テストで見つけた）
 -->

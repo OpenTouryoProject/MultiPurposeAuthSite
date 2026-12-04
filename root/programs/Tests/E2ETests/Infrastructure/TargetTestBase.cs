@@ -31,6 +31,7 @@
 //*  2026/09/08  玄人 幸道         新規（E2Eテスト基盤）
 //*  2026/10/04  玄人 幸道         クライアント作成時に種データを作らせる（#264）
 //*  2026/12/03  玄人 幸道         起動していない対象を Skip して対象を返す ReachableTarget を足した（ブラウザのテストが Linux で net48 版を Skip せずに落ちた。#457）
+//*  2026/12/04  玄人 幸道         作ったレポータを ResponseShape に控え、すべての応答の形の判定をそのテストの報告に書かせる（#469）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -91,7 +92,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <returns>TestReport</returns>
         protected TestReport Report(string id, string title, string viewpoint, string basis)
         {
-            return new TestReport(this.Output, id, title, viewpoint, basis);
+            TestReport report = new TestReport(this.Output, id, title, viewpoint, basis);
+
+            // 以後の応答の形の判定を、このテストの報告に書かせる（#469）。
+            ResponseShape.SetCurrent(report);
+            return report;
         }
 
         /// <summary>

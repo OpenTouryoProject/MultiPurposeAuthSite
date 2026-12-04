@@ -40,6 +40,8 @@ cd root\programs\Tests
 | `-Launch` | **net10.0 版と net48 版の両方**を起動してからテストし、終わったら停止する |
 | `-Url` | net10.0 版（Kestrel）の待ち受け URL。既定 `https://localhost:44300` |
 | `-NetFxUrl` | net48 版（IIS Express）の待ち受け URL。既定 `https://localhost:44302` |
+| `-CrossSiteUrl` | **ID 連携の上流と別のサイトにした** net10.0 版の待ち受け URL。既定 `https://127.0.0.1:44306`（#465。下の「net48 版も同時に測る」） |
+| `-NetFxCrossSiteUrl` | 同じく net48 版の待ち受け URL。既定 `https://127.0.0.1:44307`（#465） |
 | `-NoNetFx` | net48 版を起動しない。その分は Skip される |
 | `-NoWebUI` | **ブラウザで測るもの**（`UI-n.n`）を走らせない。**既定は走る**（ブラウザが無ければ Skip） |
 | `-Filter` | `dotnet test` の `--filter` |
@@ -344,6 +346,8 @@ docker compose up -d upstream
 | **44303** | **下流コンテナ用に空けてある**（#281） |
 | **44304** | **2 つ目の上流コンテナ**（#292 の段階 1。**上流が n 件になったことを測る**） |
 | **44305** | **相手（RP）の `jwks_uri` を配るだけのコンテナ**（#309 の段階 1。**平文の http**） |
+| **44306** | **上流と別のサイトにした下流**（net10.0。**`127.0.0.1` で待ち受ける**。#465） |
+| **44307** | **上流と別のサイトにした下流**（net48。IIS Express を **`127.0.0.1` で待ち受けさせる**。#465） |
 
 > **ポートを分けても Cookie は分かれない。**
 > **Cookie のスコープにポートは入らない**（RFC 6265 §8.5）ので、
@@ -4447,6 +4451,18 @@ TC が倒れている状態の EX は、拡張の問題なのか土台の問題�
 |---|---|---|
 | net10.0 | `https://localhost:44300` | Kestrel（ビルド済みの `MultiPurposeAuthSite.exe`） |
 | net48 | `https://localhost:44302` | IIS Express |
+| net10.0（上流と別のサイト） | `https://127.0.0.1:44306` | Kestrel（同じ exe をもう 1 つ） |
+| net48（上流と別のサイト） | `https://127.0.0.1:44307` | IIS Express（構成のファイルを分けて、もう 1 つ） |
+
+> **上流と別のサイトにした下流（#465）。**
+> **`SameSite` の「サイト」はポートを含まない**ので、`localhost` の下流（44300・44302）は、上流のコンテナ（`https://localhost:44301`）と**同じサイト**になる。
+> **`127.0.0.1` で開けば別のサイト**になり、上流からの戻りの POST が別のサイトから届く（**Cookie の `SameSite` が効く**）。
+> **測るのは `RT-449.1`・`RT-457.1` の「別のサイト」のケースだけ**（テストの対象のキーは `core_xs`・`netfx_xs`。`AllTargets` には入らない）。
+>
+> - **URL・ID 連携のクライアント・テスト利用者の接尾辞（`_core_xs`・`_netfx_xs`）・送信箱・ログの名前だけを替えて**起動する（ほかの設定は同じ）。ログは `<名前>_Xs` に出す（同じファイルを取り合わないため）
+> - **上流には、`127.0.0.1` の戻り先を持つクライアントを別に登録してある**（`container/E2E/docker-compose.yml`。SAML2 の SP は要求に ACS URL を入れないので、上流は登録の先頭へ返す。同じクライアントに並べられない）
+> - **以前は、上流が返す自動送信のページを Playwright の経路で横取りし、架空の別のサイトのページから送らせていた。** 経路の中で追ったリダイレクトの `Set-Cookie` がブラウザに渡らず、Linux の CI で、本物のフローには無い理由で落ちた（#457）ので、やめた
+> - **カバレッジ（`-Coverage`）は取らない**（2 つ目のサイトは包まない）
 
 > **`dotnet run` は使わない。**
 > アプリを子プロセスとして起動するため、親（`dotnet`）を止めてもアプリが残り、
@@ -4465,7 +4481,7 @@ net48 版は ASP.NET なので Kestrel では動かない。`test.ps1` は IIS E
 を読み、サイト 1 つ分を書き換えて `Result\applicationhost.config` に出す。
 
 - 物理パス : `programs\MultiPurposeAuthSite\MultiPurposeAuthSite`
-- バインド : `https` の `*:44302:localhost`
+- バインド : `https` の `*:44302:localhost`（上流と別のサイトにした下流は、`Result\applicationhost.xs.config` に `*:44307:127.0.0.1`。**管理者は要らない**。#465）
 - 44300〜44399 は IIS Express の開発用証明書が http.sys に登録済みなので、そのまま使える
 
 **仮想ディレクトリは作らない。**

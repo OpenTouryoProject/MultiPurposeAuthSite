@@ -36,6 +36,7 @@
 //*  2026/11/12  玄人 幸道         ES256 の署名で、ヘッダに kid を入れられるようにした（鍵の入れ替えを測る。#363）
 //*  2026/11/13  玄人 幸道         PS256 の署名を足した（FAPI の登録の Request Object。#370）
 //*  2026/11/18  玄人 幸道         RS256 の署名で、ペイロードを生の UTF-8 で書けるようにした（ASCII でない文字をエスケープしない。#404）
+//*  2026/12/04  玄人 幸道         PS256 の署名で、ヘッダの typ を指定できるようにした（oauth-authz-req+jwt。#469）
 //**********************************************************************************
 
 using System;
@@ -121,7 +122,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// </remarks>
         public static string SignPS256(IdPClient client, IDictionary<string, object> payload)
         {
-            string signingInput = SigningInput("PS256", payload);
+            return JwsSigner.SignPS256(client, payload, "JWT");
+        }
+
+        /// <summary>ペイロードに PS256 で署名し、ヘッダの typ を指定して JWS を返す（#469）</summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="payload">ペイロード（クレーム）</param>
+        /// <param name="typ">ヘッダの typ（`oauth-authz-req+jwt` など。RFC 9101 §4）</param>
+        /// <returns>JWS</returns>
+        public static string SignPS256(IdPClient client, IDictionary<string, object> payload, string typ)
+        {
+            string signingInput = SigningInput("PS256", payload, null, false, typ);
 
             using (X509Certificate2 cert = LoadCertificate(client, "SpRp_RsaPfxFilePath", "SpRp_RsaPfxPassword"))
             using (RSA rsa = cert.GetRSAPrivateKey())
@@ -395,13 +406,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <param name="payload">ペイロード</param>
         /// <param name="kid">ヘッダに入れる kid（null なら入れない。#363）</param>
         /// <param name="rawUtf8">ASCII でない文字を、エスケープせずに生の UTF-8 で書くか（#404）</param>
+        /// <param name="typ">ヘッダの typ（既定は JWT。#469）</param>
         /// <returns>BASE64URL(ヘッダ) + "." + BASE64URL(ペイロード)</returns>
-        private static string SigningInput(string alg, IDictionary<string, object> payload, string kid = null, bool rawUtf8 = false)
+        private static string SigningInput(string alg, IDictionary<string, object> payload, string kid = null, bool rawUtf8 = false, string typ = "JWT")
         {
             Dictionary<string, object> header = new Dictionary<string, object>()
             {
                 { "alg", alg },
-                { "typ", "JWT" }
+                { "typ", typ }
             };
 
             if (!string.IsNullOrEmpty(kid))

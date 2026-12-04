@@ -12,6 +12,14 @@
       net10.0 版 : Kestrel        既定 https://localhost:44300
       net48 版   : IIS Express    既定 https://localhost:44302
 
+    **ID 連携の上流（https://localhost:44301）と別のサイトの下流も、1 つずつ起動する**（#465）。
+    SameSite の「サイト」はポートを含まないので、localhost の下流は上流と同じサイトになる。
+    **127.0.0.1 で開けば別のサイト**になり、上流からの戻りの POST が別のサイトから届く
+    （RT-449.1・RT-457.1 の「別のサイト」のケースが使う。ほかのテストは使わない）。
+
+      net10.0 版 : Kestrel        既定 https://127.0.0.1:44306（-CrossSiteUrl）
+      net48 版   : IIS Express    既定 https://127.0.0.1:44307（-NetFxCrossSiteUrl）
+
     ** なぜ URL を合わせる必要があるか **
 
     アプリ同梱の自己テスト（FAPI2 / CIBA / Device AuthZ）は、サーバ自身が
@@ -92,6 +100,14 @@
 .PARAMETER NetFxUrl
     net48 版が待ち受ける URL（既定 https://localhost:44302）。
     44300〜44399 は IIS Express の開発用証明書が http.sys に登録済み。
+
+.PARAMETER CrossSiteUrl
+    ID 連携の上流と別のサイトにした net10.0 版が待ち受ける URL（既定 https://127.0.0.1:44306。#465）。
+    **上流（localhost）と別のホストにすること。** 同じホストでは、別のサイトにならない。
+
+.PARAMETER NetFxCrossSiteUrl
+    ID 連携の上流と別のサイトにした net48 版が待ち受ける URL（既定 https://127.0.0.1:44307。#465）。
+    IIS Express は、バインドのホスト名を 127.0.0.1 にして受ける（管理者は要らない）。
 
 .PARAMETER NoNetFx
     net48 版を起動しない。その分のテストは Skip される。
@@ -194,6 +210,8 @@ param(
     [switch] $NoStoreContainer,
     [string] $Url = 'https://localhost:44300',
     [string] $NetFxUrl = 'https://localhost:44302',
+    [string] $CrossSiteUrl = 'https://127.0.0.1:44306',
+    [string] $NetFxCrossSiteUrl = 'https://127.0.0.1:44307',
     [switch] $NoNetFx,
     [switch] $NetFxMtls,
     [switch] $ShortLifetimes,
@@ -634,6 +652,9 @@ $script:UserClaimsMapping = [ordered]@{
 #   渡すと「上流に居ない利用者」でサインインしようとして落ちる。
 $script:TestUserSuffixCore  = '_core'
 $script:TestUserSuffixNetFx = '_netfx'
+#   **上流と別のサイトにした下流**（#465）。**DB ストアでは同じ DB を共有する**ので、ここでも分ける。
+$script:TestUserSuffixCoreXs  = '_core_xs'
+$script:TestUserSuffixNetFxXs = '_netfx_xs'
 
 # **client_credentials から動的登録を叩くクライアント（#307 の段階 5-b）。**
 #   **ROPC を開けずに `/register` を叩く経路**を測るために渡す。
@@ -677,6 +698,16 @@ $script:IdFederationClients = @{
     'netfx' = @{
         ClientId = 'e2e1c0de0000000000000000000000f2'
         Secret   = 'E2E_qP7wE2rT5yU8iO1pA4sD6fG9hJ3kL0zX'
+    }
+    #   **上流と別のサイトにした下流（127.0.0.1）**（#465）。**戻り先が違うので、別のクライアントにする**
+    #   （SAML2 の SP は要求に ACS URL を入れないので、上流は登録の先頭へ返す。同じクライアントに並べられない）。
+    'core_xs'  = @{
+        ClientId = 'e2e1c0de0000000000000000000000c5'
+        Secret   = 'E2E_x5RkT8mW2qN6vB9cY3hJ7pL1sD4fG0aZ'
+    }
+    'netfx_xs' = @{
+        ClientId = 'e2e1c0de0000000000000000000000f6'
+        Secret   = 'E2E_f6TnV3bQ9wK1mX7cR5zH2jP8dL4sY0gA'
     }
 }
 
@@ -1003,6 +1034,48 @@ function Wait-Site
 # ------------------------------------------------------------------
 # IIS Express の applicationhost.config を作る
 # ------------------------------------------------------------------
+<#
+.SYNOPSIS
+    上流と別のサイトにした下流（#465）の log4net の構成を、書き出し先の名前を変えて作る。
+.DESCRIPTION
+    **同じ構成のまま 2 つ目のプロセスを起動すると、同じログ ファイルを取り合う**（先に開いた方だけが書ける）。
+    構成ファイルの FxLog4NetConfFile が指す構成を写し、書き出し先（name="File"）の末尾に接尾辞を付ける。
+    **読めなければ $null を返す**（そのときは構成のまま起動する。ログが残らないだけで、テストには関わらない）。
+.PARAMETER ConfigFile
+    サイトの構成ファイル（appsettings.json / app.config）
+.PARAMETER OutPath
+    作る構成の置き場所
+.PARAMETER Suffix
+    書き出し先に付ける接尾辞
+#>
+function New-CrossSiteLogConf
+{
+    param(
+        [string] $ConfigFile,
+        [string] $OutPath,
+        [string] $Suffix
+    )
+
+    if (-not (Test-Path $ConfigFile)) { return $null }
+
+    $conf = $null
+    foreach ($line in [IO.File]::ReadAllLines($ConfigFile)) {
+        if ($line -match '^\s*//') { continue }
+        if ($line -match '"FxLog4NetConfFile"\s*:\s*"([^"]+)"') { $conf = $Matches[1]; break }
+        if ($line -match 'key="FxLog4NetConfFile"\s+value="([^"]+)"') { $conf = $Matches[1]; break }
+    }
+
+    if ((-not $conf) -or (-not (Test-Path $conf))) { return $null }
+
+    $text = [IO.File]::ReadAllText($conf)
+    $text = [regex]::Replace($text, '(name="File"\s+value=")([^"]*)(")', {
+        param($m) $m.Groups[1].Value + $m.Groups[2].Value + $Suffix + $m.Groups[3].Value })
+
+    New-Item -ItemType Directory -Force (Split-Path -Parent $OutPath) | Out-Null
+    [IO.File]::WriteAllText($OutPath, $text, (New-Object System.Text.UTF8Encoding($true)))
+    return $OutPath
+}
+
 # net48 版は ASP.NET なので Kestrel では動かない。
 # **既定のテンプレートのサイトを 1 つ書き換えるだけにする。**
 # 仮想ディレクトリを作らないので、アプリはサイトの直下（/）に置ける。
@@ -1012,6 +1085,7 @@ function New-IisExpressConfig
         [string] $Path,
         [string] $SitePath,
         [int]    $Port,
+        [string] $HostName = 'localhost',
         [switch] $ClientCertificate
     )
 
@@ -1031,7 +1105,8 @@ function New-IisExpressConfig
     $site.name = 'MPAS48'
     $site.application.virtualDirectory.physicalPath = $SitePath
     $site.bindings.binding.protocol = 'https'
-    $site.bindings.binding.bindingInformation = "*:${Port}:localhost"
+    #   **ホスト名は、ブラウザが開く URL のホスト**（127.0.0.1 でも管理者は要らない。#465）
+    $site.bindings.binding.bindingInformation = "*:${Port}:${HostName}"
 
     # **mTLS のテストのとき（-NetFxMtls）だけ、クライアント証明書を要求させる**（#226）。
     #   SslNegotiateCert は「要求するが、無くても通す」。
@@ -1061,6 +1136,8 @@ function New-IisExpressConfig
 
 $core  = $null
 $netFx = $null
+$coreXs  = $null   # 上流と別のサイトの下流（#465）
+$netFxXs = $null
 
 # **子プロセス（dotnet）の出力は UTF-8。読む側が UTF-8 でなければ化ける。**
 #   例 : 「復元対象のプロジェクト...」が「蠕ｩ蜈・ｯｾ雎｡...」になり、テスト名の日本語も読めなくなる。
@@ -1370,6 +1447,45 @@ public static class MpasTestTls
                 -RedirectStandardOutput $coreOut -RedirectStandardError $coreErr
         }
 
+        # --------------------------------------------------------------
+        # net10.0 版（上流と別のサイト。#465）
+        # --------------------------------------------------------------
+        #   **同じ環境で、URL・ID 連携のクライアント・利用者の接尾辞・送信箱・ログだけを替えて、もう 1 つ起動する。**
+        #   **測るのは RT-449.1・RT-457.1 の「別のサイト」のケースだけ**なので、カバレッジは取らない。
+        Write-Host "net10.0 版（上流と別のサイト）を $CrossSiteUrl で起動します..." -ForegroundColor Cyan
+
+        if ($null -ne $mtlsHook) { $env:DOTNET_STARTUP_HOOKS = $mtlsHook.FullName }
+        $env:MPAS_TEST_UI_CULTURE = 'ja-JP'
+        $env:OAuth2AuthorizationServerEndpointsRootURI = $CrossSiteUrl
+        $env:OAuth2ClientEndpointsRootURI = $CrossSiteUrl
+        $env:TestUserSuffix = $script:TestUserSuffixCoreXs
+        Set-IdFederationEnv -TargetKey 'core_xs' -SiteUrl $CrossSiteUrl
+
+        $coreXsOutbox = Join-Path $LogDir 'fcm\core_xs'
+        New-Item -ItemType Directory -Force $coreXsOutbox | Out-Null
+        Remove-Item (Join-Path $coreXsOutbox '*') -Force -ErrorAction SilentlyContinue
+        $env:FcmOutboxDirectory = $coreXsOutbox
+
+        $coreXsMailOutbox = Join-Path $LogDir 'mail\core_xs'
+        New-Item -ItemType Directory -Force $coreXsMailOutbox | Out-Null
+        Remove-Item (Join-Path $coreXsMailOutbox '*') -Force -ErrorAction SilentlyContinue
+        $env:MailOutboxDirectory = $coreXsMailOutbox
+
+        $coreXsLogConf = New-CrossSiteLogConf -ConfigFile (Join-Path $coreDir 'appsettings.json') `
+            -OutPath (Join-Path $LogDir 'log4net\SampleLogConf.CoreXs.xml') -Suffix '_Xs'
+        if ($coreXsLogConf) { $env:FxLog4NetConfFile = $coreXsLogConf }
+
+        $coreXsOut = Join-Path $LogDir 'MpasSiteXs.out.log'
+        $coreXsErr = Join-Path $LogDir 'MpasSiteXs.err.log'
+
+        $hiddenXs = @{}
+        if (-not $script:OnLinux) { $hiddenXs['WindowStyle'] = 'Hidden' }
+        $coreXs = Start-Process -FilePath $coreExe.FullName `
+            -ArgumentList @('--urls', $CrossSiteUrl) `
+            -WorkingDirectory $coreDir -PassThru @hiddenXs `
+            -RedirectStandardOutput $coreXsOut -RedirectStandardError $coreXsErr
+
+        Remove-Item Env:\FxLog4NetConfFile -ErrorAction SilentlyContinue
         Remove-Item Env:\DOTNET_STARTUP_HOOKS -ErrorAction SilentlyContinue
         Remove-Item Env:\MPAS_TEST_UI_CULTURE -ErrorAction SilentlyContinue
 
@@ -1382,6 +1498,15 @@ public static class MpasTestTls
         $env:MPAS_CORE_MAIL_OUTBOX = $coreMailOutbox
         $env:MPAS_CORE_TESTUSER_SUFFIX = $script:TestUserSuffixCore
         if ($null -ne $mtlsHook) { $env:MPAS_CORE_MTLS = 'true' }   # FA-6 を回してよい（#226）
+
+        Wait-Site -Name 'net10.0 版（上流と別のサイト）' -SiteUrl $CrossSiteUrl -Process $coreXs `
+            -OutLog $coreXsOut -ErrLog $coreXsErr
+
+        Write-Host '起動しました。' -ForegroundColor Green
+        $env:MPAS_CORE_XS_BASEURL = $CrossSiteUrl
+        $env:MPAS_CORE_XS_FCM_OUTBOX = $coreXsOutbox
+        $env:MPAS_CORE_XS_MAIL_OUTBOX = $coreXsMailOutbox
+        $env:MPAS_CORE_XS_TESTUSER_SUFFIX = $script:TestUserSuffixCoreXs
 
         # --------------------------------------------------------------
         # net48 版（IIS Express）
@@ -1477,6 +1602,55 @@ public static class MpasTestTls
             $env:MPAS_NETFX_MAIL_OUTBOX = $netFxMailOutbox
             $env:MPAS_NETFX_TESTUSER_SUFFIX = $script:TestUserSuffixNetFx
             if ($NetFxMtls) { $env:MPAS_NETFX_MTLS = 'true' }   # FA-6 を net48 版でも回す（#226）
+
+            # ----------------------------------------------------------
+            # net48 版（上流と別のサイト。#465）
+            # ----------------------------------------------------------
+            #   **net10.0 版と同じく、URL・ID 連携のクライアント・利用者の接尾辞・送信箱・ログだけを替えて、もう 1 つ起動する。**
+            #   **IIS Express の構成は別のファイル**にする（サイトは 1 つずつ。mTLS の口は要らない）。
+            Write-Host "net48 版（上流と別のサイト）を $NetFxCrossSiteUrl で起動します..." -ForegroundColor Cyan
+
+            $iisXsCfg   = Join-Path $LogDir 'applicationhost.xs.config'
+            $netFxXsOut = Join-Path $LogDir 'IisExpressXs.out.log'
+            $netFxXsErr = Join-Path $LogDir 'IisExpressXs.err.log'
+
+            New-IisExpressConfig -Path $iisXsCfg -SitePath $netFxDir -Port ([uri]$NetFxCrossSiteUrl).Port `
+                -HostName ([uri]$NetFxCrossSiteUrl).Host
+
+            $env:OAuth2AuthorizationServerEndpointsRootURI = $NetFxCrossSiteUrl
+            $env:OAuth2ClientEndpointsRootURI = $NetFxCrossSiteUrl
+            $env:TestUserSuffix = $script:TestUserSuffixNetFxXs
+            Set-IdFederationEnv -TargetKey 'netfx_xs' -SiteUrl $NetFxCrossSiteUrl
+
+            $netFxXsOutbox = Join-Path $LogDir 'fcm\netfx_xs'
+            New-Item -ItemType Directory -Force $netFxXsOutbox | Out-Null
+            Remove-Item (Join-Path $netFxXsOutbox '*') -Force -ErrorAction SilentlyContinue
+            $env:FcmOutboxDirectory = $netFxXsOutbox
+
+            $netFxXsMailOutbox = Join-Path $LogDir 'mail\netfx_xs'
+            New-Item -ItemType Directory -Force $netFxXsMailOutbox | Out-Null
+            Remove-Item (Join-Path $netFxXsMailOutbox '*') -Force -ErrorAction SilentlyContinue
+            $env:MailOutboxDirectory = $netFxXsMailOutbox
+
+            $netFxXsLogConf = New-CrossSiteLogConf -ConfigFile (Join-Path $netFxDir 'app.config') `
+                -OutPath (Join-Path $LogDir 'log4net\SampleLogConf.NetFxXs.xml') -Suffix '_Xs'
+            if ($netFxXsLogConf) { $env:FxLog4NetConfFile = $netFxXsLogConf }
+
+            $netFxXs = Start-Process -FilePath $iisExe `
+                -ArgumentList @("/config:$iisXsCfg", '/site:MPAS48') `
+                -PassThru -WindowStyle Hidden `
+                -RedirectStandardOutput $netFxXsOut -RedirectStandardError $netFxXsErr
+
+            Remove-Item Env:\FxLog4NetConfFile -ErrorAction SilentlyContinue
+
+            Wait-Site -Name 'net48 版（上流と別のサイト）' -SiteUrl $NetFxCrossSiteUrl -Process $netFxXs `
+                -OutLog $netFxXsOut -ErrLog $netFxXsErr
+
+            Write-Host '起動しました。' -ForegroundColor Green
+            $env:MPAS_NETFX_XS_BASEURL = $NetFxCrossSiteUrl
+            $env:MPAS_NETFX_XS_FCM_OUTBOX = $netFxXsOutbox
+            $env:MPAS_NETFX_XS_MAIL_OUTBOX = $netFxXsMailOutbox
+            $env:MPAS_NETFX_XS_TESTUSER_SUFFIX = $script:TestUserSuffixNetFxXs
         }
 
         # **RT-307.18 〜 .21 を回してよい**（#307 の段階 4）。
@@ -1619,7 +1793,7 @@ finally {
         Stop-CoverageSessions
     }
 
-    foreach ($p in @($core, $netFx)) {
+    foreach ($p in @($core, $netFx, $coreXs, $netFxXs)) {
         if ($null -ne $p -and -not $p.HasExited) {
             Write-Host 'サイトを停止します...' -ForegroundColor Cyan
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
@@ -1653,6 +1827,10 @@ finally {
         Remove-Item Env:\TestUserSuffix -ErrorAction SilentlyContinue
         Remove-Item Env:\MPAS_CORE_TESTUSER_SUFFIX -ErrorAction SilentlyContinue
         Remove-Item Env:\MPAS_NETFX_TESTUSER_SUFFIX -ErrorAction SilentlyContinue
+        foreach ($n in 'BASEURL', 'FCM_OUTBOX', 'MAIL_OUTBOX', 'TESTUSER_SUFFIX') {
+            Remove-Item ('Env:\MPAS_CORE_XS_' + $n) -ErrorAction SilentlyContinue
+            Remove-Item ('Env:\MPAS_NETFX_XS_' + $n) -ErrorAction SilentlyContinue
+        }
         Remove-Item Env:\MPAS_TESTCLIENT4_2 -ErrorAction SilentlyContinue
         Remove-Item Env:\MPAS_TESTCLIENT4_3 -ErrorAction SilentlyContinue
         Remove-Item Env:\MPAS_TESTCLIENT2_2 -ErrorAction SilentlyContinue

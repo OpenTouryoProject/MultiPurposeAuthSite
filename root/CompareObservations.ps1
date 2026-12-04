@@ -16,6 +16,12 @@
     ＜一部だけ回したとき＞
       今回実行したテストだけを比べ、基準のうち、そのテストの分だけを置き換える（他は残す）。
 
+    ＜キー＞
+      「識別子 / 対象 / 何を見たか / 同じテストの中での順番」。
+      対象は targetKey。**Theory のほかの引数があれば、それも入れる**（例：core / crossSite: True。#467）。
+      以前は targetKey だけだったので、同じ対象の複数のケースの値が上書きされていた。
+      古いキーで残った前回の値は、1 回目に比べずに記録し直す。
+
     ＜揺れの正規化＞
       実行のたびに変わる値（ランダムな値・ミリ秒・画面のバイト数）は、比べる前に置き換える。
 
@@ -38,6 +44,7 @@
      日時        更新者            内容
      ----------  ----------------  -------------------------------------------------
      2026/11/01  玄人 幸道         新規作成（#315）
+     2026/12/04  玄人 幸道         キーの対象に、targetKey のほかの引数も入れるようにした（#467）
 #>
 [CmdletBinding()]
 param(
@@ -60,6 +67,31 @@ function Get-NormalizedValue([string]$Value)
     return $v
 }
 
+# 観測の対象を、TRX の testName から作る（#467）
+#   引数が targetKey だけなら targetKey（例：core）。無ければ「-」。
+#   ほかの引数があれば「 / 」の後ろに並べる（例：core / crossSite: True）。
+#   **引数が targetKey だけのテストは、以前と同じキーになる**（前回の値をそのまま使える）。
+function Get-ObservationTarget([string]$TestName)
+{
+    $target = "-"
+    $rest = New-Object Collections.ArrayList
+
+    $argsMatch = [regex]::Match($TestName, '\(([^()]*)\)\s*$')
+    if ($argsMatch.Success)
+    {
+        foreach ($a in [regex]::Matches($argsMatch.Groups[1].Value, '(\w+):\s*("[^"]*"|[^,]*)'))
+        {
+            $name = $a.Groups[1].Value
+            $value = $a.Groups[2].Value.Trim().Trim('"')
+            if ($name -eq 'targetKey') { $target = $value }
+            else { [void]$rest.Add("${name}: $value") }
+        }
+    }
+
+    if ($rest.Count -gt 0) { $target += " / " + ($rest -join ", ") }
+    return $target
+}
+
 try
 {
     if (-not (Test-Path -LiteralPath $Trx))
@@ -70,9 +102,14 @@ try
 
     # --- 今回の値 --------------------------------------------------------
     #   キーは「識別子 / 対象 / 何を見たか / 同じテストの中での順番」。
+    #   **対象には、targetKey のほかの引数（crossSite など）も入れる**（#467）。
+    #   以前は targetKey だけだったので、同じ対象の複数のケースの値が同じキーに上書きされ、
+    #   どのケースが後から書いたかが入れ替わるだけで「観測の変化」と出た。
     [xml]$doc = Get-Content -LiteralPath $Trx -Raw -Encoding UTF8
     $current = [ordered]@{}
     $ran = @{}
+    # 識別子 / targetKey（ほかの引数を除く）→ 今回の対象（入れ替えの 1 回目に、古いキーを見分ける）
+    $ranBase = @{}
 
     foreach ($r in $doc.TestRun.Results.UnitTestResult)
     {
@@ -83,9 +120,11 @@ try
         if (-not $idMatch.Success) { continue }
         $id = $idMatch.Groups[1].Value
 
-        $targetMatch = [regex]::Match([string]$r.testName, 'targetKey:\s*"([^"]+)"')
-        $target = $(if ($targetMatch.Success) { $targetMatch.Groups[1].Value } else { "-" })
+        $target = Get-ObservationTarget ([string]$r.testName)
         $ran["$id/$target"] = $true
+        $base = ($target -split ' / ', 2)[0]
+        if (-not $ranBase.ContainsKey("$id/$base")) { $ranBase["$id/$base"] = New-Object Collections.ArrayList }
+        [void]$ranBase["$id/$base"].Add($target)
 
         $seen = @{}
         foreach ($m in [regex]::Matches($out, '観測\d+ : (.*?)\r?\n\s*実測 = (.*?)\r?\n'))
@@ -109,12 +148,36 @@ try
         }
     }
 
+    # --- 入れ替えの 1 回目（#467） -----------------------------------------
+    #   **前回の値が、ほかの引数を含まない古いキーで残っているテストは、比べずに記録し直す。**
+    #   比べると、新しいキーがすべて「（無し）」からの変化と出るため。古いキーは基準から消す。
+    $prevPairs = @{}
+    foreach ($k in $previous.Keys) { $f = $k -split "`t"; $prevPairs[$f[0] + "/" + $f[1]] = $true }
+    $legacy = @{}
+    $reRecorded = @{}
+    foreach ($k in $previous.Keys)
+    {
+        $f = $k -split "`t"
+        $pair = $f[0] + "/" + $f[1]
+        if ($ranBase.ContainsKey($pair) -and -not $ran.ContainsKey($pair))
+        {
+            $legacy[$k] = $true
+            foreach ($t in $ranBase[$pair])
+            {
+                if (-not $prevPairs.ContainsKey($f[0] + "/" + $t)) { $reRecorded[$f[0] + "/" + $t] = $true }
+            }
+        }
+    }
+    $reRecordedCount = 0
+
     # --- 比べる（今回実行したテストの分だけ） ------------------------------
     $changes = New-Object Collections.ArrayList
     if ($hasBaseline)
     {
         foreach ($k in $current.Keys)
         {
+            $f = $k -split "`t"
+            if ($reRecorded.ContainsKey($f[0] + "/" + $f[1])) { $reRecordedCount++; continue }
             if (-not $previous.Contains($k)) { [void]$changes.Add(@($k, "（無し）", $current[$k])) }
             elseif ($previous[$k] -cne $current[$k]) { [void]$changes.Add(@($k, $previous[$k], $current[$k])) }
         }
@@ -133,7 +196,7 @@ try
     foreach ($k in $previous.Keys)
     {
         $f = $k -split "`t"
-        if (-not $ran.ContainsKey($f[0] + "/" + $f[1])) { [void]$merged.Add($k + "`t" + $previous[$k]) }
+        if (-not $ran.ContainsKey($f[0] + "/" + $f[1]) -and -not $legacy.ContainsKey($k)) { [void]$merged.Add($k + "`t" + $previous[$k]) }
     }
     foreach ($k in $current.Keys) { [void]$merged.Add($k + "`t" + $current[$k]) }
     $sorted = @($merged | Sort-Object)
@@ -148,11 +211,15 @@ try
     }
     if ($changes.Count -eq 0)
     {
-        Write-Host ("  観測の変化はありません（{0} 件を比較）" -f $current.Count)
+        Write-Host ("  観測の変化はありません（{0} 件を比較）" -f ($current.Count - $reRecordedCount))
     }
     else
     {
         Write-Host ("  観測の変化 {0} 件（判定はしません。テストの合否には関わりません）" -f $changes.Count) -ForegroundColor Yellow
+    }
+    if ($reRecordedCount -gt 0)
+    {
+        Write-Host ("  観測の値 {0} 件は、キーの形が変わったので比べずに記録し直しました（#467。次回から比べます）" -f $reRecordedCount)
     }
 
     $lines = New-Object Collections.ArrayList
@@ -171,7 +238,7 @@ try
         [void]$sb.AppendLine()
         [void]$sb.AppendLine("## 観測の変化（前回の実行との差）")
         [void]$sb.AppendLine()
-        [void]$sb.AppendLine(("**判定はしない。** {0} 件（{1} 件を比較。実行のたびに変わる値は置き換えてある）。" -f $changes.Count, $current.Count))
+        [void]$sb.AppendLine(("**判定はしない。** {0} 件（{1} 件を比較。実行のたびに変わる値は置き換えてある）。" -f $changes.Count, ($current.Count - $reRecordedCount)))
         [void]$sb.AppendLine()
         if ($lines.Count -gt 0)
         {

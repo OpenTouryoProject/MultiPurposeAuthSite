@@ -125,6 +125,7 @@ jobs:
   # E2E の両版（#348 の段 2）：Windows ランナー
   # --------------------------------------------------------------------
   # 手元の 2_RunAllTests.ps1 -Launch と同じ。net10.0 版は Kestrel（44300）、net48 版は IIS Express（44302）で起動する。
+  # ID 連携の上流と別のサイトにした下流（127.0.0.1。net10.0 は 44306、net48 は 44307）も起動する（#465）。
   # 判定は 2_RunAllTests.ps1 が行う（ここには書かない）。
   # **build とは別の Windows ランナーで、自分で建てる**（IIS Express が動かすサイトのフォルダは大きいので、成果物では渡さない。OpenTouryo の win-* と同じ）。
   #
@@ -135,7 +136,7 @@ jobs:
   #
   # ＜証明書＞
   #   Kestrel は開発用証明書（dotnet dev-certs https）で待ち受ける。IIS Express は、ランナーの既存の証明書がハンドシェイクで切られるので
-  #   （OpenTouryo#712 の実験）、自己署名の証明書（localhost）を 44302 に登録し直す。どちらも Windows の信頼（LocalMachine\Root）に入れる
+  #   （OpenTouryo#712 の実験）、自己署名の証明書（localhost）を 44302・44307（#465）に登録し直す。どちらも Windows の信頼（LocalMachine\Root）に入れる
   #   （E2E のクライアントは検証を飛ばすが、サイトが自分や別のサイトを呼ぶ口は検証する）。
   #
   # ＜ストアの種類ごとに回す（matrix。#348 の段 3）＞
@@ -231,7 +232,7 @@ jobs:
           Get-Service aspnet_state | Format-Table Name, Status, StartType -AutoSize
 
       # dotnet dev-certs https --trust shows a dialog on Windows, so trust the certificates by adding them to LocalMachine\Root.
-      - name: Certificates (Kestrel dev cert and IIS Express 44302)
+      - name: Certificates (Kestrel dev cert and IIS Express 44302, 44307)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -247,9 +248,13 @@ jobs:
           $root.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new($iisCert.RawData))
           $root.Close()
           "IIS Express cert : $($iisCert.Thumbprint)"
-          netsh http delete sslcert ipport=0.0.0.0:44302 | Out-Null
-          netsh http add sslcert ipport=0.0.0.0:44302 certhash=$($iisCert.Thumbprint) appid='{214124cd-d05b-4309-9af9-9caa44b2b74a}'
-          if ($LASTEXITCODE -ne 0) { throw "netsh http add sslcert failed for 44302 ($LASTEXITCODE)" }
+          # 44307: the net48 site on 127.0.0.1, a different site from the upstream on localhost (#465)
+          foreach ($port in 44302, 44307)
+          {
+              netsh http delete sslcert ipport=0.0.0.0:$port | Out-Null
+              netsh http add sslcert ipport=0.0.0.0:$port certhash=$($iisCert.Thumbprint) appid='{214124cd-d05b-4309-9af9-9caa44b2b74a}'
+              if ($LASTEXITCODE -ne 0) { throw "netsh http add sslcert failed for $port ($LASTEXITCODE)" }
+          }
 
       # ----------------------------------------------------------------
       # ID 連携の IdP のコンテナ（container/E2E）：WSL2 の Docker（OpenTouryo の win-* と同じ作り。OpenTouryo#712）

@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/03  玄人 幸道         新規（#457）
 //*  2026/12/03  玄人 幸道         起動していない対象は、対象を使う前に Skip するようにした（Linux で net48 版を Skip せずに落ちた。#457）
+//*  2026/12/04  玄人 幸道         手順 (1) の RP の受け口への移動が確定するまで待ってから、手順 (2) へ移るようにした（#466）
 //**********************************************************************************
 
 using System;
@@ -168,6 +169,22 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                 }
 
                 Assert.True(posted != null && posted.ContainsKey("code"), "前提: トップレベルの認可で、認可コードが RP へ返ること");
+
+                //  **RP の受け口への移動が確定するまで待ってから、手順 (2) へ移る**（#466）。
+                //  `posted` は、経路が受け口への POST を受けた時点で立ち、ブラウザの移動はまだ確定していない。
+                //  **以前はすぐに次の移動を始めていた**ので、CI の負荷で受け口への移動が後から確定すると、
+                //  次の移動が「別の移動に割り込まれた」として例外になった。
+                deadline = DateTime.UtcNow.AddSeconds(WaitSeconds);
+
+                while (!page.Url.StartsWith(reg.RedirectUri, StringComparison.OrdinalIgnoreCase) && DateTime.UtcNow < deadline)
+                {
+                    await Task.Delay(100);
+                }
+
+                Assert.True(page.Url.StartsWith(reg.RedirectUri, StringComparison.OrdinalIgnoreCase),
+                    "前提: トップレベルのページが RP の受け口へ移ること（" + page.Url + "）");
+
+                await page.WaitForLoadStateAsync(LoadState.Load);
 
                 r.Step("(2) RP のページ（" + (crossSite ? "別のサイト" : "同じサイト") + "）の iframe の中で、`prompt=none` の認可要求を送る");
 

@@ -1,0 +1,512 @@
+﻿//**********************************************************************************
+//* Copyright (C) 2026 Hitachi Solutions,Ltd.
+//**********************************************************************************
+
+#region Apache License
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+#endregion
+
+//**********************************************************************************
+//* クラス名        ：RequirementTests
+//* クラス日本語名  ：RT-469 仕様の要求の一覧（ANALYSIS-IdP.requirement.md）で、測るテストが無かった要求
+//*
+//* 作成日時        ：－
+//* 作成者          ：－
+//* 更新履歴        ：－
+//*
+//*  日時        更新者            内容
+//*  ----------  ----------------  -------------------------------------------------
+//*  2026/12/04  玄人 幸道         新規（#469 の作業 5）
+//**********************************************************************************
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
+using System.Text.Json;
+using System.Threading.Tasks;
+
+using MultiPurposeAuthSite.Tests.E2E.Infrastructure;
+using MultiPurposeAuthSite.Tests.E2E.Tests.Extended;
+
+using Xunit;
+using Xunit.Abstractions;
+
+/// <summary>MultiPurposeAuthSite.Tests.E2E.Tests.Issues</summary>
+namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
+{
+    /// <summary>
+    /// RT-469 仕様の要求の一覧（`ANALYSIS-IdP.requirement.md`）で、**測るテストが無かった要求**（#469 の作業 5）。
+    /// </summary>
+    /// <remarks>
+    /// **要求の ID（`REQ-…`）ごとに 1 つ**。要求の一覧の「E2E・単体」の列から、ここを指す。
+    ///
+    /// | | 要求 | 測ること |
+    /// |---|---|---|
+    /// | **`RT-469.1`** | `REQ-FAPI2-SP-5.2.3-3` | **`/authorize` に CORS を付けない**（許したオリジンにも、許していないオリジンにも） |
+    /// | **`RT-469.2`** | `REQ-OIDC-3.1.2.3-3` | **サインインの画面は、ほかのサイトの枠に入らず、フォームに偽造防止のトークンを持つ** |
+    /// | **`RT-469.4`** | `REQ-OIDC-9-4` | **クライアント認証の JWT の知らないクレームは無視する**（認証が通る） |
+    /// | **`RT-469.5`** | `REQ-OIDC-12.2-3`・`12.2-4` | **更新で出す ID トークンの `auth_time`・`nonce` は、元の ID トークンと同じ** |
+    /// | **`RT-469.7`** | `REQ-FAPI2-SP-5.3.2.2-12` | **fapi2 の登録の PAR の `expires_in` は 600 秒未満** |
+    /// | **`RT-469.8`** | `REQ-FAPI2-MS-5.3.1-5` | **ヘッダの `typ` が `oauth-authz-req+jwt` の Request Object を受ける**（fapi2 の PAR） |
+    /// | **`RT-469.6`** | `REQ-CIBA-7.2-4` | **CIBA の認証要求の知らないパラメタは無視する**（`RequirementCibaTests`。認証デバイスのテストと順に流す） |
+    ///
+    /// **仕様と合わないと分かった要求は、ここに入れずに起票する**（#469 で決めた。直す Issue で `RT-<Issue>` として入れる）。
+    /// </remarks>
+    public class RequirementTests : TargetTestBase
+    {
+        /// <summary>許していないオリジン</summary>
+        private const string Evil = "https://evil.example";
+
+        /// <summary>コンストラクタ</summary>
+        /// <param name="output">ITestOutputHelper</param>
+        public RequirementTests(ITestOutputHelper output) : base(output) { }
+
+        #region RT-469.1
+
+        /// <summary>RT-469.1 /authorize に CORS を付けない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT46901_authorizeにCORSを付けない(string targetKey)
+        {
+            using (IdPClient client = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-469.1",
+                    "`/authorize` は、**どのオリジンにも CORS を許さない**（ほかの口で許しているオリジンにも）",
+                    "**認可エンドポイントはブラウザの画面の移動で使う口で、ほかのオリジンのスクリプトから読ませる口ではない。**"
+                    + "FAPI 2.0 は、認可エンドポイントに CORS を使わないことを求める。"
+                    + "`RT-265.1` は `/token`・`/userinfo` などの口を測るが、`/authorize` は測っていなかった。",
+                    "FAPI 2.0 Security Profile §5.2.3 / #469");
+
+                //  **`RT-265.1` と同じ導出のオリジン**（public クライアントの redirect_uri から導く。#265）。
+                string clientId = client.Config.FindClientIdByName(KnownClients.AuthenticationDeviceWeb);
+                string registered = string.IsNullOrEmpty(clientId)
+                    ? null : client.Config.GetClientAttribute(clientId, "redirect_uri_code");
+
+                Skip.If(string.IsNullOrEmpty(registered) || !Uri.TryCreate(registered, UriKind.Absolute, out Uri _),
+                    "client_name=" + KnownClients.AuthenticationDeviceWeb + " の redirect_uri_code が無い（許すオリジンを導けない）。");
+
+                string allowed = new Uri(registered).GetLeftPart(UriPartial.Authority);
+
+                r.Target("GET・POST（プリフライト） /authorize / Origin=" + allowed + "（ほかの口で許すオリジン）・" + RequirementTests.Evil);
+
+                string query = IdPClient.BuildQuery(new Dictionary<string, string>()
+                {
+                    { "response_type", "code" },
+                    { "client_id", Flows.Registration(client, KnownClients.MvcSample).ClientId },
+                    { "scope", "openid" },
+                    { "state", "s469" }
+                });
+
+                foreach (string origin in new[] { allowed, RequirementTests.Evil })
+                {
+                    r.Step("Origin=" + origin + " で GET /authorize と、POST のプリフライト");
+
+                    HttpResponseMessage get = await client.GetWithOriginAsync("/authorize?" + query, origin);
+                    HttpResponseMessage pre = await client.PreflightAsync("/authorize", origin, "POST");
+
+                    r.VerifyEqual("GET の Access-Control-Allow-Origin（Origin=" + origin + "）",
+                        "（無し）", RequirementTests.Shown(IdPClient.AllowOrigin(get)));
+
+                    r.VerifyEqual("プリフライトの Access-Control-Allow-Origin（Origin=" + origin + "）",
+                        "（無し）", RequirementTests.Shown(IdPClient.AllowOrigin(pre)));
+                }
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-469.2
+
+        /// <summary>RT-469.2 サインインの画面は、ほかのサイトの枠に入らず、偽造防止のトークンを持つ</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT46902_サインインの画面はクリックジャッキングとCSRFを防ぐ(string targetKey)
+        {
+            using (IdPClient client = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-469.2",
+                    "**サインインの画面**は、ほかのサイトの枠（`iframe`）に入れさせず（`X-Frame-Options` か CSP の `frame-ancestors`）、"
+                    + "フォームに偽造防止のトークンを持つ",
+                    "**OP は、利用者とやり取りする画面で、CSRF とクリックジャッキングを防ぐ**（OIDC Core 1.0 §3.1.2.3）。"
+                    + "**フレームワークの偽造防止の部品が `X-Frame-Options: SAMEORIGIN` を付ける**ので、コードに明示の設定は無い。"
+                    + "**その前提が崩れていないか**を、実際の応答で測る。",
+                    "OIDC Core 1.0 §3.1.2.3 / #469");
+
+                r.Target("GET /Account/Login（未サインイン）");
+
+                r.Step("(1) サインインの画面");
+
+                HttpResponseMessage login = await client.GetAsync("/Account/Login");
+                RequirementTests.VerifyFramingAndCsrf(r, "サインインの画面", login, await login.Content.ReadAsStringAsync());
+
+                r.Done();
+            }
+        }
+
+        /// <summary>枠に入れさせない指定と、偽造防止のトークンを確かめる</summary>
+        private static void VerifyFramingAndCsrf(TestReport r, string what, HttpResponseMessage res, string body)
+        {
+            string xfo = res.Headers.TryGetValues("X-Frame-Options", out IEnumerable<string> v1) ? string.Join(",", v1) : null;
+            string csp = res.Headers.TryGetValues("Content-Security-Policy", out IEnumerable<string> v2) ? string.Join(",", v2) : null;
+
+            bool framing = (xfo != null && (xfo.Equals("DENY", StringComparison.OrdinalIgnoreCase)
+                    || xfo.Equals("SAMEORIGIN", StringComparison.OrdinalIgnoreCase)))
+                || (csp != null && csp.IndexOf("frame-ancestors", StringComparison.OrdinalIgnoreCase) >= 0);
+
+            r.Verify(what + "：ほかのサイトの枠に入れさせない（X-Frame-Options か CSP の frame-ancestors）", framing,
+                "DENY・SAMEORIGIN か frame-ancestors",
+                "X-Frame-Options=" + (xfo ?? "（無し）") + " / Content-Security-Policy=" + (csp ?? "（無し）"));
+
+            string token = Html.Antiforgery(body);
+
+            r.Verify(what + "：フォームに偽造防止のトークン（__RequestVerificationToken）が在る", !string.IsNullOrEmpty(token),
+                "在る", string.IsNullOrEmpty(token) ? "**無い**" : "在る（値は伏せる）");
+        }
+
+        #endregion
+
+        #region RT-469.4
+
+        /// <summary>RT-469.4 クライアント認証の JWT の知らないクレームは無視する</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT46904_client_assertionの知らないクレームは無視する(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient_24);
+
+                TestReport r = this.Report("RT-469.4",
+                    "**知らないクレームを足した `client_assertion`** でも、クライアント認証が通る",
+                    "**OP は、クライアント認証の JWT の知らないクレームを無視する**（OIDC Core 1.0 §9 の MUST）。"
+                    + "**断ると、クレームを足す RP（ベンダーの拡張など）が繋がらない。**",
+                    "OIDC Core 1.0 §9 / #469");
+
+                r.Target("client_name=" + KnownClients.TestClient_24 + "（normal。private_key_jwt）");
+
+                r.Step("(1) 認可コードを得る");
+
+                AuthZResponse authz = await Flows.AuthorizeCodeAsync(client, reg, "openid", "s469", "n469", reg.RedirectUri);
+
+                Assert.False(string.IsNullOrEmpty(authz.Code), "前提: 認可コードが返ること（" + authz.ToString() + "）");
+
+                r.Step("(2) 知らないクレーム（x_e2e_unknown）を足した client_assertion で引き換える");
+
+                long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+                string assertion = JwsSigner.SignRS256(client, new Dictionary<string, object>()
+                {
+                    { "iss", reg.ClientId },
+                    { "sub", reg.ClientId },
+                    { "aud", client.Issuer() },
+                    { "jti", Guid.NewGuid().ToString("N") },
+                    { "iat", now },
+                    { "exp", now + 300 },
+                    { "x_e2e_unknown", "rt469" }
+                });
+
+                JsonResponse token = await client.TokenAsync(new Dictionary<string, string>()
+                {
+                    { "grant_type", "authorization_code" },
+                    { "code", authz.Code },
+                    { "redirect_uri", reg.RedirectUri },
+                    { "client_id", reg.ClientId },
+                    { "client_assertion", assertion },
+                    { "client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" }
+                });
+
+                r.VerifyEqual("HTTP 200", "200", ((int)token.StatusCode).ToString());
+
+                r.Verify("access_token が返る", !string.IsNullOrEmpty(token.AccessToken),
+                    "返る", token.AccessToken == null ? "**返らない**（" + token.ToString() + "）" : "返った（値は伏せる）");
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-469.5
+
+        /// <summary>RT-469.5 更新で出す ID トークンの auth_time・nonce は、元の ID トークンと同じ</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT46905_更新で出すIDトークンのauth_timeとnonceは元と同じ(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                ClientRegistration reg = Flows.Registration(client, KnownClients.MvcSample);
+
+                TestReport r = this.Report("RT-469.5",
+                    "refresh_token で出し直す ID トークンの **`auth_time` は元の認証の時刻のまま**で、**`nonce` は入れるなら元の値**",
+                    "**更新は、利用者の認証をやり直さない。**したがって `auth_time` は元の認証の時刻である（OIDC Core 1.0 §12.2 の MUST）。"
+                    + "**`nonce` は、入れるなら元の ID トークンと同じ値**（同 §12.2。入れなくてもよい）。",
+                    "OIDC Core 1.0 §12.2 / #469");
+
+                r.Target("client_name=" + KnownClients.MvcSample + "（max_age を付けた認可コード フロー → refresh_token）");
+
+                r.Step("(1) max_age を付けて認可し、引き換える（auth_time を入れさせる）");
+
+                AuthZResponse authz = await Flows.AuthorizeCodeAsync(client, reg, "openid email", "s469", "n469", reg.RedirectUri,
+                    new Dictionary<string, string>() { { "max_age", "3600" } });
+
+                Assert.False(string.IsNullOrEmpty(authz.Code), "前提: 認可コードが返ること（" + authz.ToString() + "）");
+
+                JsonResponse first = await Flows.ExchangeCodeAsync(client, reg, authz.Code, reg.RedirectUri);
+                string refreshToken = first.String("refresh_token");
+
+                Skip.If(string.IsNullOrEmpty(refreshToken) || string.IsNullOrEmpty(first.String("id_token")),
+                    "refresh_token か id_token が返らない（" + first.ToString() + "）。");
+
+                JsonElement p1 = Jwt.Payload(first.String("id_token"));
+
+                r.Step("(2) 1 秒以上あけて、refresh_token で更新する");
+
+                await Task.Delay(1500);
+
+                JsonResponse second = await Flows.RefreshAsync(client, reg, refreshToken);
+
+                Skip.If(string.IsNullOrEmpty(second.String("id_token")),
+                    "更新の応答に id_token が無い（" + second.ToString() + "）。");
+
+                JsonElement p2 = Jwt.Payload(second.String("id_token"));
+
+                r.VerifyEqual("更新の ID トークンの auth_time は、元と同じ",
+                    RequirementTests.Raw(p1, "auth_time"), RequirementTests.Raw(p2, "auth_time"));
+
+                if (Jwt.Has(p2, "nonce"))
+                {
+                    r.VerifyEqual("更新の ID トークンに nonce を入れるなら、元と同じ", Jwt.String(p1, "nonce"), Jwt.String(p2, "nonce"));
+                }
+                else
+                {
+                    r.Note("更新の ID トークンは nonce を入れていない（§12.2 は入れなくてもよい）。");
+                }
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-469.7・RT-469.8
+
+        /// <summary>RT-469.7 fapi2 の登録の PAR の expires_in は 600 秒未満</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT46907_fapi2のPARのexpires_inは600秒未満(string targetKey)
+        {
+            using (IdPClient client = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-469.7",
+                    "fapi2 の登録の /par が返す expires_in（request_uri の有効期間）は、600 秒未満",
+                    "**FAPI 2.0 は、PAR の `request_uri` の有効期間を 600 秒未満にすることを求める**"
+                    + "（有効期間は設定 `RequestObjectExpireTimeSpanFromSeconds` の 1 つで決まる。既定は 300 秒）。",
+                    "FAPI 2.0 Security Profile §5.3.2.2 / #469");
+
+                ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient_32);
+
+                r.Target("POST /par（client_name=" + KnownClients.TestClient_32 + "。fapi2。private_key_jwt）");
+
+                r.Step("(1) fapi2 の登録で、認可要求を PAR に預ける");
+
+                JsonResponse par = await RequirementTests.Fapi2ParAsync(client, reg, "JWT");
+
+                r.VerifyEqual("HTTP 201", "201", ((int)par.StatusCode).ToString());
+
+                long seconds;
+                bool parsed = long.TryParse(par.String("expires_in"), out seconds);
+
+                r.Verify("expires_in は 1 以上 600 未満", parsed && 0 < seconds && seconds < 600,
+                    "1〜599", "expires_in = " + (par.String("expires_in") ?? "なし"));
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-469.8 typ が oauth-authz-req+jwt の Request Object を受ける</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT46908_typがoauth_authz_req_jwtのRequestObjectを受ける(string targetKey)
+        {
+            using (IdPClient client = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-469.8",
+                    "ヘッダの typ が oauth-authz-req+jwt の Request Object を、fapi2 の登録の /par が受ける",
+                    "**FAPI 2.0 Message Signing は、`typ` が `oauth-authz-req+jwt` の Request Object を受けることを求める**"
+                    + "（RFC 9101 §4 が勧める値。**`typ` を `JWT` に限ると、仕様どおりのクライアントが繋がらない**）。",
+                    "FAPI 2.0 Message Signing §5.3.1 / RFC 9101 §4 / #469");
+
+                ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient_32);
+
+                r.Target("POST /par（client_name=" + KnownClients.TestClient_32 + "。fapi2。Request Object は PS256・typ=oauth-authz-req+jwt）");
+
+                r.Step("(1) typ=oauth-authz-req+jwt の Request Object を PAR に預ける");
+
+                JsonResponse par = await RequirementTests.Fapi2ParAsync(client, reg, "oauth-authz-req+jwt");
+
+                r.VerifyEqual("HTTP 201", "201", ((int)par.StatusCode).ToString());
+
+                r.Verify("request_uri が返る", !string.IsNullOrEmpty(par.String("request_uri")),
+                    "返る", string.IsNullOrEmpty(par.String("request_uri")) ? "**返らない**（" + par.ToString() + "）" : "返った");
+
+                r.Done();
+            }
+        }
+
+        /// <summary>fapi2 の登録（private_key_jwt）で、PS256 の Request Object を PAR に預ける</summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="reg">クライアント</param>
+        /// <param name="typ">Request Object のヘッダの typ</param>
+        /// <returns>応答</returns>
+        /// <remarks>`FapiRedirectUriRequiredTests` の部品と同じ形（S256 の PKCE・redirect_uri・aud は issuer）。typ を選べるようにした。</remarks>
+        private static async Task<JsonResponse> Fapi2ParAsync(IdPClient client, ClientRegistration reg, string typ)
+        {
+            JsonResponse discovery = await client.GetJsonAsync("/.well-known/openid-configuration");
+            string endpoint = discovery.String("pushed_authorization_request_endpoint");
+            Assert.False(string.IsNullOrEmpty(endpoint), "前提: PAR の口が広告されていること");
+
+            string issuer = await client.IssuerAsync();
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            string request = JwsSigner.SignPS256(client, new Dictionary<string, object>()
+            {
+                { "iss", reg.ClientId },
+                { "aud", issuer },
+                { "client_id", reg.ClientId },
+                { "iat", now },
+                { "nbf", now },
+                { "exp", now + 300 },
+                { "jti", Guid.NewGuid().ToString("N") },
+                { "response_type", "code" },
+                { "redirect_uri", reg.RedirectUri },
+                { "scope", "openid" },
+                { "state", "state-rt469" },
+                { "nonce", "nonce-rt469" },
+                { "code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" },
+                { "code_challenge_method", "S256" }
+            }, typ);
+
+            string assertion = JwsSigner.SignPS256(client, new Dictionary<string, object>()
+            {
+                { "iss", reg.ClientId },
+                { "sub", reg.ClientId },
+                { "aud", issuer },
+                { "jti", Guid.NewGuid().ToString("N") },
+                { "iat", now },
+                { "exp", now + 300 }
+            });
+
+            return await client.PostJsonAsync(client.ToLocalUrl(endpoint), new Dictionary<string, string>()
+            {
+                { "request", request },
+                { "client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" },
+                { "client_assertion", assertion }
+            });
+        }
+
+        #endregion
+
+        #region 部品
+
+        /// <summary>クレームの値を、型によらず文字列にする（無ければ null）</summary>
+        private static string Raw(JsonElement claims, string name)
+        {
+            return claims.TryGetProperty(name, out JsonElement v) ? v.GetRawText() : null;
+        }
+
+        /// <summary>空・null を（無し）と見せる</summary>
+        private static string Shown(string value)
+        {
+            return string.IsNullOrEmpty(value) ? "（無し）" : value;
+        }
+
+        #endregion
+    }
+    /// <summary>
+    /// RT-469 のうち、CIBA の認証デバイスを使うもの（`CibaTests.DeviceCollection` で順に流す）。
+    /// </summary>
+    [Collection(CibaTests.DeviceCollection)]
+    public class RequirementCibaTests : TargetTestBase
+    {
+        /// <summary>コンストラクタ</summary>
+        /// <param name="output">ITestOutputHelper</param>
+        public RequirementCibaTests(ITestOutputHelper output) : base(output) { }
+
+        /// <summary>RT-469.6 CIBA の認証要求の知らないパラメタは無視する</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT46906_CIBAの知らないパラメタは無視する(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                FcmOutbox.SkipIfUnavailable(client.Target);
+
+                TestReport r = this.Report("RT-469.6",
+                    "CIBA の認証要求に**知らないパラメタ**（フォームと、署名した `request` の中）を足しても、受け付ける",
+                    "**OP は、認証要求の知らないパラメタを無視する**（CIBA Core 1.0 §7.2 の MUST）。"
+                    + "**断ると、拡張のパラメタを送るクライアントが繋がらない。**",
+                    "CIBA Core 1.0 §7.2 / #469");
+
+                ClientRegistration reg = Flows.Registration(client, KnownClients.FapiCibaClient);
+
+                r.Target("client_name=" + KnownClients.FapiCibaClient + " / login_hint=" + TestEnv.TestUserName(targetKey));
+
+                r.Step("(1) 利用者 : 認証デバイスを登録する");
+
+                await CibaTests.RegisterDeviceAsync(r, client);
+
+                r.Step("(2) クライアント : 知らないパラメタ（x_e2e_unknown）を、request の中とフォームの両方に足して POST /ciba_authz");
+
+                string request = await RequestObjectBuilder.CreateCibaAsync(client, reg.ClientId, new Dictionary<string, object>()
+                {
+                    { "login_hint", TestEnv.TestUserName(targetKey) },
+                    { "binding_message", "E2E-469" },
+                    { "x_e2e_unknown", "rt469" }
+                });
+
+                JsonResponse start = await client.CibaAuthorizeWithBasicAuthAsync(new Dictionary<string, string>()
+                {
+                    { "request", request },
+                    { "x_e2e_unknown", "rt469" }
+                }, reg.ClientId, reg.ClientSecret);
+
+                r.VerifyEqual("HTTP 200", "200", ((int)start.StatusCode).ToString());
+
+                r.Verify("auth_req_id が返る", !string.IsNullOrEmpty(start.String("auth_req_id")),
+                    "返る", string.IsNullOrEmpty(start.String("auth_req_id")) ? "**返らない**（" + start.ToString() + "）" : "返った（値は伏せる）");
+
+                r.Done();
+            }
+        }
+    }
+}
