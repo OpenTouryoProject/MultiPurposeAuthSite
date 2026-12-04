@@ -255,6 +255,7 @@ dotnet run --urls https://localhost:44300
 
 ```
 root\programs\Tests\test.ps1 -Launch     net10.0 : 44300 / net48 : 44302
+                                         （上流と別のサイト。127.0.0.1）net10.0 : 44306 / net48 : 44307（#465）
 ```
 
 **構成のルート URI と待ち受け URL を揃えること。https で動かすこと。**

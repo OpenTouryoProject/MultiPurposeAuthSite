@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/03  玄人 幸道         新規（#457）
 //*  2026/12/03  玄人 幸道         差し替えるのを戻り口へ送る自動送信のページだけにし、302 ではなく開き直す形にした（Linux の CI で落ちた。#457）
+//*  2026/12/04  玄人 幸道         上流のページの差し替えをやめ、下流を 127.0.0.1 で開いて上流と別のサイトにした（#465）
 //**********************************************************************************
 
 using System;
@@ -60,11 +61,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
     /// | 段 | 別のサイトにするもの |
     /// |---|---|
     /// | 一巡の始まり | **RP・SP のページ**（`CrossOrigin`）から、下流へ要求を送る（OIDC は `/authorize` への移動、SAML2 は `/saml2request` への POST） |
-    /// | 上流からの戻り | **上流の自動送信のページ**を、別のサイトのページから返す（`RT-449.1` と同じ手。E2E の上流は `localhost` の別のポートで、同じサイトである） |
+    /// | 上流からの戻り | **下流を `127.0.0.1` で開く**（`TestEnv.CrossSiteKey`。上流は `localhost` なので別のサイト。`RT-449.1` と同じ手）。**上流の本物の自動送信のページが、下流の戻り口へ POST する** |
     ///
     /// - **RP・SP の受け口は経路で止める**（測るのは下流が返した応答）。OIDC の `code` は、要求の記録（リダイレクトの先も含む）から拾う
     /// - **対照**として、同じサイトの一巡を両版で 1 件ずつ回す（OIDC の要求・OIDC の上流）。壊れたのが `SameSite` のせいか、一巡そのもののせいかを見分ける
     /// - **net48 の認証 Cookie（属性なし）の、Chrome の Lax+POST の例外は、ここでは効かない**（サインインの後の POST は、同じサイトの同意の画面だけである）
+    /// - **以前は、上流の自動送信のページを経路で横取りし、架空の別のサイトのページから送らせていた**（#465 でやめた。Linux の CI で、本物のフローには無い理由で落ちた。#457）
     /// </remarks>
     public class CrossSiteHybridIdPTests : TargetTestBase
     {
@@ -106,14 +108,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
         public async Task RT457_1_下流IdPの一巡が別のサイトを挟んでも通る(
             string targetKey, string request, string upstream, bool crossSite)
         {
+            //  **別のサイトのケースは、127.0.0.1 の下流で回す**（#465）。起動していなければ Skip する。
+            string key = crossSite ? TestEnv.CrossSiteKey(targetKey) : targetKey;
+            TargetInfo target = this.ReachableTarget(key);
+
             string origin;
 
-            using (IdPClient probe = this.Client(targetKey))
+            using (IdPClient probe = this.Client(key))
             {
                 origin = await IdFederation.SkipIfUpstreamIsDownAsync(probe);
             }
 
-            TargetInfo target = TestEnv.Target(targetKey);
             string targetOrigin = new Uri(target.BaseUrl).GetLeftPart(UriPartial.Authority);
 
             TestReport r = this.Report("RT-457.1",
@@ -124,7 +129,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                 + "**それでも、途中の状態（ID 連携の状態・預けた SAML2 の要求）を失わず、RP・SP へ応答を返すか**",
                 "OIDC Core 1.0 §3.1.2.5 / SAML Profiles §4.1.3.5 / #457");
 
-            r.Target(target.DisplayName + " ← 上流 " + origin);
+            r.Target(target.DisplayName + "（" + target.BaseUrl + "）← 上流 " + origin);
 
             string returnPath = upstream == "oidc" ? "/Account/IDFederationRedirectEndPoint" : Saml2Federation.AcsActionPath;
             string startHtml;
@@ -132,7 +137,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
             string requestId = null;
             const string State = "rt457-state";
 
-            using (IdPClient c = this.Client(targetKey))
+            using (IdPClient c = this.Client(key))
             {
                 if (request == "oidc")
                 {
@@ -177,62 +182,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
             {
                 r.Observe("使っているブラウザ", session.Channel);
 
-                string relayed = null;
                 string returnCookie = null;
+                string returnOrigin = null;
                 bool returned = false;
                 string codeUrl = null;
                 string samlResponse = null;
-
-                //  **上流の自動送信のページを、別のサイトのページに差し替える**（`RT-449.1` と同じ）。
-                await context.RouteAsync(origin + "/**", async route =>
-                {
-                    if (!crossSite)
-                    {
-                        await route.ContinueAsync();
-                        return;
-                    }
-
-                    //  **リダイレクトは、ここで追う**（既定）。**ブラウザが追ったリダイレクトの先は、経路を通らない**ので、差し替えられない。
-                    IAPIResponse res = await route.FetchAsync();
-                    string type = res.Headers.ContainsKey("content-type") ? res.Headers["content-type"] : "";
-
-                    if (res.Status == 200 && type.Contains("text/html"))
-                    {
-                        string body = await res.TextAsync();
-
-                        //  **下流の戻り口へ送る自動送信のページだけを差し替える**（フォームの action で見る。#457）。
-                        //  **以前は下流の URL を含むページを全部差し替えていた**（戻り先の URL を値に持つ同意の画面なども当たりうる）。
-                        if (CrossSiteHybridIdPTests.IsReturnForm(body, targetOrigin + returnPath))
-                        {
-                            relayed = body;
-
-                            //  **302 で別のサイトへ転送せず、テストが別のサイトのページを開き直す**（#457）。
-                            //  **Linux の CI の Chromium では、経路で作った 302 の先（別のサイトのページ）へ移らず、**
-                            //  **ブラウザが上流の `/authorize` を開き直していた**（上流のログ。ここで追ったリダイレクトの `Set-Cookie` はブラウザに渡らないので、
-                            //  **未サインインとして扱われ、戻りが起きなかった**）。**開く先をテストが決める。**
-                            await route.FulfillAsync(new RouteFulfillOptions()
-                            {
-                                Status = 200,
-                                ContentType = "text/html; charset=utf-8",
-                                Body = "<!DOCTYPE html><html><body>relaying</body></html>"
-                            });
-
-                            return;
-                        }
-                    }
-
-                    await route.FulfillAsync(new RouteFulfillOptions() { Response = res });
-                });
 
                 string startUrl = (crossSite ? CrossOrigin : targetOrigin) + "/__rt457_client";
 
                 await context.RouteAsync(CrossOrigin + "/**", async route =>
                 {
-                    if (route.Request.Url.StartsWith(CrossOrigin + "/relay") && relayed != null)
-                    {
-                        await route.FulfillAsync(new RouteFulfillOptions() { Status = 200, ContentType = "text/html; charset=utf-8", Body = relayed });
-                    }
-                    else if (route.Request.Url.StartsWith(startUrl))
+                    if (route.Request.Url.StartsWith(startUrl))
                     {
                         await route.FulfillAsync(new RouteFulfillOptions() { Status = 200, ContentType = "text/html; charset=utf-8", Body = startHtml });
                     }
@@ -268,6 +228,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                         returned = true;
                         Dictionary<string, string> headers = await req.AllHeadersAsync();
                         returnCookie = headers.ContainsKey("cookie") ? headers["cookie"] : "";
+                        returnOrigin = headers.ContainsKey("origin") ? headers["origin"] : "（無い）";
                     }
 
                     //  **RP の受け口には進ませない**（自己テストの RP が `code` を引き換えるのを避ける）。
@@ -308,7 +269,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                 r.Step("(2) 下流のサインインの画面から、ID 連携（" + upstream + "）を始め、上流でサインインする");
 
                 await page.Locator("#Email").WaitForAsync();
-                await page.FillAsync("#Email", TestEnv.TestUserName(targetKey));
+                await page.FillAsync("#Email", TestEnv.TestUserName(key));
                 await page.ClickAsync(upstream == "oidc" ? "#id_federation_signin" : "#id_federation_saml2_signin");
 
                 await WaitUntilAsync(() => page.Url.StartsWith(origin));
@@ -317,34 +278,18 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                 await page.FillAsync("#Password", target.Config.Get("TestUserPWD"));
                 await page.ClickAsync("#normal_signin");
 
-                r.Step("(3) 上流から下流へ戻り（" + (crossSite ? "別のサイトのページから" : "同じサイトから")
+                r.Step("(3) 上流から下流へ戻り（" + (crossSite ? "別のサイトから" : "同じサイトから")
                     + "）、" + (request == "oidc" ? "RP" : "SP") + " へ応答が返る（同意の画面が出れば許可する）");
 
                 DateTime deadline = DateTime.UtcNow.AddSeconds(WaitSeconds * 2);
-                DateTime lastRelaySubmit = DateTime.UtcNow;
-                bool relayOpened = false;
 
                 while (codeUrl == null && samlResponse == null && DateTime.UtcNow < deadline)
                 {
                     try
                     {
-                        if (crossSite && relayed != null && !relayOpened)
-                        {
-                            //  **差し替えたら、別のサイトのページを開き直す**（そのページの自動送信が、戻りの POST になる）。
-                            relayOpened = true;
-                            lastRelaySubmit = DateTime.UtcNow;
-                            await page.GotoAsync(CrossOrigin + "/relay", new PageGotoOptions() { WaitUntil = WaitUntilState.Commit });
-                        }
-                        else if (0 < await page.Locator("input[name='submit.Grant']").CountAsync())
+                        if (0 < await page.Locator("input[name='submit.Grant']").CountAsync())
                         {
                             await page.ClickAsync("input[name='submit.Grant']");
-                        }
-                        else if (page.Url.StartsWith(CrossOrigin + "/relay") && !returned
-                            && 2 < (DateTime.UtcNow - lastRelaySubmit).TotalSeconds)
-                        {
-                            //  **自動送信が動かなければ、手で送る**（それでも始まりは別のサイト。`RT-449.1` と同じ）。
-                            lastRelaySubmit = DateTime.UtcNow;
-                            await page.EvaluateAsync("() => document.forms[0].submit()");
                         }
                     }
                     catch (PlaywrightException)
@@ -355,15 +300,19 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                     await Task.Delay(200);
                 }
 
-                if (crossSite)
-                {
-                    //  **差し替えが起きたことを確かめる**（起きなければ、同じサイトの一巡を測っただけになる）。
-                    r.Verify("前提：上流からの戻りを、別のサイトのページから送った", relayed != null && returned,
-                        "送った", relayed == null ? "**差し替えが起きなかった**（測れていない）"
-                            : (returned ? "送った" : "**戻りの要求が無い**（" + page.Url + "）"));
+                //  **上流からの戻りの POST が、上流のサイトから送られたことを確かめる**（別のサイトのケースで、同じサイトの一巡を測っただけにならないように）。
+                //  **サイトはホストで見る**（ポートを含まない）。**送り元は Origin で見る**（`RT-449.1` と同じ）。
+                bool otherSite = !string.Equals(new Uri(target.BaseUrl).Host, new Uri(origin).Host, StringComparison.OrdinalIgnoreCase);
+                bool fromUpstream = returned && string.Equals(returnOrigin, origin, StringComparison.OrdinalIgnoreCase);
 
-                    Assert.True(relayed != null && returned, "前提: 戻りを別のサイトのページから送ること");
-                }
+                r.Verify("前提：上流からの戻りの POST を、上流のページから送った", fromUpstream,
+                    "送った", !returned ? "**戻りの要求が無い**（" + page.Url + "）" : (fromUpstream ? "送った" : "**送り元が上流でない**（Origin: " + returnOrigin + "）"));
+
+                r.Verify("前提：下流と上流のサイトの関係が、ケースのとおり（別のサイト・同じサイト）", otherSite == crossSite,
+                    crossSite ? "別のサイト" : "同じサイト",
+                    (otherSite ? "別のサイト" : "同じサイト") + "（" + new Uri(target.BaseUrl).Host + " / " + new Uri(origin).Host + "）");
+
+                Assert.True(fromUpstream && otherSite == crossSite, "前提: 戻りの POST を上流から送り、サイトの関係が測りたい形であること");
 
                 r.Observe("戻りの要求に付いた下流の Cookie の名前",
                     returnCookie == null ? "（戻りが無い）"
@@ -398,17 +347,6 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
         }
 
         #region Helper
-
-        /// <summary>下流の戻り口へ送る自動送信のページか（フォームの action で見る。#457）</summary>
-        /// <param name="body">上流の応答の HTML</param>
-        /// <param name="returnUrl">下流の戻り口の URL</param>
-        /// <returns>そうなら true</returns>
-        private static bool IsReturnForm(string body, string returnUrl)
-        {
-            Match m = Regex.Match(body ?? "", "<form[^>]*\\saction=\"(?<a>[^\"]*)\"", RegexOptions.IgnoreCase);
-
-            return m.Success && WebUtility.HtmlDecode(m.Groups["a"].Value).StartsWith(returnUrl, StringComparison.OrdinalIgnoreCase);
-        }
 
         /// <summary>条件が満たされるまで待つ</summary>
         private static async Task WaitUntilAsync(Func<bool> condition)

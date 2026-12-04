@@ -38,6 +38,7 @@
 //*  2026/10/14  玄人 幸道         到達性の記憶を読み直さない（並行したときに落ちていた）
 //*  2026/10/29  玄人 幸道         メールの送信箱（MPAS_CORE_MAIL_OUTBOX / MPAS_NETFX_MAIL_OUTBOX）を受け取る（#294）
 //*  2026/11/04  玄人 幸道         ID 連携の単数キーは、test.ps1 が渡す環境変数を構成に重ねる（雛形ではコメントにした）
+//*  2026/12/04  玄人 幸道         ID 連携の上流と別のサイトにした下流（core_xs / netfx_xs。127.0.0.1）を足した（#465）
 //*  2026/11/04  玄人 幸道         クライアント名を改めた（TestClient1〜4・6。TestClient5 は種データの TestClient_36 へ移した）
 //**********************************************************************************
 
@@ -62,6 +63,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
         /// <summary>テスト対象とするか</summary>
         public bool Enabled { get; set; }
+
+        /// <summary>無効なときの理由（null なら testsettings.json で無効にしたものとする。#465）</summary>
+        public string DisabledReason { get; set; }
 
         /// <summary>
         /// テスト利用者の名前に付く接尾辞（#260）。
@@ -117,6 +121,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             set { this._baseUrl = (value == null) ? null : value.TrimEnd('/'); }
         }
 
+        /// <summary>URL を明示されたか（構成ファイルから導出していないか。#465）</summary>
+        public bool HasExplicitBaseUrl
+        {
+            get { return this._baseUrl != null; }
+        }
+
         /// <summary>構成ファイルのパス（絶対パス）</summary>
         public string ConfigPath { get; set; }
 
@@ -135,7 +145,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <summary>net48版か</summary>
         public bool IsNetFx
         {
-            get { return this.Key == TestEnv.NetFxKey; }
+            get { return this.Key == TestEnv.NetFxKey || this.Key == TestEnv.NetFxCrossSiteKey; }
         }
 
         private AppConfig _config = null;
@@ -152,7 +162,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                     //  **ID 連携の単数キーは、test.ps1 が環境変数でサイトへ渡す**（Set-IdFederationEnv）。
                     //  **雛形の構成ファイルでは、ID 連携の設定をすべてコメントにした**ので、
                     //  **サイトと同じ値を見るには、同じ環境変数を重ねる。** ホストの 2 サイトだけ（コンテナは compose が渡す）。
-                    if (this.Key == TestEnv.CoreKey || this.Key == TestEnv.NetFxKey)
+                    if (this.Key == TestEnv.CoreKey || this.Key == TestEnv.NetFxKey
+                        || this.Key == TestEnv.CoreCrossSiteKey || this.Key == TestEnv.NetFxCrossSiteKey)
                     {
                         this._config.Overlay(TestEnv.IdFederationEnv());
                     }
@@ -250,7 +261,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
             if (!this.Enabled)
             {
-                this.UnavailableReason = this.DisplayName + " は testsettings.json で無効化されています。";
+                this.UnavailableReason = this.DisabledReason ?? (this.DisplayName + " は testsettings.json で無効化されています。");
                 this._reachable = false;
                 return false;
             }
@@ -508,6 +519,28 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <summary>net48版のキー</summary>
         public const string NetFxKey = "netfx";
 
+        /// <summary>ID 連携の上流と別のサイトにした net10.0版のキー（#465）</summary>
+        public const string CoreCrossSiteKey = "core_xs";
+
+        /// <summary>ID 連携の上流と別のサイトにした net48版のキー（#465）</summary>
+        public const string NetFxCrossSiteKey = "netfx_xs";
+
+        /// <summary>
+        /// ID 連携の上流と別のサイトにした、同じ版の対象のキーを返す（#465）。
+        /// </summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>core_xs / netfx_xs</returns>
+        /// <remarks>
+        /// **E2E の上流（`container/E2E`）は `https://localhost:44301` で、`localhost` の下流（44300・44302）と同じサイトである**
+        /// （`SameSite` の「サイト」はポートを含まない）。**`127.0.0.1` で開いた下流**（`test.ps1` の `-CrossSiteUrl`・`-NetFxCrossSiteUrl`）は、
+        /// **上流と別のサイト**になり、上流からの戻りの POST が別のサイトから届く。
+        /// **`AllTargets` には入らない**（測るのは、別のサイトであることが要るテストだけ）。
+        /// </remarks>
+        public static string CrossSiteKey(string targetKey)
+        {
+            return targetKey == NetFxKey ? NetFxCrossSiteKey : CoreCrossSiteKey;
+        }
+
         private static readonly Dictionary<string, TargetInfo> _targets =
             new Dictionary<string, TargetInfo>(StringComparer.OrdinalIgnoreCase);
 
@@ -659,6 +692,21 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             Register(NetFxKey, "net48版 (MultiPurposeAuthSite)", null,
                 "MultiPurposeAuthSite/MultiPurposeAuthSite/app.config");
 
+            //  **上流と別のサイトの下流（#465）は、test.ps1 -Launch が URL を渡したときだけ測る。**
+            //  **既定の URL（構成ファイル）に倒すと、localhost の下流を測り、同じサイトのまま「別のサイト」と報告する**ので、無効で始める。
+            foreach (string[] xs in new string[][]
+            {
+                new string[] { CoreCrossSiteKey, "net10.0版・上流と別のサイト (MultiPurposeAuthSiteCore)",
+                    "MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/appsettings.json", "MPAS_CORE_XS_BASEURL" },
+                new string[] { NetFxCrossSiteKey, "net48版・上流と別のサイト (MultiPurposeAuthSite)",
+                    "MultiPurposeAuthSite/MultiPurposeAuthSite/app.config", "MPAS_NETFX_XS_BASEURL" },
+            })
+            {
+                Register(xs[0], xs[1], null, xs[2]);
+                _targets[xs[0]].Enabled = false;
+                _targets[xs[0]].DisabledReason = xs[1] + " は起動していません（test.ps1 -Launch が " + xs[3] + " で URL を渡します。#465）。";
+            }
+
             // testsettings.json による上書き
             ApplySettingsFile();
 
@@ -797,6 +845,20 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 "MPAS_CORE_TESTUSER_SUFFIX", "MPAS_CORE_MAIL_OUTBOX");
             Override(NetFxKey, "MPAS_NETFX_BASEURL", "MPAS_NETFX_CONFIG", "MPAS_NETFX_FCM_OUTBOX",
                 "MPAS_NETFX_TESTUSER_SUFFIX", "MPAS_NETFX_MAIL_OUTBOX");
+
+            //  **上流と別のサイトの下流（#465）は、URL を渡されたら有効にする。**
+            Override(CoreCrossSiteKey, "MPAS_CORE_XS_BASEURL", "MPAS_CORE_XS_CONFIG", "MPAS_CORE_XS_FCM_OUTBOX",
+                "MPAS_CORE_XS_TESTUSER_SUFFIX", "MPAS_CORE_XS_MAIL_OUTBOX");
+            Override(NetFxCrossSiteKey, "MPAS_NETFX_XS_BASEURL", "MPAS_NETFX_XS_CONFIG", "MPAS_NETFX_XS_FCM_OUTBOX",
+                "MPAS_NETFX_XS_TESTUSER_SUFFIX", "MPAS_NETFX_XS_MAIL_OUTBOX");
+
+            foreach (string xs in new string[] { CoreCrossSiteKey, NetFxCrossSiteKey })
+            {
+                if (_targets[xs].HasExplicitBaseUrl)
+                {
+                    _targets[xs].Enabled = true;
+                }
+            }
 
             // **両ターゲットに効く上書き**（手で 1 人の利用者を指すとき）。
             //   **接尾辞より強い**ので、DB ストアでは書き換え合いが起きうる（#260）。

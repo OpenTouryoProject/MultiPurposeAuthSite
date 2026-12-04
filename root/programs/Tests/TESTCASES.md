@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=c78708b5-abbc-4cb6-9c36-063998d37393&code=bogus
+1. GET /Account/EmailConfirmation?userId=ee571190-3890-44f3-a73b-6c765b9e5bb7&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=c78708b5-abbc-4cb6-9c36-063998d37393&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=c78708b5-abbc-4cb6-9c36-063998d37393&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=ee571190-3890-44f3-a73b-6c765b9e5bb7&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=ee571190-3890-44f3-a73b-6c765b9e5bb7&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -14603,11 +14603,13 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 下流のサインインの画面から、ID 連携（oidc）を始める
-1. 上流でサインインする（同意の画面が出れば許可する）
+1. 上流でサインインする（同意の画面が出れば許可する）。上流の自動送信のページが、下流の戻り口へ POST する
 1. 下流でサインインしているか
 
 **検証（合否を判定する）**
 
+- 前提：戻りの POST を、上流のページから送った
+- 前提：下流と上流のサイトの関係が、ケースのとおり（別のサイト・同じサイト）
 - 前提：戻りの応答を受けた（下流のオリジンへ移った）
 - 下流でサインインしている
 
@@ -14872,6 +14874,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **検証（合否を判定する）**
 
 - 前提：下流のサインインの画面へ送られた
+- 前提：上流からの戻りの POST を、上流のページから送った
+- 前提：下流と上流のサイトの関係が、ケースのとおり（別のサイト・同じサイト）
 - RP の redirect_uri へ code が返る
 - 返った state が、要求の state
 
