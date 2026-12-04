@@ -49,7 +49,7 @@ MPAS では `client_mode=fapi2` の登録に当たる。
 | REQ-FAPI2-SP-5.2.2-1 | TLS 1.2 では、BCP 195 の勧める暗号スイートだけを許す（ブラウザが使わない口） | happy-flow・ensure-holder-of-key-required | — | 測らない（配備で決まる。#369） |
 | REQ-FAPI2-SP-5.2.3-1 | ブラウザが使う口で、TLS を外させる攻撃（stripping）を防ぐ | — | — | 測らない（配備で決まる。net10.0 は HSTS を使う） |
 | REQ-FAPI2-SP-5.2.3-2 | ブラウザが使う口でも、TLS 1.2 では BCP 195 の暗号スイートだけを使う | — | — | 測らない（配備で決まる） |
-| REQ-FAPI2-SP-5.2.3-3 | 認可エンドポイントで CORS を許さない | — | `RT-265.1`（口ごとの CORS） | 要確認（`/authorize` に CORS が付かないことまで測っているか） |
+| REQ-FAPI2-SP-5.2.3-3 | 認可エンドポイントで CORS を許さない | — | `RT-265.1`（口ごとの CORS）・`RT-469.1` | 測る |
 
 ### 1.2 認可サーバ（§5.3.2.1）
 
@@ -75,7 +75,7 @@ MPAS では `client_mode=fapi2` の登録に当たる。
 | REQ-FAPI2-SP-5.3.2.2-1 | `response_type` を `code` に限る | ensure-response-type-code-idtoken-fails・ensure-response-type-token-fails | `RT-346.9` | 測る |
 | REQ-FAPI2-SP-5.3.2.2-2 | クライアント認証付きの PAR（RFC 9126）を扱う | happy-flow | `RT-229.1`・`RT-246.1` | 測る |
 | REQ-FAPI2-SP-5.3.2.2-3 | PAR を使わない認可要求を断る | ensure-unsigned-authorization-request-without-using-par-fails | `RT-346.2` | 測る（登録の `require_pushed_authorization_requests` を立てたとき。#346） |
-| REQ-FAPI2-SP-5.3.2.2-4 | クライアント認証の無い PAR を断る | — | — | 無い |
+| REQ-FAPI2-SP-5.3.2.2-4 | クライアント認証の無い PAR を断る | — | `RT-229.2` | 測る |
 | REQ-FAPI2-SP-5.3.2.2-5 | PKCE を必須にし、方式は S256 に限る | par-plain-pkce-rejected・par-ensure-pkce-required・ensure-pkce-code-verifier-required | `RT-366.1`・`RT-366.3` | 測る |
 | REQ-FAPI2-SP-5.3.2.2-6 | PAR の要求に `redirect_uri` を求める | ensure-redirect-uri-in-authorization-request・ensure-request-object-without-redirect-uri-fails | `RT-422.1` | 測る |
 | REQ-FAPI2-SP-5.3.2.2-7 | 認可応答に `iss`（RFC 9207）を返す | happy-flow | `RT-231.1`〜`.6` | 測る |
@@ -106,9 +106,9 @@ MPAS の資源サーバの役は `/userinfo` などの保護された口。
 | ID | 要求 | 適合性テスト | E2E・単体 | 判定 |
 |---|---|---|---|---|
 | REQ-FAPI2-SP-5.3.4-1 | アクセス トークンを HTTP ヘッダ（RFC 6750 §2.1・RFC 9449 §7.1）で受ける | happy-flow・access-token-type-header-case-sensitivity | `TC`（UserInfo）・`RT-346.4` | 測る |
-| REQ-FAPI2-SP-5.3.4-2 | クエリのアクセス トークン（RFC 6750 §2.3）を受けない | — | — | 無い |
+| REQ-FAPI2-SP-5.3.4-2 | クエリのアクセス トークン（RFC 6750 §2.3）を受けない | — | `21-2.1` | 測る |
 | REQ-FAPI2-SP-5.3.4-3 | アクセス トークンの正しさ・完全性・期限・失効を確かめる | — | `RT-196.6`（失効） | 一部（期限切れ・改ざんは要確認） |
-| REQ-FAPI2-SP-5.3.4-4 | トークンの認可が資源に足りるかを確かめ、足りなければ RFC 6750 §3.1 のエラー | — | — | 無い |
+| REQ-FAPI2-SP-5.3.4-4 | トークンの認可が資源に足りるかを確かめ、足りなければ RFC 6750 §3.1 のエラー | — | `RT-294.80`・`RT-307.2` | 測る |
 | REQ-FAPI2-SP-5.3.4-5 | 送信者に縛ったトークンを、MTLS・DPoP で確かめる | ensure-holder-of-key-required・dpop-negative-tests | `RT-346.5`・`RT-423.1`・`RT-423.2` | 測る |
 
 ---
@@ -143,7 +143,7 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | REQ-CIBA-4-3 | 登録で `subject_type` が pairwise なら、正しい `jwks_uri` があるかを確かめる | — | — | 測らない（動的登録は CIBA の登録項目（`backchannel_token_delivery_mode`）を扱わない） |
 | REQ-CIBA-7-1 | バックチャネル認証の口は TLS を使う | — | — | 測らない（配備で決まる） |
 | REQ-CIBA-7.1-1 | クライアント認証の `aud` に、issuer・トークン エンドポイント・バックチャネル認証の口の URL を受ける | ensure-client-assertion-with-iss-aud-to-token-endpoint-succeeds | `RT-371.1`・`RT-398.2` | 測る（**RFC 10070 は CIBA を更新していないので、CIBA の流れだけ 3 つを受ける。** ほかの口は issuer だけ。#371・#398） |
-| REQ-CIBA-7.1-2 | 認証要求は `openid` の scope を含む | — | `RT-196.17` | 要確認（`openid` の無い要求を断ることまで測っているか） |
+| REQ-CIBA-7.1-2 | 認証要求は `openid` の scope を含む | — | `RT-196.17` | 測る |
 | REQ-CIBA-7.1-3 | ping・push では `client_notification_token` を求め、長さと形を確かめる | — | — | 測らない（ping・push に対応しない） |
 | REQ-CIBA-7.1.1-1 | 署名した要求の JWT は、認証要求のパラメタをすべて含む | 各 ensure-request-object-* | `RT-233.1`〜`.3` | 測る |
 | REQ-CIBA-7.1.1-2 | 署名した要求は、非対称の署名で守る | ensure-request-object-signature-algorithm-is-none-fails・ensure-request-object-signature-algorithm-is-bad-fails | `RT-395.2` | 測る |
@@ -154,7 +154,7 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | REQ-CIBA-7.2-1 | ヒント（`login_hint_token`・`id_token_hint`・`login_hint`）が 1 つでなければ `invalid_request` を返す（§7.1 は、クライアントに 1 つだけを求める） | ensure-authorization-request-with-multiple-hints-fails | `RT-196.17` | 測る |
 | REQ-CIBA-7.2-2 | ヒントが正しく、正しい利用者に当たるかを確かめる | — | `RT-196.18`・`RT-337.1` | 測る |
 | REQ-CIBA-7.2-3 | 必須のパラメタが揃い、使い方が仕様どおりかを確かめる | — | `RT-196.17`・`RT-294.76`・`RT-337.2` | 測る |
-| REQ-CIBA-7.2-4 | 知らないパラメタは無視する | — | — | 無い |
+| REQ-CIBA-7.2-4 | 知らないパラメタは無視する | — | `RT-469.6` | 測る（フォームと、署名した `request` の中の両方） |
 | REQ-CIBA-7.2-5 | 誤りがあれば §13 のエラー応答を返す | — | `RT-196.16`〜`.18`・`RT-210.1` | 測る |
 | REQ-CIBA-7.3-1 | 応答に `auth_req_id` を返す | fapi-ciba-id1 | `EX-8.1` | 測る |
 | REQ-CIBA-7.3-2 | `auth_req_id` は 128 ビット以上のエントロピーを持つ | — | — | 測らない（コードの設計で決まる） |
@@ -220,7 +220,7 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | REQ-OIDC-3.1.2.2-6 | 誤りがあれば、エラー応答を返す | — | `RT-247.3`・`RT-272.1`・`RT-362.*` | 測る |
 | REQ-OIDC-3.1.2.3-1 | 未サインイン・`prompt=login`・`max_age` 超えなどのとき、利用者の認証を試みる | — | `SM-5`・`RT-272.8`・`RT-247.1` | 測る |
 | REQ-OIDC-3.1.2.3-2 | `prompt=none` では利用者とやり取りせず、サインインしていなければエラーを返す | prompt-none-not-logged-in | `RT-247.4`・`RT-420.1` | 測る |
-| REQ-OIDC-3.1.2.3-3 | 利用者とやり取りする画面で、CSRF とクリックジャッキングを防ぐ | — | — | 要確認（画面の CSRF・`X-Frame-Options` を測るテストが無い） |
+| REQ-OIDC-3.1.2.3-3 | 利用者とやり取りする画面で、CSRF とクリックジャッキングを防ぐ | — | `RT-469.2`（サインインの画面） | **不適合**（#475。net10.0 版の同意の画面に `X-Frame-Options`・`frame-ancestors` が付かない。サインインの画面と net48 版は付く） |
 | REQ-OIDC-3.1.2.4-1 | 認証の後、RP に情報を渡す前に、認可の判断（同意）を得る | — | `RT-294.1`・`RT-272.4`・`RT-272.7` | 測る |
 | REQ-OIDC-3.1.2.5-1 | 認可コード フローの応答は、RFC 6749 §4.1.2 のパラメタ（`code`・`state`）を返す | server | `SM-5` | 測る |
 | REQ-OIDC-3.1.2.6-1 | `redirect_uri` が正しくなければ、そこへリダイレクトしない | — | `TC-1.3`・`RT-362.1`〜`.3` | 測る |
@@ -273,11 +273,11 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 
 | ID | 要求 | 適合性テスト | E2E・単体 | 判定 |
 |---|---|---|---|---|
-| REQ-OIDC-6-1 | `request` と `request_uri` を一緒に使わせない | — | `RT-233.2`（CIBA は `request` を使う） | 要確認（認可エンドポイントで両方が来たとき） |
+| REQ-OIDC-6-1 | `request` と `request_uri` を一緒に使わせない | — | `RT-233.2`（CIBA は `request` を使う） | 一部（原典はクライアントへの MUST で、OP に断ることは求めていない。CIBA で両方が来たら `request` を使う（`RT-233.2`）。認可エンドポイントは測っていない） |
 | REQ-OIDC-6.1-1 | `request` パラメタに対応しないなら、`request_not_supported` を返す | unsigned-request-object-supported-correctly-or-rejected-as-unsupported（**SKIPPED**） | `RT-446.1` | 測る（E2E） |
 | REQ-OIDC-6.1-2 | Request Object の中に `request`・`request_uri` を入れさせない | par-authorization-request-containing-request_uri（FAPI 2.0 MS のプラン） | `RT-380.1`（PAR） | 一部（PAR だけ。`/ros`・外部の `request_uri` は無い） |
 | REQ-OIDC-6.2-1 | `request_uri` パラメタに対応しないなら、`request_uri_not_supported` を返す | — | `RT-362.1`（登録していない外部の `request_uri`） | 測る |
-| REQ-OIDC-6.2-2 | `request_uri` のスキームは https（取りに行く Request Object が OP の確かめられる署名付きなら除く） | — | `RT-374.2`・`RT-376.*` | 要確認（登録の `request_uris` で https に絞るか） |
+| REQ-OIDC-6.2-2 | `request_uri` のスキームは https（取りに行く Request Object が OP の確かめられる署名付きなら除く） | — | `RT-374.2`・`RT-376.*` | 測る（Request Object は署名したものだけを受ける（function.md の `alg=none`）ので、原典の例外（OP が確かめられる署名）に当たる。内部のアドレスは `RT-376.*`） |
 | REQ-OIDC-6.2.3-1 | `request_uri` を GET で取りに行く | request-uri-signed-rs256 | `RT-374.2` | 測る |
 | REQ-OIDC-6.3.1-1 | 暗号化した Request Object を JWE に従って復号する | — | — | 測らない（暗号化した Request Object を受けない。`request_object_encryption_*` を広告していない） |
 | REQ-OIDC-6.3.1-2 | 復号したものが署名されていれば、§6.3.2 で署名を確かめる | — | — | 測らない（同上） |
@@ -296,8 +296,8 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | REQ-OIDC-8.1-2 | pairwise の `sub` は、OP のほかには元に戻せない | — | — | 測らない（作り方（ハッシュ）で決まる） |
 | REQ-OIDC-8.1-3 | 違う Sector Identifier からは、違う `sub` になる | — | `RT-364.4` | 測る |
 | REQ-OIDC-8.1-4 | `sub` の作り方は決定的（同じ入力なら同じ値） | — | `RT-140.3` | 測る |
-| REQ-OIDC-8.1-5 | `sector_identifier_uri` は https の URL（登録で確かめる） | registration-sector-bad | `RT-364.*` | 要確認（https でない値を断ることまで測っているか） |
-| REQ-OIDC-8.1-6 | pairwise で `redirect_uris` が複数のホストにまたがるなら、`sector_identifier_uri` を求める（登録で確かめる） | — | — | 要確認 |
+| REQ-OIDC-8.1-5 | `sector_identifier_uri` は https の URL（登録で確かめる） | registration-sector-bad | `RT-364.3` | 測る |
+| REQ-OIDC-8.1-6 | pairwise で `redirect_uris` が複数のホストにまたがるなら、`sector_identifier_uri` を求める（登録で確かめる） | — | — | 測らない（意図的な違い。`sector_identifier_uri` が無ければ Sector は `client_id` なので、ホストが複数でも決まる。`PPIDExtension.GetSector`。function.md） |
 
 ### 4.7 クライアント認証・署名と暗号化（§9・§10）
 
@@ -306,7 +306,7 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | REQ-OIDC-9-1 | クライアント認証の JWT の `aud` に、自分が含まれるかを確かめる | ensure-client-assertion-with-iss-aud-succeeds | `RT-323.1`・`RT-398.1` | 測る |
 | REQ-OIDC-9-2 | クライアント認証の JWT は 1 回だけ使わせる（取り決めが無い限り） | — | — | 不適合（#472。function.md に記録済み。`jti` を使用済みとして記録しない。function.md の根拠は RFC 7523 §3 の MAY だけで、OIDC Core §9 の MUST を挙げていない） |
 | REQ-OIDC-9-3 | `exp` を過ぎた JWT を受けない | ensure-client-assertion-with-exp-is-5-minutes-in-past-fails（FAPI 2.0 のプラン） | — | 測る（適合性テスト） |
-| REQ-OIDC-9-4 | クライアント認証の JWT の知らないクレームは無視する | — | — | 無い |
+| REQ-OIDC-9-4 | クライアント認証の JWT の知らないクレームは無視する | — | `RT-469.4` | 測る |
 | REQ-OIDC-9-6 | クライアント認証の JWT に、必須のクレーム（`iss`・`sub`・`aud`・`jti`・`exp`）があることを確かめる | ensure-client-assertion-with-no-sub-fails（FAPI 2.0 のプラン） | `RT-336.7`（`sub` が `client_id` でない） | 一部（`sub` の無いもの・違うものだけ。`jti` の無いものは測っていない） |
 | REQ-OIDC-9-5 | `client_assertion_type` は `urn:ietf:params:oauth:client-assertion-type:jwt-bearer` | ensure-invalid-client-assertions-fail（FAPI 2.0 のプラン） | — | 測る（適合性テスト。#368） |
 | REQ-OIDC-10-1 | 署名と暗号化の両方なら、署名してから暗号化する | — | `RT-352.1`・`RT-355.1` | 測る |
@@ -331,8 +331,8 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | REQ-OIDC-12.1-2 | リフレッシュ トークンが、そのクライアントに出したものかを確かめる | — | `EX-1.3` | 測る |
 | REQ-OIDC-12.2-1 | 更新で出す ID トークンの `iss`・`sub`・`aud` は、元の ID トークンと同じ | refresh-token | `RT-310.1`（`sid`） | 測る（適合性テスト） |
 | REQ-OIDC-12.2-2 | 更新で出す ID トークンの `iat` は、新しく出した時刻 | refresh-token | — | 測る（適合性テスト） |
-| REQ-OIDC-12.2-3 | 更新で出す ID トークンの `auth_time` は、元の認証の時刻 | — | — | 無い |
-| REQ-OIDC-12.2-4 | 更新で出す ID トークンに `nonce` を入れるなら、元の値と同じ | — | — | 無い |
+| REQ-OIDC-12.2-3 | 更新で出す ID トークンの `auth_time` は、元の認証の時刻 | — | `RT-469.5` | 測る |
+| REQ-OIDC-12.2-4 | 更新で出す ID トークンに `nonce` を入れるなら、元の値と同じ | — | `RT-469.5` | 測る |
 | REQ-OIDC-12.2-5 | 更新で出す ID トークンの `azp` は、元の ID トークンにあれば同じ値、無ければ入れない | — | — | 測らない（`azp` を出さない。REQ-OIDC-2-8） |
 
 ### 4.9 実装の必須（§15）とセキュリティ（§16）
@@ -365,10 +365,10 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 
 | 仕様 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| FAPI 2.0 Security Profile | 46 | 21 | 5 | 1 | 7 | 1 | 11 |
+| FAPI 2.0 Security Profile | 46 | 25 | 5 | 0 | 4 | 1 | 11 |
 | FAPI 2.0 Message Signing | 7 | 4 | 1 | 0 | 1 | 0 | 1 |
-| CIBA Core 1.0 | 36 | 23 | 0 | 1 | 1 | 0 | 11 |
-| OpenID Connect Core 1.0 | 132 | 78 | 12 | 9 | 4 | 2 | 27 |
+| CIBA Core 1.0 | 36 | 25 | 0 | 0 | 0 | 0 | 11 |
+| OpenID Connect Core 1.0 | 132 | 83 | 13 | 4 | 1 | 3 | 28 |
 
 - **次は PAR（RFC 9126）・DPoP（RFC 9449）・JARM・RFC 9700・FAPI-CIBA**（#469 の後）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節）で埋めるか、不適合なら起票する
