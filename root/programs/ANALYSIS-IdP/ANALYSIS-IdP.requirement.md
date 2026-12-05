@@ -220,7 +220,7 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | REQ-OIDC-3.1.2.2-6 | 誤りがあれば、エラー応答を返す | — | `RT-247.3`・`RT-272.1`・`RT-362.*` | 測る |
 | REQ-OIDC-3.1.2.3-1 | 未サインイン・`prompt=login`・`max_age` 超えなどのとき、利用者の認証を試みる | — | `SM-5`・`RT-272.8`・`RT-247.1` | 測る |
 | REQ-OIDC-3.1.2.3-2 | `prompt=none` では利用者とやり取りせず、サインインしていなければエラーを返す | prompt-none-not-logged-in | `RT-247.4`・`RT-420.1` | 測る |
-| REQ-OIDC-3.1.2.3-3 | 利用者とやり取りする画面で、CSRF とクリックジャッキングを防ぐ | — | `RT-469.2`（サインインの画面） | **不適合**（#475。net10.0 版の同意の画面に `X-Frame-Options`・`frame-ancestors` が付かない。サインインの画面と net48 版は付く） |
+| REQ-OIDC-3.1.2.3-3 | 利用者とやり取りする画面で、CSRF とクリックジャッキングを防ぐ | — | `RT-469.2`（サインインの画面）・`RT-475.1`（同意の画面）・`RT-475.2`（管理画面・エラー画面） | 測る（#475 で直した。以前は net10.0 版の同意の画面に `X-Frame-Options`・`frame-ancestors` が付かなかった。両版とも、画面の応答すべてにグローバルなフィルタで付ける。form_post の応答の画面だけ付けない（`RT-475.3`）） |
 | REQ-OIDC-3.1.2.4-1 | 認証の後、RP に情報を渡す前に、認可の判断（同意）を得る | — | `RT-294.1`・`RT-272.4`・`RT-272.7` | 測る |
 | REQ-OIDC-3.1.2.5-1 | 認可コード フローの応答は、RFC 6749 §4.1.2 のパラメタ（`code`・`state`）を返す | server | `SM-5` | 測る |
 | REQ-OIDC-3.1.2.6-1 | `redirect_uri` が正しくなければ、そこへリダイレクトしない | — | `TC-1.3`・`RT-362.1`〜`.3` | 測る |
@@ -361,15 +361,15 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 
 ---
 
-## 5. 集計（2026-12-04）
+## 5. 集計（2026-12-05）
 
 | 仕様 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | FAPI 2.0 Security Profile | 46 | 27 | 5 | 0 | 0 | 3 | 11 |
 | FAPI 2.0 Message Signing | 7 | 5 | 1 | 0 | 0 | 0 | 1 |
 | CIBA Core 1.0 | 36 | 25 | 0 | 0 | 0 | 0 | 11 |
-| OpenID Connect Core 1.0 | 132 | 83 | 14 | 0 | 0 | 7 | 28 |
+| OpenID Connect Core 1.0 | 132 | 84 | 14 | 0 | 0 | 6 | 28 |
 
 - **次は PAR（RFC 9126）・DPoP（RFC 9449）・JARM・RFC 9700・FAPI-CIBA**（#469 の後）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：FAPI 2.0 SP は #471（認可コードの寿命）・#477（RSA の鍵の長さ）・#478（http の redirect_uri）。OIDC Core は #273（`prompt=select_account`）・#472（`client_assertion` の使い切り）・#475（同意の画面の枠）・#476（`id_token_hint`。2 行）・#478・#479（`phone_number` の形）
+- 不適合：FAPI 2.0 SP は #471（認可コードの寿命）・#477（RSA の鍵の長さ）・#478（http の redirect_uri）。OIDC Core は #273（`prompt=select_account`）・#472（`client_assertion` の使い切り）・#476（`id_token_hint`。2 行）・#478・#479（`phone_number` の形）

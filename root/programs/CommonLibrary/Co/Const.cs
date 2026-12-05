@@ -64,6 +64,7 @@
 //*  2026/11/30  玄人 幸道         ID 連携の途中の状態を、セッションから Cookie に移した（キーの説明と Cookie の名前。#449）
 //*  2026/11/30  玄人 幸道         サインインを待つ SAML2 の POST の要求の Cookie の名前と、続きの口の印を足した（#448）
 //*  2026/12/03  玄人 幸道         POST の /end_session を同じサイトから送り直したことの印を足した（#455）
+//*  2026/12/05  玄人 幸道         枠への埋め込みを防ぐヘッダ（X-Frame-Options・CSP の frame-ancestors）の名前と値を足した（#475）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
@@ -201,6 +202,25 @@ namespace MultiPurposeAuthSite.Co
 
         /// <summary>Pragma の no-cache（同上）</summary>
         public const string PragmaNoCache = "no-cache";
+
+        #endregion
+
+        #region 枠への埋め込み（#475）
+
+        /// <summary>X-Frame-Options（RFC 7034 §2）</summary>
+        public const string HeaderXFrameOptions = "X-Frame-Options";
+
+        /// <summary>X-Frame-Options の SAMEORIGIN（同じオリジンの枠だけに入れてよい）</summary>
+        public const string XFrameOptionsSameOrigin = "SAMEORIGIN";
+
+        /// <summary>Content-Security-Policy（CSP Level 3）</summary>
+        public const string HeaderContentSecurityPolicy = "Content-Security-Policy";
+
+        /// <summary>CSP の frame-ancestors の指令の名前（CSP Level 3 §6.4.2）</summary>
+        public const string CspFrameAncestors = "frame-ancestors";
+
+        /// <summary>CSP の frame-ancestors 'self'（同じオリジンの枠だけに入れてよい）</summary>
+        public const string CspFrameAncestorsSelf = CspFrameAncestors + " 'self'";
 
         #endregion
 

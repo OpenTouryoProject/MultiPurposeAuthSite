@@ -6839,7 +6839,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=f399becc-8575-4fbb-b04a-6a8969b5c9d6&code=bogus
+1. GET /Account/EmailConfirmation?userId=a237f600-dc43-49f9-82c4-bd375ddfb262&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6848,8 +6848,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=f399becc-8575-4fbb-b04a-6a8969b5c9d6&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=f399becc-8575-4fbb-b04a-6a8969b5c9d6&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=a237f600-dc43-49f9-82c4-bd375ddfb262&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=a237f600-dc43-49f9-82c4-bd375ddfb262&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -15306,7 +15306,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 | | |
 |---|---|
-| 観点 | **OP は、利用者とやり取りする画面で、CSRF とクリックジャッキングを防ぐ**（OIDC Core 1.0 §3.1.2.3）。**フレームワークの偽造防止の部品が `X-Frame-Options: SAMEORIGIN` を付ける**ので、コードに明示の設定は無い。**その前提が崩れていないか**を、実際の応答で測る。 |
+| 観点 | **OP は、利用者とやり取りする画面で、CSRF とクリックジャッキングを防ぐ**（OIDC Core 1.0 §3.1.2.3）。**画面の応答すべてに、グローバルなフィルタ（`FrameOptionsFilter`）が付ける**（#475。以前は偽造防止の部品の既定に任せていた）。**サインインの後の画面は `RT-475.1`・`.2` が測る。** |
 | 根拠 | OIDC Core 1.0 §3.1.2.3 / #469 |
 | テスト | `RT46902_サインインの画面はクリックジャッキングとCSRFを防ぐ` |
 
@@ -15408,6 +15408,64 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - HTTP 201
 - request_uri が返る
+
+## RT-475.1 **同意の画面**（サインインの後）に、`X-Frame-Options: SAMEORIGIN` と CSP の `frame-ancestors 'self'` が付く
+
+| | |
+|---|---|
+| 観点 | **OP は、利用者とやり取りする画面で、クリックジャッキングを防ぐ**（OIDC Core 1.0 §3.1.2.3）。**以前は、net10.0 版の同意の画面に、どちらも付いていなかった**（偽造防止の部品が、Cookie を新しく作った応答にしか付けないため）。**ほかのサイトが同意の画面を枠に入れて、利用者に「許可」を押させる余地があった。** |
+| 根拠 | OIDC Core 1.0 §3.1.2.3 / RFC 9700 §4.16 / #475 |
+| テスト | `RT47501_同意の画面は枠に入れさせない` |
+
+**手順**
+
+1. prompt=consent で認可を要求し、同意の画面を開く
+
+**検証（合否を判定する）**
+
+- 前提：同意の画面が出る
+- 同意の画面：X-Frame-Options
+- 同意の画面：CSP の frame-ancestors 'self'
+
+## RT-475.2 **ほかの画面**（管理画面・認可のエラー画面）にも、`X-Frame-Options: SAMEORIGIN` と CSP の `frame-ancestors 'self'` が付く
+
+| | |
+|---|---|
+| 観点 | **付けるのは、画面ごとではなく、画面の応答すべてに掛かるグローバルなフィルタ**（`FrameOptionsFilter`）。**偽造防止のトークンを出さない画面にも付く**ことを、代表の画面で測る。 |
+| 根拠 | OIDC Core 1.0 §3.1.2.3 / #475 |
+| テスト | `RT47502_ほかの画面も枠に入れさせない` |
+
+**手順**
+
+1. 管理画面
+1. 登録されていない client_id で認可を要求し、エラー画面を出す（redirect_uri へは返せない）
+
+**検証（合否を判定する）**
+
+- 前提：管理画面が出る
+- 管理画面：X-Frame-Options
+- 管理画面：CSP の frame-ancestors 'self'
+- 前提：エラー画面が出る（リダイレクトしない）
+- 認可のエラー画面：X-Frame-Options
+- 認可のエラー画面：CSP の frame-ancestors 'self'
+
+## RT-475.3 **form_post の応答の画面**（`redirect_uri` へ自動で送る画面）には、`X-Frame-Options` も CSP の `frame-ancestors` も付けない
+
+| | |
+|---|---|
+| 観点 | **RP は、枠の中で `prompt=none` を送り、この画面で結果を受け取る**（無音の認可。`RT-457.3`）。**付けると、別のサイトの RP の枠の中で、結果を受け取れなくなる。****利用者が押すボタンが無く、自動で送るだけ**なので、クリックジャッキングは当たらない（#475 で決めた）。 |
+| 根拠 | #475（設計：FrameOptions の remarks。RT-457.3 の枠の中の prompt=none） |
+| テスト | `RT47503_form_postの応答の画面は枠に入れてよい` |
+
+**手順**
+
+1. response_mode=form_post で認可を要求する
+
+**検証（合否を判定する）**
+
+- 前提：form_post の応答の画面が出る（redirect_uri へ送るフォーム）
+- X-Frame-Options を付けない
+- CSP の frame-ancestors を付けない
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 
