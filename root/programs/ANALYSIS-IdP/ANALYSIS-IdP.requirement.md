@@ -215,8 +215,8 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | REQ-OIDC-3.1.2.2-1 | OAuth 2.0 のパラメタを、OAuth 2.0 の仕様に従ってすべて確かめる | — | TC・EX の群 | 測らない（包括の要求。個々は RFC 6749 の行で測る） |
 | REQ-OIDC-3.1.2.2-2 | `scope` があり、`openid` を含むことを確かめる（§3.1.2.1 は、OIDC の要求に `openid` を求める） | — | `TC-6.1` | 測る（`openid` の無い要求は OAuth 2.0 の要求として扱い、`id_token` を出さない。OIDC の要求として断る場面は無い） |
 | REQ-OIDC-3.1.2.2-3 | 必須のパラメタが揃い、使い方が仕様どおりかを確かめる | response-type-missing・ensure-request-without-nonce-fails | `RT-190.1`・`RT-247.3`・`RT-272.1` | 測る |
-| REQ-OIDC-3.1.2.2-4 | `sub` に値を指定して求められたら、その利用者のときだけ成功を返し、違う利用者の ID トークン・アクセス トークンを返さない | — | — | **不適合**（#476。`id_token_hint` の経路。`claims` の `sub` は、`claims` に対応しない（`claims_parameter_supported=false`）ので当たらない） |
-| REQ-OIDC-3.1.2.2-5 | `id_token_hint` があれば、自分が出した ID トークンかを確かめる | id-token-hint | — | **不適合**（#476。認可エンドポイントは `id_token_hint` を読まない。ほかの OP の ID トークンをヒントにした `prompt=none` にも認可コードを返した。適合性テストの id-token-hint は正しいヒントで成功することだけを測る） |
+| REQ-OIDC-3.1.2.2-4 | `sub` に値を指定して求められたら、その利用者のときだけ成功を返し、違う利用者の ID トークン・アクセス トークンを返さない | — | `RT-476.2`〜`.4`・`RT-476.6` | 測る（#476 で直した。`id_token_hint` の経路。以前はヒントの利用者を見ずに、今の利用者で応答していた。`claims` の `sub` は、`claims` に対応しない（`claims_parameter_supported=false`）ので当たらない） |
+| REQ-OIDC-3.1.2.2-5 | `id_token_hint` があれば、自分が出した ID トークンかを確かめる | id-token-hint | `RT-476.1`・`RT-476.5` | 測る（#476 で直した。以前は認可エンドポイントが `id_token_hint` を読まず、ほかの OP の ID トークンをヒントにした `prompt=none` にも認可コードを返した。適合性テストの id-token-hint は正しいヒントで成功することだけを測る） |
 | REQ-OIDC-3.1.2.2-6 | 誤りがあれば、エラー応答を返す | — | `RT-247.3`・`RT-272.1`・`RT-362.*` | 測る |
 | REQ-OIDC-3.1.2.3-1 | 未サインイン・`prompt=login`・`max_age` 超えなどのとき、利用者の認証を試みる | — | `SM-5`・`RT-272.8`・`RT-247.1` | 測る |
 | REQ-OIDC-3.1.2.3-2 | `prompt=none` では利用者とやり取りせず、サインインしていなければエラーを返す | prompt-none-not-logged-in | `RT-247.4`・`RT-420.1` | 測る |
@@ -368,8 +368,8 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | FAPI 2.0 Security Profile | 46 | 27 | 5 | 0 | 0 | 3 | 11 |
 | FAPI 2.0 Message Signing | 7 | 5 | 1 | 0 | 0 | 0 | 1 |
 | CIBA Core 1.0 | 36 | 25 | 0 | 0 | 0 | 0 | 11 |
-| OpenID Connect Core 1.0 | 132 | 84 | 14 | 0 | 0 | 6 | 28 |
+| OpenID Connect Core 1.0 | 132 | 86 | 14 | 0 | 0 | 4 | 28 |
 
 - **次は PAR（RFC 9126）・DPoP（RFC 9449）・JARM・RFC 9700・FAPI-CIBA**（#469 の後）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：FAPI 2.0 SP は #471（認可コードの寿命）・#477（RSA の鍵の長さ）・#478（http の redirect_uri）。OIDC Core は #273（`prompt=select_account`）・#472（`client_assertion` の使い切り）・#476（`id_token_hint`。2 行）・#478・#479（`phone_number` の形）
+- 不適合：FAPI 2.0 SP は #471（認可コードの寿命）・#477（RSA の鍵の長さ）・#478（http の redirect_uri）。OIDC Core は #273（`prompt=select_account`）・#472（`client_assertion` の使い切り）・#478・#479（`phone_number` の形）

@@ -32,6 +32,7 @@
 //*  2026/10/29  玄人 幸道         using を整理した（#294）
 //*  2026/11/01  玄人 幸道         TokenProviders/CmnEndpoints.Logout.cs（partial）から、Extensions/Sts の別のクラスとして移した（#321）
 //*  2026/11/25  玄人 幸道         post_logout_redirect_uri を、登録の n 件のどれかと照合するようにした（#426）
+//*  2026/12/05  玄人 幸道         id_token_hint の検証を IdTokenHint へ移した（認可エンドポイントと共用する。#476）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.TokenProviders;
@@ -39,10 +40,7 @@ using MultiPurposeAuthSite.Util.Sts;
 
 using System;
 
-using Newtonsoft.Json.Linq;
-
 using Touryo.Infrastructure.Framework.Authentication;
-using Touryo.Infrastructure.Public.Security.Jwt;
 
 namespace MultiPurposeAuthSite.Extensions.Sts
 {
@@ -112,7 +110,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
             if (!string.IsNullOrEmpty(idTokenHint))
             {
-                if (!CmnLogoutEndpoint.VerifyIdTokenHint(idTokenHint, out aud, out string userName))
+                if (!IdTokenHint.Verify(idTokenHint, out aud, out string userName))
                 {
                     err = OAuth2AndOIDCConst.invalid_request;
                     errDescription = "id_token_hint is invalid.";
@@ -180,78 +178,6 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 // **state は、要求に含まれた場合だけ返す**（§2）。値は必ず符号化する（#187 と同じ理由）。
                 redirectUri += (redirectUri.Contains("?") ? "&" : "?")
                     + OAuth2AndOIDCConst.state + "=" + Uri.EscapeDataString(state);
-            }
-        }
-
-        /// <summary>id_token_hint を検証する（#232）</summary>
-        /// <param name="idTokenHint">id_token_hint</param>
-        /// <param name="aud">この id_token を発行した先（client_id）</param>
-        /// <param name="userName">この id_token の主体（引けなければ空）</param>
-        /// <returns>自分が発行した id_token であれば true</returns>
-        /// <remarks>
-        /// **`exp` は見ない。** RP-Initiated Logout 1.0 §2 は
-        /// 「**`exp` を過ぎていても受けるべき**」としている（ログアウトは期限切れの後こそ要る）。
-        /// このため、期限と失効まで見る `CmnAccessToken.VerifyAccessToken` は使えず、
-        /// **署名だけを検証する口**（`VerifySignature`）を使う。
-        ///
-        /// **payload を先に読む**ので、JWT でない値でも例外にしない（#241 の `TryReadJwtPayload`）。
-        /// </remarks>
-        private static bool VerifyIdTokenHint(string idTokenHint, out string aud, out string userName)
-        {
-            aud = "";
-            userName = "";
-
-            try
-            {
-                JObject payload = JwtReader.TryReadPayload(idTokenHint);
-
-                if (payload == null)
-                {
-                    return false;
-                }
-
-                // **自分が発行したものか**（§2 の MUST）。
-                if (!string.Equals(
-                    (string)payload[OAuth2AndOIDCConst.iss], CmnServerParams.IssuerId, StringComparison.Ordinal))
-                {
-                    return false;
-                }
-
-                if (!CmnAccessToken.VerifySignature(idTokenHint))
-                {
-                    return false;
-                }
-
-                // aud は文字列だが、配列で来ても壊れないようにする。
-                JToken audToken = payload[OAuth2AndOIDCConst.aud];
-
-                if (audToken is JArray)
-                {
-                    aud = (audToken.First == null) ? "" : ((string)audToken.First ?? "");
-                }
-                else
-                {
-                    aud = (string)audToken ?? "";
-                }
-
-                string sub = (string)payload[OAuth2AndOIDCConst.sub] ?? "";
-
-                if (string.IsNullOrEmpty(aud) || string.IsNullOrEmpty(sub))
-                {
-                    return false;
-                }
-
-                // **sub から利用者を引く**（登録の subject_types に従う。pairwise は引けない）。
-                userName = PPIDExtension.GetUserNameFromSub(aud, sub);
-
-                return true;
-            }
-            catch
-            {
-                // 外から来た値なので、例外にしない（#241 と同じ扱い）。
-                aud = "";
-                userName = "";
-                return false;
             }
         }
 

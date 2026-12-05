@@ -6839,7 +6839,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=a237f600-dc43-49f9-82c4-bd375ddfb262&code=bogus
+1. GET /Account/EmailConfirmation?userId=9fe03312-27e2-4b02-85e5-77c0950006ba&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6848,8 +6848,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=a237f600-dc43-49f9-82c4-bd375ddfb262&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=a237f600-dc43-49f9-82c4-bd375ddfb262&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=9fe03312-27e2-4b02-85e5-77c0950006ba&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=9fe03312-27e2-4b02-85e5-77c0950006ba&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -15466,6 +15466,145 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 前提：form_post の応答の画面が出る（redirect_uri へ送るフォーム）
 - X-Frame-Options を付けない
 - CSP の frame-ancestors を付けない
+
+## RT-476.1 **自分が出していない ID トークン**（OP のアクセス トークンを含む）を `id_token_hint` にした認可要求は、`invalid_request` を返す（認可コードを返さない）
+
+| | |
+|---|---|
+| 観点 | **OP は、`id_token_hint` の ID トークンを自分が出したかを確かめる**（OIDC Core 1.0 §3.1.2.2 の MUST）。**以前は `id_token_hint` を読んでおらず、ほかの OP の ID トークンをヒントにした `prompt=none` にも認可コードを返していた。**適合性テストの `oidcc-id-token-hint` は、正しいヒントで成功することだけを測る。 |
+| 根拠 | OIDC Core 1.0 §3.1.2.2 / #476 |
+| テスト | `RT47601_自分が出していないIDトークンのヒントは断る` |
+
+**手順**
+
+1. ヒント：ほかの OP の iss（https://evil.example）・RP の鍵の署名
+1. ヒント：自分の iss・RP の鍵の署名（OP の鍵ではない）
+1. ヒント：OP が出したアクセス トークン（ID トークンではない）
+
+**検証（合否を判定する）**
+
+- ほかの OP の iss（https://evil.example）・RP の鍵の署名：認可コードを返さない
+- ほかの OP の iss（https://evil.example）・RP の鍵の署名：error
+- 自分の iss・RP の鍵の署名（OP の鍵ではない）：認可コードを返さない
+- 自分の iss・RP の鍵の署名（OP の鍵ではない）：error
+- OP が出したアクセス トークン（ID トークンではない）：認可コードを返さない
+- OP が出したアクセス トークン（ID トークンではない）：error
+
+## RT-476.2 **別の利用者の ID トークン**を `id_token_hint` にした `prompt=none` の認可要求は、`login_required` を返す（認可コードを返さない）
+
+| | |
+|---|---|
+| 観点 | **OP は、特定の利用者を求める要求に、違う利用者の ID トークン・アクセス トークンを返さない**（OIDC Core 1.0 §3.1.2.2 の MUST NOT）。**`prompt=none` では利用者とやり取りできないので、`login_required`**（§3.1.2.1）。**以前は、ヒントの利用者を見ずに、今サインインしている利用者の認可コードを返していた。** |
+| 根拠 | OIDC Core 1.0 §3.1.2.1 / §3.1.2.2 / #476 |
+| テスト | `RT47602_別の利用者のヒントにprompt_noneならlogin_required` |
+
+**手順**
+
+1. 別の利用者の ID トークンを得る
+1. その ID トークンをヒントにして、prompt=none で認可を要求する
+
+**検証（合否を判定する）**
+
+- 認可コードを返さない
+- error
+
+## RT-476.3 **別の利用者の ID トークン**を `id_token_hint` にした認可要求（`prompt=none` でない）は、**1 回サインインし直させ**、**やり直しても別の利用者なら `login_required`** を返す
+
+| | |
+|---|---|
+| 観点 | **ヒントの利用者が「この要求の結果サインインすれば」成功を返し、そうでなければエラーを返す**（OIDC Core 1.0 §3.1.2.1 の MUST）。**サインインし直す機会は 1 回**（再認証の印で、繰り返さない。#476 で決めた）。 |
+| 根拠 | OIDC Core 1.0 §3.1.2.1 / #476 |
+| テスト | `RT47603_別の利用者のヒントはサインインし直させ違えばlogin_required` |
+
+**手順**
+
+1. 別の利用者の ID トークンをヒントにして、認可を要求する
+1. 同じ（ヒントと違う）利用者でサインインし直し、同じ認可を要求する
+
+**検証（合否を判定する）**
+
+- 認可コードを返さない
+- サインインし直す経路へ送られる（同じ認可の URL へ戻される）
+- 認可コードを返さない
+- error（繰り返さずに断る）
+
+## RT-476.4 別の利用者の ID トークンを `id_token_hint` にした認可要求で、**ヒントの利用者でサインインし直せば、認可を続ける**（認可コードを返す）
+
+| | |
+|---|---|
+| 観点 | **ヒントの利用者が「この要求の結果サインインすれば」成功を返す**（OIDC Core 1.0 §3.1.2.1）。**返す認可コードは、ヒントの利用者のもの**（トークンの `sub` がヒントと同じ）。 |
+| 根拠 | OIDC Core 1.0 §3.1.2.1 / #476 |
+| テスト | `RT47604_ヒントの利用者でサインインし直せば認可を続ける` |
+
+**手順**
+
+1. 別の利用者の ID トークンをヒントにして、認可を要求する（サインインし直す経路へ送られる）
+1. ヒントの利用者でサインインし直し、同じ認可を要求する
+
+**検証（合否を判定する）**
+
+- 前提：サインインし直す経路へ送られる
+- 認可コードを返す
+- ID トークンの sub は、ヒントの sub と同じ
+
+## RT-476.5 **今サインインしている利用者の ID トークン**を `id_token_hint` にした `prompt=none` の認可要求は、認可コードを返す（`subject_types` が `public` の登録と `pairwise` の登録）
+
+| | |
+|---|---|
+| 観点 | **ヒントの利用者がサインインしていれば、成功を返す**（OIDC Core 1.0 §3.1.2.1）。**ヒントの `sub` から、`aud` の登録の `subject_types` に従って利用者を引く**ので、`pairwise` の `sub`（PPID）でも照合できる（OIDC Core 1.0 §8.1）。 |
+| 根拠 | OIDC Core 1.0 §3.1.2.1 / §8.1 / #476 |
+| テスト | `RT47605_今の利用者のヒントは通る` |
+
+**手順**
+
+1. TestClient（public）：ID トークンを得て、それをヒントにして prompt=none で認可を要求する
+1. TestClient_5（pairwise）：ID トークンを得て、それをヒントにして prompt=none で認可を要求する
+
+**検証（合否を判定する）**
+
+- TestClient（public）：認可コードを返す
+- TestClient_5（pairwise）：認可コードを返す
+
+## RT-476.6 **PAR に預けた `id_token_hint`**（別の利用者の ID トークン。`prompt=none`）も確かめ、`login_required` を返す
+
+| | |
+|---|---|
+| 観点 | **Request Object（PAR・`/ros`）が在ると、外側のパラメタではなく、預けた値で認可を続ける。****`id_token_hint` も預けた値を確かめる**（OIDC Core 1.0 §3.1.2.2。RFC 9126 §4）。 |
+| 根拠 | OIDC Core 1.0 §3.1.2.2 / RFC 9126 §4 / #476 |
+| テスト | `RT47606_PARに預けたid_token_hintも確かめる` |
+
+**手順**
+
+1. id_token_hint を付けた認可要求を、PAR に預ける
+1. request_uri で認可を要求する
+
+**検証（合否を判定する）**
+
+- 前提：request_uri が返る
+- 認可コードを返さない
+- error
+
+## RT-476.7 **同意の画面からの送信**（`<認可の口>/consent`）でも `id_token_hint` を確かめ直し、別の利用者のヒントなら `login_required`、自分が出していないヒントなら `invalid_request` を返す（認可コードを返さない）
+
+| | |
+|---|---|
+| 観点 | **同意の送信の口は、認可要求のクエリを読み直して認可コードを出す**（#359）。**GET の口で確かめた後に、送信先のクエリのヒントが変わっても、違う利用者の認可コードを返さない**（OIDC Core 1.0 §3.1.2.2 の MUST NOT）。**ここではサインインし直させない**（やり直しは GET の口が受け持つ）。 |
+| 根拠 | OIDC Core 1.0 §3.1.2.2 / #476 |
+| テスト | `RT47607_同意の画面からの送信でもid_token_hintを確かめ直す` |
+
+**手順**
+
+1. 今の利用者の ID トークンをヒントにして、prompt=consent で同意の画面を出す
+1. 送信先のクエリのヒントを「別の利用者の ID トークン」に差し替えて、「許可」を送る
+1. 送信先のクエリのヒントを「自分が出していない ID トークン」に差し替えて、「許可」を送る
+
+**検証（合否を判定する）**
+
+- 前提：同意の画面が出る
+- 別の利用者の ID トークン：認可コードを返さない
+- 別の利用者の ID トークン：error
+- 自分が出していない ID トークン：認可コードを返さない
+- 自分が出していない ID トークン：error
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

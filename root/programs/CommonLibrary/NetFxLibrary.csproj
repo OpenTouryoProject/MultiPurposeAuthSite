@@ -219,6 +219,7 @@
     <Compile Include="Extensions\Sts\CmnCibaEndpoint.cs" />
     <Compile Include="Extensions\Sts\CmnDiscoveryEndpoint.cs" />
     <Compile Include="Extensions\Sts\CmnLogoutEndpoint.cs" />
+    <Compile Include="Extensions\Sts\IdTokenHint.cs" />
     <Compile Include="Extensions\Sts\CmnRequestObjectEndpoint.cs" />
     <Compile Include="Util\Sts\JwtUtil.cs" />
     <Compile Include="Util\Sts\SigningJwkSet.cs" />
