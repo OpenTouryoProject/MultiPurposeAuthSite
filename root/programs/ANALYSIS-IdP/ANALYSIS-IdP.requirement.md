@@ -93,7 +93,7 @@ MPAS では `client_mode=fapi2` の登録に当たる。
 | REQ-FAPI2-SP-5.4.1-1.1 | JWT を作る・受けるときに RFC 8725 に従う | — | — | 測らない（包括の要求。個々は下の行と、OIDC Core の行） |
 | REQ-FAPI2-SP-5.4.1-1.2 | 署名の alg は PS256・ES256・EdDSA（Ed25519） | ensure-signed-request-object-with-RS256-fails・ensure-signed-client-assertion-with-RS256-fails（**どちらも SKIPPED**） | `RT-370.2`・`RT-370.4`・`RT-394.1`・`RT-395.1` | 測る（E2E。適合性テストでは測っていない） |
 | REQ-FAPI2-SP-5.4.1-1.3 | `none` の alg を使わず、受けない | ensure-request-object-signature-algorithm-is-not-none | `TC-6`・`RT-374.2` | 測る |
-| REQ-FAPI2-SP-5.4.1-2 | RSA の鍵は 2048 ビット以上 | — | — | **不適合**（#477。クライアントの RSA の鍵の長さを、MPAS も部品も確かめない。コードを読んで確かめた） |
+| REQ-FAPI2-SP-5.4.1-2 | RSA の鍵は 2048 ビット以上 | — | `RT-477.1`・`RT-477.2` | 測る（クライアントの鍵で署名した JWT の検証で、2048 ビットより短い RSA の鍵を使わない。登録の種別によらない（RFC 7518 §3.3・§3.5）。#477） |
 | REQ-FAPI2-SP-5.4.1-3 | 楕円曲線の鍵は 224 ビット以上 | — | — | 測る（構成で決まる：FAPI の登録が受ける EC の alg は ES256 だけ（`FapiTokenEndpointAuthSigningAlgs`・`FapiRequestObjectSigningAlgs`）で、部品が鍵の crv を P-256 に限る（Open棟梁 の `JwsFactory.IsSameKeyType`）。ES256 で受ける E2E は `RT-370.*`） |
 | REQ-FAPI2-SP-5.4.1-4 | 利用者が扱わない資格情報（トークン・認可コードなど）は 128 ビット以上のエントロピーで作る | — | — | 測らない（コードの設計で決まる） |
 | REQ-FAPI2-SP-5.4.2-1 | `jwks_uri` を TLS だけで配る | — | — | 測らない（配備で決まる） |
@@ -365,11 +365,11 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 
 | 仕様 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| FAPI 2.0 Security Profile | 46 | 28 | 5 | 0 | 0 | 2 | 11 |
+| FAPI 2.0 Security Profile | 46 | 29 | 5 | 0 | 0 | 1 | 11 |
 | FAPI 2.0 Message Signing | 7 | 5 | 1 | 0 | 0 | 0 | 1 |
 | CIBA Core 1.0 | 36 | 25 | 0 | 0 | 0 | 0 | 11 |
 | OpenID Connect Core 1.0 | 132 | 87 | 14 | 0 | 0 | 3 | 28 |
 
 - **次は PAR（RFC 9126）・DPoP（RFC 9449）・JARM・RFC 9700・FAPI-CIBA**（#469 の後）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：FAPI 2.0 SP は #471（認可コードの寿命）・#477（RSA の鍵の長さ）。OIDC Core は #273（`prompt=select_account`）・#472（`client_assertion` の使い切り）・#479（`phone_number` の形）
+- 不適合：FAPI 2.0 SP は #471（認可コードの寿命）。OIDC Core は #273（`prompt=select_account`）・#472（`client_assertion` の使い切り）・#479（`phone_number` の形）

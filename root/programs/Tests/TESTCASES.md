@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=71d716b1-6e17-49b8-8eea-0bcb605fc377&code=bogus
+1. GET /Account/EmailConfirmation?userId=4a68b39c-034b-4c73-962a-0f2cad178a5f&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=71d716b1-6e17-49b8-8eea-0bcb605fc377&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=71d716b1-6e17-49b8-8eea-0bcb605fc377&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=4a68b39c-034b-4c73-962a-0f2cad178a5f&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=4a68b39c-034b-4c73-962a-0f2cad178a5f&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -15564,6 +15564,58 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 別の利用者の ID トークン：error
 - 自分が出していない ID トークン：認可コードを返さない
 - 自分が出していない ID トークン：error
+
+## RT-477.1 **1024 ビットの RSA の鍵を jwks に登録したクライアントは、その鍵の client_assertion（PS256・RS256）で認証できない（invalid_client）。2048 ビットの鍵なら認証できる**
+
+| | |
+|---|---|
+| 観点 | **RFC 7518 §3.3・§3.5 は、RS256・PS256 に 2048 ビット以上の鍵を求める**（MUST。FAPI 2.0 Security Profile §5.4.1 も同じ）。**以前は alg と鍵の種類だけを見ており、短い鍵で署名した JWT も検証が通った。** **登録の種別によらず当てる**（#477 の決め）。**鍵はテストの中で作る**（短い鍵を構成ファイルに置かない）。 |
+| 根拠 | RFC 7518 §3.3 / RFC 7518 §3.5 / FAPI 2.0 Security Profile §5.4.1 / #477 |
+| テスト | `RT47701_2048ビットより短いRSAの鍵のclient_assertionでは認証しない` |
+
+**手順**
+
+1. 1024 ビットの鍵で登録する（登録では断らない。鍵は検証のときに見る）
+1. その鍵で署名した client_assertion（PS256・RS256）は、認証が通らない
+1. （対照）2048 ビットの鍵なら、同じ形の client_assertion で認証が通る
+
+**検証（合否を判定する）**
+
+- 1024 ビットの鍵の登録：HTTP の状態は 201
+- **PS256：HTTP の状態は 401**
+- **PS256：error は invalid_client**
+- **RS256：HTTP の状態は 401**
+- **RS256：error は invalid_client**
+- 2048 ビットの鍵の登録：HTTP の状態は 201
+- HTTP の状態は 200
+
+## RT-477.2 **1024 ビットの RSA の鍵を jwks に登録したクライアントの、その鍵で署名した Request Object は、PAR で断る（invalid_request。使える鍵が無い）。2048 ビットの鍵なら受ける**
+
+| | |
+|---|---|
+| 観点 | **RFC 7518 §3.3 は、RS256 に 2048 ビット以上の鍵を求める**（MUST。FAPI 2.0 Security Profile §5.4.1 も同じ）。**Request Object の検証鍵は、クライアント認証と同じ部品で選ぶ**（`VerifyingJwsOf`）。**短い鍵は、登録されていないのと同じ**に扱う。 |
+| 根拠 | RFC 7518 §3.3 / RFC 9126 §2.1 / FAPI 2.0 Security Profile §5.4.1 / #477 |
+| テスト | `RT47702_2048ビットより短いRSAの鍵のRequestObjectは受けない` |
+
+**手順**
+
+1. 1024 ビットの鍵で登録し、その鍵で署名した Request Object を PAR に送る
+1. （対照）2048 ビットの鍵なら、同じ形の Request Object を受ける
+
+**検証（合否を判定する）**
+
+- 1024 ビットの鍵の登録：HTTP の状態は 201
+- **RS256：HTTP の状態は 400**
+- **RS256：error は invalid_request**
+- **RS256：断った理由は、使える鍵が無いこと（RSA の鍵は 2048 ビット以上）**
+- RS256：request_uri を返さない
+- **PS256：HTTP の状態は 400**
+- **PS256：error は invalid_request**
+- **PS256：断った理由は、使える鍵が無いこと（RSA の鍵は 2048 ビット以上）**
+- PS256：request_uri を返さない
+- 2048 ビットの鍵の登録：HTTP の状態は 201
+- HTTP の状態は 201
+- request_uri が返る
 
 ## RT-478.1 fapi2 の登録は、**ループバックでない http** の `redirect_uri` に応答しない（エラー画面）。**ループバックの http** は断らない
 
