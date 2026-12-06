@@ -35,6 +35,7 @@
 //*  2026/11/10  玄人 幸道         暗号化した id_token の中の JWS の alg を、/token と同じ決め方にした（#355）
 //*  2026/11/11  玄人 幸道         at_hash は access token を返すときだけ付け、response_type=id_token ではクレームを id_token に入れるようにした（#360）
 //*  2026/11/21  玄人 幸道         ConsumeRequestObject を、redirect_uri へエラーを返すコントローラから呼べるようにした（#420）
+//*  2026/12/07  玄人 幸道         認可エンドポイントで出すコードかを、コードの生成に渡すようにした（fapi2 の寿命の上限。#471）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -113,17 +114,21 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <param name="scopes">string</param>
         /// <param name="claims">JObject</param>
         /// <param name="nonce">string</param>
+        /// <param name="viaAuthorizationEndpoint">
+        /// 認可エンドポイントで出すコードか（**CIBA・デバイスの認可は false**。fapi2 の寿命の上限を当てるかを決める。#471）
+        /// </param>
         /// <returns>code</returns>
         public static string CreateCodeInAuthZNRes(
             ClaimsIdentity identity, NameValueCollection queryString,
-            string client_id, string state, IEnumerable<string> scopes, JObject claims, string nonce)
+            string client_id, string state, IEnumerable<string> scopes, JObject claims, string nonce,
+            bool viaAuthorizationEndpoint)
         {
             // ClaimsIdentityに、その他、所定のClaimを追加する。
             // scopes_supported に無いスコープと、クライアントに許されていないスコープは発行しない（#198）
             Helper.AddClaim(identity, client_id, Helper.FilterSupportedScopes(scopes, client_id), claims, nonce);
 
             // Codeの生成
-            string code = AuthorizationCodeProvider.Create(identity, queryString);
+            string code = AuthorizationCodeProvider.Create(identity, queryString, client_id, viaAuthorizationEndpoint);
 
             // オペレーション・トレース・ログ出力
             string name = Helper.GetInstance().GetClientName(client_id);
@@ -314,7 +319,7 @@ namespace MultiPurposeAuthSite.TokenProviders
             Helper.AddClaim(identity, client_id, Helper.FilterSupportedScopes(scopes, client_id), claims, nonce);
 
             // Codeの生成
-            code = AuthorizationCodeProvider.Create(identity, queryString);
+            code = AuthorizationCodeProvider.Create(identity, queryString, client_id, true);
 
             string tokenPayload = AuthorizationCodeProvider.GetAccessTokenPayload(code);
 

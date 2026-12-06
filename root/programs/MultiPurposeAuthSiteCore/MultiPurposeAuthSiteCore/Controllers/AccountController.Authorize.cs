@@ -41,6 +41,7 @@
 //*  2026/12/03  玄人 幸道         form_post にしてよいかの判定（IsHttpOrHttps）を、Open棟梁 の UriOperator.TryCreateAbsoluteUri で読むようにした（OpenTouryo#728。#459）
 //*  2026/12/05  玄人 幸道         id_token_hint を確かめるようにした（自分が出した ID トークンか、今の利用者か。Request Object の値も読む。OIDC Core 1.0 §3.1.2.1・§3.1.2.2。#476）
 //*  2026/12/06  玄人 幸道         エラー画面の説明は、要求の言語で出す（error_description は地域化しない。#474）
+//*  2026/12/07  玄人 幸道         認可エンドポイントのコードであることを、コードの生成に渡す（fapi2 の寿命を 60 秒以下にする。#471）
 //**********************************************************************************
 
 /*
@@ -1052,8 +1053,9 @@ namespace MultiPurposeAuthSite.Controllers
             if (isCode)
             {
                 // ★ Codeの生成（OAuth2/OIDC Authorization Code）
+                //   **認可エンドポイントのコード**（fapi2 は寿命を 60 秒以下にする。#471）
                 code = Token.CmnEndpoints.CreateCodeInAuthZNRes(
-                    identity, query, client_id, state, scopes, claims, nonce);
+                    identity, query, client_id, state, scopes, claims, nonce, true);
             }
             else if (isImplicit)
             {

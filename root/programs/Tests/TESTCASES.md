@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=4a68b39c-034b-4c73-962a-0f2cad178a5f&code=bogus
+1. GET /Account/EmailConfirmation?userId=ff4d0b65-a641-43a8-94ec-f03f7779b74b&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=4a68b39c-034b-4c73-962a-0f2cad178a5f&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=4a68b39c-034b-4c73-962a-0f2cad178a5f&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=ff4d0b65-a641-43a8-94ec-f03f7779b74b&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=ff4d0b65-a641-43a8-94ec-f03f7779b74b&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -15309,6 +15309,34 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - HTTP 201
 - request_uri が返る
+
+## RT-471.1 **fapi2 の登録の認可コードは、60 秒を過ぎたら `invalid_grant` で断る（同じ形の要求を、待たずに送れば引き換えられる）。normal の登録の認可コードは、同じ時間の後も引き換えられる。引き換えたコードを 60 秒の後に再び送っても、1 回目に出したトークンを失効させる**
+
+| | |
+|---|---|
+| 観点 | **FAPI 2.0 は、認可コードの寿命を最大 60 秒にすることを求める**（§5.3.2.1 の 11）。**以前は、設定の 1 つの寿命（既定 600 秒）で、登録種別によらず同じだった。****normal の登録は、設定の寿命のまま**（寿命を全体で縮めていない）。**コードの再利用は、寿命を過ぎていても失効させる**（RFC 6749 §4.1.2。寿命で先に断ると、再利用に気付ける時間が 60 秒に縮む。#421 の後退を防ぐ）。 |
+| 根拠 | FAPI 2.0 Security Profile §5.3.2.1 / RFC 6749 §4.1.2 / #471 |
+| テスト | `RT47101_fapi2の認可コードは60秒で切れる` |
+
+**手順**
+
+1. fapi2 の認可コードを得て、待たずに引き換える（対照。同じ形の要求が通ること）
+1. fapi2 と normal の認可コードを、もう 1 つずつ得る（引き換えない）
+1. 62 秒待つ
+1. fapi2 の認可コードを、(1) と同じ形で引き換える
+1. normal の認可コードを引き換える
+1. (1) で引き換えた fapi2 の認可コードを、もう一度送る
+1. (1) の refresh_token で更新する
+
+**検証（合否を判定する）**
+
+- 待たずに引き換えれば HTTP 200
+- HTTP 400 ＋ invalid_grant（期限切れ）
+- トークンを出さない
+- HTTP 200（normal は設定の寿命のまま）
+- access_token を出す
+- HTTP 400 ＋ invalid_grant
+- HTTP 400 ＋ invalid_grant（再利用で失効した）
 
 ## RT-473.1 トークンの照会（`/introspect`）の応答の `exp`・`iat`・`nbf` は **JSON の数値**で、アクセス トークンの値と同じ
 
