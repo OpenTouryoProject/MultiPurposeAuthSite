@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=8e879a12-7ba8-4943-a3d8-7fecf6c64dab&code=bogus
+1. GET /Account/EmailConfirmation?userId=0037982c-b9da-4f1d-a712-14fc7583f276&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=8e879a12-7ba8-4943-a3d8-7fecf6c64dab&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=8e879a12-7ba8-4943-a3d8-7fecf6c64dab&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=0037982c-b9da-4f1d-a712-14fc7583f276&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=0037982c-b9da-4f1d-a712-14fc7583f276&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -8424,27 +8424,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
 - **数えているのは `Users` 表**（`AccessFailedCount` / `LockoutEndDateUtc`）であって、`AuthFailure` 表ではない。 **画面のサインインと同じ数え**なので、**口を変えれば回数が戻る、という抜けが無い。** **利用者名が見つからないときは数えられない**（鍵が無い）— **利用者名を変えながら試す経路は、口ごとのレート制限が頭を打つ**（段階 3）。
 
 ## RT-306.1 `redirect_uri` を 2 件登録すると、どちらを指定しても認可コードが取れる
@@ -10295,30 +10274,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 最後の 1 回もトークンを出さない
 - **正しいパスワードでもトークンが出ない**
 
-**補足**
-
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-
 ## RT-316.3 同じ回復コードを同時に送っても、1 回しか使えない
 
 | | |
@@ -10581,10 +10536,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - NUL 文字：`/token` はトークンを出さず、要求の誤りで返す
 - 5000 文字：サインインせず、画面を出し直すか、要求の誤りで返す
 - 5000 文字：`/token` はトークンを出さず、要求の誤りで返す
-
-**補足**
-
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
 
 ## RT-331.4 同じ利用者の端末の登録を同時に送っても、どれも失敗しない
 
@@ -14511,11 +14462,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 存在しない利用者 : invalid_grant
 - error_description が同じ
 
-**補足**
-
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-
 ## RT-445.1 **SAML2 の要求の `ProtocolBinding` が HTTP-Redirect でも、無くても、IdP は `<Response>` を HTTP-POST の自動送信フォームで ACS へ返す**（リダイレクトで返さない）。`Audience` は SP の entityID、署名は XML の中に入る
 
 | | |
@@ -15386,6 +15332,41 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - iat の値は、アクセス トークンの iat と同じ
 - nbf の型（JSON の数値）
 - nbf の値は、アクセス トークンの nbf と同じ
+
+## RT-474.1 トークン エンドポイントのエラー（ROPC の誤ったパスワード）の `error_description` は、要求の言語が日本語（`Accept-Language: ja-JP`）でも、RFC 6749 §5.2 の文字（%x20-21 / %x23-5B / %x5D-7E）だけ
+
+| | |
+|---|---|
+| 観点 | **`error_description` に、この範囲の外の文字を入れてはならない**（RFC 6749 §5.2 の MUST NOT）。**以前は、地域化したリソースを要求の言語で引いていたので、日本語になっていた。** |
+| 根拠 | RFC 6749 §5.2 / #474 |
+| テスト | `RT47401_トークンのerror_descriptionは地域化しない` |
+
+**手順**
+
+1. 実在する利用者 ＋ 誤ったパスワードで、トークンを要求する
+
+**検証（合否を判定する）**
+
+- error
+- error_description が在る
+- **error_description は RFC 6749 §5.2 の文字だけ**（日本語にならない）
+
+## RT-474.2 認可エンドポイントのエラー画面（登録の無い `client_id`）の説明は、要求の言語（`Accept-Language: ja-JP`）で出す
+
+| | |
+|---|---|
+| 観点 | **RP へ返す `error_description` は地域化しない**（RFC 6749 §5.2。RT-474.1）が、**利用者に見せるエラー画面の文面は、今までどおり要求の言語で出す**（#474 で決めた）。**登録の無い `client_id` は RP へ返さず、エラー画面にする**（RFC 6749 §4.1.2.1）。 |
+| 根拠 | RFC 6749 §4.1.2.1 / #474（設計：ErrorDescriptions.ForScreen の remarks） |
+| テスト | `RT47402_認可のエラー画面の説明は地域化する` |
+
+**手順**
+
+1. 登録の無い client_id で認可を要求する
+
+**検証（合否を判定する）**
+
+- RP へ返さず、エラー画面になる
+- **説明は日本語**（ja.resx の Invalid_client_id）
 
 ## RT-475.1 **同意の画面**（サインインの後）に、`X-Frame-Options: SAMEORIGIN` と CSP の `frame-ancestors 'self'` が付く
 
@@ -17095,7 +17076,5 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
 - ブルート フォース対策（連続失敗でのロックアウト）と、HTTPS 非適用時の拒否は、このテストでは扱わない。前者は試行を繰り返す必要があり、後者は待ち受け構成の話であるため。
 

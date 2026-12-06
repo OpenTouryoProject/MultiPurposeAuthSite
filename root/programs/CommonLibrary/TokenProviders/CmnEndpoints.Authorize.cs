@@ -41,6 +41,7 @@
 //*  2026/11/16  玄人 幸道         fapi1 の登録の openid の要求では、nonce を必須にした（FAPI 1.0 Baseline §5.2.2.2 の 1。#382）
 //*  2026/11/17  玄人 幸道         fapi1 の登録は、JARM の認可要求だけを受けるようにした（FAPI 1.0 Advanced §5.2.2 の 2。#381）
 //*  2026/11/23  玄人 幸道         FAPI の登録では redirect_uri を省けなくした。fapi2 は PAR の要求、fapi1 はすべての要求（FAPI 2.0 Security Profile §5.3.2.2 の 6・FAPI 1.0 Baseline §5.2.2 の 9。#422）
+//*  2026/12/06  玄人 幸道         error_description を地域化せずに引く（ErrorDescriptions.Of。RFC 6749 §5.2。#474）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -252,7 +253,7 @@ namespace MultiPurposeAuthSite.TokenProviders
             if (string.IsNullOrEmpty(client_id))
             {
                 err = OAuth2AndOIDCConst.invalid_request;
-                errDescription = Resources.ApplicationOAuthBearerTokenProvider.client_id_NotSett;
+                errDescription = ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.client_id_NotSett));
                 return false;
             }
             else
@@ -262,7 +263,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                 if (string.IsNullOrEmpty(clientName))
                 {
                     err = OAuth2AndOIDCConst.unauthorized_client;
-                    errDescription = Resources.ApplicationOAuthBearerTokenProvider.Invalid_client_id;
+                    errDescription = ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.Invalid_client_id));
                     return false;
                 }
             }
@@ -308,7 +309,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                     && !Config.EnableAuthorizationCodeGrantType)
                 {
                     err = OAuth2AndOIDCConst.unsupported_response_type;
-                    errDescription = Resources.ApplicationOAuthBearerTokenProvider.EnableAuthorizationCodeGrantType;
+                    errDescription = ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.EnableAuthorizationCodeGrantType));
                     return false;
                 }
 
@@ -316,7 +317,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                     && !Config.EnableImplicitGrantType)
                 {
                     err = OAuth2AndOIDCConst.unsupported_response_type;
-                    errDescription = Resources.ApplicationOAuthBearerTokenProvider.EnableImplicitGrantType;
+                    errDescription = ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.EnableImplicitGrantType));
                     return false;
                 }
 
@@ -327,7 +328,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                     && !Config.EnableImplicitGrantType)
                 {
                     err = OAuth2AndOIDCConst.unsupported_response_type;
-                    errDescription = Resources.ApplicationOAuthBearerTokenProvider.EnableImplicitGrantType;
+                    errDescription = ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.EnableImplicitGrantType));
                     return false;
                 }
 
@@ -1050,7 +1051,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                 {
                     // 事前登録されていない。
                     err = OAuth2AndOIDCConst.invalid_request;
-                    errDescription = Resources.ApplicationOAuthBearerTokenProvider.redirect_uri_NotRegistered;
+                    errDescription = ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.redirect_uri_NotRegistered));
                     return false;
                 }
                 else
@@ -1097,7 +1098,7 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                     // どれとも完全一致しない場合。
                     err = OAuth2AndOIDCConst.invalid_request;
-                    errDescription = Resources.ApplicationOAuthBearerTokenProvider.Invalid_redirect_uri;
+                    errDescription = ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.Invalid_redirect_uri));
                     return false;
                 }
             }

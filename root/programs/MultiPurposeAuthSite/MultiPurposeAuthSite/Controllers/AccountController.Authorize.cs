@@ -40,6 +40,7 @@
 //*  2026/12/03  玄人 幸道         DeviceAuthZVerify のコメントの認証 Cookie の SameSite を実際の値に直した（#455）
 //*  2026/12/03  玄人 幸道         form_post にしてよいかの判定（IsHttpOrHttps）を、Open棟梁 の UriOperator.TryCreateAbsoluteUri で読むようにした（OpenTouryo#728。#459）
 //*  2026/12/05  玄人 幸道         id_token_hint を確かめるようにした（自分が出した ID トークンか、今の利用者か。Request Object の値も読む。OIDC Core 1.0 §3.1.2.1・§3.1.2.2。#476）
+//*  2026/12/06  玄人 幸道         エラー画面の説明は、要求の言語で出す（error_description は地域化しない。#474）
 //**********************************************************************************
 
 /*
@@ -1129,7 +1130,8 @@ namespace MultiPurposeAuthSite.Controllers
             {
                 // エラー画面
                 ViewData["Err"] = err;
-                ViewData["ErrDescription"] = errDescription;
+                //  **画面は要求の言語で出す**（RP へ返す error_description は地域化しない。RFC 6749 §5.2。#474）。
+                ViewData["ErrDescription"] = MultiPurposeAuthSite.TokenProviders.ErrorDescriptions.ForScreen(errDescription);
                 return View("Error");
             }
         }

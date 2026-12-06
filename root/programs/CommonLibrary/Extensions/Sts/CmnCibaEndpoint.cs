@@ -41,6 +41,7 @@
 //*  2026/11/17  玄人 幸道         CIBA の口の aud は CIBA Core 1.0 §7.1 に従うことを書いた（RFC 10070 は CIBA を更新していない。#398）
 //*  2026/11/19  玄人 幸道         CIBA の署名した要求の検証鍵に jwks_uri の鍵も加え、jwks_uri の登録を鍵の登録として数えるようにした（#408）
 //*  2026/11/20  玄人 幸道         nbf を、Open棟梁 と同じ時計のずれの許容幅（ClockSkewSeconds）で確かめる（OpenTouryo#689。#412）
+//*  2026/12/06  玄人 幸道         error_description を地域化せずに引く（ErrorDescriptions.Of。RFC 6749 §5.2。#474）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -172,7 +173,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 {
                     // 鍵を登録していないクライアント（CIBA Core 13 : invalid_client）
                     err = OAuth2AndOIDCConst.invalid_client;
-                    errDescription = Resources.ApplicationOAuthBearerTokenProvider.Invalid_client_id;
+                    errDescription = ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.Invalid_client_id));
                     return false;
                 }
 
@@ -409,7 +410,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 {
                     // 登録されていないクライアント（CIBA Core 13 : invalid_client）。以前はコードが空だった（#196）。
                     err = OAuth2AndOIDCConst.invalid_client;
-                    errDescription = Resources.ApplicationOAuthBearerTokenProvider.Invalid_client_id;
+                    errDescription = ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.Invalid_client_id));
                     return false;
                 }
 

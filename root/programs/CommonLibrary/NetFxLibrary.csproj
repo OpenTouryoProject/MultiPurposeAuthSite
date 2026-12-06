@@ -235,6 +235,7 @@
     <Compile Include="TokenProviders\CmnEndpoints.Revocation.cs">
       <DependentUpon>CmnEndpoints.cs</DependentUpon>
     </Compile>
+    <Compile Include="TokenProviders\ErrorDescriptions.cs" />
     <Compile Include="TokenProviders\CmnEndpoints.Token.cs">
       <DependentUpon>CmnEndpoints.cs</DependentUpon>
     </Compile>

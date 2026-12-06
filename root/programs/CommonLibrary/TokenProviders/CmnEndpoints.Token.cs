@@ -48,6 +48,7 @@
 //*  2026/11/23  玄人 幸道         証明書に縛る箇所のコメントに、DPoP の証明が在れば縛らないことを書いた（#423）
 //*  2026/11/24  玄人 幸道         送信者の拘束の確かめに、経路と証明を渡す（fapi2 の登録の強制を、許された組み合わせだけに掛ける。#429）
 //*  2026/11/29  玄人 幸道         ROPC で資格情報が通らないときの error を、access_denied から invalid_grant にした（RFC 6749 §5.2。#443）
+//*  2026/12/06  玄人 幸道         error_description を地域化せずに引く（ErrorDescriptions.Of。RFC 6749 §5.2。#474）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -366,7 +367,7 @@ namespace MultiPurposeAuthSite.TokenProviders
             {
                 // サポートされていない
                 err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.unsupported_grant_type);
-                err.Add(OAuth2AndOIDCConst.error_description, Resources.ApplicationOAuthBearerTokenProvider.EnableAuthorizationCodeGrantType);
+                err.Add(OAuth2AndOIDCConst.error_description, ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.EnableAuthorizationCodeGrantType)));
             }
 
             return false;
@@ -595,7 +596,7 @@ namespace MultiPurposeAuthSite.TokenProviders
             {
                 // サポートされていない
                 err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.unsupported_grant_type);
-                err.Add(OAuth2AndOIDCConst.error_description, Resources.ApplicationOAuthBearerTokenProvider.EnableRefreshToken);
+                err.Add(OAuth2AndOIDCConst.error_description, ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.EnableRefreshToken)));
             }
 
             return false;
@@ -728,7 +729,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                         {
                             err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
                             err.Add(OAuth2AndOIDCConst.error_description,
-                                Resources.ApplicationOAuthBearerTokenProvider.access_denied);
+                                ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.access_denied)));
 
                             return false;
                         }
@@ -806,7 +807,7 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                             // パスワードが一致しない場合（RFC 6749 §5.2 の invalid_grant。#443）。
                             err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
-                            err.Add(OAuth2AndOIDCConst.error_description, Resources.ApplicationOAuthBearerTokenProvider.access_denied);
+                            err.Add(OAuth2AndOIDCConst.error_description, ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.access_denied)));
                         }
                     }
                     else
@@ -818,7 +819,7 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                         //   **応答も、パスワードの誤りと同じ `invalid_grant`**（RFC 6749 §5.2。#443）。
                         err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
-                        err.Add(OAuth2AndOIDCConst.error_description, Resources.ApplicationOAuthBearerTokenProvider.access_denied);
+                        err.Add(OAuth2AndOIDCConst.error_description, ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.access_denied)));
                     }
 
                     #endregion
@@ -834,7 +835,7 @@ namespace MultiPurposeAuthSite.TokenProviders
             {
                 // サポートされていない
                 err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.unsupported_grant_type);
-                err.Add(OAuth2AndOIDCConst.error_description, Resources.ApplicationOAuthBearerTokenProvider.EnableResourceOwnerCredentialsGrantType);
+                err.Add(OAuth2AndOIDCConst.error_description, ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.EnableResourceOwnerCredentialsGrantType)));
             }
 
             return false;
@@ -1001,7 +1002,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                         //    **断り方を変えない** — **「scope を持っているか」を外から探らせない。**
                         err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.unsupported_grant_type);
                         err.Add(OAuth2AndOIDCConst.error_description,
-                            Resources.ApplicationOAuthBearerTokenProvider.EnableClientCredentialsGrantType);
+                            ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.EnableClientCredentialsGrantType)));
                         return false;
                     }
 
@@ -1046,7 +1047,7 @@ namespace MultiPurposeAuthSite.TokenProviders
             {
                 // サポートされていない
                 err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.unsupported_grant_type);
-                err.Add(OAuth2AndOIDCConst.error_description, Resources.ApplicationOAuthBearerTokenProvider.EnableClientCredentialsGrantType);
+                err.Add(OAuth2AndOIDCConst.error_description, ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.EnableClientCredentialsGrantType)));
             }
 
             return false;
@@ -1211,7 +1212,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                 // サポートされていない
                 //   **以前は error を入れずに返していた**（#294。応答の `error` が空だった）。
                 err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.unsupported_grant_type);
-                err.Add(OAuth2AndOIDCConst.error_description, Resources.ApplicationOAuthBearerTokenProvider.EnableJwtBearerTokenFlowGrantType);
+                err.Add(OAuth2AndOIDCConst.error_description, ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.EnableJwtBearerTokenFlowGrantType)));
             }
 
             return false;
@@ -1437,7 +1438,7 @@ namespace MultiPurposeAuthSite.TokenProviders
             {
                 // サポートされていない
                 err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.unsupported_grant_type);
-                err.Add(OAuth2AndOIDCConst.error_description, Resources.ApplicationOAuthBearerTokenProvider.EnableDeviceAuthZGrantType);
+                err.Add(OAuth2AndOIDCConst.error_description, ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.EnableDeviceAuthZGrantType)));
             }
 
             return false;
@@ -1637,7 +1638,7 @@ namespace MultiPurposeAuthSite.TokenProviders
             {
                 // サポートされていない
                 err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.unsupported_grant_type);
-                err.Add(OAuth2AndOIDCConst.error_description, Resources.ApplicationOAuthBearerTokenProvider.EnableCibaGrantType);
+                err.Add(OAuth2AndOIDCConst.error_description, ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.EnableCibaGrantType)));
             }
 
             return false;

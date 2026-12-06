@@ -172,7 +172,7 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | REQ-CIBA-11-3 | push の登録のトークン要求を断る | — | — | 測らない（push に対応しない） |
 | REQ-CIBA-12-1 | push のエラーの通知 | — | — | 測らない（push に対応しない） |
 | REQ-CIBA-13-1 | エラー応答の `error` は §13 の一覧のコード | — | `RT-196.16`〜`.18`・`RT-210.1` | 測る |
-| REQ-CIBA-13-2 | `error_description` の文字を %x20-21 / %x23-5B / %x5D-7E に限る | — | `ResponseShape`（`SH-ERR-2`） | 測る（すべての応答の形の判定。トークン エンドポイントでは日本語になる（#474）が、CIBA の口では外れていない） |
+| REQ-CIBA-13-2 | `error_description` の文字を %x20-21 / %x23-5B / %x5D-7E に限る | — | `ResponseShape`（`SH-ERR-2`）・`RT-474.1` | 測る（すべての応答の形の判定。以前は、地域化したリソースを要求の言語で引いていたので、トークン エンドポイント・CIBA・認可エンドポイントの `error_description` が日本語になることがあった（#474 で直した）） |
 | REQ-CIBA-13-3 | `error_uri` は URI-reference の形で、%x21 / %x23-5B / %x5D-7E に限る | — | `ResponseShape`（`SH-ERR-4`） | 測る（`error_uri` を返すときの文字。今は返していない） |
 
 ---
