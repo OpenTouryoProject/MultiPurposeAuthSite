@@ -71,6 +71,7 @@
 //*  2026/11/25  玄人 幸道         TestClient_50（post_logout_redirect_uri を 2 件）を追加（#426）
 //*  2026/12/04  玄人 幸道         TestClient4_7（tls_client_auth の fapi_ciba）を追加（#461）
 //*  2026/12/04  玄人 幸道         TestClient_51（ACS URL を 2 件登録した SAML2 の SP）を追加（#463）
+//*  2026/12/06  玄人 幸道         http の redirect_uri を登録した TestClient_52・_53・_54 を追加（#478）
 //**********************************************************************************
 
 using System;
@@ -411,6 +412,21 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <remarks>**`jwk_rsa_publickey` を持つ**（写す元が TestClient）。**1 件目は 512 文字を超える**（`Saml2AcsUrl51First`）。</remarks>
         public const string TestClient_51 = "TestClient_51";
 
+        /// <summary>http の redirect_uri（ループバックでないものとループバック）を登録した fapi2 のクライアント（#478）</summary>
+        public const string TestClient_52 = "TestClient_52";
+
+        /// <summary>ループバックの http の redirect_uri を登録した fapi1 のクライアント（#478）</summary>
+        public const string TestClient_53 = "TestClient_53";
+
+        /// <summary>http の redirect_uri（ループバックでないものとループバック）を、code と token の両方に登録した normal のクライアント（#478）</summary>
+        public const string TestClient_54 = "TestClient_54";
+
+        /// <summary>TestClient_52・_54 のループバックでない http の redirect_uri（#478）</summary>
+        public const string HttpRedirectUri478 = "http://rp478.e2e.example/cb";
+
+        /// <summary>TestClient_52・_53・_54 のループバックの http の redirect_uri（#478）</summary>
+        public const string LoopbackRedirectUri478 = "http://127.0.0.1:12347/cb";
+
         /// <summary>
         /// TestClient（normal）を写し、**`token_endpoint_auth_method` を `private_key_jwt`**
         /// にしたクライアント（#307 の段階 3）。
@@ -597,7 +613,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 { KnownClients.TestClient_47, "e2e0tc47700000000000000000000000" },
                 { KnownClients.TestClient_48, "e2e0tc48800000000000000000000000" },
                 { KnownClients.TestClient_49, "e2e0tc49900000000000000000000000" },
-                { KnownClients.TestClient_50, "e2e0tc50500000000000000000000000" }
+                { KnownClients.TestClient_50, "e2e0tc50500000000000000000000000" },
+                { KnownClients.TestClient_52, "e2e0tc52000000000000000000000000" },
+                { KnownClients.TestClient_53, "e2e0tc53000000000000000000000000" },
+                { KnownClients.TestClient_54, "e2e0tc54000000000000000000000000" }
             };
 
         /// <summary>種データで登録される client_id（無ければ null）（#264）</summary>
@@ -1128,8 +1147,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 // TestClient4_7 は **`tls_client_auth` で認証する**（#461）。同じく client_secret は使わない。
                 sourceName = KnownClients.FapiCibaClient;
             }
-            else if (clientName == KnownClients.TestClient2_2 || clientName == KnownClients.TestClient2_3)
+            else if (clientName == KnownClients.TestClient2_2 || clientName == KnownClients.TestClient2_3
+                || clientName == KnownClients.TestClient_52 || clientName == KnownClients.TestClient_53)
             {
+                // TestClient_52・_53 は **http の redirect_uri を登録した**（#478）。折り返し先はテストが KnownClients の定数で渡す。
                 sourceName = KnownClients.Fapi2Client;
             }
             else if (clientName == KnownClients.TestClient_2)
@@ -1252,8 +1273,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 || clientName == KnownClients.TestClient_46
                 || clientName == KnownClients.TestClient_48
                 || clientName == KnownClients.TestClient_49
-                || clientName == KnownClients.TestClient_50)
+                || clientName == KnownClients.TestClient_50
+                || clientName == KnownClients.TestClient_54)
             {
+                // TestClient_54 は **http の redirect_uri を登録した**（#478）。折り返し先はテストが KnownClients の定数で渡す。
                 // TestClient_46 は、**JARM の署名 alg を PS256 にした**（#370）。
                 // **プロファイルを強制する登録**（#346）。client_secret・折り返し先・鍵は写す元のまま。
                 //   **TestClient_41 は private_key_jwt、TestClient_42 は tls_client_auth なので、秘密では認証できない。**

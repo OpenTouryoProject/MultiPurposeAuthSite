@@ -79,7 +79,7 @@ MPAS では `client_mode=fapi2` の登録に当たる。
 | REQ-FAPI2-SP-5.3.2.2-5 | PKCE を必須にし、方式は S256 に限る | par-plain-pkce-rejected・par-ensure-pkce-required・ensure-pkce-code-verifier-required | `RT-366.1`・`RT-366.3` | 測る |
 | REQ-FAPI2-SP-5.3.2.2-6 | PAR の要求に `redirect_uri` を求める | ensure-redirect-uri-in-authorization-request・ensure-request-object-without-redirect-uri-fails | `RT-422.1` | 測る |
 | REQ-FAPI2-SP-5.3.2.2-7 | 認可応答に `iss`（RFC 9207）を返す | happy-flow | `RT-231.1`〜`.6` | 測る |
-| REQ-FAPI2-SP-5.3.2.2-8 | 認可応答を暗号化しない接続で送らない。`http` の `redirect_uri` を許さない（ネイティブ クライアントを除く） | — | — | **不適合**（#478。登録はスキームを絞らず（ネイティブのため）、認可は完全一致だけを見る。FAPI の登録だけ https に絞る分岐が無い。コードを読んで確かめた） |
+| REQ-FAPI2-SP-5.3.2.2-8 | 認可応答を暗号化しない接続で送らない。`http` の `redirect_uri` を許さない（ネイティブ クライアントを除く） | — | `RT-478.1`・`RT-478.2` | 測る（#478 で直した。登録はスキームを絞らず（ネイティブのため）、認可のときに、fapi2 はループバックでない http を、fapi1 は https でないものを断る。以前は完全一致だけを見ていた） |
 | REQ-FAPI2-SP-5.3.2.2-9 | 使用済みの認可コードを断る | attempt-reuse-authorization-code-after-one-second | `TC-2.2`・`RT-421.*` | 測る |
 | REQ-FAPI2-SP-5.3.2.2-10 | 利用者の資格情報を含む要求のリダイレクトに 307 を使わない | — | `ResponseShape`（`SH-RED-1`） | 測る（すべてのリダイレクトの応答で 307 を使わない） |
 | REQ-FAPI2-SP-5.3.2.2-12 | PAR の `request_uri` の `expires_in` を 600 秒未満にする | — | `RT-469.7` | 測る（`RT-229.1`・`RT-353.2` は値の型） |
@@ -226,7 +226,7 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | REQ-OIDC-3.1.2.6-1 | `redirect_uri` が正しくなければ、そこへリダイレクトしない | — | `TC-1.3`・`RT-362.1`〜`.3` | 測る |
 | REQ-OIDC-3.1.2.6-2 | エラー応答に `error` を入れ、要求に `state` があれば `state` も返す | — | `RT-247.2`・`RT-272.4` | 一部（`state` は測っていない。形の判定（`ResponseShape`）は JSON の応答だけで、リダイレクトの応答は見ない） |
 | REQ-OIDC-3.2.2.1-1 | Implicit でも、`redirect_uri` は登録した値と完全に一致する | implicit のプラン | `TC-1.3`（認可コード フロー） | 測る（適合性テスト） |
-| REQ-OIDC-3.2.2.1-2 | Implicit では、ネイティブ アプリでなければ `http` の `redirect_uri` を使わせない | — | — | **不適合**（#478。Implicit の応答だけ https に絞る分岐が無い。Implicit は既定で閉じる。コードを読んで確かめた） |
+| REQ-OIDC-3.2.2.1-2 | Implicit では、ネイティブ アプリでなければ `http` の `redirect_uri` を使わせない | — | `RT-478.3` | 測る（#478 で直した。Implicit の要求だけ、ループバックでない http を断る。Hybrid は §3.1.2.1 を引くので断らない。以前は完全一致だけを見ていた） |
 | REQ-OIDC-3.2.2.5-1 | Implicit の `token_type` は `Bearer`（か、取り決めた値） | implicit のプラン | `ResponseShape`（`SH-RED-2`） | 測る（すべてのリダイレクトの応答で `Bearer` か `DPoP`） |
 | REQ-OIDC-3.2.2.5-2 | Implicit の応答に `id_token` を入れ、要求に `state` があれば返す | implicit のプラン | `TC-3.1` | 測る |
 | REQ-OIDC-3.2.2.6-1 | Implicit のエラー応答は、`redirect_uri` のフラグメントで返す | implicit のプラン（prompt-none-not-logged-in など） | — | 測る（適合性テスト） |
@@ -361,15 +361,15 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 
 ---
 
-## 5. 集計（2026-12-05）
+## 5. 集計（2026-12-06）
 
 | 仕様 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| FAPI 2.0 Security Profile | 46 | 27 | 5 | 0 | 0 | 3 | 11 |
+| FAPI 2.0 Security Profile | 46 | 28 | 5 | 0 | 0 | 2 | 11 |
 | FAPI 2.0 Message Signing | 7 | 5 | 1 | 0 | 0 | 0 | 1 |
 | CIBA Core 1.0 | 36 | 25 | 0 | 0 | 0 | 0 | 11 |
-| OpenID Connect Core 1.0 | 132 | 86 | 14 | 0 | 0 | 4 | 28 |
+| OpenID Connect Core 1.0 | 132 | 87 | 14 | 0 | 0 | 3 | 28 |
 
 - **次は PAR（RFC 9126）・DPoP（RFC 9449）・JARM・RFC 9700・FAPI-CIBA**（#469 の後）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：FAPI 2.0 SP は #471（認可コードの寿命）・#477（RSA の鍵の長さ）・#478（http の redirect_uri）。OIDC Core は #273（`prompt=select_account`）・#472（`client_assertion` の使い切り）・#478・#479（`phone_number` の形）
+- 不適合：FAPI 2.0 SP は #471（認可コードの寿命）・#477（RSA の鍵の長さ）。OIDC Core は #273（`prompt=select_account`）・#472（`client_assertion` の使い切り）・#479（`phone_number` の形）

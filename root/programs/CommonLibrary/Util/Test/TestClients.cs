@@ -61,6 +61,7 @@
 //*  2026/11/25  玄人 幸道         post_logout_redirect_uri を 2 件登録した TestClient_50 を追加（#426）
 //*  2026/12/04  玄人 幸道         tls_client_auth で認証する fapi_ciba の TestClient4_7 を追加（#461）
 //*  2026/12/04  玄人 幸道         ACS URL を 2 件登録した SAML2 の SP（TestClient_51）を追加（#463）
+//*  2026/12/06  玄人 幸道         http の redirect_uri を登録した TestClient_52（fapi2）・_53（fapi1）・_54（normal）を追加（#478）
 //**********************************************************************************
 
 using System;
@@ -836,6 +837,42 @@ namespace MultiPurposeAuthSite.Util.Test
                 {
                     { Const.ClientRedirectUriSaml,
                         "https://saml.e2e.example/acs-a?p=" + new string('x', 520) + " https://saml.e2e.example/acs-b" }
+                }
+            },
+
+            // ---------------------------------------------------------------- http の redirect_uri（#478）
+            //   **ループバックでない http と、ループバックの http を 1 件ずつ登録する**（登録は絞らず、認可のときに断る）。
+            //   **どこの口でもない URI**（テストは応答の Location を見るだけで、たどらない）。
+            new Entry()
+            {
+                // **fapi2**：ループバックでない http を断り、ループバックの http は許す（FAPI 2.0 SP §5.3.2.2。`RT-478.1`）。
+                ClientName = "TestClient_52", ClientId = "e2e0tc52000000000000000000000000",
+                ClientMode = "fapi2", SourceName = "FAPI2_Client",
+                Overrides = new Dictionary<string, string>()
+                {
+                    { Const.ClientRedirectUriCode, "http://rp478.e2e.example/cb http://127.0.0.1:12347/cb" }
+                }
+            },
+            new Entry()
+            {
+                // **fapi1**：ループバックの http も断る（FAPI 1.0 Baseline §5.2.2 の 20。`RT-478.2`）。
+                //   **`fapi_1` ではない**（TestClient4_3・TestClient2_3 の `fapi_1` は、わざと既知でない値にしたもの）。
+                ClientName = "TestClient_53", ClientId = "e2e0tc53000000000000000000000000",
+                ClientMode = "fapi1", SourceName = "FAPI2_Client",
+                Overrides = new Dictionary<string, string>()
+                {
+                    { Const.ClientRedirectUriCode, "http://127.0.0.1:12347/cb" }
+                }
+            },
+            new Entry()
+            {
+                // **normal**：Implicit はループバックでない http を断り、Hybrid・認可コードは断らない（OIDC Core 1.0 §3.2.2.1。`RT-478.3`）。
+                ClientName = "TestClient_54", ClientId = "e2e0tc54000000000000000000000000",
+                ClientMode = "normal", SourceName = "TestClient",
+                Overrides = new Dictionary<string, string>()
+                {
+                    { Const.ClientRedirectUriCode, "http://rp478.e2e.example/cb http://127.0.0.1:12347/cb" },
+                    { Const.ClientRedirectUriToken, "http://rp478.e2e.example/cb http://127.0.0.1:12347/cb" }
                 }
             }
         };

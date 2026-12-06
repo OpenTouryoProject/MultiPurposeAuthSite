@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=0037982c-b9da-4f1d-a712-14fc7583f276&code=bogus
+1. GET /Account/EmailConfirmation?userId=71d716b1-6e17-49b8-8eea-0bcb605fc377&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=0037982c-b9da-4f1d-a712-14fc7583f276&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=0037982c-b9da-4f1d-a712-14fc7583f276&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=71d716b1-6e17-49b8-8eea-0bcb605fc377&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=71d716b1-6e17-49b8-8eea-0bcb605fc377&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -15564,6 +15564,73 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 別の利用者の ID トークン：error
 - 自分が出していない ID トークン：認可コードを返さない
 - 自分が出していない ID トークン：error
+
+## RT-478.1 fapi2 の登録は、**ループバックでない http** の `redirect_uri` に応答しない（エラー画面）。**ループバックの http** は断らない
+
+| | |
+|---|---|
+| 観点 | **認可サーバは、暗号化しない接続で認可の応答を送らない。http の redirect URI は、ループバックを使うネイティブ アプリのほかは許さない**（FAPI 2.0 Security Profile §5.3.2.2 の shall not）。**以前は、登録との完全一致だけを見ていた**ので、http の `redirect_uri` へエラー・認可コードを返していた。 |
+| 根拠 | FAPI 2.0 Security Profile §5.3.2.2 / #478 |
+| テスト | `RT47801_fapi2はループバックでないhttpのredirect_uriを断る` |
+
+**手順**
+
+1. ループバックでない http（http://rp478.e2e.example/cb）
+1. ループバックの http（http://127.0.0.1:12347/cb）
+
+**検証（合否を判定する）**
+
+- **その redirect_uri へ応答しない**（Location が無い・別の宛先）
+- エラー画面になる
+- **断った理由が、redirect_uri のスキーム**
+- **ループバックの http は、redirect_uri の確かめを通る**（後の確かめのエラーを、その redirect_uri へ返す。理由は http のスキームではない）
+
+**観測（判定しない）**
+
+- ループバックの http のときの応答
+  - **PKCE・PAR を付けない fapi2 の要求は、後の確かめ（PKCE・PAR など）で断られる**（後の確かめの理由なので、観測として残す）。
+
+## RT-478.2 fapi1 の登録は、**ループバックの http** の `redirect_uri` にも応答しない（エラー画面）
+
+| | |
+|---|---|
+| 観点 | **認可サーバは、redirect URI に https を求める**（FAPI 1.0 Baseline §5.2.2 の 20。Advanced §5.2.2 が引き継ぐ）。**ループバックの例外は無い**（FAPI 1.0 Baseline §7.5 は、ネイティブ アプリのループバックの redirect も許さない）。 |
+| 根拠 | FAPI 1.0 Baseline §5.2.2 / #478 |
+| テスト | `RT47802_fapi1はループバックのhttpのredirect_uriも断る` |
+
+**手順**
+
+1. ループバックの http（http://127.0.0.1:12347/cb）
+
+**検証（合否を判定する）**
+
+- **その redirect_uri へ応答しない**（Location が無い・別の宛先）
+- エラー画面になる
+- **断った理由が、redirect_uri のスキーム**
+
+## RT-478.3 Implicit（`response_type=id_token`）は、**ループバックでない http** の `redirect_uri` に応答しない（エラー画面）。**ループバックの http の Implicit、http の Hybrid（`code id_token`）・認可コード（`code`）**は断らない
+
+| | |
+|---|---|
+| 観点 | **Implicit の Redirection URI は、ネイティブ アプリのループバック（localhost・127.0.0.1・[::1]）のほか、http を使ってはならない**（OIDC Core 1.0 §3.2.2.1 の MUST NOT）。**Hybrid は §3.1.2.1（認可コードのフロー）を引き、http を禁じていない**（§3.3.2.1）。 |
+| 根拠 | OIDC Core 1.0 §3.2.2.1 / §3.3.2.1 / #478 |
+| テスト | `RT47803_Implicitはループバックでないhttpのredirect_uriを断る` |
+
+**手順**
+
+1. Implicit ＋ ループバックでない http（http://rp478.e2e.example/cb）
+1. Implicit ＋ ループバックの http（response_type=id_token）
+1. Hybrid ＋ ループバックでない http（response_type=code id_token）
+1. 認可コード ＋ ループバックでない http（response_type=code）
+
+**検証（合否を判定する）**
+
+- **その redirect_uri へ応答しない**（Location が無い・別の宛先）
+- エラー画面になる
+- **断った理由が、redirect_uri のスキーム**
+- Implicit ＋ ループバックの http：**登録した redirect_uri へ応答する**（断らない）
+- Hybrid ＋ ループバックでない http：**登録した redirect_uri へ応答する**（断らない）
+- 認可コード ＋ ループバックでない http：**登録した redirect_uri へ応答する**（断らない）
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

@@ -190,6 +190,7 @@
   **適合性テストの `oidcc-id-token-hint` は、正しいヒントで成功することだけを測る**ので、PASSED でも気付けない（断ることを E2E で測る）。
   **Request Object（PAR・`/ros`）が在ると外側のパラメタを使わないので、預けた値も読む**（`RT-476.6`）。
   **利用者の照合は、受けた `sub` から利用者を引く向きにする**（`GetUserNameFromSub`）。**今の利用者から `sub` を作る向き（`GetSubForOIDC`）は、発行の記録を書く**ので、照合のためだけに呼ばない
+- [ ] **`redirect_uri` が登録と一致しても、登録種別・経路が許さないスキームではないか**（暗号化しない接続へ応答しない）。**fapi2 はループバックでない http、fapi1 は https でないもの、Implicit はループバックでない http を、以前は登録との完全一致だけで通していた**（FAPI 2.0 SP §5.3.2.2・FAPI 1.0 Baseline §5.2.2 の 20・OIDC Core 1.0 §3.2.2.1。#478。`RT-478.1`〜`.3`）。**登録では絞れない**（ネイティブ アプリのカスタム スキーム・後から変える登録種別）ので、**認可のとき（`CheckRedirectUri`）に断る。****エラーの返し先を決める処理（`ResolveErrorRedirectUri`）が、`response_type` を替えて照合し直す経路も見る** — **Implicit で断った http の `redirect_uri` に、`code` の照合で通ってエラーを返していた**（`RT-478.3`）。**種データの登録種別は `fapi1`**（`fapi_1` は、わざと既知でない値にした既存の種データ）
 - [ ] **登録で受けた URL の中身を、確かめずに識別に使っていないか**（`sector_identifier_uri` は、中身に `redirect_uris` がすべて在ることを確かめてから、pairwise の Sector に使う。OIDC Registration 1.0 §5）。
   **以前は確かめずに受け、値を捨てていた**（#364。`RT-364.2`）。**受けた値を黙って捨てる**のも、利用者には「効いている」と読める
 - [ ] **プロファイルが資源に求める応答のヘッダを付けているか**（FAPI 1.0 Baseline §6.2.1 の 11 の `x-fapi-interaction-id`）。
