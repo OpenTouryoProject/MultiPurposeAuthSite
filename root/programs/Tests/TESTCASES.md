@@ -809,12 +809,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
   - active 以外は任意（§2.2）。
 - scope
 
-**補足**
-
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / exp が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / iat が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / nbf が String（Number を期待）
-
 ## EX-3.2 有効な refresh_token についても、active=true と答える
 
 | | |
@@ -891,12 +885,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - active が true（JSON の真偽値）
 
-**補足**
-
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / exp が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / iat が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / nbf が String（Number を期待）
-
 ## EX-3.6 クライアント認証の無い問い合わせには、トークンの情報を返さない
 
 | | |
@@ -937,12 +925,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - active が true（JSON の真偽値）
 - token_type が bearer である
-
-**補足**
-
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / exp が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / iat が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / nbf が String（Number を期待）
 
 ## EX-4.1 デバイス認可の応答に、必須の項目が揃っている
 
@@ -2824,12 +2806,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 無効なトークン : HTTP 200（エラーにしない）
 - 無効なトークン : active が false
 
-**補足**
-
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / exp が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / iat が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / nbf が String（Number を期待）
-
 ## RT-196.14 /device_authz : クライアント認証の失敗は HTTP 401（Authorization ヘッダなら WWW-Authenticate: Basic も）
 
 | | |
@@ -3295,9 +3271,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / exp が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / iat が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / nbf が String（Number を期待）
 - (5) は要求が不正でもよい。**エラー応答にも付くこと**を確かめる（RFC 6749 §5.2 と同じ考え方）。
 
 ## RT-220.1 コンフィデンシャル クライアントでも、client_secret と PKCE を併用できる
@@ -4409,12 +4382,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - HTTP 200
 - active が true
-
-**補足**
-
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / exp が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / iat が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / nbf が String（Number を期待）
 
 ## RT-239.4 署名が壊れた client_assertion では、/revoke も /introspect も通らない
 
@@ -6839,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=9fe03312-27e2-4b02-85e5-77c0950006ba&code=bogus
+1. GET /Account/EmailConfirmation?userId=8e879a12-7ba8-4943-a3d8-7fecf6c64dab&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6848,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=9fe03312-27e2-4b02-85e5-77c0950006ba&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=9fe03312-27e2-4b02-85e5-77c0950006ba&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=8e879a12-7ba8-4943-a3d8-7fecf6c64dab&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=8e879a12-7ba8-4943-a3d8-7fecf6c64dab&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -7055,12 +7022,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - active が true
 - cnf.jkt が、証明の鍵の指紋と一致する
-
-**補足**
-
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / exp が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / iat が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / nbf が String（Number を期待）
 
 ## RT-294.43 **CIBA を、`/ciba_authz` から `/token` まで `client_assertion`（private_key_jwt）で通せる**
 
@@ -15192,12 +15153,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - active は true（RFC 7662 §2.2）
 - error は invalid_client（RFC 7662 §2.3）
 
-**補足**
-
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / exp が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / iat が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / nbf が String（Number を期待）
-
 ## RT-461.4 `/revoke` は、`tls_client_auth` の登録を、登録した Subject の証明書で認証する（違う Subject では `invalid_client`）
 
 | | |
@@ -15408,6 +15363,29 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - HTTP 201
 - request_uri が返る
+
+## RT-473.1 トークンの照会（`/introspect`）の応答の `exp`・`iat`・`nbf` は **JSON の数値**で、アクセス トークンの値と同じ
+
+| | |
+|---|---|
+| 観点 | **`exp`・`iat`・`nbf` は整数の時刻（Integer timestamp）**（RFC 7662 §2.2）。**以前は、トークンのクレームの値をそのまま写し、JSON の文字列で返していた**（RFC 6749 §5.1 の `expires_in` と同じ種類の誤り。#294・#353）。 |
+| 根拠 | RFC 7662 §2.2 / #473 |
+| テスト | `RT47301_照会の応答のexp_iat_nbfはJSONの数値` |
+
+**手順**
+
+1. アクセス トークンを得る
+1. 発行先の資格情報で照会する
+
+**検証（合否を判定する）**
+
+- active が true
+- exp の型（JSON の数値）
+- exp の値は、アクセス トークンの exp と同じ
+- iat の型（JSON の数値）
+- iat の値は、アクセス トークンの iat と同じ
+- nbf の型（JSON の数値）
+- nbf の値は、アクセス トークンの nbf と同じ
 
 ## RT-475.1 **同意の画面**（サインインの後）に、`X-Frame-Options: SAMEORIGIN` と CSP の `frame-ancestors 'self'` が付く
 

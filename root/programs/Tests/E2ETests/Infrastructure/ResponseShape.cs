@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/04  玄人 幸道         新規（不具合の種類「出力の形が仕様と違う」を、個々のテストに頼らずに見つける。#469 の作業 4）
 //*  2026/12/04  玄人 幸道         token_type の値・error_uri の文字と、リダイレクトの応答（307・token_type・error の文字）の規則を足した（#469 の作業 5）
+//*  2026/12/05  玄人 幸道         照会の exp・iat・nbf を直したので、Known から #473 を外した（#473）
 //**********************************************************************************
 
 using System;
@@ -70,8 +71,6 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// </summary>
         private static readonly Dictionary<string, string> Known = new Dictionary<string, string>
         {
-            // 照会の exp・iat・nbf を JSON の文字列で返す（RFC 7662 §2.2）
-            { "SH-INT-2 /introspect", "#473" },
             // error_description を要求の言語（ja-JP）で地域化する（RFC 6749 §5.2）
             { "SH-ERR-2 /token", "#474" },
         };

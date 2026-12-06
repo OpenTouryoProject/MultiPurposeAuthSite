@@ -177,6 +177,8 @@
 - [ ] **応答の数値（`expires_in`・`interval` など）を、JSON の文字列にしていないか**（RFC 6749 §5.1「Numerical values are included as JSON numbers」）。
   **`Dictionary<string, string>` で応答を作ると、数値が文字列になる**（#294・#353。`RT-294.75`・`RT-353`）。
   **E2E の `JsonResponse.String` は数値も文字列にして返す**ので、型は `KindOf` で見る
+  **クレームの値（`Claim.Value` は文字列）を応答にそのまま写すと、数値が文字列になる** — **照会（`/introspect`）の `exp`・`iat`・`nbf`（RFC 7662 §2.2 の整数の時刻）がそうだった**（#473。`RT-473.1`）。
+  **形の判定（`ResponseShape`）の既知の不適合（`Known`）は、直したら外す**（外すと、すべてのテストの応答で判定が効く）。
 - [ ] **値の無いクレームを、空文字列・null で返していないか**（OIDC Core 1.0 §5.3.2。名前ごと省く）。
   **利用者の値をそのまま足すと、持っていない項目が `""` で出る**（#354。`RT-354.1`）。**`*_verified` も、値が無ければ出さない**。
   **受け付けているものを、Discovery で広告しているか**（逆に、広告して受けないものが無いか）— **`response_mode=jwt` を受けていたのに、`response_modes_supported` に載せていなかった**（JARM §2.3.4。#379。`RT-379.1`）。
