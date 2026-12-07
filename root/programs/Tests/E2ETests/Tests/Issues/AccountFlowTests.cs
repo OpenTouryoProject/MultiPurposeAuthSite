@@ -32,6 +32,7 @@
 //*  2026/10/30  玄人 幸道         認証デバイスの口を叩くトークンを、認証デバイスのクライアントで取る（#294）
 //*  2026/10/30  玄人 幸道         RT-294.38 は自己テストの OIDC の経路で通す（UserInfo が openid の無いトークンを断るようにしたため。#294）
 //*  2026/11/04  玄人 幸道         RT-294.37 は、ロックアウトの窓を過ぎてから確かめたときは数え直す（#331）
+//*  2026/12/08  玄人 幸道         RT-294.33 の手順と検証の文面に、実行のたびに変わる利用者の Id を書かない（対象に出す。#492）
 //**********************************************************************************
 
 using System;
@@ -578,20 +579,28 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 {
                     string userId = await AccountFlowTests.CreateUserAsync(admin, userName, email);
 
+                    //  **文面には、実行のたびに変わる Id を書かない**（TESTCASES.md が作り直すたびに揺れる。#492）。Id は対象に出す。
+                    r.Target("作った利用者の Id = " + userId);
+
                     using (IdPClient client = this.Client(targetKey))
                     {
-                        foreach (string path in new string[] {
-                            "/Account/EmailConfirmation",
-                            "/Account/EmailConfirmation?userId=" + Uri.EscapeDataString(userId) + "&code=bogus",
-                            "/Account/ResetPassword" })
+                        foreach (KeyValuePair<string, string> p in new KeyValuePair<string, string>[] {
+                            new KeyValuePair<string, string>("/Account/EmailConfirmation", "/Account/EmailConfirmation"),
+                            new KeyValuePair<string, string>(
+                                "/Account/EmailConfirmation?userId=<作った利用者の Id>&code=bogus",
+                                "/Account/EmailConfirmation?userId=" + Uri.EscapeDataString(userId) + "&code=bogus"),
+                            new KeyValuePair<string, string>("/Account/ResetPassword", "/Account/ResetPassword") })
                         {
-                            r.Step("GET " + path);
+                            string label = p.Key;
+                            string path = p.Value;
+
+                            r.Step("GET " + label);
 
                             HttpResponseMessage res = await client.GetAsync(path);
                             string body = await res.Content.ReadAsStringAsync();
 
-                            r.VerifyEqual(path + " : HTTP 200（500 にならない）", "200", ((int)res.StatusCode).ToString());
-                            r.Verify(path + " : **エラー画面になる**", body.Contains(ErrorHeading), "エラー画面", Html.Describe(body));
+                            r.VerifyEqual(label + " : HTTP 200（500 にならない）", "200", ((int)res.StatusCode).ToString());
+                            r.Verify(label + " : **エラー画面になる**", body.Contains(ErrorHeading), "エラー画面", Html.Describe(body));
                         }
 
                         HttpResponseMessage page = await client.GetAsync("/Account/ForgotPassword");

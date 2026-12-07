@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=0390c795-57b4-49ee-a200-cad70b8c1ba1&code=bogus
+1. GET /Account/EmailConfirmation?userId=<作った利用者の Id>&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=0390c795-57b4-49ee-a200-cad70b8c1ba1&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=0390c795-57b4-49ee-a200-cad70b8c1ba1&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=<作った利用者の Id>&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=<作った利用者の Id>&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
