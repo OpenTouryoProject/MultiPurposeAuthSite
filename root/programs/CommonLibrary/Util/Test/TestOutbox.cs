@@ -9,6 +9,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/03  玄人 幸道         新規（CmnEmail・FcmService から切り出し。#294）
+//*  2026/12/07  玄人 幸道         SMS も受け取る（#479）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -25,9 +26,9 @@ namespace MultiPurposeAuthSite.Util.Test
 {
     /// <summary>送信箱（E2E 用）</summary>
     /// <remarks>
-    /// **メールとプッシュ通知でしか届かない値を、E2E が読むために、ファイルへ書く。**
+    /// **メール・SMS・プッシュ通知でしか届かない値を、E2E が読むために、ファイルへ書く。**
     /// **`IsDebug` のときだけ働く。**
-    /// **製品の経路（`CmnEmail`・`FcmService`）から呼ばれる例外である**（`QUALITY.md` 1 節）。
+    /// **製品の経路（`CmnEmail`・`CmnSms`・`FcmService`）から呼ばれる例外である**（`QUALITY.md` 1 節）。
     /// </remarks>
     public static class TestOutbox
     {
@@ -66,6 +67,28 @@ namespace MultiPurposeAuthSite.Util.Test
                 {
                     { "destination", destination },
                     { "subject", subject },
+                    { "body", body }
+                });
+            }
+        }
+
+        /// <summary>SMS を受け取る（呼ぶ側が IsDebug を確かめる）</summary>
+        /// <param name="destination">宛先（電話番号）</param>
+        /// <param name="body">本文</param>
+        /// <remarks>
+        /// **メールの送信箱に、件名 `SMS` で書く**（#479。設定を増やさない）。
+        /// **E2E は宛先（電話番号）で探す**ので、メールと混ざらない。
+        /// </remarks>
+        public static void CaptureSms(string destination, string body)
+        {
+            string outbox = Config.MailOutboxDirectory;
+
+            if (!string.IsNullOrEmpty(outbox))
+            {
+                TestOutbox.Write(outbox, new Dictionary<string, string>()
+                {
+                    { "destination", destination },
+                    { "subject", "SMS" },
                     { "body", body }
                 });
             }

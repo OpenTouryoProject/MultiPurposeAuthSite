@@ -195,4 +195,7 @@
   <data name="ClientIdAlreadyExists" xml:space="preserve">
     <value>この client_id は、既に使われています。</value>
   </data>
+  <data name="InvalidPhoneNumberFormat" xml:space="preserve">
+    <value>電話番号は、+ と国番号から始まる国際的な形で入力して下さい（例：+81 90 1234 5678）。</value>
+  </data>
 </root>

@@ -285,6 +285,15 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
+        ///   Enter the phone number in the international format, starting with + and the country code (e.g. +81 90 1234 5678). に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string InvalidPhoneNumberFormat {
+            get {
+                return ResourceManager.GetString("InvalidPhoneNumberFormat", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Verification code is invalid. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string InvalidVerificationCode {

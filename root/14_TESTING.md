@@ -4262,6 +4262,7 @@ MailOutboxDirectory
 （`destination` / `subject` / `body`）としてここへ書く。テストは `MPAS_CORE_MAIL_OUTBOX` / `MPAS_NETFX_MAIL_OUTBOX` で
 場所を受け取り（`Result/mail/core`・`…/netfx`。起動のたびに空にする）、**メールでしか届かない値**
 （メアドの確認・パスワードのリセットのリンク、2FA のコード）を読む（`MailOutbox`。`RT-294.26`〜`.29`・`.34`）。
+**SMS も、件名 `SMS`・宛先を電話番号にして、ここへ書く**（#479。テストは電話番号で探す。`RT-479.1`）。
 **渡されていなければ、それを使うテストは Skip する**（起動済みのサイトを叩くとき）。
 
 Open棟梁 の `GetConfigParameter` は、`appSettings` の `FxContainerization` が `ON` のとき
@@ -5159,6 +5160,7 @@ The ID federation did not complete. (the error view was returned)
 > **パスキーの登録の段階 0 は、パスワードを送るようになった**（`IdPClient.WebAuthnCreationOptionsAsync`。既定はテスト利用者のパスワード）。
 >
 > **測れていないもの。** **電話番号の追加のパスワード**は、SMS が要るので測っていない（**同じ補助を通る**）。**読んで直した。**
+> （#479 で SMS も送信箱に書くようになり、電話番号の追加と確かめは `RT-479.1` が通る。パスワードを誤ったときは、まだ測っていない）
 
 #### `CmnUserStore.*.cs` のレビューで見つけた不具合（`RT-294.70`。#294）
 

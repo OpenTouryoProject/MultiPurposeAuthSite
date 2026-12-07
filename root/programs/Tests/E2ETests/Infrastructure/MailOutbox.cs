@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/29  玄人 幸道         新規（#294）
 //*  2026/11/26  玄人 幸道         ほかのプロセスが開いていて読めないファイルは、待ちでは次の周回で読み直し、数えるときは読み直してから落とす（#373）
+//*  2026/12/07  玄人 幸道         宛先を問わず条件で数える CountWhere を足した（#479）
 //**********************************************************************************
 
 using System;
@@ -151,6 +152,32 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
                 if (string.Equals(message.Destination, destination, StringComparison.OrdinalIgnoreCase)
                     && (contains == null || (message.Body ?? "").Contains(contains)))
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        /// <summary>条件に合うメールの数（今、届いている分。宛先を問わない）</summary>
+        /// <param name="target">TargetInfo</param>
+        /// <param name="match">条件</param>
+        /// <returns>数</returns>
+        /// <remarks>**宛先の形を決めずに数える**（#479。誤った形の宛先に送っても、数え漏らさない）。</remarks>
+        public static int CountWhere(TargetInfo target, Func<Message, bool> match)
+        {
+            if (!Directory.Exists(target.MailOutbox))
+            {
+                return 0;
+            }
+
+            int count = 0;
+
+            foreach (string path in Directory.GetFiles(target.MailOutbox, "*.json"))
+            {
+                //  **飛ばさない**（数え漏らすと、「送らない」を誤って通す。#373）。
+                if (match(MailOutbox.ReadWithRetry(path)))
                 {
                     count++;
                 }

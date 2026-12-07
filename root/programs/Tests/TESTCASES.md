@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=5cf6de1c-7b76-4db9-954d-771b8116eba1&code=bogus
+1. GET /Account/EmailConfirmation?userId=ee4c63cb-d81a-4612-b9ff-3de8d31c62b1&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=5cf6de1c-7b76-4db9-954d-771b8116eba1&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=5cf6de1c-7b76-4db9-954d-771b8116eba1&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=ee4c63cb-d81a-4612-b9ff-3de8d31c62b1&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=ee4c63cb-d81a-4612-b9ff-3de8d31c62b1&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -15755,6 +15755,50 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - Implicit ＋ ループバックの http：**登録した redirect_uri へ応答する**（断らない）
 - Hybrid ＋ ループバックでない http：**登録した redirect_uri へ応答する**（断らない）
 - 認可コード ＋ ループバックでない http：**登録した redirect_uri へ応答する**（断らない）
+
+## RT-479.1 **区切りを含む電話番号を、E.164 の形にそろえて SMS で確かめる。確かめ済みの `phone_number` は E.164 の形で、`phone_number_verified` は true**
+
+| | |
+|---|---|
+| 観点 | **OIDC Core 1.0 §5.1 は、`phone_number_verified` が true なら `phone_number` を E.164 の形にすることを MUST で求める。****以前は入力のまま保存して出し、SMS は先頭に `+` を付けて送っていた**ので、確かめ済みの番号が `+` の無い形で出ていた。**入力で、区切り（空白・`-`）を取り除いてそろえる**（#479）。 |
+| 根拠 | OIDC Core 1.0 §5.1 / #479 |
+| テスト | `RT47901_確かめ済みのphone_numberはE164の形` |
+
+**手順**
+
+1. 使い捨ての利用者を作り、サインインする
+1. 区切りを含む形（+81 90-XXXX-XXXX）で、電話番号を送る
+1. 送信箱から、E.164 の形の宛先に届いた SMS のコードを読む
+1. コードで、電話番号を確かめる
+1. scope=openid phone で認可コードを引き換え、/userinfo を叩く
+
+**検証（合否を判定する）**
+
+- 確かめの画面へ、E.164 の形の番号を渡す
+- E.164 の形の宛先に SMS が届く
+- phone_number_verified は true
+- phone_number は E.164 の形
+
+## RT-479.2 **国番号の無い電話番号（090-…）は、入力の画面に戻して断る。SMS を送らず、番号を保存しない**
+
+| | |
+|---|---|
+| 観点 | **E.164 の形にできない番号は受けない。国番号は補わない**（国ごとの規則を持たない。#479 で決めた）。**以前は `[Phone]` 属性の緩い確かめだけで、入力のまま保存していた。** |
+| 根拠 | OIDC Core 1.0 §5.1 / #479 |
+| テスト | `RT47902_国番号の無い電話番号は画面で断る` |
+
+**手順**
+
+1. 使い捨ての利用者を作り、サインインする
+1. 国番号の無い形（090-XXXX-XXXX）で、電話番号を送る
+1. SMS を送っていない
+1. /userinfo に phone_number が出ない（保存していない）
+
+**検証（合否を判定する）**
+
+- 入力の画面に戻す（確かめの画面へ進まない）
+- 送った SMS の数
+- phone_number は無い
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

@@ -227,6 +227,11 @@ OIDC Core §5.1 は **boolean** と定めている。JSON 的にも `"True"` は
 > **値が空なら、値の項目も `*_verified` も出さない**（`UserClaims.AddContactClaims`。`/userinfo` と access_token で共用。`RT-354.1`）。
 > profile / address（`UserClaims.AddClaims`。#230）は、以前から空の値を足していない。
 
+> **✅ 修正済み（#479）: 確かめ済みの `phone_number` が、E.164 の形（`+` と国番号）でなかった**
+> OIDC Core 1.0 §5.1 は「`phone_number_verified` が true なら、`phone_number` は E.164」（MUST）。
+> **電話番号の画面は入力をそのまま保存してクレームに出し、SMS は保存した値の先頭に `+` を付けて送っていた**ので、確かめが済む番号は `+` の無い形で出ていた（#469 の要求の一覧の読み合わせで見つかった）。
+> **画面で区切りを取り除いて E.164 の形にそろえて保存し、SMS もクレームも保存した値をそのまま使う**（`PhoneNumberFormat`。国番号の無い入力は断り、補わない。`RT-479.1`・`.2`）。
+
 ### A-5. OIDC のとき `redirect_uri` が code に紐付かない（条件が反転している） **[Lib][Core]** — **✅ 修正済み（#186）**
 
 ```csharp

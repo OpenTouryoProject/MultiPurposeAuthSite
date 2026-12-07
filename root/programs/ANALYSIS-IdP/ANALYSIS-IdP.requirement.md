@@ -254,7 +254,7 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 |---|---|---|---|---|
 | REQ-OIDC-5.1-1 | `email` は RFC 5322 の addr-spec の形 | scope-email | — | 測らない（値は利用者の登録で決まる。登録の画面は `[EmailAddress]` で形を確かめる） |
 | REQ-OIDC-5.1-2 | `picture` は画像ファイルを指す URL | scope-profile | — | 測らない（値は利用者の非構造データを写すだけで、形は運用者が入れる値で決まる） |
-| REQ-OIDC-5.1-3 | `phone_number_verified` が真なら、`phone_number` は E.164 の形 | scope-phone | — | **不適合**（#479。入力のまま保存して出す。SMS は先頭に `+` を付けて送るので、確かめ済みの番号は `+` の無い形で出る見込み。コードを読んで確かめた） |
+| REQ-OIDC-5.1-3 | `phone_number_verified` が真なら、`phone_number` は E.164 の形 | scope-phone | `RT-479.1`・`RT-479.2` | 測る（電話番号の画面で、区切りを取り除いて E.164 の形にそろえて保存し、SMS もクレームも保存した値をそのまま使う。国番号の無い入力は断る。#479） |
 | REQ-OIDC-5.3-1 | UserInfo エンドポイントは TLS を使う | — | — | 測らない（配備で決まる） |
 | REQ-OIDC-5.3-2 | UserInfo に GET と POST の両方を受ける | userinfo-get・userinfo-post-header・userinfo-post-body | `RT-294.80` | 測る |
 | REQ-OIDC-5.3-3 | UserInfo に Bearer のアクセス トークンを受ける（§5.3 は、クライアントが Bearer で送ることを求める。OP の側はそれを受けること） | userinfo-get | `TC-6.5`・`RT-196.5`・`RT-196.6` | 測る |
@@ -368,8 +368,8 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | FAPI 2.0 Security Profile | 46 | 30 | 5 | 0 | 0 | 0 | 11 |
 | FAPI 2.0 Message Signing | 7 | 5 | 1 | 0 | 0 | 0 | 1 |
 | CIBA Core 1.0 | 36 | 25 | 0 | 0 | 0 | 0 | 11 |
-| OpenID Connect Core 1.0 | 132 | 88 | 14 | 0 | 0 | 2 | 28 |
+| OpenID Connect Core 1.0 | 132 | 89 | 14 | 0 | 0 | 1 | 28 |
 
 - **次は PAR（RFC 9126）・DPoP（RFC 9449）・JARM・RFC 9700・FAPI-CIBA**（#469 の後）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：OIDC Core は #273（`prompt=select_account`）・#479（`phone_number` の形）
+- 不適合：OIDC Core は #273（`prompt=select_account`）

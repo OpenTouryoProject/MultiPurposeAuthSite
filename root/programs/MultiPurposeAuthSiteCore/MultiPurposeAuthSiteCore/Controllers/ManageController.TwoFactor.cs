@@ -22,6 +22,7 @@
 //*                                SMS の失敗で 500 にしない・TOTP の鍵を利用者に結び付ける（#294）
 //*  2026/10/30  玄人 幸道         登録済みの TOTP の鍵を出さない・電話番号の追加・認証アプリのリセット・
 //*                                回復コードの再発行でパスワードを確かめる（#294）
+//*  2026/12/07  玄人 幸道         電話番号を E.164 の形にそろえて受ける（#479）
 //**********************************************************************************
 
 /*
@@ -96,6 +97,17 @@ namespace MultiPurposeAuthSite.Controllers
                 if (ModelState.IsValid)
                 {
                     // ManageAddPhoneNumberViewModelの検証に成功
+
+                    // **E.164 の形（`+` と国番号から始まる数字だけ）にそろえる**（#479。OIDC Core 1.0 §5.1）。
+                    //   **SMS もクレームも、保存した値をそのまま使う**ので、ここで形を決める。
+                    //   **国番号の無い入力は断る**（補わない）。
+                    if (!PhoneNumberFormat.TryNormalize(model.Number, out string e164))
+                    {
+                        ModelState.AddModelError("", Resources.ManageController.InvalidPhoneNumberFormat);
+                        return View(model);
+                    }
+
+                    model.Number = e164;
 
                     // **パスワードを確かめる**（#294。2 要素認証の手段を足す操作なので）。
                     //   **検証コードは、ここを通った後でしか作らない**（`VerifyPhoneNumber` は、そのコードが無いと通らない）。
@@ -198,8 +210,13 @@ namespace MultiPurposeAuthSite.Controllers
                     // ManageVerifyPhoneNumberViewModelの検証に成功
 
                     // 電話番号の検証（電話番号の登録の際に、SMSで送信した検証コードを検証）
-                    IdentityResult result = await UserManager.ChangePhoneNumberAsync(
-                    	user, model.PhoneNumber, model.Code);
+                    //   **E.164 の形でない番号は、保存しない**（#479。コードは E.164 にそろえた番号にしか作らない）。
+                    IdentityResult result = PhoneNumberFormat.IsE164(model.PhoneNumber)
+                        ? await UserManager.ChangePhoneNumberAsync(user, model.PhoneNumber, model.Code)
+                        : IdentityResult.Failed(new IdentityError()
+                        {
+                            Description = Resources.ManageController.FailedVerifyPhoneNumber
+                        });
 
                     // 電話番号の検証結果の確認
                     if (result.Succeeded)
