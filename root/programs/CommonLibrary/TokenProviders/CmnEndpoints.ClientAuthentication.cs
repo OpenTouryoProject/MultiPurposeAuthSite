@@ -60,6 +60,7 @@
 //*  2026/12/03  玄人 幸道         自前の FixedTimeEquals を外し、Open棟梁 の FixedTimeComparer で比べるようにした（結果は同じ。OpenTouryo#735。#459）
 //*  2026/12/06  玄人 幸道         2048 ビットより短い RSA の鍵を、クライアントの JWT の検証に使わないようにした（HasAcceptableKeyLength。RFC 7518 §3.3・§3.5。#477）
 //*  2026/12/07  玄人 幸道         client_assertion を 1 回だけ使わせる（iss と jti の組を exp まで記録する。jti の無いものは断る。OIDC Core 1.0 §9。#472）
+//*  2026/12/07  玄人 幸道         鍵の長さの判定（HasAcceptableKeyLength・MinRsaKeyBits・BitLength）を外し、Open棟梁 の JwsFactory.HasAcceptableKeyLength を使うようにした（数え方は同じ。OpenTouryo#749・#754。#491）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -77,7 +78,6 @@ using Newtonsoft.Json.Linq;
 using Touryo.Infrastructure.Framework.Authentication;
 using Touryo.Infrastructure.Public.FastReflection;
 using Touryo.Infrastructure.Public.Security.Jwt;
-using Touryo.Infrastructure.Public.Str;
 
 namespace MultiPurposeAuthSite.TokenProviders
 {
@@ -935,9 +935,14 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <summary>JWK（JSON の文字列）と alg から、検証鍵を作る（#395）</summary>
         /// <param name="jwkJson">JWK の JSON（空なら null を返す）</param>
         /// <param name="alg">ヘッダの alg（受けてよいと決めたもの）</param>
-        /// <returns>検証鍵（**鍵の種類が alg と合わない・読めなければ null**）</returns>
+        /// <returns>検証鍵（**鍵の種類が alg と合わない・RSA の鍵が短い・読めなければ null**）</returns>
         /// <remarks>
         /// **鍵の種類が alg と合わなければ、使わない**（`JwsFactory.IsSameKeyType`。EC は曲線まで見る。RFC 8725 §3.1）。
+        /// **2048 ビットより短い RSA の鍵も使わない**（`JwsFactory.HasAcceptableKeyLength`。RFC 7518 §3.3・§3.5、FAPI 2.0 Security Profile §5.4.1。#477）。
+        /// **登録の種別によらず当て、登録の列の鍵と `jwks_uri` の鍵の両方に当たる**（`jwks_uri` の鍵は登録の後に変わるので、登録のときでなく、検証のときに見る）。
+        /// **判定は Open棟梁 の部品に寄せた**（OpenTouryo#749・#754。#477 で置いた同じ判定を外した。#491）。
+        /// **部品の検証（`JwtAssertion`・`RequestObject`）も長さを見るが、ここで先に外す** —
+        /// 短い鍵しか無い登録を「使える鍵が無い」と判じて、Request Object の `error_description` に鍵の長さを書くため（#477）。
         /// **登録の値が壊れていても例外にしない**（#294。Open棟梁 の `JwsFactory` も、外から来る値で例外にしない）。
         /// </remarks>
         internal static JWS VerifyingJwsOf(string jwkJson, string alg)
@@ -958,88 +963,8 @@ namespace MultiPurposeAuthSite.TokenProviders
                 return null;
             }
 
-            return (jwk != null && JwsFactory.IsSameKeyType(jwk, alg) && CmnEndpoints.HasAcceptableKeyLength(jwk))
+            return (jwk != null && JwsFactory.IsSameKeyType(jwk, alg) && JwsFactory.HasAcceptableKeyLength(jwk))
                 ? JwsFactory.CreateFromJwk(alg, jwk) : null;
-        }
-
-        /// <summary>RSA の鍵の長さの下限（ビット。#477）</summary>
-        /// <remarks>
-        /// **RFC 7518 §3.3**（RS256：「A key of size 2048 bits or larger MUST be used with these algorithms.」）、
-        /// **§3.5**（PS256：同じ）、**FAPI 2.0 Security Profile §5.4.1**（「RSA keys shall have a minimum length of 2048 bits.」）。
-        /// </remarks>
-        public const int MinRsaKeyBits = 2048;
-
-        /// <summary>クライアントの鍵（JWK）の長さが、検証に使ってよい長さか（#477）</summary>
-        /// <param name="jwk">JWK</param>
-        /// <returns>RSA の鍵なら、法（`n`）が `MinRsaKeyBits` 以上のとき true。**RSA でない鍵は true**（EC は曲線で決まる）</returns>
-        /// <remarks>
-        /// **登録の種別によらず当てる**（RFC 7518 §3.3・§3.5 の MUST。FAPI の登録は FAPI 2.0 Security Profile §5.4.1 も）。
-        /// **登録の列の鍵と `jwks_uri` の鍵の両方**（`jwks_uri` の鍵は登録の後に変わるので、登録のときでなく、検証のときに見る）。
-        /// **以前は alg と鍵の種類だけを見ており、1024 ビットの RSA の鍵で署名した JWT も検証が通った**。
-        /// **EC の鍵は当たらない** — 受ける EC の alg は ES256 だけで、部品（`JwsFactory.IsSameKeyType`）が曲線を P-256 に限る。
-        /// **`n` が読めなければ使わない**（例外にしない。#294）。
-        /// </remarks>
-        public static bool HasAcceptableKeyLength(JObject jwk)
-        {
-            //  **`kty` が文字列でなければ（配列・オブジェクト）、読まずに RSA でないとする**（`(string)` は例外になる）。
-            //    **種類の判定（`JwsFactory.IsSameKeyType`）が先に断る。**
-            if (jwk == null
-                || !(jwk[JwtConst.kty] is JValue ktyValue) || ktyValue.Type != JTokenType.String
-                || !string.Equals((string)ktyValue, JwtConst.RSA, StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            if (!(jwk[JwtConst.n] is JValue nValue) || nValue.Type != JTokenType.String)
-            {
-                return false;
-            }
-
-            byte[] modulus;
-
-            try
-            {
-                modulus = CustomEncode.FromBase64UrlString((string)nValue);
-            }
-            catch (Exception)
-            {
-                // 部品は、長さの合わない値で System.Exception を、Base64 でない文字で FormatException を投げる
-                return false;
-            }
-
-            return CmnEndpoints.BitLength(modulus) >= CmnEndpoints.MinRsaKeyBits;
-        }
-
-        /// <summary>大きな数（ビッグ エンディアンの符号なし）のビット長（#477）</summary>
-        /// <param name="value">値</param>
-        /// <returns>ビット長（**先頭の 0 のバイトは数えない**。0 なら 0）</returns>
-        public static int BitLength(byte[] value)
-        {
-            if (value == null)
-            {
-                return 0;
-            }
-
-            int i = 0;
-
-            while (i < value.Length && value[i] == 0)
-            {
-                i++;
-            }
-
-            if (i == value.Length)
-            {
-                return 0;
-            }
-
-            int bits = (value.Length - i - 1) * 8;
-
-            for (int b = value[i]; b != 0; b >>= 1)
-            {
-                bits++;
-            }
-
-            return bits;
         }
 
         /// <summary>JWT Bearer グラント（RFC 7523 §2.1）の `assertion` で受ける alg（#294・#410）</summary>

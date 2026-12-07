@@ -1533,7 +1533,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | | なぜ |
 |---|---|
 | **ID 連携の上流が `Audience` に ACS URL を入れたときに断ること** | 上流（`container/E2E`）は同じ版の汎用認証サイトで、entityID を入れる。**通る側は `IdFederationSaml2Tests` が測る**（照合する値を取り違えると落ちる） |
-| **Open棟梁 の外の SP（`SpRp_Saml2SpEntityId` を設定した Sample4SpRp など）** | E2E の範囲の外。照合の判定は Open棟梁 の `VerifyResponseWithReason`（OpenTouryo#693 が測る） |
+| **Open棟梁 の外の SP（`SpRp_Saml2SpEntityId` を設定した Samples4SpRp など）** | E2E の範囲の外。照合の判定は Open棟梁 の `VerifyResponseWithReason`（OpenTouryo#693 が測る） |
 
 ##### SP の役で作る SAML2 の要求に、送り先の `Destination` を入れる（`RT-391.*`・`SA-6.1`。#391）
 

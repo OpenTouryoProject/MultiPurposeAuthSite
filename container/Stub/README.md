@@ -82,7 +82,7 @@ pwsh ./3_DockerComposeDown.ps1 ./my-stub.env            # 止めて消す
 | `client_secret` | 秘密 |
 | `redirect_uri_code` | 認可コード フローの戻り先。**登録値と 1 文字も違ってはならない** |
 | `redirect_uri_token` | Implicit の戻り先（使わなければ `-`） |
-| `redirect_uri_saml` | SAML2 の ACS（使わなければ省く）。**応答の `Audience` は ACS ではなく SP の entityID（要求の `Issuer`）**（#389）。**Open棟梁 の SP は `SpRp_Saml2SpEntityId` に、要求の `Issuer` と同じ値を設定する**（無いと `Audience` を ACS の URL と照合し、`AudienceMismatch` で断る。**Sample4SpRp のサンプルは、既定で設定済み**。OpenTouryo#708） |
+| `redirect_uri_saml` | SAML2 の ACS（使わなければ省く）。**応答の `Audience` は ACS ではなく SP の entityID（要求の `Issuer`）**（#389）。**Open棟梁 の SP は `SpRp_Saml2SpEntityId` に、要求の `Issuer` と同じ値を設定する**（無いと `Audience` を ACS の URL と照合し、`AudienceMismatch` で断る。**Samples4SpRp のサンプルは、既定で設定済み**。OpenTouryo#708） |
 | `client_name` | 名前 |
 
 ほかの項目と、機能の切り替え（`EnableDynamicClientRegistration` など）は `root\13_CONFIGURATION.md` を参照。
@@ -113,7 +113,7 @@ pwsh ./3_DockerComposeDown.ps1 ./my-stub.env            # 止めて消す
 ### クライアント証明書（MTLS。#351）
 
 **既定では、クライアント証明書を受け付けない**（Kestrel が要求しない）。
-**`tls_client_auth` や、証明書に縛ったトークン（RFC 8705）を試す RP**（Open棟梁 の Sample4SpRp など）**のときだけ**、パラメタで受け付けさせる。
+**`tls_client_auth` や、証明書に縛ったトークン（RFC 8705）を試す RP**（Open棟梁 の Samples4SpRp など）**のときだけ**、パラメタで受け付けさせる。
 
 ```ini
 # my-stub.env

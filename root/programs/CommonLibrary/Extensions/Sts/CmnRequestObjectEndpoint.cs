@@ -53,6 +53,7 @@
 //*  2026/11/19  玄人 幸道         Request Object・CIBA の要求の検証鍵に、jwks_uri から kid で引いた鍵も加え、候補を順に試すようにした（#408）
 //*  2026/12/06  玄人 幸道         Request Object の検証鍵を、クライアント認証と同じ VerifyingJwsOf で選び、2048 ビットより短い RSA の鍵を使わないようにした（#477）
 //*  2026/12/07  玄人 幸道         PAR で、DPoP の証明（形と nonce）をクライアント認証の前に下見する（client_assertion を使い切る前に use_dpop_nonce で断る。#472）
+//*  2026/12/07  玄人 幸道         鍵の長さの判定の置き場所（Open棟梁 の JwsFactory.HasAcceptableKeyLength）をコメントに書き直した（振る舞いは変えていない。#491）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -226,7 +227,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
         /// | FAPI の登録なら、`CmnEndpoints.FapiRequestObjectSigningAlgs` に在る | FAPI 1.0 Advanced §8.6、FAPI 2.0 Security Profile §5.4.1 |
         ///
         /// **鍵は、登録の RSA 公開鍵・EC 公開鍵と、`jwks_uri` から `kid` で引いた鍵のうち、alg に合うもの**（`JwsFactory.IsSameKeyType`。EC は曲線まで見る）。
-        /// **2048 ビットより短い RSA の鍵は使わない**（`CmnEndpoints.HasAcceptableKeyLength`。RFC 7518 §3.3・§3.5、FAPI 2.0 Security Profile §5.4.1。#477）。
+        /// **2048 ビットより短い RSA の鍵は使わない**（`CmnEndpoints.VerifyingJwsOf` が Open棟梁 の `JwsFactory.HasAcceptableKeyLength` で見る。RFC 7518 §3.3・§3.5、FAPI 2.0 Security Profile §5.4.1。#477・#491）。
         /// **`jwks_uri` の鍵は、クライアント認証と同じ部品で引く**（`CmnEndpoints.KeysFromJwksUri`。#408。以前は登録の列の鍵だけを見たので、`jwks_uri` で鍵を登録したクライアントの Request Object を検証できなかった）。
         /// **ヘッダの alg と鍵の種類が食い違えば、鍵は決まらない**（RFC 8725 §3.1。アルゴリズムの取り違えを防ぐ）。
         /// **登録の値が壊れていても例外にしない**（#294。`DecodeRegisteredJwk` は空を返す）。
