@@ -174,7 +174,8 @@
   **受ける JWT ごとに、alg の扱いがそろっているか**も見る — **Request Object は PS256 を受けて FAPI の RS256 を断るのに、`client_assertion` と CIBA の要求は PS256 を受けなかった**（#395。`RT-395.1`・`.2`）。
   **鍵の種類（`kty`）で alg を決める版の `Verify` は、PS256 を通せない**（RSA の鍵は RS256 に決まる）。**ヘッダの alg を受けてよいと決めてから、その alg と鍵から検証鍵を作る**（OpenTouryo#664 の `JWS` を受ける版）
   **受ける JWT ごとに、鍵の出どころ（列の `jwks`・`jwks_uri`）がそろっているか**も見る — **`client_assertion` は `jwks_uri` の鍵も見るのに、Request Object と CIBA の要求は列の鍵しか見なかった**（#408。`RT-408.1`・`.2`）。**JWT Bearer のグラントは、列の RSA の鍵だけで RS256 だけを受けていた**（#410。`RT-410.1`・`.2`）。**引き方は `CmnEndpoints.KeysFromJwksUri` の 1 か所**
-  **検証に使う鍵の長さを見ているか** — **alg と鍵の種類だけを見ており、1024 ビットの RSA の鍵で署名した `client_assertion`・Request Object も通っていた**（RFC 7518 §3.3・§3.5、FAPI 2.0 Security Profile §5.4.1。#477。`RT-477.1`・`.2`）。**鍵の選び方は `CmnEndpoints.VerifyingJwsOf` の 1 か所**（種類と長さ）。**`jwks_uri` の鍵は登録の後に変わる**ので、登録のときではなく、検証のときに見る
+  **検証に使う鍵の長さを見ているか** — **alg と鍵の種類だけを見ており、1024 ビットの RSA の鍵で署名した `client_assertion`・Request Object も通っていた**（RFC 7518 §3.3・§3.5、FAPI 2.0 Security Profile §5.4.1。#477。`RT-477.1`・`.2`）。**鍵の選び方は `CmnEndpoints.VerifyingJwsOf` の 1 か所**（種類と長さ）。**`jwks_uri` の鍵は登録の後に変わる**ので、登録のときではなく、検証のときに見る。
+  **登録の鍵でない鍵（DPoP の証明のヘッダの `jwk`）も見ているか** — **#477 は登録の鍵だけを受け持ち、DPoP の証明の鍵の長さは、Open棟梁 の部品（`DPoPProof.Verify`）が見るまで（OpenTouryo#749）、どこも見ていなかった**（#490。`RT-490.1`）。**判定が Open棟梁 の部品に在るものは、DLL の更新で振る舞いが変わる**ので、更新の PR の「MPAS への影響」ごとに、測る RT が在るかを見る
 - [ ] **応答の数値（`expires_in`・`interval` など）を、JSON の文字列にしていないか**（RFC 6749 §5.1「Numerical values are included as JSON numbers」）。
   **`Dictionary<string, string>` で応答を作ると、数値が文字列になる**（#294・#353。`RT-294.75`・`RT-353`）。
   **E2E の `JsonResponse.String` は数値も文字列にして返す**ので、型は `KindOf` で見る

@@ -93,7 +93,7 @@ MPAS では `client_mode=fapi2` の登録に当たる。
 | REQ-FAPI2-SP-5.4.1-1.1 | JWT を作る・受けるときに RFC 8725 に従う | — | — | 測らない（包括の要求。個々は下の行と、OIDC Core の行） |
 | REQ-FAPI2-SP-5.4.1-1.2 | 署名の alg は PS256・ES256・EdDSA（Ed25519） | ensure-signed-request-object-with-RS256-fails・ensure-signed-client-assertion-with-RS256-fails（**どちらも SKIPPED**） | `RT-370.2`・`RT-370.4`・`RT-394.1`・`RT-395.1` | 測る（E2E。適合性テストでは測っていない） |
 | REQ-FAPI2-SP-5.4.1-1.3 | `none` の alg を使わず、受けない | ensure-request-object-signature-algorithm-is-not-none | `TC-6`・`RT-374.2` | 測る |
-| REQ-FAPI2-SP-5.4.1-2 | RSA の鍵は 2048 ビット以上 | — | `RT-477.1`・`RT-477.2` | 測る（クライアントの鍵で署名した JWT の検証で、2048 ビットより短い RSA の鍵を使わない。登録の種別によらない（RFC 7518 §3.3・§3.5）。#477） |
+| REQ-FAPI2-SP-5.4.1-2 | RSA の鍵は 2048 ビット以上 | — | `RT-477.1`・`RT-477.2`・`RT-490.1` | 測る（クライアントの鍵で署名した JWT の検証で、2048 ビットより短い RSA の鍵を使わない。登録の種別によらない（RFC 7518 §3.3・§3.5）。#477。**DPoP の証明（ヘッダの `jwk`）も同じ**で、判定は Open棟梁 の `DPoPProof.Verify`（OpenTouryo#749）。**`/token`・PAR が同じ判定を通るが、E2E が測るのは `/token` だけ**。#490） |
 | REQ-FAPI2-SP-5.4.1-3 | 楕円曲線の鍵は 224 ビット以上 | — | — | 測る（構成で決まる：FAPI の登録が受ける EC の alg は ES256 だけ（`FapiTokenEndpointAuthSigningAlgs`・`FapiRequestObjectSigningAlgs`）で、部品が鍵の crv を P-256 に限る（Open棟梁 の `JwsFactory.IsSameKeyType`）。ES256 で受ける E2E は `RT-370.*`） |
 | REQ-FAPI2-SP-5.4.1-4 | 利用者が扱わない資格情報（トークン・認可コードなど）は 128 ビット以上のエントロピーで作る | — | — | 測らない（コードの設計で決まる） |
 | REQ-FAPI2-SP-5.4.2-1 | `jwks_uri` を TLS だけで配る | — | — | 測らない（配備で決まる） |

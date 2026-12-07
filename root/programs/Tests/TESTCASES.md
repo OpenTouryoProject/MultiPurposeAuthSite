@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=ee4c63cb-d81a-4612-b9ff-3de8d31c62b1&code=bogus
+1. GET /Account/EmailConfirmation?userId=8af53741-803e-45c0-a602-33768ccafaec&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=ee4c63cb-d81a-4612-b9ff-3de8d31c62b1&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=ee4c63cb-d81a-4612-b9ff-3de8d31c62b1&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=8af53741-803e-45c0-a602-33768ccafaec&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=8af53741-803e-45c0-a602-33768ccafaec&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -15799,6 +15799,34 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 入力の画面に戻す（確かめの画面へ進まない）
 - 送った SMS の数
 - phone_number は無い
+
+## RT-490.1 **2048 ビットより短い RSA の鍵の DPoP の証明は、`/token` が `invalid_dpop_proof` で断る**（断った要求は `refresh_token` を消費しない）。**2048 ビットの鍵なら縛れる**
+
+| | |
+|---|---|
+| 観点 | **短い RSA の鍵の署名は、偽造に耐える強さを求められない。** **その鍵に縛ったトークンは、鍵を割った者が使える**（縛りが飾りになる）。**断る理由が鍵の長さであること**を、説明まで確かめる（ほかの理由で断られて通っていないか） |
+| 根拠 | RFC 7518 §3.3 / FAPI 2.0 Security Profile §5.4.1 / RFC 9449 §5 / #490 |
+| テスト | `RT49001_短いRSAの鍵のDPoPの証明は断る` |
+
+**手順**
+
+1. 証明なしで refresh_token を取る
+1. 1024 ビットの RSA の鍵の証明を添える
+1. 2048 ビットの RSA の鍵の証明を添える（対照。refresh_token は消費されていない）
+
+**検証（合否を判定する）**
+
+- 1024 ビット → invalid_dpop_proof
+- 1024 ビット → 400
+- 断る理由は、鍵の長さ（error_description が RSA の鍵と 2048 ビットを指す）
+- 2048 ビット → HTTP 200（(2) で消費されていない）
+- token_type が DPoP
+- cnf.jkt が、2048 ビットの鍵の指紋と一致する
+
+**補足**
+
+- **判定は Open棟梁 の `DPoPProof.Verify`**（OpenTouryo#749）。**PAR の口（`CmnDPoP.PreVerify`）も同じ判定を通る**ので、ここでは `/token` だけを測る。
+- **断る理由は、Open棟梁 の説明の文面（"RSA key" と "2048" を含む）で見分けている**（割り切り）。`DPoPProof.Verify` は、ほかの理由でも同じ `invalid_dpop_proof` を返すので、見分けないと、ほかの理由で断られて通ってしまう。**部品が文面を変えたら、ここを直す。**
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 
