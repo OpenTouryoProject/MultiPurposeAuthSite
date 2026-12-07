@@ -304,10 +304,10 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | ID | 要求 | 適合性テスト | E2E・単体 | 判定 |
 |---|---|---|---|---|
 | REQ-OIDC-9-1 | クライアント認証の JWT の `aud` に、自分が含まれるかを確かめる | ensure-client-assertion-with-iss-aud-succeeds | `RT-323.1`・`RT-398.1` | 測る |
-| REQ-OIDC-9-2 | クライアント認証の JWT は 1 回だけ使わせる（取り決めが無い限り） | — | — | 不適合（#472。function.md に記録済み。`jti` を使用済みとして記録しない。function.md の根拠は RFC 7523 §3 の MAY だけで、OIDC Core §9 の MUST を挙げていない） |
+| REQ-OIDC-9-2 | クライアント認証の JWT は 1 回だけ使わせる（取り決めが無い限り） | — | `RT-472.1`・`RT-472.2` | 測る（`iss` と `jti` の組を `exp` の後まで記録し、2 回目は口を問わず `invalid_client`。`jti` の無い JWT も断る。#472） |
 | REQ-OIDC-9-3 | `exp` を過ぎた JWT を受けない | ensure-client-assertion-with-exp-is-5-minutes-in-past-fails（FAPI 2.0 のプラン） | — | 測る（適合性テスト） |
 | REQ-OIDC-9-4 | クライアント認証の JWT の知らないクレームは無視する | — | `RT-469.4` | 測る |
-| REQ-OIDC-9-6 | クライアント認証の JWT に、必須のクレーム（`iss`・`sub`・`aud`・`jti`・`exp`）があることを確かめる | ensure-client-assertion-with-no-sub-fails（FAPI 2.0 のプラン） | `RT-336.7`（`sub` が `client_id` でない） | 一部（`sub` の無いもの・違うものだけ。`jti` の無いものは測っていない） |
+| REQ-OIDC-9-6 | クライアント認証の JWT に、必須のクレーム（`iss`・`sub`・`aud`・`jti`・`exp`）があることを確かめる | ensure-client-assertion-with-no-sub-fails（FAPI 2.0 のプラン） | `RT-336.7`（`sub` が `client_id` でない）・`RT-472.2`（`jti` が無い・文字列でない） | 一部（`sub` と `jti` だけ。`iss`・`aud`・`exp` の無いものは測っていない） |
 | REQ-OIDC-9-5 | `client_assertion_type` は `urn:ietf:params:oauth:client-assertion-type:jwt-bearer` | ensure-invalid-client-assertions-fail（FAPI 2.0 のプラン） | — | 測る（適合性テスト。#368） |
 | REQ-OIDC-10-1 | 署名と暗号化の両方なら、署名してから暗号化する | — | `RT-352.1`・`RT-355.1` | 測る |
 | REQ-OIDC-10.1-1 | 署名の alg は、受け手の扱える alg から選ぶ | — | `RT-355.1`・`RT-394.1` | 測る |
@@ -368,8 +368,8 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | FAPI 2.0 Security Profile | 46 | 30 | 5 | 0 | 0 | 0 | 11 |
 | FAPI 2.0 Message Signing | 7 | 5 | 1 | 0 | 0 | 0 | 1 |
 | CIBA Core 1.0 | 36 | 25 | 0 | 0 | 0 | 0 | 11 |
-| OpenID Connect Core 1.0 | 132 | 87 | 14 | 0 | 0 | 3 | 28 |
+| OpenID Connect Core 1.0 | 132 | 88 | 14 | 0 | 0 | 2 | 28 |
 
 - **次は PAR（RFC 9126）・DPoP（RFC 9449）・JARM・RFC 9700・FAPI-CIBA**（#469 の後）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：OIDC Core は #273（`prompt=select_account`）・#472（`client_assertion` の使い切り）・#479（`phone_number` の形）
+- 不適合：OIDC Core は #273（`prompt=select_account`）・#479（`phone_number` の形）

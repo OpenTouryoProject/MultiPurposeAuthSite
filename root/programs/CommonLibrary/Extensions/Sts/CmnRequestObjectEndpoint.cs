@@ -52,6 +52,7 @@
 //*  2026/11/18  玄人 幸道         PAR の署名付き Request Object の payload を、us-ascii ではなく UTF-8 で読む（#404）
 //*  2026/11/19  玄人 幸道         Request Object・CIBA の要求の検証鍵に、jwks_uri から kid で引いた鍵も加え、候補を順に試すようにした（#408）
 //*  2026/12/06  玄人 幸道         Request Object の検証鍵を、クライアント認証と同じ VerifyingJwsOf で選び、2048 ビットより短い RSA の鍵を使わないようにした（#477）
+//*  2026/12/07  玄人 幸道         PAR で、DPoP の証明（形と nonce）をクライアント認証の前に下見する（client_assertion を使い切る前に use_dpop_nonce で断る。#472）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -598,6 +599,22 @@ namespace MultiPurposeAuthSite.Extensions.Sts
         {
             ret = null;
             err = new Dictionary<string, string>();
+
+            #region DPoP の証明の下見（記録しない。#472）
+
+            //  **クライアント認証は `client_assertion` を使い切る**（OIDC Core 1.0 §9。#472）ので、
+            //    **`use_dpop_nonce` などで断るなら、その前に断る**（RFC 9449 §8 のやり直しで、同じ `client_assertion` を送れるように）。
+            //    **記録（使い回しの判定）は、ほかの確かめをすべて通った後の `BindDPoPProof`**（#365。断る要求で証明を使い済みにしない）。
+            if (!string.IsNullOrEmpty(dPoPProof)
+                && !CmnDPoP.PreVerify(dPoPProof, "POST", CmnDPoP.ParEndpointUri, CmnDPoP.PurposeAs,
+                    out string dPoPError, out string dPoPErrDescription))
+            {
+                err.Add(OAuth2AndOIDCConst.error, dPoPError);
+                err.Add(OAuth2AndOIDCConst.error_description, dPoPErrDescription);
+                return false;
+            }
+
+            #endregion
 
             #region クライアント認証
 

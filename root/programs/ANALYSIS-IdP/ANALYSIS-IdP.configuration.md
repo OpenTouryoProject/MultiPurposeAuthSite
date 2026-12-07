@@ -134,7 +134,7 @@
 |---|---|---|
 | IdP（利用者） | `Users`・`Roles`・`UserRoles`・`UserLogins`・`UserClaims`・`TotpTokens`・`FIDO2Data`・`CustomizedConfirmation`・`AuthFailure` | 利用者・ロール・外部ログイン・2FA・WebAuthn・確認のコード・失敗の数え |
 | STS（登録） | `Saml2OAuth2Data`・`IdFederationUpstreams`・`SoftwareStatementIssuers` | 2 節・1 節 |
-| STS（状態） | `AuthenticationCodeDictionary`・`RefreshTokenDictionary`・`ConsentGrant`・`SubjectIdentifier`・`SessionClient`・`DeviceAuthZData`・`CibaData`・`OAuth2Revocation`・`RequestObject`・`DPoPProof` | 要求の処理が書き、期限で消す |
+| STS（状態） | `AuthenticationCodeDictionary`・`RefreshTokenDictionary`・`ConsentGrant`・`SubjectIdentifier`・`SessionClient`・`DeviceAuthZData`・`CibaData`・`OAuth2Revocation`・`RequestObject`・`DPoPProof`・`ClientAssertion` | 要求の処理が書き、期限で消す |
 
 - **`Users` は ASP.NET Identity の形に、MPAS の列（`UnstructuredData`・`DeviceToken`・`ConcurrencyStamp` など）を足したもの**。**クライアントの所有者は `Users` ではなく `Saml2OAuth2Data.OwnerUserId` が持つ**（#307 の段階 5-a で `Users.ClientID` を落とした）
 - **DDL を変えたら、配備済みの DB への手順を `13_CONFIGURATION.md` に書く**（`QUALITY.md` 4 節「DB」）

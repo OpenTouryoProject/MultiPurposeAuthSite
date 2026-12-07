@@ -935,6 +935,43 @@ CREATE TABLE [DPoPProof](
 > **DPoP で満たす配備では、クライアント認証に `private_key_jwt` を組み合わせる**
 > （**mTLS を使わないため**。`private_key_jwt` は #307 の段階 3 で入っている）。
 
+### `client_assertion` を 1 回だけ使わせる（#472）— DDL が増える
+
+**OIDC Core 1.0 §9 は、`private_key_jwt` のクライアント認証の JWT を 1 回だけ使うことを MUST で求め、`jti` を REQUIRED とする。**
+**以前は `jti` を記録しておらず、漏れた JWT を `exp` まで何度でも使えた**（#294 で RFC 7523 §3 の MAY として見送っていた）。
+
+| | |
+|---|---|
+| **どこで効くか** | **`client_assertion` を受けるすべての口**（`/token`・`/par`・CIBA・`/revoke`・`/introspect`・デバイスの認可）— **同じ判定（`CmnEndpoints.ClientAuthentication`）を通る**。**口を問わず 1 回**（ある口で使った JWT は、別の口でも通らない） |
+| **断り方** | **`invalid_client`（401）**（ほかのクライアント認証の誤りと同じ） |
+| **`jti` の無い JWT** | **断る**（**1 回だけを確かめられない**。#472 で決めた）。**Open棟梁 の `JwtAssertion` は、作るたびに新しい `jti` を入れる** |
+| **何を記録するか** | **`iss` と `jti` の組の指紋**（43 文字。**`jti` だけにしない** — **ほかのクライアントの `jti` を先に使って、塞げないようにする**。`DPoPProof` と同じ考え方） |
+| **いつ記録するか** | **署名・`iss`・`aud`・期限・認証の方法を確かめた後**（**壊れた JWT で `jti` を焼かせない**） |
+| **DPoP の nonce を求める配備**（`EnableDPoPNonce`） | **`use_dpop_nonce` は、`client_assertion` を使い切る前に返す**（`/token` はもともと DPoP が先。**PAR は、クライアント認証の前に証明を記録せずに下見する**（`CmnDPoP.PreVerify`））。**nonce を入れた証明でやり直すとき、同じ `client_assertion` を送ってよい**（RFC 9449 §8。`RT-472.3`）。**そのため PAR は、`DPoP` ヘッダが通らなければ、クライアント認証の誤りより先に `invalid_dpop_proof`・`use_dpop_nonce` を返す**（`/token` と同じ優先順位。以前の PAR は `invalid_client` が先だった） |
+| **どれだけ持つか** | **JWT の `exp` の 60 秒後まで**（**`exp` を過ぎた JWT は、記録が無くても通らない**。**部品の検証は `exp` と同じ秒も通し、DB を共有するサーバの時計は少しずれうる**ので、余裕を持たせた） |
+| **いつ消すか** | **書き込みのついでに、5 分に 1 回**（`DPoPProof` と同じ） |
+| **JWT Bearer のグラント（RFC 7523 §2.1）の `assertion`** | **当てない**（RFC 7523 §3 は MAY。#472 で見送りを決めた。`ANALYSIS-IdP.function.md`） |
+
+**既に配備された DB には、表を足すこと**（`Create_UserStore.sql` には入っている）。
+**足さないと、`private_key_jwt` のクライアント認証が通らなくなる** — **記録できないものは通さない**ためである
+（**`private_key_jwt` を使うクライアントが居ない配備には、何も起きない**）。
+
+```sql
+-- SQL Server
+CREATE TABLE [ClientAssertion](
+    [AssertionId] [nvarchar](64) NOT NULL,
+    [KeepUntil] [datetime] NOT NULL,
+    CONSTRAINT [PK.ClientAssertion] PRIMARY KEY NONCLUSTERED ([AssertionId] ASC)
+)
+```
+
+**Oracle / PostgreSQL も同じ形**（`Create_UserStore.sql` の 3 方言を参照。
+**Oracle は `NVARCHAR2` と `DATE`、PostgreSQL は `varchar` と `timestamp`**）。
+
+> **`mem` では表は要らない**（プロセス内の辞書に持つ）。**インスタンスを増やすと効かない**のは `DPoPProof` と同じ。
+> **設定キーは増やしていない**（持つ長さも掃除の間隔も定数）。
+> **RP の追随**：**同じ JWT を使い回していたクライアントは、2 回目から `invalid_client` になる**（要求ごとに作り直す）。
+
 ### `sid` — OP のセッションの識別子（#310 の段階 1）
 
 **ログアウトを他の RP へ伝えるには、「どのセッションか」を言う手段が要る**

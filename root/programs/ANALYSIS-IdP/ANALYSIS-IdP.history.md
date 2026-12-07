@@ -3335,7 +3335,7 @@ CORS の許可オリジンに、`redirect_uri_code` のオリジンを入れる�
 **E2E** : **`RT-294.59`**。
 
 > **`CmnEndpoints.*.cs` の 2 回目のレビュー（C-40〜C-45・A-16・B-12）で、判断して見送ったもの。**
-> **`client_assertion` / JWT Bearer の `assertion` の `jti` による使い切り**（RFC 7523 §3 は MAY）、
+> **`client_assertion` / JWT Bearer の `assertion` の `jti` による使い切り**（RFC 7523 §3 は MAY）**→ OIDC Core 1.0 §9 の MUST だったので、`client_assertion` は #472 で使い切りにした**（JWT Bearer の `assertion` は見送ったまま）、
 > **パブリック クライアントの PAR**（RFC 9126 §2 は認める）、**Hybrid の `code token` の `nonce` を任意にする**（OIDC Core §3.3.2.1 は OPTIONAL。#190 で必須にした）。**→ 適合性テストで不適合とされたので、#361 で任意にした**（`RT-361.1`）。
 > **設計の変更が要るものは E-13 / E-14 に残した。**
 
@@ -3613,7 +3613,7 @@ CORS の許可オリジンに、`redirect_uri_code` のオリジンを入れる�
 
 **PAR・CIBA の口では、その口の URL も受ける**（✅ #371。RFC 9126 §2・CIBA Core 1.0 §7.1 の MUST。`RT-371.1`〜`.3`）。
 **以前は、口によらずトークン エンドポイントの URL と issuer だけを受けていた**ので、口の URL を書いた RP は `invalid_client` で断られた（適合性テストの FAPI-CIBA の大半と、FAPI 1.0 Advanced の `par-test-pushed-authorization-url-as-audience-…`）。
-**足すのは、要求を受けた口の URL だけ**（`CmnEndpoints.AssertionAudiences`）。**クライアント認証の JWT の `jti` は使用済みとして記録していない**ので、すべての口で全部の URL を受けると、ある口に宛てたアサーションを、期限内なら別の口でも使える。
+**足すのは、要求を受けた口の URL だけ**（`CmnEndpoints.AssertionAudiences`）。**クライアント認証の JWT の `jti` は使用済みとして記録していない**ので、すべての口で全部の URL を受けると、ある口に宛てたアサーションを、期限内なら別の口でも使える（**#472 で記録するようにした**ので、今は、どの口でも 1 回だけ）。
 **✅ 修正済み（#398）：クライアント認証の `aud` を issuer だけにした**（**RFC 10070**（2026 年 11 月。RFC 7523・RFC 9126 を更新）**§4 は、クライアント認証の JWT の `aud` を issuer の唯一の値に限り、トークン エンドポイントの URL を禁じた。§5 は PAR の口の URL を外した**。改訂の理由は、`aud` を広く受けることで成り立つ攻撃の型（audience injection）。`ClientAssertionAudiences`。`RT-398.1`・`RT-294.54`・`RT-371.2`）。
 **CIBA の流れ（`/ciba_authz` と、`/token` の CIBA のグラント）だけは以前のまま**（RFC 10070 は CIBA を直接の対象にしていない。`/ciba_authz` は CIBA Core 1.0 §7.1 の MUST。`RT-371.1`・`RT-398.2`）。**JWT Bearer グラントは、トークン エンドポイントの URL も受けるまま**（RFC 10070 §4 の 1。`JwtBearerAudiences`）。**設定で以前の受け方に戻す分岐は作っていない。** トークン エンドポイントの URL を `aud` にする RP は `invalid_client` になる（RFC 10070 §6。移行は `13_CONFIGURATION.md`）。
 **fapi2 の登録は、口によらず issuer だけのまま。** **配列の `aud` は変えていない**（`RT-294.54`。**MPAS の判定（`IsAssertionAudience`）が文字列に限る**ので、要素 1 つの配列も断る。**要素 2 つ以上の配列は、Open棟梁 の `JwtAssertion.Verify` も受けない**（唯一の値に限る。OpenTouryo#654））。

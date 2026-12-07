@@ -6806,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=ff4d0b65-a641-43a8-94ec-f03f7779b74b&code=bogus
+1. GET /Account/EmailConfirmation?userId=5cf6de1c-7b76-4db9-954d-771b8116eba1&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6815,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=ff4d0b65-a641-43a8-94ec-f03f7779b74b&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=ff4d0b65-a641-43a8-94ec-f03f7779b74b&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=5cf6de1c-7b76-4db9-954d-771b8116eba1&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=5cf6de1c-7b76-4db9-954d-771b8116eba1&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -15337,6 +15337,50 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - access_token を出す
 - HTTP 400 ＋ invalid_grant
 - HTTP 400 ＋ invalid_grant（再利用で失効した）
+
+## RT-472.1 **一度クライアント認証に使った client_assertion は、`exp` の前でも、同じ口でも別の口でも `invalid_client` で断る。新しく作った client_assertion なら通る**
+
+| | |
+|---|---|
+| 観点 | **OIDC Core 1.0 §9 は、`private_key_jwt` の JWT を 1 回だけ使うことを MUST で求める。****以前は記録しておらず、漏れた JWT を `exp` まで使い回せた**（#294 で RFC 7523 §3 の MAY として見送っていた）。**記録は `iss` と `jti` の組で、口を問わない。** |
+| 根拠 | OIDC Core 1.0 §9 / #472 |
+| テスト | `RT47201_同じclient_assertionの2回目は断る` |
+
+**手順**
+
+1. client_assertion で /revoke を呼ぶ
+1. 同じ client_assertion で、もう一度 /revoke を呼ぶ
+1. 同じ client_assertion で /introspect を呼ぶ（別の口）
+1. 対照：新しく作った client_assertion で /revoke を呼ぶ
+
+**検証（合否を判定する）**
+
+- 1 回目は認証が通る（HTTP 200）
+- HTTP 401 ＋ invalid_client
+- HTTP 401 ＋ invalid_client
+- 認証が通る（HTTP 200）
+
+## RT-472.2 **`jti` の無い・文字列でない client_assertion は `invalid_client` で断る。日付の形の `jti`、文字列の数字の `exp` は受ける**
+
+| | |
+|---|---|
+| 観点 | **OIDC Core 1.0 §9 は `jti` を REQUIRED とする。`jti` が無ければ、1 回だけを確かめられない**（#472 で、断ると決めた）。**日付の形の文字列も `jti` として受ける**（既定の読み方は日付に変え、文字列として読めない。OpenTouryo#662・#403）。 |
+| 根拠 | OIDC Core 1.0 §9 / #472 |
+| テスト | `RT47202_jtiが無いclient_assertionは断る` |
+
+**手順**
+
+1. jti の無い client_assertion
+1. jti が数値の client_assertion
+1. 対照：jti が日付の形の文字列の client_assertion
+1. 対照：exp を文字列の数字で書いた client_assertion（Open棟梁 の JwtAssertion が作る形）
+
+**検証（合否を判定する）**
+
+- HTTP 401 ＋ invalid_client
+- HTTP 401 ＋ invalid_client
+- 認証が通る（HTTP 200）
+- 認証が通る（HTTP 200）
 
 ## RT-473.1 トークンの照会（`/introspect`）の応答の `exp`・`iat`・`nbf` は **JSON の数値**で、アクセス トークンの値と同じ
 

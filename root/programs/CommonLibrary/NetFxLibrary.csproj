@@ -177,6 +177,7 @@
     <Compile Include="SamlProviders\CmnSamlMetadata.cs" />
     <Compile Include="SamlProviders\IdFederationSaml2Metadata.cs" />
     <Compile Include="SamlProviders\IdFederationSaml2Request.cs" />
+    <Compile Include="TokenProviders\ClientAssertionProvider.cs" />
     <Compile Include="TokenProviders\AuthorizationCodeProvider.cs" />
     <Compile Include="Extensions\Sts\Saml2OAuth2DataProvider.cs" />
     <Compile Include="Util\Sts\Helper.cs" />
