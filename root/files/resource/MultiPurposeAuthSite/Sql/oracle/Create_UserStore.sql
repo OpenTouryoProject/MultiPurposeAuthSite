@@ -312,6 +312,13 @@ CREATE TABLE "DPoPProof"(
     CONSTRAINT "PK.DPoPProof" PRIMARY KEY ("ProofId")
 );
 
+-- 使ったクライアント認証の JWT（client_assertion）の台帳（OIDC Core 1.0 §9。#472）
+CREATE TABLE "ClientAssertion"(
+    "AssertionId" NVARCHAR2(64) NOT NULL,        -- PK, iss と jti の組の指紋（43文字）
+    "KeepUntil" DATE NOT NULL,                   -- 掃除の基準（JWT の exp）
+    CONSTRAINT "PK.ClientAssertion" PRIMARY KEY ("AssertionId")
+);
+
 -- INDEX
 --- UNIQUE INDEX
 ---- Users

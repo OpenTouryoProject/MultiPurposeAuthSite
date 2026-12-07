@@ -36,6 +36,7 @@
 //*  2026/11/13  玄人 幸道         client_assertion を CmnEndpoints.GetClientAssertion で取り出す（client_assertion_type を必須にする。#368）
 //*  2026/11/14  玄人 幸道         auth_req_id を出したクライアントを記録する（#387）
 //*  2026/11/20  玄人 幸道         client_assertion を Open棟梁 の OAuth2AndOIDCSpec.GetClientAssertion で取り出す（型の必須は上流で直った。OpenTouryo#688。#412）
+//*  2026/12/07  玄人 幸道         認可エンドポイントのコードでないことを、コードの生成に渡す（承認の前に作るので、fapi2 の 60 秒の上限を当てない。#471）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -167,10 +168,11 @@ namespace MultiPurposeAuthSite.Controllers
                         if (user != null)
                         {
                             // codeの生成
+                            //   **認可エンドポイントのコードではない**（利用者の承認の前に作るので、fapi2 の 60 秒の上限を当てない。#471）
                             string code = Token.CmnEndpoints.CreateCodeInAuthZNRes(
                                 new ClaimsIdentity(new GenericIdentity(user.UserName)),
                                 new NameValueCollection(),
-                                client_id, "", scopes, null, "");
+                                client_id, "", scopes, null, "", false);
 
                             // requested_expiry → UnixTime化
                             //   **`CibaExpireTimeSpanFromSeconds` を上限にする**（#294。値は `ValidateCibaAuthZReqParam` が検証済み）。

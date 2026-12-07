@@ -41,6 +41,8 @@
 //*  2026/11/16  玄人 幸道         fapi1 の登録の openid の要求では、nonce を必須にした（FAPI 1.0 Baseline §5.2.2.2 の 1。#382）
 //*  2026/11/17  玄人 幸道         fapi1 の登録は、JARM の認可要求だけを受けるようにした（FAPI 1.0 Advanced §5.2.2 の 2。#381）
 //*  2026/11/23  玄人 幸道         FAPI の登録では redirect_uri を省けなくした。fapi2 は PAR の要求、fapi1 はすべての要求（FAPI 2.0 Security Profile §5.3.2.2 の 6・FAPI 1.0 Baseline §5.2.2 の 9。#422）
+//*  2026/12/06  玄人 幸道         error_description を地域化せずに引く（ErrorDescriptions.Of。RFC 6749 §5.2。#474）
+//*  2026/12/06  玄人 幸道         FAPI の登録と Implicit の応答で、http の redirect_uri を断る（FAPI 2.0 SP §5.3.2.2・FAPI 1.0 Baseline §5.2.2 の 20・OIDC Core 1.0 §3.2.2.1。#478）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -252,7 +254,7 @@ namespace MultiPurposeAuthSite.TokenProviders
             if (string.IsNullOrEmpty(client_id))
             {
                 err = OAuth2AndOIDCConst.invalid_request;
-                errDescription = Resources.ApplicationOAuthBearerTokenProvider.client_id_NotSett;
+                errDescription = ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.client_id_NotSett));
                 return false;
             }
             else
@@ -262,7 +264,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                 if (string.IsNullOrEmpty(clientName))
                 {
                     err = OAuth2AndOIDCConst.unauthorized_client;
-                    errDescription = Resources.ApplicationOAuthBearerTokenProvider.Invalid_client_id;
+                    errDescription = ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.Invalid_client_id));
                     return false;
                 }
             }
@@ -308,7 +310,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                     && !Config.EnableAuthorizationCodeGrantType)
                 {
                     err = OAuth2AndOIDCConst.unsupported_response_type;
-                    errDescription = Resources.ApplicationOAuthBearerTokenProvider.EnableAuthorizationCodeGrantType;
+                    errDescription = ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.EnableAuthorizationCodeGrantType));
                     return false;
                 }
 
@@ -316,7 +318,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                     && !Config.EnableImplicitGrantType)
                 {
                     err = OAuth2AndOIDCConst.unsupported_response_type;
-                    errDescription = Resources.ApplicationOAuthBearerTokenProvider.EnableImplicitGrantType;
+                    errDescription = ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.EnableImplicitGrantType));
                     return false;
                 }
 
@@ -327,7 +329,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                     && !Config.EnableImplicitGrantType)
                 {
                     err = OAuth2AndOIDCConst.unsupported_response_type;
-                    errDescription = Resources.ApplicationOAuthBearerTokenProvider.EnableImplicitGrantType;
+                    errDescription = ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.EnableImplicitGrantType));
                     return false;
                 }
 
@@ -998,8 +1000,12 @@ namespace MultiPurposeAuthSite.TokenProviders
                 OAuth2AndOIDCConst.AuthorizationCodeResponseType,
                 OAuth2AndOIDCConst.ImplicitResponseType })
             {
+                //  **スキームは、要求の response_type で確かめ直す**（#478）。
+                //    **種別を替えて照合し直すと、Implicit の要求で断った http の redirect_uri が、
+                //    `code` の照合で通り、エラーをそこへ返していた**（`RT-478.3`）。
                 if (CmnEndpoints.CheckRedirectUri(redirect_uri, client_id, responseType,
-                    out uri, ref dummyErr, ref dummyErrDescription))
+                        out uri, ref dummyErr, ref dummyErrDescription)
+                    && CmnEndpoints.IsAllowedRedirectUriScheme(uri, client_id, response_type, out string _))
                 {
                     return uri;
                 }
@@ -1020,6 +1026,115 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <param name="errDescription">string</param>
         /// <returns>bool</returns>
         private static bool CheckRedirectUri(
+            string redirect_uri, string client_id, string response_type,
+            out string valid_redirect_uri, ref string err, ref string errDescription)
+        {
+            if (!CmnEndpoints.MatchRedirectUri(
+                redirect_uri, client_id, response_type, out valid_redirect_uri, ref err, ref errDescription))
+            {
+                return false;
+            }
+
+            //  **登録と一致しても、暗号化しない接続へ応答してはならない登録・経路がある**（#478）。
+            //    **登録（管理画面・動的登録・構成ファイル・種データ）では絞らず、ここで断る**（#478 で決めた。
+            //    登録の経路や、後から登録種別を変えた場合も、すべてここを通る）。
+            //    **`redirect_uri` を信用できないので、RP へは返さず、エラー画面にする**（valid_redirect_uri を空にする）。
+            if (!CmnEndpoints.IsAllowedRedirectUriScheme(valid_redirect_uri, client_id, response_type, out string reason))
+            {
+                valid_redirect_uri = "";
+                err = OAuth2AndOIDCConst.invalid_request;
+                errDescription = reason;
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// redirect_uri のスキームが、登録種別と応答の経路に許されているか（#478）
+        /// </summary>
+        /// <param name="redirectUri">登録と一致した redirect_uri（記号は解決済み）</param>
+        /// <param name="client_id">client_id</param>
+        /// <param name="response_type">response_type</param>
+        /// <param name="reason">許されないときの error_description</param>
+        /// <returns>許されていれば true</returns>
+        /// <remarks>
+        /// | 登録・経路 | 許すもの | 原典 |
+        /// |---|---|---|
+        /// | fapi1 | **https だけ**（ループバックの例外も無い） | FAPI 1.0 Baseline §5.2.2 の 20「shall require redirect URIs to use the https scheme」（Advanced §5.2.2 が引き継ぐ） |
+        /// | fapi2 | http は**ループバック**（`localhost`・`127.0.0.1`・`[::1]`）だけ | FAPI 2.0 Security Profile §5.3.2.2「shall not allow redirect URIs that use the "http" scheme except for native clients that use loopback interface redirection」（RFC 8252 §7.3） |
+        /// | Implicit（`code` を含まない `response_type`） | http は**ループバック**だけ | OIDC Core 1.0 §3.2.2.1「MUST NOT use the http scheme unless the Client is a native application」 |
+        ///
+        /// **Hybrid（`code id_token` など）は当てない** — OIDC Core 1.0 §3.3.2.1 は §3.1.2.1（認可コードのフロー。https を SHOULD とし、http も条件付きで許す）を引くので、http を禁じていない。
+        /// **カスタム スキーム（RFC 8252 §7.1）は、fapi1 のほかは当てない**（http だけが「暗号化しない接続」）。
+        /// **ネイティブ アプリかどうかは登録で分からない**ので、ループバックなら許す。
+        /// **fapi_ciba・device の登録は当てない**（CIBA・デバイス フローは redirect_uri へ応答しない）。
+        /// **以前は、登録との完全一致だけを見ていた**（#478）。
+        /// </remarks>
+        private static bool IsAllowedRedirectUriScheme(
+            string redirectUri, string client_id, string response_type, out string reason)
+        {
+            reason = "";
+
+            string mode = Helper.GetInstance().GetClientMode(client_id);
+
+            //  動的登録と管理画面は、絶対 URI であることを確かめている（構成ファイル・種データは確かめていない）。
+            //  **読めなければ、fapi1 は断り（https と確かめられない）、ほかはここでは判定しない。**
+            bool readable = Uri.TryCreate(redirectUri, UriKind.Absolute, out Uri uri);
+
+            if (mode == OAuth2AndOIDCEnum.ClientMode.fapi1.ToStringByEmit())
+            {
+                if (!readable || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+                {
+                    reason = "The redirect_uri must use the https scheme for this client (FAPI 1.0).";
+                    return false;
+                }
+
+                return true;
+            }
+
+            if (!readable
+                || !string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                || CmnEndpoints.IsLoopbackRedirectHost(uri.Host))
+            {
+                return true;
+            }
+
+            if (mode == OAuth2AndOIDCEnum.ClientMode.fapi2.ToStringByEmit())
+            {
+                reason = "The redirect_uri must not use the http scheme except for the loopback interface for this client (FAPI 2.0).";
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(response_type)
+                && CmnEndpoints.GetFlowOfResponseType(response_type) == ClientModePolicy.Flow.Implicit)
+            {
+                reason = "The redirect_uri must not use the http scheme except for the loopback interface in the implicit flow.";
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>ループバックのホストか（localhost・127.0.0.1・[::1]。OIDC Core 1.0 §3.2.2.1・RFC 8252 §7.3。#478）</summary>
+        /// <param name="host">Uri.Host</param>
+        /// <returns>ループバックなら true</returns>
+        private static bool IsLoopbackRedirectHost(string host)
+        {
+            return string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+                || host == "127.0.0.1"
+                || host == "[::1]";
+        }
+
+        /// <summary>redirect_uri を登録と突き合わせる（#478 で CheckRedirectUri から分けた）</summary>
+        /// <param name="redirect_uri">string</param>
+        /// <param name="client_id">string</param>
+        /// <param name="response_type">string</param>
+        /// <param name="valid_redirect_uri">string</param>
+        /// <param name="err">string</param>
+        /// <param name="errDescription">string</param>
+        /// <returns>bool</returns>
+        private static bool MatchRedirectUri(
             string redirect_uri, string client_id, string response_type,
             out string valid_redirect_uri, ref string err, ref string errDescription)
         {
@@ -1050,7 +1165,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                 {
                     // 事前登録されていない。
                     err = OAuth2AndOIDCConst.invalid_request;
-                    errDescription = Resources.ApplicationOAuthBearerTokenProvider.redirect_uri_NotRegistered;
+                    errDescription = ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.redirect_uri_NotRegistered));
                     return false;
                 }
                 else
@@ -1097,7 +1212,7 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                     // どれとも完全一致しない場合。
                     err = OAuth2AndOIDCConst.invalid_request;
-                    errDescription = Resources.ApplicationOAuthBearerTokenProvider.Invalid_redirect_uri;
+                    errDescription = ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.Invalid_redirect_uri));
                     return false;
                 }
             }

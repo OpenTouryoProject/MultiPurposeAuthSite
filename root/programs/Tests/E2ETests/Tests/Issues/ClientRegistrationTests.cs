@@ -47,12 +47,15 @@
 //*  2026/12/03  玄人 幸道         RT-459.1（redirect_uris 以外の URI の項目は、http・https の絶対 URI だけ。符号化していない非 ASCII は両版とも 400）を足した（#459）
 //*  2026/11/30  玄人 幸道         Back-Channel Logout の受信箱を使うので、BackChannelLogoutTests と同じコレクションに入れた（#447）
 //*  2026/12/04  玄人 幸道         RT-307.15 の net48 版は、登録する DN を KnownClients.MtlsSubjectDn に固定した（-NetFxMtls で証明書が見つからなかった。#460）
+//*  2026/12/06  玄人 幸道         RT-477.1・.2（2048 ビットより短い RSA の鍵の client_assertion・Request Object を受けない）を足した（#477）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
 using System.Net;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -4429,6 +4432,260 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Done();
             }
+        }
+
+        #endregion
+
+        #region RT-477.1
+
+        /// <summary>RT-477.1 2048 ビットより短い RSA の鍵の client_assertion では認証しない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT47701_2048ビットより短いRSAの鍵のclient_assertionでは認証しない(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-477.1",
+                    "**1024 ビットの RSA の鍵を jwks に登録したクライアントは、その鍵の client_assertion（PS256・RS256）で認証できない（invalid_client）。2048 ビットの鍵なら認証できる**",
+                    "**RFC 7518 §3.3・§3.5 は、RS256・PS256 に 2048 ビット以上の鍵を求める**（MUST。FAPI 2.0 Security Profile §5.4.1 も同じ）。"
+                    + "**以前は alg と鍵の種類だけを見ており、短い鍵で署名した JWT も検証が通った。** **登録の種別によらず当てる**（#477 の決め）。"
+                    + "**鍵はテストの中で作る**（短い鍵を構成ファイルに置かない）。",
+                    "RFC 7518 §3.3 / RFC 7518 §3.5 / FAPI 2.0 Security Profile §5.4.1 / #477");
+
+                r.Target("POST /register（jwks に RSA の鍵 1 本 ＋ private_key_jwt）→ POST /revoke（client_assertion で認証する）");
+
+                await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token, ctx) =>
+                {
+                    using (RSA weak = RSA.Create(1024))
+                    using (RSA strong = RSA.Create(2048))
+                    {
+                        r.Step("(1) 1024 ビットの鍵で登録する（登録では断らない。鍵は検証のときに見る）");
+
+                        string weakId = await ClientRegistrationTests.RegisterWithRsaKeyAsync(
+                            r, client, endpoint, token, weak, "private_key_jwt");
+
+                        r.Step("(2) その鍵で署名した client_assertion（PS256・RS256）は、認証が通らない");
+
+                        foreach (string alg in new string[] { "PS256", "RS256" })
+                        {
+                            JsonResponse res = await client.RevokeAsync(new Dictionary<string, string>()
+                            {
+                                { "token", "not-a-token" },
+                                { "client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" },
+                                { "client_assertion", ClientRegistrationTests.SignWith(weak, alg,
+                                    ClientRegistrationTests.AssertionPayloadOf(client, weakId)) }
+                            });
+
+                            r.VerifyEqual("**" + alg + "：HTTP の状態は 401**", "401", ((int)res.StatusCode).ToString());
+                            r.VerifyEqual("**" + alg + "：error は invalid_client**", "invalid_client", res.Error ?? "（無い）");
+                        }
+
+                        r.Step("(3)（対照）2048 ビットの鍵なら、同じ形の client_assertion で認証が通る");
+
+                        string strongId = await ClientRegistrationTests.RegisterWithRsaKeyAsync(
+                            r, client, endpoint, token, strong, "private_key_jwt");
+
+                        JsonResponse ok = await client.RevokeAsync(new Dictionary<string, string>()
+                        {
+                            { "token", "not-a-token" },
+                            { "client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" },
+                            { "client_assertion", ClientRegistrationTests.SignWith(strong, "PS256",
+                                ClientRegistrationTests.AssertionPayloadOf(client, strongId)) }
+                        });
+
+                        r.VerifyEqual("HTTP の状態は 200", "200", ((int)ok.StatusCode).ToString());
+                    }
+                });
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-477.2
+
+        /// <summary>RT-477.2 2048 ビットより短い RSA の鍵の Request Object は受けない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT47702_2048ビットより短いRSAの鍵のRequestObjectは受けない(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-477.2",
+                    "**1024 ビットの RSA の鍵を jwks に登録したクライアントの、その鍵で署名した Request Object は、PAR で断る（invalid_request。使える鍵が無い）。2048 ビットの鍵なら受ける**",
+                    "**RFC 7518 §3.3 は、RS256 に 2048 ビット以上の鍵を求める**（MUST。FAPI 2.0 Security Profile §5.4.1 も同じ）。"
+                    + "**Request Object の検証鍵は、クライアント認証と同じ部品で選ぶ**（`VerifyingJwsOf`）。**短い鍵は、登録されていないのと同じ**に扱う。",
+                    "RFC 7518 §3.3 / RFC 9126 §2.1 / FAPI 2.0 Security Profile §5.4.1 / #477");
+
+                r.Target("POST /register（jwks に RSA の鍵 1 本 ＋ client_secret_basic）→ POST /par（request に RS256・PS256 の Request Object）");
+
+                await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token, ctx) =>
+                {
+                    using (RSA weak = RSA.Create(1024))
+                    using (RSA strong = RSA.Create(2048))
+                    {
+                        r.Step("(1) 1024 ビットの鍵で登録し、その鍵で署名した Request Object を PAR に送る");
+
+                        (string ClientId, string ClientSecret) weakReg = await ClientRegistrationTests.RegisterWithRsaKeyAndSecretAsync(
+                            r, client, endpoint, token, weak);
+
+                        foreach (string alg in new string[] { "RS256", "PS256" })
+                        {
+                            JsonResponse denied = await ClientRegistrationTests.ParWithRequestObjectAsync(client, weak, alg, weakReg);
+
+                            r.VerifyEqual("**" + alg + "：HTTP の状態は 400**", "400", ((int)denied.StatusCode).ToString());
+                            r.VerifyEqual("**" + alg + "：error は invalid_request**", "invalid_request", denied.Error ?? "（無い）");
+                            r.Verify("**" + alg + "：断った理由は、使える鍵が無いこと（RSA の鍵は 2048 ビット以上）**",
+                                (denied.String("error_description") ?? "").Contains("2048"),
+                                "2048 ビットに触れる説明", denied.String("error_description") ?? "（無い）");
+                            r.Verify(alg + "：request_uri を返さない", string.IsNullOrEmpty(denied.String("request_uri")),
+                                "返さない", string.IsNullOrEmpty(denied.String("request_uri")) ? "返さなかった" : "**返した**");
+                        }
+
+                        r.Step("(2)（対照）2048 ビットの鍵なら、同じ形の Request Object を受ける");
+
+                        (string ClientId, string ClientSecret) strongReg = await ClientRegistrationTests.RegisterWithRsaKeyAndSecretAsync(
+                            r, client, endpoint, token, strong);
+
+                        JsonResponse accepted = await ClientRegistrationTests.ParWithRequestObjectAsync(client, strong, "RS256", strongReg);
+
+                        r.VerifyEqual("HTTP の状態は 201", "201", ((int)accepted.StatusCode).ToString());
+                        r.Verify("request_uri が返る", !string.IsNullOrEmpty(accepted.String("request_uri")),
+                            "返る", string.IsNullOrEmpty(accepted.String("request_uri")) ? "**返らない**（" + accepted.ToString() + "）" : "返った");
+                    }
+                });
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-477 の補助
+
+        /// <summary>RSA の公開鍵だけの JWK（JSON）</summary>
+        /// <param name="rsa">RSA</param>
+        /// <returns>JWK の JSON</returns>
+        private static string PublicJwkOf(RSA rsa)
+        {
+            RSAParameters p = rsa.ExportParameters(false);
+
+            return JsonSerializer.Serialize(new Dictionary<string, string>()
+            {
+                { "kty", "RSA" },
+                { "use", "sig" },
+                { "n", Base64Url.Encode(p.Modulus) },
+                { "e", Base64Url.Encode(p.Exponent) }
+            });
+        }
+
+        /// <summary>jwks（RSA の鍵 1 本）と認証の方法で、動的に登録する</summary>
+        /// <returns>client_id</returns>
+        private static async Task<string> RegisterWithRsaKeyAsync(
+            TestReport r, IdPClient client, string endpoint, string token, RSA rsa, string authMethod)
+        {
+            return (await ClientRegistrationTests.RegisterWithRsaKeyCoreAsync(r, client, endpoint, token, rsa, authMethod)).ClientId;
+        }
+
+        /// <summary>jwks（RSA の鍵 1 本）と client_secret_basic で、動的に登録する</summary>
+        /// <returns>client_id と client_secret（出力しないこと）</returns>
+        private static Task<(string ClientId, string ClientSecret)> RegisterWithRsaKeyAndSecretAsync(
+            TestReport r, IdPClient client, string endpoint, string token, RSA rsa)
+        {
+            return ClientRegistrationTests.RegisterWithRsaKeyCoreAsync(r, client, endpoint, token, rsa, "client_secret_basic");
+        }
+
+        /// <summary>jwks（RSA の鍵 1 本）で、動的に登録する（本体）</summary>
+        private static async Task<(string ClientId, string ClientSecret)> RegisterWithRsaKeyCoreAsync(
+            TestReport r, IdPClient client, string endpoint, string token, RSA rsa, string authMethod)
+        {
+            JsonResponse created = await DynamicClientRegistration.RegisterAsync(
+                client, endpoint, token,
+                "{\"redirect_uris\":[\"" + UriA + "\"],"
+                + "\"scope\":\"openid\","
+                + "\"token_endpoint_auth_method\":\"" + authMethod + "\","
+                + "\"jwks\":{\"keys\":[" + ClientRegistrationTests.PublicJwkOf(rsa) + "]}}");
+
+            r.VerifyEqual(rsa.KeySize + " ビットの鍵の登録：HTTP の状態は 201", "201", ((int)created.StatusCode).ToString());
+
+            string clientId = created.String("client_id");
+
+            Assert.False(string.IsNullOrEmpty(clientId), "前提: client_id が返ること（" + created.ToString() + "）");
+
+            return (clientId, created.String("client_secret"));
+        }
+
+        /// <summary>client_assertion のペイロード（RFC 7523 §3。aud は issuer。RFC 10070 §4）</summary>
+        private static Dictionary<string, object> AssertionPayloadOf(IdPClient client, string clientId)
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            return new Dictionary<string, object>()
+            {
+                { "iss", clientId },
+                { "sub", clientId },
+                { "aud", client.Issuer() },
+                { "jti", Guid.NewGuid().ToString("N") },
+                { "iat", now },
+                { "exp", now + 300 }
+            };
+        }
+
+        /// <summary>与えた RSA の鍵で JWS を作る（RS256・PS256）</summary>
+        /// <param name="rsa">署名鍵</param>
+        /// <param name="alg">RS256 / PS256</param>
+        /// <param name="payload">ペイロード</param>
+        /// <returns>JWS（コンパクト形式）</returns>
+        /// <remarks>
+        /// **`JwsSigner` は構成ファイルの鍵（2048 ビット）で署名する**ので、テストの中で作った鍵で署名するために使う。
+        /// </remarks>
+        private static string SignWith(RSA rsa, string alg, IDictionary<string, object> payload)
+        {
+            string header = Base64Url.Encode(Encoding.UTF8.GetBytes(
+                JsonSerializer.Serialize(new Dictionary<string, string>() { { "alg", alg }, { "typ", "JWT" } })));
+            string body = Base64Url.Encode(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload)));
+
+            byte[] signature = rsa.SignData(Encoding.ASCII.GetBytes(header + "." + body),
+                HashAlgorithmName.SHA256, alg == "PS256" ? RSASignaturePadding.Pss : RSASignaturePadding.Pkcs1);
+
+            return header + "." + body + "." + Base64Url.Encode(signature);
+        }
+
+        /// <summary>Request Object（RS256・PS256）を、Basic で認証して PAR に送る</summary>
+        private static Task<JsonResponse> ParWithRequestObjectAsync(
+            IdPClient client, RSA rsa, string alg, (string ClientId, string ClientSecret) reg)
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            string state = "state-rt477-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+
+            string requestObject = ClientRegistrationTests.SignWith(rsa, alg, new Dictionary<string, object>()
+            {
+                { "iss", reg.ClientId },
+                { "aud", client.Issuer() },
+                { "iat", now },
+                { "nbf", now },
+                { "exp", now + 300 },
+                { "jti", Guid.NewGuid().ToString("N") },
+                { "response_type", "code" },
+                { "client_id", reg.ClientId },
+                { "redirect_uri", UriA },
+                { "scope", "openid" },
+                { "state", state },
+                { "nonce", "nonce-" + state }
+            });
+
+            return client.PostJsonWithBasicAuthAsync("/par",
+                new Dictionary<string, string>()
+                {
+                    { "client_id", reg.ClientId },
+                    { "request", requestObject }
+                },
+                reg.ClientId, reg.ClientSecret);
         }
 
         #endregion

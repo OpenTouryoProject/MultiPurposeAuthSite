@@ -16,6 +16,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2017/04/24  西野 大介         新規
+//*  2026/12/05  玄人 幸道         枠への埋め込みを防ぐヘッダを付けるフィルタを足した（#475）
 //**********************************************************************************
 
 using System.Web.Mvc;
@@ -41,6 +42,8 @@ namespace MultiPurposeAuthSite
             filters.Add(new HandleErrorAttribute());
             // https://forums.asp.net/t/2125704.aspx?Authorize+attribute+not+working
             filters.Add(new AuthorizeAttribute());
+            // **画面の応答に、枠への埋め込みを防ぐヘッダを付ける**（#475。FrameOptionsFilter）
+            filters.Add(new FrameOptionsFilter());
 
             //// OutputCache アクションフィルタ
             //// 全てのページを 60 秒間キャッシュする

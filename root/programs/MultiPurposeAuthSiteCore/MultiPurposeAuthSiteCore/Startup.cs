@@ -48,6 +48,7 @@
 //*  2026/11/18  玄人 幸道         外部ログイン（Microsoft アカウント・Google）のプロキシの組を、設定（ProxyForExternalLogin）で選ぶようにした（#406。以前は設定を見ず OS の既定）
 //*  2026/11/18  玄人 幸道         設定を読み込んだ直後に Helper を初期化し、共有の HttpClient（ID 連携のプロキシの組）を最初の要求から使うようにした（#406）
 //*  2026/11/24  玄人 幸道         テスト用の資源の経路を足した（#425）
+//*  2026/12/05  玄人 幸道         画面の応答に、枠への埋め込みを防ぐヘッダを付けるフィルタを足した（#475）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -713,7 +714,12 @@ namespace MultiPurposeAuthSite
             // Core 3.0のテンプレートではUseMvcの
             // 代わりにこれらを使用するようになった。
             services
-                .AddControllersWithViews()// MVC & WebAPI
+                .AddControllersWithViews(options =>
+                {
+                    // **画面の応答に、枠への埋め込みを防ぐヘッダを付ける**（#475。FrameOptionsFilter）。
+                    //   **偽造防止の部品は、Cookie を新しく作った応答にしか付けない**ので、部品に任せない。
+                    options.Filters.Add(new FrameOptionsFilter());
+                })// MVC & WebAPI
                 .AddNewtonsoftJson();// JSON シリアライザの変更
 
             #region Add Frameworks

@@ -809,12 +809,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
   - active 以外は任意（§2.2）。
 - scope
 
-**補足**
-
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / exp が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / iat が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / nbf が String（Number を期待）
-
 ## EX-3.2 有効な refresh_token についても、active=true と答える
 
 | | |
@@ -891,12 +885,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - active が true（JSON の真偽値）
 
-**補足**
-
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / exp が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / iat が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / nbf が String（Number を期待）
-
 ## EX-3.6 クライアント認証の無い問い合わせには、トークンの情報を返さない
 
 | | |
@@ -937,12 +925,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - active が true（JSON の真偽値）
 - token_type が bearer である
-
-**補足**
-
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / exp が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / iat が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / nbf が String（Number を期待）
 
 ## EX-4.1 デバイス認可の応答に、必須の項目が揃っている
 
@@ -2824,12 +2806,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 無効なトークン : HTTP 200（エラーにしない）
 - 無効なトークン : active が false
 
-**補足**
-
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / exp が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / iat が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / nbf が String（Number を期待）
-
 ## RT-196.14 /device_authz : クライアント認証の失敗は HTTP 401（Authorization ヘッダなら WWW-Authenticate: Basic も）
 
 | | |
@@ -3295,9 +3271,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / exp が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / iat が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / nbf が String（Number を期待）
 - (5) は要求が不正でもよい。**エラー応答にも付くこと**を確かめる（RFC 6749 §5.2 と同じ考え方）。
 
 ## RT-220.1 コンフィデンシャル クライアントでも、client_secret と PKCE を併用できる
@@ -4409,12 +4382,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - HTTP 200
 - active が true
-
-**補足**
-
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / exp が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / iat が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / nbf が String（Number を期待）
 
 ## RT-239.4 署名が壊れた client_assertion では、/revoke も /introspect も通らない
 
@@ -6839,7 +6806,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. GET /Account/EmailConfirmation
-1. GET /Account/EmailConfirmation?userId=f399becc-8575-4fbb-b04a-6a8969b5c9d6&code=bogus
+1. GET /Account/EmailConfirmation?userId=<作った利用者の Id>&code=bogus
 1. GET /Account/ResetPassword
 1. POST /Account/ResetPassword（code が違う）
 1. POST /Account/ResetPassword（確認の入力が合わない）
@@ -6848,8 +6815,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - /Account/EmailConfirmation : HTTP 200（500 にならない）
 - /Account/EmailConfirmation : **エラー画面になる**
-- /Account/EmailConfirmation?userId=f399becc-8575-4fbb-b04a-6a8969b5c9d6&code=bogus : HTTP 200（500 にならない）
-- /Account/EmailConfirmation?userId=f399becc-8575-4fbb-b04a-6a8969b5c9d6&code=bogus : **エラー画面になる**
+- /Account/EmailConfirmation?userId=<作った利用者の Id>&code=bogus : HTTP 200（500 にならない）
+- /Account/EmailConfirmation?userId=<作った利用者の Id>&code=bogus : **エラー画面になる**
 - /Account/ResetPassword : HTTP 200（500 にならない）
 - /Account/ResetPassword : **エラー画面になる**
 - code が違う : **リセットの画面を出し直し、エラーを出す**
@@ -7055,12 +7022,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - active が true
 - cnf.jkt が、証明の鍵の指紋と一致する
-
-**補足**
-
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / exp が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / iat が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / nbf が String（Number を期待）
 
 ## RT-294.43 **CIBA を、`/ciba_authz` から `/token` まで `client_assertion`（private_key_jwt）で通せる**
 
@@ -8463,27 +8424,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
 - **数えているのは `Users` 表**（`AccessFailedCount` / `LockoutEndDateUtc`）であって、`AuthFailure` 表ではない。 **画面のサインインと同じ数え**なので、**口を変えれば回数が戻る、という抜けが無い。** **利用者名が見つからないときは数えられない**（鍵が無い）— **利用者名を変えながら試す経路は、口ごとのレート制限が頭を打つ**（段階 3）。
 
 ## RT-306.1 `redirect_uri` を 2 件登録すると、どちらを指定しても認可コードが取れる
@@ -10334,30 +10274,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 最後の 1 回もトークンを出さない
 - **正しいパスワードでもトークンが出ない**
 
-**補足**
-
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-
 ## RT-316.3 同じ回復コードを同時に送っても、1 回しか使えない
 
 | | |
@@ -10620,10 +10536,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - NUL 文字：`/token` はトークンを出さず、要求の誤りで返す
 - 5000 文字：サインインせず、画面を出し直すか、要求の誤りで返す
 - 5000 文字：`/token` はトークンを出さず、要求の誤りで返す
-
-**補足**
-
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
 
 ## RT-331.4 同じ利用者の端末の登録を同時に送っても、どれも失敗しない
 
@@ -14550,11 +14462,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 存在しない利用者 : invalid_grant
 - error_description が同じ
 
-**補足**
-
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-
 ## RT-445.1 **SAML2 の要求の `ProtocolBinding` が HTTP-Redirect でも、無くても、IdP は `<Response>` を HTTP-POST の自動送信フォームで ACS へ返す**（リダイレクトで返さない）。`Audience` は SP の entityID、署名は XML の中に入る
 
 | | |
@@ -15192,12 +15099,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - active は true（RFC 7662 §2.2）
 - error は invalid_client（RFC 7662 §2.3）
 
-**補足**
-
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / exp が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / iat が String（Number を期待）
-- 形の判定（既知の不適合 #473） : SH-INT-2 /introspect / nbf が String（Number を期待）
-
 ## RT-461.4 `/revoke` は、`tls_client_auth` の登録を、登録した Subject の証明書で認証する（違う Subject では `invalid_client`）
 
 | | |
@@ -15306,7 +15207,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 | | |
 |---|---|
-| 観点 | **OP は、利用者とやり取りする画面で、CSRF とクリックジャッキングを防ぐ**（OIDC Core 1.0 §3.1.2.3）。**フレームワークの偽造防止の部品が `X-Frame-Options: SAMEORIGIN` を付ける**ので、コードに明示の設定は無い。**その前提が崩れていないか**を、実際の応答で測る。 |
+| 観点 | **OP は、利用者とやり取りする画面で、CSRF とクリックジャッキングを防ぐ**（OIDC Core 1.0 §3.1.2.3）。**画面の応答すべてに、グローバルなフィルタ（`FrameOptionsFilter`）が付ける**（#475。以前は偽造防止の部品の既定に任せていた）。**サインインの後の画面は `RT-475.1`・`.2` が測る。** |
 | 根拠 | OIDC Core 1.0 §3.1.2.3 / #469 |
 | テスト | `RT46902_サインインの画面はクリックジャッキングとCSRFを防ぐ` |
 
@@ -15408,6 +15309,524 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - HTTP 201
 - request_uri が返る
+
+## RT-471.1 **fapi2 の登録の認可コードは、60 秒を過ぎたら `invalid_grant` で断る（同じ形の要求を、待たずに送れば引き換えられる）。normal の登録の認可コードは、同じ時間の後も引き換えられる。引き換えたコードを 60 秒の後に再び送っても、1 回目に出したトークンを失効させる**
+
+| | |
+|---|---|
+| 観点 | **FAPI 2.0 は、認可コードの寿命を最大 60 秒にすることを求める**（§5.3.2.1 の 11）。**以前は、設定の 1 つの寿命（既定 600 秒）で、登録種別によらず同じだった。****normal の登録は、設定の寿命のまま**（寿命を全体で縮めていない）。**コードの再利用は、寿命を過ぎていても失効させる**（RFC 6749 §4.1.2。寿命で先に断ると、再利用に気付ける時間が 60 秒に縮む。#421 の後退を防ぐ）。 |
+| 根拠 | FAPI 2.0 Security Profile §5.3.2.1 / RFC 6749 §4.1.2 / #471 |
+| テスト | `RT47101_fapi2の認可コードは60秒で切れる` |
+
+**手順**
+
+1. fapi2 の認可コードを得て、待たずに引き換える（対照。同じ形の要求が通ること）
+1. fapi2 と normal の認可コードを、もう 1 つずつ得る（引き換えない）
+1. 62 秒待つ
+1. fapi2 の認可コードを、(1) と同じ形で引き換える
+1. normal の認可コードを引き換える
+1. (1) で引き換えた fapi2 の認可コードを、もう一度送る
+1. (1) の refresh_token で更新する
+
+**検証（合否を判定する）**
+
+- 待たずに引き換えれば HTTP 200
+- HTTP 400 ＋ invalid_grant（期限切れ）
+- トークンを出さない
+- HTTP 200（normal は設定の寿命のまま）
+- access_token を出す
+- HTTP 400 ＋ invalid_grant
+- HTTP 400 ＋ invalid_grant（再利用で失効した）
+
+## RT-472.1 **一度クライアント認証に使った client_assertion は、`exp` の前でも、同じ口でも別の口でも `invalid_client` で断る。新しく作った client_assertion なら通る**
+
+| | |
+|---|---|
+| 観点 | **OIDC Core 1.0 §9 は、`private_key_jwt` の JWT を 1 回だけ使うことを MUST で求める。****以前は記録しておらず、漏れた JWT を `exp` まで使い回せた**（#294 で RFC 7523 §3 の MAY として見送っていた）。**記録は `iss` と `jti` の組で、口を問わない。** |
+| 根拠 | OIDC Core 1.0 §9 / #472 |
+| テスト | `RT47201_同じclient_assertionの2回目は断る` |
+
+**手順**
+
+1. client_assertion で /revoke を呼ぶ
+1. 同じ client_assertion で、もう一度 /revoke を呼ぶ
+1. 同じ client_assertion で /introspect を呼ぶ（別の口）
+1. 対照：新しく作った client_assertion で /revoke を呼ぶ
+
+**検証（合否を判定する）**
+
+- 1 回目は認証が通る（HTTP 200）
+- HTTP 401 ＋ invalid_client
+- HTTP 401 ＋ invalid_client
+- 認証が通る（HTTP 200）
+
+## RT-472.2 **`jti` の無い・文字列でない client_assertion は `invalid_client` で断る。日付の形の `jti`、文字列の数字の `exp` は受ける**
+
+| | |
+|---|---|
+| 観点 | **OIDC Core 1.0 §9 は `jti` を REQUIRED とする。`jti` が無ければ、1 回だけを確かめられない**（#472 で、断ると決めた）。**日付の形の文字列も `jti` として受ける**（既定の読み方は日付に変え、文字列として読めない。OpenTouryo#662・#403）。 |
+| 根拠 | OIDC Core 1.0 §9 / #472 |
+| テスト | `RT47202_jtiが無いclient_assertionは断る` |
+
+**手順**
+
+1. jti の無い client_assertion
+1. jti が数値の client_assertion
+1. 対照：jti が日付の形の文字列の client_assertion
+1. 対照：exp を文字列の数字で書いた client_assertion（Open棟梁 の JwtAssertion が作る形）
+
+**検証（合否を判定する）**
+
+- HTTP 401 ＋ invalid_client
+- HTTP 401 ＋ invalid_client
+- 認証が通る（HTTP 200）
+- 認証が通る（HTTP 200）
+
+## RT-473.1 トークンの照会（`/introspect`）の応答の `exp`・`iat`・`nbf` は **JSON の数値**で、アクセス トークンの値と同じ
+
+| | |
+|---|---|
+| 観点 | **`exp`・`iat`・`nbf` は整数の時刻（Integer timestamp）**（RFC 7662 §2.2）。**以前は、トークンのクレームの値をそのまま写し、JSON の文字列で返していた**（RFC 6749 §5.1 の `expires_in` と同じ種類の誤り。#294・#353）。 |
+| 根拠 | RFC 7662 §2.2 / #473 |
+| テスト | `RT47301_照会の応答のexp_iat_nbfはJSONの数値` |
+
+**手順**
+
+1. アクセス トークンを得る
+1. 発行先の資格情報で照会する
+
+**検証（合否を判定する）**
+
+- active が true
+- exp の型（JSON の数値）
+- exp の値は、アクセス トークンの exp と同じ
+- iat の型（JSON の数値）
+- iat の値は、アクセス トークンの iat と同じ
+- nbf の型（JSON の数値）
+- nbf の値は、アクセス トークンの nbf と同じ
+
+## RT-474.1 トークン エンドポイントのエラー（ROPC の誤ったパスワード）の `error_description` は、要求の言語が日本語（`Accept-Language: ja-JP`）でも、RFC 6749 §5.2 の文字（%x20-21 / %x23-5B / %x5D-7E）だけ
+
+| | |
+|---|---|
+| 観点 | **`error_description` に、この範囲の外の文字を入れてはならない**（RFC 6749 §5.2 の MUST NOT）。**以前は、地域化したリソースを要求の言語で引いていたので、日本語になっていた。** |
+| 根拠 | RFC 6749 §5.2 / #474 |
+| テスト | `RT47401_トークンのerror_descriptionは地域化しない` |
+
+**手順**
+
+1. 実在する利用者 ＋ 誤ったパスワードで、トークンを要求する
+
+**検証（合否を判定する）**
+
+- error
+- error_description が在る
+- **error_description は RFC 6749 §5.2 の文字だけ**（日本語にならない）
+
+## RT-474.2 認可エンドポイントのエラー画面（登録の無い `client_id`）の説明は、要求の言語（`Accept-Language: ja-JP`）で出す
+
+| | |
+|---|---|
+| 観点 | **RP へ返す `error_description` は地域化しない**（RFC 6749 §5.2。RT-474.1）が、**利用者に見せるエラー画面の文面は、今までどおり要求の言語で出す**（#474 で決めた）。**登録の無い `client_id` は RP へ返さず、エラー画面にする**（RFC 6749 §4.1.2.1）。 |
+| 根拠 | RFC 6749 §4.1.2.1 / #474（設計：ErrorDescriptions.ForScreen の remarks） |
+| テスト | `RT47402_認可のエラー画面の説明は地域化する` |
+
+**手順**
+
+1. 登録の無い client_id で認可を要求する
+
+**検証（合否を判定する）**
+
+- RP へ返さず、エラー画面になる
+- **説明は日本語**（ja.resx の Invalid_client_id）
+
+## RT-475.1 **同意の画面**（サインインの後）に、`X-Frame-Options: SAMEORIGIN` と CSP の `frame-ancestors 'self'` が付く
+
+| | |
+|---|---|
+| 観点 | **OP は、利用者とやり取りする画面で、クリックジャッキングを防ぐ**（OIDC Core 1.0 §3.1.2.3）。**以前は、net10.0 版の同意の画面に、どちらも付いていなかった**（偽造防止の部品が、Cookie を新しく作った応答にしか付けないため）。**ほかのサイトが同意の画面を枠に入れて、利用者に「許可」を押させる余地があった。** |
+| 根拠 | OIDC Core 1.0 §3.1.2.3 / RFC 9700 §4.16 / #475 |
+| テスト | `RT47501_同意の画面は枠に入れさせない` |
+
+**手順**
+
+1. prompt=consent で認可を要求し、同意の画面を開く
+
+**検証（合否を判定する）**
+
+- 前提：同意の画面が出る
+- 同意の画面：X-Frame-Options
+- 同意の画面：CSP の frame-ancestors 'self'
+
+## RT-475.2 **ほかの画面**（管理画面・認可のエラー画面）にも、`X-Frame-Options: SAMEORIGIN` と CSP の `frame-ancestors 'self'` が付く
+
+| | |
+|---|---|
+| 観点 | **付けるのは、画面ごとではなく、画面の応答すべてに掛かるグローバルなフィルタ**（`FrameOptionsFilter`）。**偽造防止のトークンを出さない画面にも付く**ことを、代表の画面で測る。 |
+| 根拠 | OIDC Core 1.0 §3.1.2.3 / #475 |
+| テスト | `RT47502_ほかの画面も枠に入れさせない` |
+
+**手順**
+
+1. 管理画面
+1. 登録されていない client_id で認可を要求し、エラー画面を出す（redirect_uri へは返せない）
+
+**検証（合否を判定する）**
+
+- 前提：管理画面が出る
+- 管理画面：X-Frame-Options
+- 管理画面：CSP の frame-ancestors 'self'
+- 前提：エラー画面が出る（リダイレクトしない）
+- 認可のエラー画面：X-Frame-Options
+- 認可のエラー画面：CSP の frame-ancestors 'self'
+
+## RT-475.3 **form_post の応答の画面**（`redirect_uri` へ自動で送る画面）には、`X-Frame-Options` も CSP の `frame-ancestors` も付けない
+
+| | |
+|---|---|
+| 観点 | **RP は、枠の中で `prompt=none` を送り、この画面で結果を受け取る**（無音の認可。`RT-457.3`）。**付けると、別のサイトの RP の枠の中で、結果を受け取れなくなる。****利用者が押すボタンが無く、自動で送るだけ**なので、クリックジャッキングは当たらない（#475 で決めた）。 |
+| 根拠 | #475（設計：FrameOptions の remarks。RT-457.3 の枠の中の prompt=none） |
+| テスト | `RT47503_form_postの応答の画面は枠に入れてよい` |
+
+**手順**
+
+1. response_mode=form_post で認可を要求する
+
+**検証（合否を判定する）**
+
+- 前提：form_post の応答の画面が出る（redirect_uri へ送るフォーム）
+- X-Frame-Options を付けない
+- CSP の frame-ancestors を付けない
+
+## RT-476.1 **自分が出していない ID トークン**（OP のアクセス トークンを含む）を `id_token_hint` にした認可要求は、`invalid_request` を返す（認可コードを返さない）
+
+| | |
+|---|---|
+| 観点 | **OP は、`id_token_hint` の ID トークンを自分が出したかを確かめる**（OIDC Core 1.0 §3.1.2.2 の MUST）。**以前は `id_token_hint` を読んでおらず、ほかの OP の ID トークンをヒントにした `prompt=none` にも認可コードを返していた。**適合性テストの `oidcc-id-token-hint` は、正しいヒントで成功することだけを測る。 |
+| 根拠 | OIDC Core 1.0 §3.1.2.2 / #476 |
+| テスト | `RT47601_自分が出していないIDトークンのヒントは断る` |
+
+**手順**
+
+1. ヒント：ほかの OP の iss（https://evil.example）・RP の鍵の署名
+1. ヒント：自分の iss・RP の鍵の署名（OP の鍵ではない）
+1. ヒント：OP が出したアクセス トークン（ID トークンではない）
+
+**検証（合否を判定する）**
+
+- ほかの OP の iss（https://evil.example）・RP の鍵の署名：認可コードを返さない
+- ほかの OP の iss（https://evil.example）・RP の鍵の署名：error
+- 自分の iss・RP の鍵の署名（OP の鍵ではない）：認可コードを返さない
+- 自分の iss・RP の鍵の署名（OP の鍵ではない）：error
+- OP が出したアクセス トークン（ID トークンではない）：認可コードを返さない
+- OP が出したアクセス トークン（ID トークンではない）：error
+
+## RT-476.2 **別の利用者の ID トークン**を `id_token_hint` にした `prompt=none` の認可要求は、`login_required` を返す（認可コードを返さない）
+
+| | |
+|---|---|
+| 観点 | **OP は、特定の利用者を求める要求に、違う利用者の ID トークン・アクセス トークンを返さない**（OIDC Core 1.0 §3.1.2.2 の MUST NOT）。**`prompt=none` では利用者とやり取りできないので、`login_required`**（§3.1.2.1）。**以前は、ヒントの利用者を見ずに、今サインインしている利用者の認可コードを返していた。** |
+| 根拠 | OIDC Core 1.0 §3.1.2.1 / §3.1.2.2 / #476 |
+| テスト | `RT47602_別の利用者のヒントにprompt_noneならlogin_required` |
+
+**手順**
+
+1. 別の利用者の ID トークンを得る
+1. その ID トークンをヒントにして、prompt=none で認可を要求する
+
+**検証（合否を判定する）**
+
+- 認可コードを返さない
+- error
+
+## RT-476.3 **別の利用者の ID トークン**を `id_token_hint` にした認可要求（`prompt=none` でない）は、**1 回サインインし直させ**、**やり直しても別の利用者なら `login_required`** を返す
+
+| | |
+|---|---|
+| 観点 | **ヒントの利用者が「この要求の結果サインインすれば」成功を返し、そうでなければエラーを返す**（OIDC Core 1.0 §3.1.2.1 の MUST）。**サインインし直す機会は 1 回**（再認証の印で、繰り返さない。#476 で決めた）。 |
+| 根拠 | OIDC Core 1.0 §3.1.2.1 / #476 |
+| テスト | `RT47603_別の利用者のヒントはサインインし直させ違えばlogin_required` |
+
+**手順**
+
+1. 別の利用者の ID トークンをヒントにして、認可を要求する
+1. 同じ（ヒントと違う）利用者でサインインし直し、同じ認可を要求する
+
+**検証（合否を判定する）**
+
+- 認可コードを返さない
+- サインインし直す経路へ送られる（同じ認可の URL へ戻される）
+- 認可コードを返さない
+- error（繰り返さずに断る）
+
+## RT-476.4 別の利用者の ID トークンを `id_token_hint` にした認可要求で、**ヒントの利用者でサインインし直せば、認可を続ける**（認可コードを返す）
+
+| | |
+|---|---|
+| 観点 | **ヒントの利用者が「この要求の結果サインインすれば」成功を返す**（OIDC Core 1.0 §3.1.2.1）。**返す認可コードは、ヒントの利用者のもの**（トークンの `sub` がヒントと同じ）。 |
+| 根拠 | OIDC Core 1.0 §3.1.2.1 / #476 |
+| テスト | `RT47604_ヒントの利用者でサインインし直せば認可を続ける` |
+
+**手順**
+
+1. 別の利用者の ID トークンをヒントにして、認可を要求する（サインインし直す経路へ送られる）
+1. ヒントの利用者でサインインし直し、同じ認可を要求する
+
+**検証（合否を判定する）**
+
+- 前提：サインインし直す経路へ送られる
+- 認可コードを返す
+- ID トークンの sub は、ヒントの sub と同じ
+
+## RT-476.5 **今サインインしている利用者の ID トークン**を `id_token_hint` にした `prompt=none` の認可要求は、認可コードを返す（`subject_types` が `public` の登録と `pairwise` の登録）
+
+| | |
+|---|---|
+| 観点 | **ヒントの利用者がサインインしていれば、成功を返す**（OIDC Core 1.0 §3.1.2.1）。**ヒントの `sub` から、`aud` の登録の `subject_types` に従って利用者を引く**ので、`pairwise` の `sub`（PPID）でも照合できる（OIDC Core 1.0 §8.1）。 |
+| 根拠 | OIDC Core 1.0 §3.1.2.1 / §8.1 / #476 |
+| テスト | `RT47605_今の利用者のヒントは通る` |
+
+**手順**
+
+1. TestClient（public）：ID トークンを得て、それをヒントにして prompt=none で認可を要求する
+1. TestClient_5（pairwise）：ID トークンを得て、それをヒントにして prompt=none で認可を要求する
+
+**検証（合否を判定する）**
+
+- TestClient（public）：認可コードを返す
+- TestClient_5（pairwise）：認可コードを返す
+
+## RT-476.6 **PAR に預けた `id_token_hint`**（別の利用者の ID トークン。`prompt=none`）も確かめ、`login_required` を返す
+
+| | |
+|---|---|
+| 観点 | **Request Object（PAR・`/ros`）が在ると、外側のパラメタではなく、預けた値で認可を続ける。****`id_token_hint` も預けた値を確かめる**（OIDC Core 1.0 §3.1.2.2。RFC 9126 §4）。 |
+| 根拠 | OIDC Core 1.0 §3.1.2.2 / RFC 9126 §4 / #476 |
+| テスト | `RT47606_PARに預けたid_token_hintも確かめる` |
+
+**手順**
+
+1. id_token_hint を付けた認可要求を、PAR に預ける
+1. request_uri で認可を要求する
+
+**検証（合否を判定する）**
+
+- 前提：request_uri が返る
+- 認可コードを返さない
+- error
+
+## RT-476.7 **同意の画面からの送信**（`<認可の口>/consent`）でも `id_token_hint` を確かめ直し、別の利用者のヒントなら `login_required`、自分が出していないヒントなら `invalid_request` を返す（認可コードを返さない）
+
+| | |
+|---|---|
+| 観点 | **同意の送信の口は、認可要求のクエリを読み直して認可コードを出す**（#359）。**GET の口で確かめた後に、送信先のクエリのヒントが変わっても、違う利用者の認可コードを返さない**（OIDC Core 1.0 §3.1.2.2 の MUST NOT）。**ここではサインインし直させない**（やり直しは GET の口が受け持つ）。 |
+| 根拠 | OIDC Core 1.0 §3.1.2.2 / #476 |
+| テスト | `RT47607_同意の画面からの送信でもid_token_hintを確かめ直す` |
+
+**手順**
+
+1. 今の利用者の ID トークンをヒントにして、prompt=consent で同意の画面を出す
+1. 送信先のクエリのヒントを「別の利用者の ID トークン」に差し替えて、「許可」を送る
+1. 送信先のクエリのヒントを「自分が出していない ID トークン」に差し替えて、「許可」を送る
+
+**検証（合否を判定する）**
+
+- 前提：同意の画面が出る
+- 別の利用者の ID トークン：認可コードを返さない
+- 別の利用者の ID トークン：error
+- 自分が出していない ID トークン：認可コードを返さない
+- 自分が出していない ID トークン：error
+
+## RT-477.1 **1024 ビットの RSA の鍵を jwks に登録したクライアントは、その鍵の client_assertion（PS256・RS256）で認証できない（invalid_client）。2048 ビットの鍵なら認証できる**
+
+| | |
+|---|---|
+| 観点 | **RFC 7518 §3.3・§3.5 は、RS256・PS256 に 2048 ビット以上の鍵を求める**（MUST。FAPI 2.0 Security Profile §5.4.1 も同じ）。**以前は alg と鍵の種類だけを見ており、短い鍵で署名した JWT も検証が通った。** **登録の種別によらず当てる**（#477 の決め）。**鍵はテストの中で作る**（短い鍵を構成ファイルに置かない）。 |
+| 根拠 | RFC 7518 §3.3 / RFC 7518 §3.5 / FAPI 2.0 Security Profile §5.4.1 / #477 |
+| テスト | `RT47701_2048ビットより短いRSAの鍵のclient_assertionでは認証しない` |
+
+**手順**
+
+1. 1024 ビットの鍵で登録する（登録では断らない。鍵は検証のときに見る）
+1. その鍵で署名した client_assertion（PS256・RS256）は、認証が通らない
+1. （対照）2048 ビットの鍵なら、同じ形の client_assertion で認証が通る
+
+**検証（合否を判定する）**
+
+- 1024 ビットの鍵の登録：HTTP の状態は 201
+- **PS256：HTTP の状態は 401**
+- **PS256：error は invalid_client**
+- **RS256：HTTP の状態は 401**
+- **RS256：error は invalid_client**
+- 2048 ビットの鍵の登録：HTTP の状態は 201
+- HTTP の状態は 200
+
+## RT-477.2 **1024 ビットの RSA の鍵を jwks に登録したクライアントの、その鍵で署名した Request Object は、PAR で断る（invalid_request。使える鍵が無い）。2048 ビットの鍵なら受ける**
+
+| | |
+|---|---|
+| 観点 | **RFC 7518 §3.3 は、RS256 に 2048 ビット以上の鍵を求める**（MUST。FAPI 2.0 Security Profile §5.4.1 も同じ）。**Request Object の検証鍵は、クライアント認証と同じ部品で選ぶ**（`VerifyingJwsOf`）。**短い鍵は、登録されていないのと同じ**に扱う。 |
+| 根拠 | RFC 7518 §3.3 / RFC 9126 §2.1 / FAPI 2.0 Security Profile §5.4.1 / #477 |
+| テスト | `RT47702_2048ビットより短いRSAの鍵のRequestObjectは受けない` |
+
+**手順**
+
+1. 1024 ビットの鍵で登録し、その鍵で署名した Request Object を PAR に送る
+1. （対照）2048 ビットの鍵なら、同じ形の Request Object を受ける
+
+**検証（合否を判定する）**
+
+- 1024 ビットの鍵の登録：HTTP の状態は 201
+- **RS256：HTTP の状態は 400**
+- **RS256：error は invalid_request**
+- **RS256：断った理由は、使える鍵が無いこと（RSA の鍵は 2048 ビット以上）**
+- RS256：request_uri を返さない
+- **PS256：HTTP の状態は 400**
+- **PS256：error は invalid_request**
+- **PS256：断った理由は、使える鍵が無いこと（RSA の鍵は 2048 ビット以上）**
+- PS256：request_uri を返さない
+- 2048 ビットの鍵の登録：HTTP の状態は 201
+- HTTP の状態は 201
+- request_uri が返る
+
+## RT-478.1 fapi2 の登録は、**ループバックでない http** の `redirect_uri` に応答しない（エラー画面）。**ループバックの http** は断らない
+
+| | |
+|---|---|
+| 観点 | **認可サーバは、暗号化しない接続で認可の応答を送らない。http の redirect URI は、ループバックを使うネイティブ アプリのほかは許さない**（FAPI 2.0 Security Profile §5.3.2.2 の shall not）。**以前は、登録との完全一致だけを見ていた**ので、http の `redirect_uri` へエラー・認可コードを返していた。 |
+| 根拠 | FAPI 2.0 Security Profile §5.3.2.2 / #478 |
+| テスト | `RT47801_fapi2はループバックでないhttpのredirect_uriを断る` |
+
+**手順**
+
+1. ループバックでない http（http://rp478.e2e.example/cb）
+1. ループバックの http（http://127.0.0.1:12347/cb）
+
+**検証（合否を判定する）**
+
+- **その redirect_uri へ応答しない**（Location が無い・別の宛先）
+- エラー画面になる
+- **断った理由が、redirect_uri のスキーム**
+- **ループバックの http は、redirect_uri の確かめを通る**（後の確かめのエラーを、その redirect_uri へ返す。理由は http のスキームではない）
+
+**観測（判定しない）**
+
+- ループバックの http のときの応答
+  - **PKCE・PAR を付けない fapi2 の要求は、後の確かめ（PKCE・PAR など）で断られる**（後の確かめの理由なので、観測として残す）。
+
+## RT-478.2 fapi1 の登録は、**ループバックの http** の `redirect_uri` にも応答しない（エラー画面）
+
+| | |
+|---|---|
+| 観点 | **認可サーバは、redirect URI に https を求める**（FAPI 1.0 Baseline §5.2.2 の 20。Advanced §5.2.2 が引き継ぐ）。**ループバックの例外は無い**（FAPI 1.0 Baseline §7.5 は、ネイティブ アプリのループバックの redirect も許さない）。 |
+| 根拠 | FAPI 1.0 Baseline §5.2.2 / #478 |
+| テスト | `RT47802_fapi1はループバックのhttpのredirect_uriも断る` |
+
+**手順**
+
+1. ループバックの http（http://127.0.0.1:12347/cb）
+
+**検証（合否を判定する）**
+
+- **その redirect_uri へ応答しない**（Location が無い・別の宛先）
+- エラー画面になる
+- **断った理由が、redirect_uri のスキーム**
+
+## RT-478.3 Implicit（`response_type=id_token`）は、**ループバックでない http** の `redirect_uri` に応答しない（エラー画面）。**ループバックの http の Implicit、http の Hybrid（`code id_token`）・認可コード（`code`）**は断らない
+
+| | |
+|---|---|
+| 観点 | **Implicit の Redirection URI は、ネイティブ アプリのループバック（localhost・127.0.0.1・[::1]）のほか、http を使ってはならない**（OIDC Core 1.0 §3.2.2.1 の MUST NOT）。**Hybrid は §3.1.2.1（認可コードのフロー）を引き、http を禁じていない**（§3.3.2.1）。 |
+| 根拠 | OIDC Core 1.0 §3.2.2.1 / §3.3.2.1 / #478 |
+| テスト | `RT47803_Implicitはループバックでないhttpのredirect_uriを断る` |
+
+**手順**
+
+1. Implicit ＋ ループバックでない http（http://rp478.e2e.example/cb）
+1. Implicit ＋ ループバックの http（response_type=id_token）
+1. Hybrid ＋ ループバックでない http（response_type=code id_token）
+1. 認可コード ＋ ループバックでない http（response_type=code）
+
+**検証（合否を判定する）**
+
+- **その redirect_uri へ応答しない**（Location が無い・別の宛先）
+- エラー画面になる
+- **断った理由が、redirect_uri のスキーム**
+- Implicit ＋ ループバックの http：**登録した redirect_uri へ応答する**（断らない）
+- Hybrid ＋ ループバックでない http：**登録した redirect_uri へ応答する**（断らない）
+- 認可コード ＋ ループバックでない http：**登録した redirect_uri へ応答する**（断らない）
+
+## RT-479.1 **区切りを含む電話番号を、E.164 の形にそろえて SMS で確かめる。確かめ済みの `phone_number` は E.164 の形で、`phone_number_verified` は true**
+
+| | |
+|---|---|
+| 観点 | **OIDC Core 1.0 §5.1 は、`phone_number_verified` が true なら `phone_number` を E.164 の形にすることを MUST で求める。****以前は入力のまま保存して出し、SMS は先頭に `+` を付けて送っていた**ので、確かめ済みの番号が `+` の無い形で出ていた。**入力で、区切り（空白・`-`）を取り除いてそろえる**（#479）。 |
+| 根拠 | OIDC Core 1.0 §5.1 / #479 |
+| テスト | `RT47901_確かめ済みのphone_numberはE164の形` |
+
+**手順**
+
+1. 使い捨ての利用者を作り、サインインする
+1. 区切りを含む形（+81 90-XXXX-XXXX）で、電話番号を送る
+1. 送信箱から、E.164 の形の宛先に届いた SMS のコードを読む
+1. コードで、電話番号を確かめる
+1. scope=openid phone で認可コードを引き換え、/userinfo を叩く
+
+**検証（合否を判定する）**
+
+- 確かめの画面へ、E.164 の形の番号を渡す
+- E.164 の形の宛先に SMS が届く
+- phone_number_verified は true
+- phone_number は E.164 の形
+
+## RT-479.2 **国番号の無い電話番号（090-…）は、入力の画面に戻して断る。SMS を送らず、番号を保存しない**
+
+| | |
+|---|---|
+| 観点 | **E.164 の形にできない番号は受けない。国番号は補わない**（国ごとの規則を持たない。#479 で決めた）。**以前は `[Phone]` 属性の緩い確かめだけで、入力のまま保存していた。** |
+| 根拠 | OIDC Core 1.0 §5.1 / #479 |
+| テスト | `RT47902_国番号の無い電話番号は画面で断る` |
+
+**手順**
+
+1. 使い捨ての利用者を作り、サインインする
+1. 国番号の無い形（090-XXXX-XXXX）で、電話番号を送る
+1. SMS を送っていない
+1. /userinfo に phone_number が出ない（保存していない）
+
+**検証（合否を判定する）**
+
+- 入力の画面に戻す（確かめの画面へ進まない）
+- 送った SMS の数
+- phone_number は無い
+
+## RT-490.1 **2048 ビットより短い RSA の鍵の DPoP の証明は、`/token` が `invalid_dpop_proof` で断る**（断った要求は `refresh_token` を消費しない）。**2048 ビットの鍵なら縛れる**
+
+| | |
+|---|---|
+| 観点 | **短い RSA の鍵の署名は、偽造に耐える強さを求められない。** **その鍵に縛ったトークンは、鍵を割った者が使える**（縛りが飾りになる）。**断る理由が鍵の長さであること**を、説明まで確かめる（ほかの理由で断られて通っていないか） |
+| 根拠 | RFC 7518 §3.3 / FAPI 2.0 Security Profile §5.4.1 / RFC 9449 §5 / #490 |
+| テスト | `RT49001_短いRSAの鍵のDPoPの証明は断る` |
+
+**手順**
+
+1. 証明なしで refresh_token を取る
+1. 1024 ビットの RSA の鍵の証明を添える
+1. 2048 ビットの RSA の鍵の証明を添える（対照。refresh_token は消費されていない）
+
+**検証（合否を判定する）**
+
+- 1024 ビット → invalid_dpop_proof
+- 1024 ビット → 400
+- 断る理由は、鍵の長さ（error_description が RSA の鍵と 2048 ビットを指す）
+- 2048 ビット → HTTP 200（(2) で消費されていない）
+- token_type が DPoP
+- cnf.jkt が、2048 ビットの鍵の指紋と一致する
+
+**補足**
+
+- **判定は Open棟梁 の `DPoPProof.Verify`**（OpenTouryo#749）。**PAR の口（`CmnDPoP.PreVerify`）も同じ判定を通る**ので、ここでは `/token` だけを測る。
+- **断る理由は、Open棟梁 の説明の文面（"RSA key" と "2048" を含む）で見分けている**（割り切り）。`DPoPProof.Verify` は、ほかの理由でも同じ `invalid_dpop_proof` を返すので、見分けないと、ほかの理由で断られて通ってしまう。**部品が文面を変えたら、ここを直す。**
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 
@@ -16920,7 +17339,5 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
-- 形の判定（既知の不適合 #474） : SH-ERR-2 /token / error_description に使えない文字 : \u306E\u8CC7\u683C\u60C5\u5831
 - ブルート フォース対策（連続失敗でのロックアウト）と、HTTPS 非適用時の拒否は、このテストでは扱わない。前者は試行を繰り返す必要があり、後者は待ち受け構成の話であるため。
 

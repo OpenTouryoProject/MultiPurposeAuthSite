@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/22  玄人 幸道         新規（#311 の段階 4）
+//*  2026/12/07  玄人 幸道         RT-472.3（PAR の nonce のやり直しで、同じ client_assertion が通る）を足した（#472）
 //**********************************************************************************
 
 using System;
@@ -54,6 +55,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// |---|---|
     /// | **`RT-311.13`** | **`/token` で `nonce` を要求する**（`use_dpop_nonce` ＋ `DPoP-Nonce`。§8） |
     /// | **`RT-311.14`** | **保護されたリソースで `nonce` を要求する**（§9）。**`/token` の nonce は通らない** |
+    /// | **`RT-472.3`** | **PAR は、`client_assertion` を使い切る前に `nonce` を求める**（やり直しで、同じ `client_assertion` が通る。#472） |
     ///
     /// **nonce は既定では要求しない**（**要求すると、nonce を知らないクライアントが全部止まる**）。
     /// **だから、要求する設定で起動して測る** —
@@ -250,7 +252,107 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         #endregion
 
+        #region RT-472.3
+
+        /// <summary>RT-472.3 PAR は client_assertion を使い切る前に nonce を求める</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(NonceTargets))]
+        public async Task RT47203_PARはclient_assertionを使い切る前にnonceを求める(string targetKey)
+        {
+            using (IdPClient client = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-472.3",
+                    "**`nonce` を要求する配備で、`private_key_jwt` と `DPoP` ヘッダ（nonce 無し）の PAR は、`use_dpop_nonce` で断る。"
+                    + "貰った nonce で証明だけを作り直し、同じ `client_assertion` で出し直せば通る**",
+                    "**RFC 9449 §8 は、`use_dpop_nonce` で断られたクライアントが、nonce を入れた証明で要求をやり直す流れを決めている。**"
+                    + "**`client_assertion` は 1 回だけ使える**（OIDC Core 1.0 §9。#472）ので、"
+                    + "**断る前に使い切ると、やり直しが `invalid_client` になる**（#472 の別モデルのレビュー）。"
+                    + "**`/token` は、もともと DPoP を先に見ている。**",
+                    "RFC 9449 §8 / OIDC Core 1.0 §9 / #472");
+
+                ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient_24);
+                string issuer = await client.IssuerAsync();
+                string parEndpoint = await DPoPNonceTests.EndpointAsync(client, "pushed_authorization_request_endpoint");
+
+                r.Target("POST /par（client_name=" + KnownClients.TestClient_24 + "。normal。private_key_jwt（PS256）。`nonce` を要求する配備）");
+
+                long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+                string assertion = JwsSigner.SignPS256(client, new Dictionary<string, object>()
+                {
+                    { "iss", reg.ClientId },
+                    { "sub", reg.ClientId },
+                    { "aud", issuer },
+                    { "jti", Guid.NewGuid().ToString("N") },
+                    { "iat", now },
+                    { "exp", now + 300 }
+                });
+
+                r.Step("(1) nonce 無しの証明で預ける");
+
+                JsonResponse denied = await DPoPNonceTests.ParAsync(client, parEndpoint, reg, assertion,
+                    DPoPNonceTests.Proof(client, parEndpoint, null));
+
+                r.VerifyEqual("use_dpop_nonce", "use_dpop_nonce", denied.Error ?? "（無し）");
+
+                string nonce = denied.Header("DPoP-Nonce");
+
+                r.Verify("`DPoP-Nonce` が返る", !string.IsNullOrEmpty(nonce),
+                    "あり", string.IsNullOrEmpty(nonce) ? "**無い**" : "あり");
+
+                r.Step("(2) 貰った nonce で証明だけを作り直し、**同じ client_assertion** で預け直す");
+
+                JsonResponse accepted = await DPoPNonceTests.ParAsync(client, parEndpoint, reg, assertion,
+                    DPoPNonceTests.Proof(client, parEndpoint, nonce));
+
+                r.VerifyEqual("HTTP 201（**先の断りで client_assertion を使い切っていない**）", "201",
+                    ((int)accepted.StatusCode).ToString() + (accepted.Error == null ? "" : " " + accepted.Error));
+
+                r.Step("(3) 対照：同じ client_assertion で、もう一度預ける（使い切った後）");
+
+                JsonResponse replayed = await DPoPNonceTests.ParAsync(client, parEndpoint, reg, assertion,
+                    DPoPNonceTests.Proof(client, parEndpoint, nonce));
+
+                r.VerifyEqual("HTTP 401 ＋ invalid_client", "401 invalid_client",
+                    ((int)replayed.StatusCode).ToString() + " " + (replayed.Error ?? "（無し）"));
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
         #region 私的なヘルパ
+
+        /// <summary>client_assertion と DPoP ヘッダを付けて POST /par する</summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="parEndpoint">広告された PAR の口</param>
+        /// <param name="reg">クライアント（private_key_jwt）</param>
+        /// <param name="assertion">client_assertion</param>
+        /// <param name="proof">`DPoP` ヘッダの値</param>
+        /// <returns>応答</returns>
+        private static Task<JsonResponse> ParAsync(
+            IdPClient client, string parEndpoint, ClientRegistration reg, string assertion, string proof)
+        {
+            return client.PostJsonAsync(
+                client.ToLocalUrl(parEndpoint),
+                new Dictionary<string, string>()
+                {
+                    { "client_id", reg.ClientId },
+                    { "client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" },
+                    { "client_assertion", assertion },
+                    { "response_type", "code" },
+                    { "scope", "openid" },
+                    { "redirect_uri", reg.RedirectUri },
+                    { "state", "state-rt4723" },
+                    //  S256 の PKCE（値は RFC 7636 付録 B）
+                    { "code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" },
+                    { "code_challenge_method", "S256" }
+                },
+                new Dictionary<string, string>() { { "DPoP", proof } });
+        }
 
         /// <summary>Discovery が広告する口の URL</summary>
         /// <param name="client">IdPClient</param>

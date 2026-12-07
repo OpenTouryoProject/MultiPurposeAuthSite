@@ -41,6 +41,7 @@
 //*  2026/11/18  玄人 幸道         預けた Request Object の値を、文字列でなければ無いのと同じに読む（例外にしない。#377）
 //*  2026/11/18  玄人 幸道         預けた Request Object を、日付の形の文字列を日付に変えずに読む（#403）
 //*  2026/11/23  玄人 幸道         引き換えたコードを消さずに使用済みの印を立て、再利用されたら、そのコードから出したトークンを失効させる。コードに認可の ID を持たせる（RFC 6749 §4.1.2。#421）
+//*  2026/12/07  玄人 幸道         fapi2 の登録に認可エンドポイントで出すコードの寿命を 60 秒以下にし、期限をコードの中身に秒の精度で持たせる（FAPI 2.0 Security Profile §5.3.2.1 の 11。#471）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -61,6 +62,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 using Touryo.Infrastructure.Framework.Authentication;
+using Touryo.Infrastructure.Public.FastReflection;
 
 namespace MultiPurposeAuthSite.TokenProviders
 {
@@ -100,6 +102,91 @@ namespace MultiPurposeAuthSite.TokenProviders
         {
             get { return DateTime.Now - Config.OAuth2AuthorizationCodeExpireTimeSpanFromSeconds; }
         }
+
+        #region コードごとの寿命（#471）
+
+        /// <summary>FAPI 2.0 の登録に、認可エンドポイントで出すコードの寿命の上限（秒）</summary>
+        /// <remarks>
+        /// **FAPI 2.0 Security Profile §5.3.2.1 の 11**：「shall issue authorization codes with a maximum lifetime of 60 seconds」。
+        /// </remarks>
+        public const int Fapi2MaxLifetimeSeconds = 60;
+
+        /// <summary>コードの中身に持たせる、期限（UNIX 時間の秒）の項目の名前</summary>
+        private const string ExpiresAtKey = "code_exp";
+
+        /// <summary>コードの寿命を決める</summary>
+        /// <param name="configured">設定の寿命（`OAuth2AuthorizationCodeExpireTimeSpanFromSeconds`）</param>
+        /// <param name="clientMode">クライアントの登録種別（`GetClientMode` の値）</param>
+        /// <param name="viaAuthorizationEndpoint">認可エンドポイントで出すコードか</param>
+        /// <returns>寿命</returns>
+        /// <remarks>
+        /// **fapi2 の登録に、認可エンドポイントで出すコードは、設定の値と 60 秒の短い方**（#471）。**ほかは設定の値のまま。**
+        /// - **CIBA・デバイスの認可は、内部で同じコードを使うが、当てない**（§5.3.2.1 の 11 は認可エンドポイントのコードの規定。
+        ///   **CIBA は利用者が承認する前にコードを作る**ので、60 秒にすると承認を待つ間に切れる）
+        /// - **設定を 60 秒より短くしていれば、その値**（長くはしない）
+        /// </remarks>
+        public static TimeSpan LifetimeFor(TimeSpan configured, string clientMode, bool viaAuthorizationEndpoint)
+        {
+            TimeSpan max = TimeSpan.FromSeconds(AuthorizationCodeProvider.Fapi2MaxLifetimeSeconds);
+
+            if (AuthorizationCodeProvider.IsCapped(clientMode, viaAuthorizationEndpoint) && max < configured)
+            {
+                return max;
+            }
+
+            return configured;
+        }
+
+        /// <summary>寿命の上限（60 秒）を当てるコードか（fapi2 の登録に、認可エンドポイントで出すコード）</summary>
+        /// <param name="clientMode">クライアントの登録種別（`GetClientMode` の値）</param>
+        /// <param name="viaAuthorizationEndpoint">認可エンドポイントで出すコードか</param>
+        /// <returns>当てるなら true</returns>
+        public static bool IsCapped(string clientMode, bool viaAuthorizationEndpoint)
+        {
+            return viaAuthorizationEndpoint
+                && clientMode == OAuth2AndOIDCEnum.ClientMode.fapi2.ToStringByEmit();
+        }
+
+        /// <summary>コードの中身に持たせた期限を過ぎたか（#471）</summary>
+        /// <param name="value">コードの行の値（JSON）</param>
+        /// <param name="now">今</param>
+        /// <returns>過ぎたなら true（期限を持たない・読めないなら false。作成時刻の判定（`ExpireLimit`）に任せる）</returns>
+        /// <remarks>
+        /// **作成時刻の判定（`ExpireLimit`）は、設定の 1 つの寿命で、全部のコードを測る。**
+        /// **コードごとの寿命**（fapi2 の 60 秒）は、**作るときに期限を中身に書き、読むときにここで見る。**
+        /// - **SQL Server の作成時刻の列は `smalldatetime`（分の精度）** なので、列では 60 秒を測れない。**中身の期限は秒の精度**
+        /// - **期限を持たないコード**（この変更の前に作ったもの）は、従来どおり作成時刻だけで測る
+        /// </remarks>
+        public static bool IsPastOwnLifetime(string value, DateTimeOffset now)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return false;
+            }
+
+            JObject jobj;
+
+            try
+            {
+                jobj = JObject.Parse(value);
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+
+            JValue exp = jobj[AuthorizationCodeProvider.ExpiresAtKey] as JValue;
+
+            if (exp == null || exp.Type != JTokenType.String
+                || !long.TryParse((string)exp, out long expiresAt))
+            {
+                return false;
+            }
+
+            return now.ToUnixTimeSeconds() >= expiresAt;
+        }
+
+        #endregion
 
         /// <summary>メモリ ストアの期限内の行に、使用済みの印を立てる（#421）</summary>
         /// <param name="code">認可コード</param>
@@ -326,8 +413,12 @@ namespace MultiPurposeAuthSite.TokenProviders
 
         /// <summary>CreateAuthenticationCode</summary>
         /// <param name="identity">ClaimsIdentity</param>
+        /// <param name="queryString">認可リクエストのクエリ文字列（CIBA・デバイスの認可は空）</param>
+        /// <param name="client_id">コードを出すクライアント（寿命を登録種別で決める。#471）</param>
+        /// <param name="viaAuthorizationEndpoint">認可エンドポイントで出すコードか（CIBA・デバイスの認可は false。#471）</param>
         /// <returns>code</returns>
-        public static string Create(ClaimsIdentity identity, NameValueCollection queryString)
+        public static string Create(ClaimsIdentity identity, NameValueCollection queryString,
+            string client_id, bool viaAuthorizationEndpoint)
         {
             string code = Guid.NewGuid().ToString("n") + Guid.NewGuid().ToString("n");
 
@@ -363,6 +454,23 @@ namespace MultiPurposeAuthSite.TokenProviders
             //   **`/token` での照合は GetDPoPJkt を読む側が行う**（`CmnEndpoints`）。
             //   **指定が無ければ null が入り、照合はスキップされる**（PKCE と同じ扱い）。
             temp.Add(OAuth2AndOIDCConst.dpop_jkt, authZReq[OAuth2AndOIDCConst.dpop_jkt]);
+
+            // 寿命（#471）
+            //   **fapi2 の登録に認可エンドポイントで出すコードは 60 秒以下**（FAPI 2.0 Security Profile §5.3.2.1 の 11）。
+            //   **期限を中身に秒の精度で書き、読むときに `IsPastOwnLifetime` で見る**（作成時刻の列は、設定の寿命で測る）。
+            //   **上限（60 秒）を当てるコードにだけ書く**（ほかのコードは作成時刻で足りる。
+            //   **値の列は Oracle・PostgreSQL で 2000 文字**なので、要らない項目を増やさない。#471 の別モデルのレビュー）。
+            //   **設定が 60 秒以下でも書く** — **SQL Server の作成時刻の列は分の精度**なので、列だけでは 60 秒を測れない（2 回目のレビュー）。
+            TimeSpan configured = Config.OAuth2AuthorizationCodeExpireTimeSpanFromSeconds;
+            string clientMode = MultiPurposeAuthSite.Util.Sts.Helper.GetInstance().GetClientMode(client_id);
+            TimeSpan lifetime = AuthorizationCodeProvider.LifetimeFor(configured, clientMode, viaAuthorizationEndpoint);
+
+            if (lifetime < configured
+                || AuthorizationCodeProvider.IsCapped(clientMode, viaAuthorizationEndpoint))
+            {
+                temp.Add(AuthorizationCodeProvider.ExpiresAtKey,
+                    DateTimeOffset.Now.Add(lifetime).ToUnixTimeSeconds().ToString());
+            }
 
             // 新しいCodeのticketをストアに保存
             string jsonString = JsonConvert.SerializeObject(temp);
@@ -533,11 +641,18 @@ namespace MultiPurposeAuthSite.TokenProviders
 
             JObject jobj = (JObject)JsonConvert.DeserializeObject(value);
 
+            //  **再利用は、コードごとの寿命を過ぎていても失効させる**（#471 の別モデルのレビュー）。
+            //    **寿命で先に断ると、fapi2 では再利用の検知が 60 秒に縮み、1 回目のトークンが残った**（#421 の後退）。
+            //    **行が在る間（作成時刻の寿命の間）は、再利用に気付ける。**
             if (reused)
             {
                 AuthorizationCodeProvider.RevokeIfSameClient(client_id, jobj);
                 return "";
             }
+
+            //  **コードごとの寿命（fapi2 の 60 秒）を過ぎたら、期限切れと同じ**（#471）。
+            //    **使用済みの印は、上の UPDATE で既に立っている**（期限切れのコードは引き換えないので、印が立っても害は無い）。
+            if (AuthorizationCodeProvider.IsPastOwnLifetime(value, DateTimeOffset.Now)) return "";
 
             return AuthorizationCodeProvider.CheckClientIdAndRedirectUri(client_id, redirect_uri, jobj);
         }
@@ -650,6 +765,9 @@ namespace MultiPurposeAuthSite.TokenProviders
             // 存在しないcodeでは空になる（#185）。out引数は空のままで返す。
             if (string.IsNullOrEmpty(value)) return;
 
+            //  **コードごとの寿命（#471）は、ここでは見ない。** 引き換えの前の確かめ（PKCE）で断ると `Receive` に届かず、
+            //    **寿命を過ぎた後の再利用に気付けない**（1 回目のトークンが残る。#421）。**寿命は `Receive` が見る。**
+
             JObject jobj = (JObject)JsonConvert.DeserializeObject(value);
             string payload = AuthorizationCodeProvider.CheckClientIdAndRedirectUri(client_id, redirect_uri, jobj);
 
@@ -760,6 +878,9 @@ namespace MultiPurposeAuthSite.TokenProviders
             // 存在しないcodeでは空になる（#185）。
             if (string.IsNullOrEmpty(value)) return "";
 
+            //  **コードごとの寿命を過ぎたら、期限切れと同じ**（#471）。
+            if (AuthorizationCodeProvider.IsPastOwnLifetime(value, DateTimeOffset.Now)) return "";
+
             Dictionary<string, string> temp = JsonConvert.DeserializeObject<Dictionary<string, string>>(value);
 
             return temp[Const.AuthZCodeAccessTokenPayload];
@@ -836,6 +957,9 @@ namespace MultiPurposeAuthSite.TokenProviders
 
             // 存在しないcodeでは空になる（#185）。
             if (string.IsNullOrEmpty(value)) return "";
+
+            //  **コードごとの寿命（#471）は、ここでは見ない**（`ReceiveChallenge` と同じ。DPoP の確かめで断ると、
+            //    寿命を過ぎた後の再利用に気付けない。**寿命は `Receive` が見る**）。
 
             Dictionary<string, string> temp =
                 JsonConvert.DeserializeObject<Dictionary<string, string>>(value);

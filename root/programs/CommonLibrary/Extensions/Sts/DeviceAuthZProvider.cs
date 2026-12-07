@@ -33,6 +33,7 @@
 //*  2026/10/16  玄人 幸道         速すぎるポーリングに slow_down を返す（#305 の段階 1）
 //*  2026/11/03  玄人 幸道         列の幅を超える値は、引かずに「無い」とする（Oracle で 500 になっていた。#331）
 //*  2026/11/14  玄人 幸道         device_code を出したクライアント（TempData の client_id）と、トークン要求のクライアントが違えば、記録に触れずに not_found を返す（RFC 6749 §5.2。#387）
+//*  2026/12/07  玄人 幸道         認可エンドポイントのコードでないことを、コードの生成に渡す（fapi2 の 60 秒の上限を当てない。#471）
 //**********************************************************************************
 
 using System;
@@ -795,9 +796,10 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             //   **sub を入れてはいけない。** sub は利用者 ID（または PPID）であり、
             //   **CmnAccessToken が identity.Name から改めて sub を作る**ため、
             //   入れると token エンドポイントで利用者を引けなくなる。
+            //   **認可エンドポイントのコードではない**（ポーリングで引き換える。fapi2 の 60 秒の上限を当てない。#471）
             return Token.CmnEndpoints.CreateCodeInAuthZNRes(
                 new ClaimsIdentity(new GenericIdentity(userName)), new NameValueCollection(),
-                client_id, "", (scope ?? "").Split(' '), null, "");
+                client_id, "", (scope ?? "").Split(' '), null, "", false);
         }
 
         #endregion

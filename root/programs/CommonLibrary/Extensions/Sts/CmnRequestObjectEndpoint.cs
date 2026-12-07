@@ -51,6 +51,9 @@
 //*  2026/11/18  玄人 幸道         預ける Request Object を、日付の形の文字列を日付に変えずに読む（PAR・/ros。#403）
 //*  2026/11/18  玄人 幸道         PAR の署名付き Request Object の payload を、us-ascii ではなく UTF-8 で読む（#404）
 //*  2026/11/19  玄人 幸道         Request Object・CIBA の要求の検証鍵に、jwks_uri から kid で引いた鍵も加え、候補を順に試すようにした（#408）
+//*  2026/12/06  玄人 幸道         Request Object の検証鍵を、クライアント認証と同じ VerifyingJwsOf で選び、2048 ビットより短い RSA の鍵を使わないようにした（#477）
+//*  2026/12/07  玄人 幸道         PAR で、DPoP の証明（形と nonce）をクライアント認証の前に下見する（client_assertion を使い切る前に use_dpop_nonce で断る。#472）
+//*  2026/12/07  玄人 幸道         鍵の長さの判定の置き場所（Open棟梁 の JwsFactory.HasAcceptableKeyLength）をコメントに書き直した（振る舞いは変えていない。#491）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -224,6 +227,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
         /// | FAPI の登録なら、`CmnEndpoints.FapiRequestObjectSigningAlgs` に在る | FAPI 1.0 Advanced §8.6、FAPI 2.0 Security Profile §5.4.1 |
         ///
         /// **鍵は、登録の RSA 公開鍵・EC 公開鍵と、`jwks_uri` から `kid` で引いた鍵のうち、alg に合うもの**（`JwsFactory.IsSameKeyType`。EC は曲線まで見る）。
+        /// **2048 ビットより短い RSA の鍵は使わない**（`CmnEndpoints.VerifyingJwsOf` が Open棟梁 の `JwsFactory.HasAcceptableKeyLength` で見る。RFC 7518 §3.3・§3.5、FAPI 2.0 Security Profile §5.4.1。#477・#491）。
         /// **`jwks_uri` の鍵は、クライアント認証と同じ部品で引く**（`CmnEndpoints.KeysFromJwksUri`。#408。以前は登録の列の鍵だけを見たので、`jwks_uri` で鍵を登録したクライアントの Request Object を検証できなかった）。
         /// **ヘッダの alg と鍵の種類が食い違えば、鍵は決まらない**（RFC 8725 §3.1。アルゴリズムの取り違えを防ぐ）。
         /// **登録の値が壊れていても例外にしない**（#294。`DecodeRegisteredJwk` は空を返す）。
@@ -258,17 +262,13 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
             foreach (string key in keys)
             {
-                JObject jwk = CmnRequestObjectEndpoint.TryParseJwk(key);
+                //  **鍵の種類と長さの判定は、クライアント認証と同じ部品**（`CmnEndpoints.VerifyingJwsOf`。#477）。
+                //    **読めなければ null**（Open棟梁 の JwsFactory は、外から来る値で例外にしない）。
+                JWS jws = CmnEndpoints.VerifyingJwsOf(key, alg);
 
-                if (jwk != null && JwsFactory.IsSameKeyType(jwk, alg))
+                if (jws != null)
                 {
-                    // **読めなければ null**（Open棟梁 の JwsFactory は、外から来る値で例外にしない）。
-                    JWS jws = JwsFactory.CreateFromJwk(alg, jwk);
-
-                    if (jws != null)
-                    {
-                        candidates.Add(jws);
-                    }
+                    candidates.Add(jws);
                 }
             }
 
@@ -359,26 +359,6 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             }
 
             return false;
-        }
-
-        /// <summary>登録の JWK（JSON の文字列）を読む。読めなければ null（#370）</summary>
-        /// <param name="json">JWK の JSON（空なら null を返す）</param>
-        /// <returns>JObject</returns>
-        private static JObject TryParseJwk(string json)
-        {
-            if (string.IsNullOrEmpty(json))
-            {
-                return null;
-            }
-
-            try
-            {
-                return JToken.Parse(json) as JObject;
-            }
-            catch (JsonException)
-            {
-                return null;
-            }
         }
 
         #endregion
@@ -621,6 +601,22 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             ret = null;
             err = new Dictionary<string, string>();
 
+            #region DPoP の証明の下見（記録しない。#472）
+
+            //  **クライアント認証は `client_assertion` を使い切る**（OIDC Core 1.0 §9。#472）ので、
+            //    **`use_dpop_nonce` などで断るなら、その前に断る**（RFC 9449 §8 のやり直しで、同じ `client_assertion` を送れるように）。
+            //    **記録（使い回しの判定）は、ほかの確かめをすべて通った後の `BindDPoPProof`**（#365。断る要求で証明を使い済みにしない）。
+            if (!string.IsNullOrEmpty(dPoPProof)
+                && !CmnDPoP.PreVerify(dPoPProof, "POST", CmnDPoP.ParEndpointUri, CmnDPoP.PurposeAs,
+                    out string dPoPError, out string dPoPErrDescription))
+            {
+                err.Add(OAuth2AndOIDCConst.error, dPoPError);
+                err.Add(OAuth2AndOIDCConst.error_description, dPoPErrDescription);
+                return false;
+            }
+
+            #endregion
+
             #region クライアント認証
 
             bool authned = false;
@@ -682,8 +678,11 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 if (jws.Count == 0)
                 {
                     // **alg に合う鍵が登録されていない**（RS256・PS256 は RSA、ES256 は EC の鍵）。
+                    //   **2048 ビットより短い RSA の鍵は、登録されていないのと同じ**（#477）。
                     err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_request);
-                    err.Add(OAuth2AndOIDCConst.error_description, "This client has no registered key for the request object.");
+                    err.Add(OAuth2AndOIDCConst.error_description,
+                        "This client has no registered key usable for the request object "
+                        + "(RSA keys must be 2048 bits or larger).");
                     return false;
                 }
 

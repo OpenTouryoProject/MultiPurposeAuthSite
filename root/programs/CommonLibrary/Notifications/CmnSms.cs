@@ -29,9 +29,12 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2018/12/05  西野 大介         新規
+//*  2026/12/07  玄人 幸道         宛先に + を付けずに送る（保存の形を E.164 にした）・
+//*                                IsDebug では送信箱に書く（#479）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
+using MultiPurposeAuthSite.Util.Test;
 
 using System.Threading.Tasks;
 using System.Diagnostics;
@@ -47,9 +50,13 @@ namespace MultiPurposeAuthSite.Notifications
     public class CmnSms
     {
         /// <summary>SMS送信</summary>
-        /// <param name="destination">string</param>
+        /// <param name="destination">宛先（E.164 の形。`+819012345678`）</param>
         /// <param name="body">string</param>
         /// <returns>非同期操作</returns>
+        /// <remarks>
+        /// **宛先は、保存した電話番号（E.164 の形）をそのまま使う**（#479。`PhoneNumberFormat`）。
+        /// **以前は保存した値の先頭に `+` を付けていた**ので、`+` の無い形で保存させ、その形のまま `phone_number` に出ていた。
+        /// </remarks>
         public static Task SendAsync(string destination, string body)
         {
             if (Config.IsDebug)
@@ -58,6 +65,9 @@ namespace MultiPurposeAuthSite.Notifications
                 Debug.WriteLine("< SmsService >");
                 Debug.WriteLine("Destination : " + destination);
                 Debug.WriteLine("Body        : " + body);
+
+                //  **E2E が SMS のコードを読めるよう、メールの送信箱に書く**（#479。`TestOutbox`）。
+                TestOutbox.CaptureSms(destination, body);
             }
             else
             {
@@ -66,7 +76,7 @@ namespace MultiPurposeAuthSite.Notifications
                     Config.TwilioAuthToken);
 
                 MessageResource mr = MessageResource.Create(
-                    to: new PhoneNumber("+" + destination), // "+819074322014"
+                    to: new PhoneNumber(destination), // "+819074322014"
                     from: new PhoneNumber(Config.TwilioFromPhoneNumber),
                     body: body);
             }

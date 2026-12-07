@@ -935,6 +935,43 @@ CREATE TABLE [DPoPProof](
 > **DPoP で満たす配備では、クライアント認証に `private_key_jwt` を組み合わせる**
 > （**mTLS を使わないため**。`private_key_jwt` は #307 の段階 3 で入っている）。
 
+### `client_assertion` を 1 回だけ使わせる（#472）— DDL が増える
+
+**OIDC Core 1.0 §9 は、`private_key_jwt` のクライアント認証の JWT を 1 回だけ使うことを MUST で求め、`jti` を REQUIRED とする。**
+**以前は `jti` を記録しておらず、漏れた JWT を `exp` まで何度でも使えた**（#294 で RFC 7523 §3 の MAY として見送っていた）。
+
+| | |
+|---|---|
+| **どこで効くか** | **`client_assertion` を受けるすべての口**（`/token`・`/par`・CIBA・`/revoke`・`/introspect`・デバイスの認可）— **同じ判定（`CmnEndpoints.ClientAuthentication`）を通る**。**口を問わず 1 回**（ある口で使った JWT は、別の口でも通らない） |
+| **断り方** | **`invalid_client`（401）**（ほかのクライアント認証の誤りと同じ） |
+| **`jti` の無い JWT** | **断る**（**1 回だけを確かめられない**。#472 で決めた）。**Open棟梁 の `JwtAssertion` は、作るたびに新しい `jti` を入れる** |
+| **何を記録するか** | **`iss` と `jti` の組の指紋**（43 文字。**`jti` だけにしない** — **ほかのクライアントの `jti` を先に使って、塞げないようにする**。`DPoPProof` と同じ考え方） |
+| **いつ記録するか** | **署名・`iss`・`aud`・期限・認証の方法を確かめた後**（**壊れた JWT で `jti` を焼かせない**） |
+| **DPoP の nonce を求める配備**（`EnableDPoPNonce`） | **`use_dpop_nonce` は、`client_assertion` を使い切る前に返す**（`/token` はもともと DPoP が先。**PAR は、クライアント認証の前に証明を記録せずに下見する**（`CmnDPoP.PreVerify`））。**nonce を入れた証明でやり直すとき、同じ `client_assertion` を送ってよい**（RFC 9449 §8。`RT-472.3`）。**そのため PAR は、`DPoP` ヘッダが通らなければ、クライアント認証の誤りより先に `invalid_dpop_proof`・`use_dpop_nonce` を返す**（`/token` と同じ優先順位。以前の PAR は `invalid_client` が先だった） |
+| **どれだけ持つか** | **JWT の `exp` の 60 秒後まで**（**`exp` を過ぎた JWT は、記録が無くても通らない**。**部品の検証は `exp` と同じ秒も通し、DB を共有するサーバの時計は少しずれうる**ので、余裕を持たせた） |
+| **いつ消すか** | **書き込みのついでに、5 分に 1 回**（`DPoPProof` と同じ） |
+| **JWT Bearer のグラント（RFC 7523 §2.1）の `assertion`** | **当てない**（RFC 7523 §3 は MAY。#472 で見送りを決めた。`ANALYSIS-IdP.function.md`） |
+
+**既に配備された DB には、表を足すこと**（`Create_UserStore.sql` には入っている）。
+**足さないと、`private_key_jwt` のクライアント認証が通らなくなる** — **記録できないものは通さない**ためである
+（**`private_key_jwt` を使うクライアントが居ない配備には、何も起きない**）。
+
+```sql
+-- SQL Server
+CREATE TABLE [ClientAssertion](
+    [AssertionId] [nvarchar](64) NOT NULL,
+    [KeepUntil] [datetime] NOT NULL,
+    CONSTRAINT [PK.ClientAssertion] PRIMARY KEY NONCLUSTERED ([AssertionId] ASC)
+)
+```
+
+**Oracle / PostgreSQL も同じ形**（`Create_UserStore.sql` の 3 方言を参照。
+**Oracle は `NVARCHAR2` と `DATE`、PostgreSQL は `varchar` と `timestamp`**）。
+
+> **`mem` では表は要らない**（プロセス内の辞書に持つ）。**インスタンスを増やすと効かない**のは `DPoPProof` と同じ。
+> **設定キーは増やしていない**（持つ長さも掃除の間隔も定数）。
+> **RP の追随**：**同じ JWT を使い回していたクライアントは、2 回目から `invalid_client` になる**（要求ごとに作り直す）。
+
 ### `sid` — OP のセッションの識別子（#310 の段階 1）
 
 **ログアウトを他の RP へ伝えるには、「どのセッションか」を言う手段が要る**
@@ -3121,7 +3158,7 @@ SessionStoreType が SqlServer なので、SessionStoreConnectionString が必�
 **応答の `Audience` は、SP の entityID（要求の `Issuer` そのもの）**（SAML Profiles §4.1.4.2。#389）。**`Recipient` は ACS URL**（従来どおり）。
 
 - **以前は `Audience` に ACS URL を入れていた。** **`Audience` を ACS URL と照合する SP は、`AudienceMismatch` で断る**ようになる
-- **移行：SP の側で、`Audience` を自分の entityID（要求に入れる `Issuer`）と照合する。** Open棟梁 の SP は、**`SpRp_Saml2SpEntityId` に、要求の `Issuer` と同じ値を設定する**（OpenTouryo#693。無ければ `Audience` を ACS URL と照合する）。**Open棟梁 のサンプル（Sample4SpRp）は、既定で設定済み**（`http://` ＋ client_id。OpenTouryo#708）
+- **移行：SP の側で、`Audience` を自分の entityID（要求に入れる `Issuer`）と照合する。** Open棟梁 の SP は、**`SpRp_Saml2SpEntityId` に、要求の `Issuer` と同じ値を設定する**（OpenTouryo#693。無ければ `Audience` を ACS URL と照合する）。**Open棟梁 のサンプル（Samples4SpRp）は、既定で設定済み**（`http://` ＋ client_id。OpenTouryo#708）
 - **設定で以前の値（ACS URL）に戻すことはできない**（#389 で決めた）
 - **この配備の SP の役（自己テスト・ID 連携）は、`Audience` を自分の entityID（"http://" ＋ client_id）と照合する**
 - **SAML2 の ID 連携の上流 IdP も、`Audience` に entityID（この配備が要求に入れる `Issuer`）を入れなければならない。** **#389 より前の版の汎用認証サイトなど、`Audience` に ACS URL を入れる上流とは、`AudienceMismatch` で通らない**（上流を先に更新する。この配備の側で ACS URL に戻す設定は無い）
@@ -4322,7 +4359,7 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | `ServiceDocumentation` | `""`（空） | **任意** | Discovery の `service_documentation`。**空なら出さない**（#228）。文書を公開しているなら、その URL |
 | `AuthRequestPushUri` | `/par` | 既定のまま | PAR（RFC 9126）の口（#229）。独自の `/ros`（`RequestObjectRegUri`）とは別。**改名した**（旧 `PushedAuthorizationRequestEndpoint`。下の 12 節） |
 | `RsaCerFilePath` / `EcdsaCerFilePath` / `Ecdsa384CerFilePath` / `Ecdsa512CerFilePath` | `*_Server.cer`（#339 で追加） | **署名鍵（`*PfxFilePath`）と対の証明書** | **この認可サーバの証明書**（JWK Set の素・SAML2 のメタデータ・検証の控え）。**空なら `SpRp_*CerFilePath` を読む**（配備済みの設定は直さなくても動く。起動時に警告する。8 節） |
-| `OAuth2AuthorizationCodeExpireTimeSpanFromSeconds` | `600` | 既定のまま（または短く） | 認可コードの寿命（#188）。RFC 6749 §4.1.2 は 10 分以内を推奨 |
+| `OAuth2AuthorizationCodeExpireTimeSpanFromSeconds` | `600` | 既定のまま（または短く） | 認可コードの寿命（#188）。RFC 6749 §4.1.2 は 10 分以内を推奨。**fapi2 の登録に認可エンドポイントで出すコードは、この値と 60 秒の短い方**（FAPI 2.0 Security Profile §5.3.2.1 の 11。CIBA・デバイスの認可のコードには当てない。#471） |
 | `RequestObjectExpireTimeSpanFromSeconds` | `300` | 既定のまま（または短く） | `/ros` に預けた Request Object の寿命（#188）。応答の `exp` にも出る |
 | `OAuth2RefreshTokenExpireTimeSpanFromDays` | `14` | 運用に合わせる | **#188 で、実際に検証するようになった**（以前は事実上の無期限）。短くすると、既存のトークンが失効する |
 | `FcmOutboxDirectory` | `""`（空） | **空のまま** | 設定すると、プッシュ通知を FCM に送らずファイルに書く（テスト用。2 節） |

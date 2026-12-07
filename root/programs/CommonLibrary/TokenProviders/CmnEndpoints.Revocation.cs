@@ -33,11 +33,13 @@
 //*  2026/10/30  玄人 幸道         照会で、消された利用者・SecurityStamp が変わった利用者の refresh_token を active=false にする（#294）
 //*  2026/11/01  玄人 幸道         RevocationProvider を TokenProviders へ移したので、using を整理した（#321）
 //*  2026/11/01  玄人 幸道         失効の記録に access_token の exp を渡す（#322）
+//*  2026/12/05  玄人 幸道         照会の exp・iat・nbf を JSON の数値で返す（RFC 7662 §2.2。#473）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
 
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Collections.Generic;
 using System.Security.Claims;
@@ -249,7 +251,17 @@ namespace MultiPurposeAuthSite.TokenProviders
                             continue;
                         }
 
-                        ret.Add(name, claim.Value);
+                        //  **exp・iat・nbf は整数の時刻**（RFC 7662 §2.2「Integer timestamp」）。
+                        //    **クレームの値は文字列なので、そのまま写すと JSON の文字列になっていた**（#473）。
+                        if ((name == OAuth2AndOIDCConst.exp || name == OAuth2AndOIDCConst.nbf || name == OAuth2AndOIDCConst.iat)
+                            && long.TryParse(claim.Value, NumberStyles.None, CultureInfo.InvariantCulture, out long seconds))
+                        {
+                            ret.Add(name, seconds);
+                        }
+                        else
+                        {
+                            ret.Add(name, claim.Value);
+                        }
                     }
                 }
 

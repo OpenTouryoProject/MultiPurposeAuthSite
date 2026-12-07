@@ -30,8 +30,9 @@ jobs:
     timeout-minutes: 30
     env:
       OTR_REPO: OpenTouryoProject/OpenTouryo
-      # OpenTouryo#742 (6th agent 2) merged into develop. MPAS #453 uses IdToken.CreateHash(value, alg) from it.
-      OTR_REF: 310ef3692e24fcc1011e95351ccf93cba271e117
+      # OpenTouryo#757 (6th agent) merged into develop. MPAS #490 / #491 use the RSA key length checks from it
+      # (DPoPProof.Verify, JwsFactory.HasAcceptableKeyLength. OpenTouryo#749 / #754).
+      OTR_REF: 7f88290ef934bddafd82cc6d57a50d79b855f2cb
 
     steps:
       - name: Checkout

@@ -39,6 +39,9 @@
 //*  2026/11/30  玄人 幸道         request パラメタ（値で渡す Request Object）を黙って無視せず、request_not_supported のエラー画面にした（OIDC Core 1.0 §6.1。#446）
 //*  2026/12/03  玄人 幸道         DeviceAuthZVerify のコメントの認証 Cookie の SameSite を実際の値に直した（#455）
 //*  2026/12/03  玄人 幸道         form_post にしてよいかの判定（IsHttpOrHttps）を、Open棟梁 の UriOperator.TryCreateAbsoluteUri で読むようにした（OpenTouryo#728。#459）
+//*  2026/12/05  玄人 幸道         id_token_hint を確かめるようにした（自分が出した ID トークンか、今の利用者か。Request Object の値も読む。OIDC Core 1.0 §3.1.2.1・§3.1.2.2。#476）
+//*  2026/12/06  玄人 幸道         エラー画面の説明は、要求の言語で出す（error_description は地域化しない。#474）
+//*  2026/12/07  玄人 幸道         認可エンドポイントのコードであることを、コードの生成に渡す（fapi2 の寿命を 60 秒以下にする。#471）
 //**********************************************************************************
 
 /*
@@ -365,6 +368,8 @@ namespace MultiPurposeAuthSite.Controllers
             string code_challenge = query[OAuth2AndOIDCConst.code_challenge];
             string code_challenge_method = query[OAuth2AndOIDCConst.code_challenge_method];
             string request_uri = query[OAuth2AndOIDCConst.request_uri];
+            //  **id_token_hint**（#476。OIDC Core 1.0 §3.1.2.1）。**Request Object が在れば、その値で上書きする**（OverwriteByRequestObject）。
+            string id_token_hint = query[OAuth2AndOIDCConst.id_token_hint];
 
             //  **外部の request_uri は、取りに行って検証し、預けた `urn:` に置き換える**（#374。OIDC Core 1.0 §6.2）。
             //    **以後はその `urn:` で続ける**（送り返しても、取りに行き直さない）。**登録の無い URL は、以前どおり断る**（#362）。
@@ -401,6 +406,7 @@ namespace MultiPurposeAuthSite.Controllers
             else if (!this.OverwriteByRequestObject(request_uri,
                 ref client_id, ref redirect_uri, ref response_type, ref response_mode,
                 ref scope, ref state, ref nonce, ref max_age, ref prompt, ref claims, ref code_challenge, ref code_challenge_method,
+                ref id_token_hint,
                 out pushed, out signedRequestObject, out err, out errDescription))
             {
                 // **err・errDescription は OverwriteByRequestObject が決める**（#362）
@@ -415,6 +421,11 @@ namespace MultiPurposeAuthSite.Controllers
                 OAuth2AndOIDCEnum.AuthTimeCheck authTimeCheck = Token.CmnEndpoints.CheckAuthTime(
                     max_age, this.ReadAuthTime(), this.ReadReAuthenticatedAt());
 
+                // **id_token_hint を確かめる**（#476。OIDC Core 1.0 §3.1.2.1・§3.1.2.2。判定は `Sts.IdTokenHint`）。
+                //   **以前は読んでおらず、ほかの OP のヒントや、別の利用者のヒントでも、今の利用者で応答していた。**
+                Sts.IdTokenHint.AuthorizeCheck hintCheck = Sts.IdTokenHint.CheckForAuthorize(
+                    id_token_hint, this.User.Identity.IsAuthenticated ? this.User.Identity.Name : "");
+
                 if (!this.IsSupportedResponseMode(response_type, response_mode))
                 {
                     // **この response_type で使えない response_mode**（#294）。
@@ -427,6 +438,12 @@ namespace MultiPurposeAuthSite.Controllers
                     // **0 以上の整数でない**（RFC 6749 4.1.2.1 : invalid_request）。
                     err = OAuth2AndOIDCConst.invalid_request;
                     errDescription = "max_age must be a non-negative integer.";
+                }
+                else if (hintCheck == Sts.IdTokenHint.AuthorizeCheck.Invalid)
+                {
+                    // **自分が出した ID トークンでない**（§3.1.2.2 の MUST。署名か iss が違う）。
+                    err = OAuth2AndOIDCConst.invalid_request;
+                    errDescription = "The id_token_hint is not an ID Token issued by this server.";
                 }
                 else if (!this.User.Identity.IsAuthenticated)
                 {
@@ -467,6 +484,28 @@ namespace MultiPurposeAuthSite.Controllers
                     //   戻ってきた要求にも prompt=login が付いているので、印が無いと永久に送り返す。
                     //   **印は、この要求に結び付けてある**（#294。別の RP の prompt=login には効かない）。
                     return await this.SignOutForReAuthenticationAsync();
+                }
+                else if (hintCheck == Sts.IdTokenHint.AuthorizeCheck.OtherUser)
+                {
+                    // **ヒントの利用者ではない利用者がサインインしている**（§3.1.2.2 : 違う利用者の ID トークン・アクセス トークンを返さない。MUST NOT）。
+                    if (OAuth2AndOIDCSpec.HasPrompt(prompt, OAuth2AndOIDCConst.PromptNone))
+                    {
+                        // **prompt=none では UI を出せない**（§3.1.2.1 : login_required）
+                        err = OAuth2AndOIDCConst.login_required;
+                        errDescription = "The end-user identified by the id_token_hint is not signed in, but prompt=none was specified.";
+                    }
+                    else if (string.IsNullOrEmpty(this.ReadReAuthenticatedAt()))
+                    {
+                        // **1 回だけサインインし直させる**（§3.1.2.1 :「この要求の結果サインインすれば」成功を返す。#476 で決めた）。
+                        //   **再認証の印を残す**ので、戻ってきた要求でも違えば、下の login_required になる（繰り返さない）。
+                        return await this.SignOutForReAuthenticationAsync();
+                    }
+                    else
+                    {
+                        // **サインインし直しても、ヒントの利用者ではなかった**（§3.1.2.1 : エラーを返す。MUST）。
+                        err = OAuth2AndOIDCConst.login_required;
+                        errDescription = "The end-user identified by the id_token_hint did not sign in.";
+                    }
                 }
                 else
                 {
@@ -719,6 +758,8 @@ namespace MultiPurposeAuthSite.Controllers
             string code_challenge = query[OAuth2AndOIDCConst.code_challenge];
             string code_challenge_method = query[OAuth2AndOIDCConst.code_challenge_method];
             string request_uri = query[OAuth2AndOIDCConst.request_uri];
+            //  **id_token_hint**（#476。OIDC Core 1.0 §3.1.2.1）。**Request Object が在れば、その値で上書きする**（OverwriteByRequestObject）。
+            string id_token_hint = query[OAuth2AndOIDCConst.id_token_hint];
 
             //  **外部の request_uri は、取りに行って検証し、預けた `urn:` に置き換える**（#374。OIDC Core 1.0 §6.2）。
             //    **以後はその `urn:` で続ける**（送り返しても、取りに行き直さない）。**登録の無い URL は、以前どおり断る**（#362）。
@@ -747,6 +788,7 @@ namespace MultiPurposeAuthSite.Controllers
             else if (!this.OverwriteByRequestObject(request_uri,
                 ref client_id, ref redirect_uri, ref response_type, ref response_mode,
                 ref scope, ref state, ref nonce, ref max_age, ref prompt, ref claims, ref code_challenge, ref code_challenge_method,
+                ref id_token_hint,
                 out pushed, out signedRequestObject, out err, out errDescription))
             {
                 // **err・errDescription は OverwriteByRequestObject が決める**（#362）
@@ -786,6 +828,17 @@ namespace MultiPurposeAuthSite.Controllers
                     //   次回以降自動で断ることはしない。利用者が気を変えられなくなる）。
                     err = OAuth2AndOIDCConst.access_denied;
                     errDescription = "The resource owner denied the request.";
+                }
+                else if (Sts.IdTokenHint.CheckForAuthorize(id_token_hint, this.User.Identity.Name) is Sts.IdTokenHint.AuthorizeCheck hintCheck
+                    && hintCheck != Sts.IdTokenHint.AuthorizeCheck.None && hintCheck != Sts.IdTokenHint.AuthorizeCheck.SameUser)
+                {
+                    // **許可の送信でも、id_token_hint を確かめ直す**（#476。GET の口で確かめた後に、別の利用者でサインインし直した場合など）。
+                    //   **ここではサインインし直させない**（やり直しは GET の口が受け持つ）。
+                    err = (hintCheck == Sts.IdTokenHint.AuthorizeCheck.Invalid)
+                        ? OAuth2AndOIDCConst.invalid_request : OAuth2AndOIDCConst.login_required;
+                    errDescription = (hintCheck == Sts.IdTokenHint.AuthorizeCheck.Invalid)
+                        ? "The id_token_hint is not an ID Token issued by this server."
+                        : "The end-user identified by the id_token_hint is not signed in.";
                 }
                 else if (!string.IsNullOrEmpty(this.FormValue("submit.Grant")))
                 {
@@ -885,6 +938,7 @@ namespace MultiPurposeAuthSite.Controllers
             ref string client_id, ref string redirect_uri, ref string response_type, ref string response_mode,
             ref string scope, ref string state, ref string nonce, ref string max_age, ref string prompt,
             ref JObject claims, ref string code_challenge, ref string code_challenge_method,
+            ref string id_token_hint,
             out bool pushed, out bool signedRequestObject, out string err, out string errDescription)
         {
             //  **経路**（#346）。**request_uri が無ければ、クエリの要求**（どちらも false）。
@@ -948,6 +1002,9 @@ namespace MultiPurposeAuthSite.Controllers
             claims = requestObjectPayload[OAuth2AndOIDCConst.claims] as JObject;
             code_challenge = (string)requestObjectPayload[OAuth2AndOIDCConst.code_challenge];
             code_challenge_method = (string)requestObjectPayload[OAuth2AndOIDCConst.code_challenge_method];
+            //  **id_token_hint も Request Object の値にする**（#476）。**以前は読んでいなかった**（クエリの値も見ていなかった）。
+            //    **文字列でなければ無い扱い**（#377 と同じく、型を確かめずに `(string)` で読まない）。
+            id_token_hint = (requestObjectPayload[OAuth2AndOIDCConst.id_token_hint] as JValue)?.Value as string;
 
             return true;
         }
@@ -996,8 +1053,9 @@ namespace MultiPurposeAuthSite.Controllers
             if (isCode)
             {
                 // ★ Codeの生成（OAuth2/OIDC Authorization Code）
+                //   **認可エンドポイントのコード**（fapi2 は寿命を 60 秒以下にする。#471）
                 code = Token.CmnEndpoints.CreateCodeInAuthZNRes(
-                    identity, query, client_id, state, scopes, claims, nonce);
+                    identity, query, client_id, state, scopes, claims, nonce, true);
             }
             else if (isImplicit)
             {
@@ -1075,7 +1133,8 @@ namespace MultiPurposeAuthSite.Controllers
             {
                 // エラー画面
                 ViewData["Err"] = err;
-                ViewData["ErrDescription"] = errDescription;
+                //  **画面は要求の言語で出す**（RP へ返す error_description は地域化しない。RFC 6749 §5.2。#474）。
+                ViewData["ErrDescription"] = MultiPurposeAuthSite.TokenProviders.ErrorDescriptions.ForScreen(errDescription);
                 return View("Error");
             }
         }

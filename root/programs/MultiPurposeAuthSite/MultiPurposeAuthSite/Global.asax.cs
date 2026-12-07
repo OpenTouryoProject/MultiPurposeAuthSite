@@ -27,6 +27,7 @@
 //*  2026/10/21  玄人 幸道         起動のときに jwks_uri を温める（#309 の段階 2）
 //*  2026/11/18  玄人 幸道         起動のときの HttpClient にも、時間と大きさの上限（既定の値）を掛けるようにした（#375）
 //*  2026/11/18  玄人 幸道         Helper を起動のときに初期化し、共有の HttpClient（ID 連携のプロキシの組）を最初の要求から使うようにした（#406）
+//*  2026/12/05  玄人 幸道         AntiForgery に X-Frame-Options を付けさせないようにした（グローバル フィルタが付ける。#475）
 //**********************************************************************************
 
 // System
@@ -143,6 +144,12 @@ namespace MultiPurposeAuthSite
                 AntiForgeryConfig.CookieName =
                     Config.PrefixedCookieName(AntiForgeryConfig.CookieName);
             }
+
+            // **AntiForgery には、X-Frame-Options を付けさせない**（#475）。
+            //   **画面の応答すべてに、グローバル フィルタ（FrameOptionsFilter）が付ける。**
+            //   **部品は `AddHeader` で足す**ので、両方が付けると `X-Frame-Options` が 2 つになる。
+            //   **部品が付けるのは偽造防止のトークンを出す画面だけ**で、ほかの画面には付いていなかった。
+            AntiForgeryConfig.SuppressXFrameOptionsHeader = true;
         }
 
         /// <summary>

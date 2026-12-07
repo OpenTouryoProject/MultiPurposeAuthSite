@@ -31,6 +31,7 @@
 //*  2026/09/22  玄人 幸道         新規（#226 : mTLS の経路を E2E で確かめる）
 //*  2026/11/10  玄人 幸道         スタブ（ASPNETCORE_ENVIRONMENT=Stub）でも効くようにした（外の RP から MTLS を通すため。#351）
 //*  2026/11/27  玄人 幸道         環境変数 MPAS_TEST_UI_CULTURE があれば、既定の表示の言語と書式をその言語にする（英語の OS の GitHub Actions のランナーでも E2E を日本語の画面で回すため。#348）
+//*  2026/12/07  玄人 幸道         コメントの Open棟梁 のサンプルの名前を Samples4SpRp に直した（OpenTouryo#750。#491）
 //**********************************************************************************
 
 using System;
@@ -56,7 +57,7 @@ using Microsoft.AspNetCore.Server.Kestrel.Https;
 /// 本番の構成で読まれることがあってはならない（アプリは Subject だけで照合するため）。
 ///
 /// **スタブ（`container\Stub\`）は、パラメタで選んだときだけ、これを読む**（#351。既定は読まない）。
-/// 外の RP（OpenTouryo の Sample4SpRp など）から、`tls_client_auth` と証明書に紐付くトークンを通すため。
+/// 外の RP（OpenTouryo の Samples4SpRp など）から、`tls_client_auth` と証明書に紐付くトークンを通すため。
 /// </remarks>
 internal class StartupHook
 {

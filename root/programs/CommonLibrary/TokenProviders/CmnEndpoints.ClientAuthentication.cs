@@ -58,6 +58,9 @@
 //*  2026/11/20  玄人 幸道         GetClientAssertion（#368 の回避）を外した。Open棟梁 の OAuth2AndOIDCSpec.GetClientAssertion が型を必須にした（OpenTouryo#688。#412）
 //*  2026/11/20  玄人 幸道         jwks_uri の取り直し（GetJwkAsync・RefillInBackground）を、専用の HttpClient（OutboundUrlPolicy.HttpClient）で行うようにした（OpenTouryo#718。#405）
 //*  2026/12/03  玄人 幸道         自前の FixedTimeEquals を外し、Open棟梁 の FixedTimeComparer で比べるようにした（結果は同じ。OpenTouryo#735。#459）
+//*  2026/12/06  玄人 幸道         2048 ビットより短い RSA の鍵を、クライアントの JWT の検証に使わないようにした（HasAcceptableKeyLength。RFC 7518 §3.3・§3.5。#477）
+//*  2026/12/07  玄人 幸道         client_assertion を 1 回だけ使わせる（iss と jti の組を exp まで記録する。jti の無いものは断る。OIDC Core 1.0 §9。#472）
+//*  2026/12/07  玄人 幸道         鍵の長さの判定（HasAcceptableKeyLength・MinRsaKeyBits・BitLength）を外し、Open棟梁 の JwsFactory.HasAcceptableKeyLength を使うようにした（数え方は同じ。OpenTouryo#749・#754。#491）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -647,8 +650,9 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// | ほかの口（`/token` のほかのグラント・`/par`・`/revoke` など） | **RFC 10070 §4・§5** | **issuer だけ** |
         ///
         /// **以前は、どの口でもトークン エンドポイントの URL を受け、PAR の口では PAR の URL も受けていた**（RFC 9126 §2 の旧い規定。#371。RFC 10070 §5 が外した）。
-        /// **クライアント認証の JWT の `jti` は使用済みとして記録していない**ので、
-        /// **すべての口で全部の URL を受けると、ある口に宛てたアサーションを、期限内なら別の口でも使えてしまう。**
+        /// **以前は、クライアント認証の JWT の `jti` を使用済みとして記録していなかった**ので、
+        /// **すべての口で全部の URL を受けると、ある口に宛てたアサーションを、期限内なら別の口でも使えてしまった。**
+        /// **今は 1 回だけ使わせる**（`TryUseClientAssertionOnce`。OIDC Core 1.0 §9。#472）。
         /// **fapi2 の登録は、口によらず issuer だけ**（FAPI 2.0 Security Profile §5.3.2.1。#323）。
         /// </remarks>
         public static bool ClientAuthentication(string assertion, string endpointUrl, out string client_id,
@@ -750,6 +754,14 @@ namespace MultiPurposeAuthSite.TokenProviders
                             && CmnEndpoints.AllowsAuthMethod(
                                 iss, ClientModePolicy.Proof.PrivateKeyJwt))
                         {
+                            //  **1 回だけ使わせる**（OIDC Core 1.0 §9 の MUST。#472）。
+                            //    **確かめ終えてから記録する**（壊れた JWT で `jti` を焼かせない）。
+                            //    **以前は記録しておらず、同じ JWT で `exp` まで何度でも認証できた**（#294 で RFC 7523 §3 の MAY として見送っていた）。
+                            if (!CmnEndpoints.TryUseClientAssertionOnce(assertion, iss))
+                            {
+                                break;
+                            }
+
                             proof = ClientModePolicy.Proof.PrivateKeyJwt;
                             client_id = iss;
                             return true;
@@ -923,9 +935,14 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <summary>JWK（JSON の文字列）と alg から、検証鍵を作る（#395）</summary>
         /// <param name="jwkJson">JWK の JSON（空なら null を返す）</param>
         /// <param name="alg">ヘッダの alg（受けてよいと決めたもの）</param>
-        /// <returns>検証鍵（**鍵の種類が alg と合わない・読めなければ null**）</returns>
+        /// <returns>検証鍵（**鍵の種類が alg と合わない・RSA の鍵が短い・読めなければ null**）</returns>
         /// <remarks>
         /// **鍵の種類が alg と合わなければ、使わない**（`JwsFactory.IsSameKeyType`。EC は曲線まで見る。RFC 8725 §3.1）。
+        /// **2048 ビットより短い RSA の鍵も使わない**（`JwsFactory.HasAcceptableKeyLength`。RFC 7518 §3.3・§3.5、FAPI 2.0 Security Profile §5.4.1。#477）。
+        /// **登録の種別によらず当て、登録の列の鍵と `jwks_uri` の鍵の両方に当たる**（`jwks_uri` の鍵は登録の後に変わるので、登録のときでなく、検証のときに見る）。
+        /// **判定は Open棟梁 の部品に寄せた**（OpenTouryo#749・#754。#477 で置いた同じ判定を外した。#491）。
+        /// **部品の検証（`JwtAssertion`・`RequestObject`）も長さを見るが、ここで先に外す** —
+        /// 短い鍵しか無い登録を「使える鍵が無い」と判じて、Request Object の `error_description` に鍵の長さを書くため（#477）。
         /// **登録の値が壊れていても例外にしない**（#294。Open棟梁 の `JwsFactory` も、外から来る値で例外にしない）。
         /// </remarks>
         internal static JWS VerifyingJwsOf(string jwkJson, string alg)
@@ -946,7 +963,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                 return null;
             }
 
-            return (jwk != null && JwsFactory.IsSameKeyType(jwk, alg))
+            return (jwk != null && JwsFactory.IsSameKeyType(jwk, alg) && JwsFactory.HasAcceptableKeyLength(jwk))
                 ? JwsFactory.CreateFromJwk(alg, jwk) : null;
         }
 
@@ -1225,6 +1242,49 @@ namespace MultiPurposeAuthSite.TokenProviders
             }
 
             return CmnEndpoints.ClientAssertionAudiences(endpointUrl).Contains(aud);
+        }
+
+        /// <summary>認証に通った client_assertion を、1 回だけ使わせる（OIDC Core 1.0 §9。#472）</summary>
+        /// <param name="assertion">client_assertion（検証に通ったもの）</param>
+        /// <param name="iss">iss（認証したクライアント）</param>
+        /// <returns>初めて使うなら true。**`jti` が無い・文字列でない、2 回目、記録できない**なら false</returns>
+        /// <remarks>
+        /// - **`jti` は必須**（OIDC Core 1.0 §9 は REQUIRED。**無ければ 1 回だけを確かめられない**ので断る。#472 で決めた）
+        /// - **`exp` まで記録を持つ**（`ClientAssertionProvider`。`exp` は検証で確かめ済み）
+        /// - **日付に変えずに読み直す**（既定の読み方は、日付の形の `jti` を Date にし、文字列として読めない。OpenTouryo#662・#403）
+        /// - **断る理由はログに残す**（`jti` の値は出さない）
+        /// </remarks>
+        internal static bool TryUseClientAssertionOnce(string assertion, string iss)
+        {
+            JObject payload = JwtUtil.TryReadPayloadAsIs(assertion);
+
+            JValue jti = payload?[OAuth2AndOIDCConst.jti] as JValue;
+            decimal exp;
+
+            if (jti == null || jti.Type != JTokenType.String || string.IsNullOrEmpty((string)jti))
+            {
+                Logging.MyOperationTrace(string.Format(
+                    "The client authentication of {0} was refused. (The client assertion has no jti)", iss));
+                return false;
+            }
+
+            //  **`exp` は、部品の検証と同じ読み方で読む**（文字列の数字も受ける。**Open棟梁 の `JwtAssertion.Create*` は文字列で書く**）。
+            if (!CmnJwtToken.TryReadNumericDate(payload?[OAuth2AndOIDCConst.exp], true, out exp))
+            {
+                // 検証に通っていれば、ここには来ない（念のため）。
+                return false;
+            }
+
+            if (!ClientAssertionProvider.TryRecord(
+                ClientAssertionProvider.CreateId(iss, (string)jti),
+                ClientAssertionProvider.KeepUntil((double)exp)))
+            {
+                Logging.MyOperationTrace(string.Format(
+                    "The client authentication of {0} was refused. (The client assertion was already used)", iss));
+                return false;
+            }
+
+            return true;
         }
 
         /// <summary>assertion の署名・iss・aud・期限を検証する（読めない形なら false。#294・#336）</summary>

@@ -32,6 +32,7 @@
 //*  2026/10/31  玄人 幸道         TokenProviders から Extensions/Sts へ移した（配置の見直し。#294）
 //*  2026/11/13  玄人 幸道         PAR の口の宛先（ParEndpointUri）を足した（RFC 9449 §10.1。#365）
 //*  2026/11/24  玄人 幸道         テスト用の資源の口も、DPoP の htu を照合する口にした（#425）
+//*  2026/12/07  玄人 幸道         証明を台帳に記録せずに確かめる PreVerify を足した（PAR がクライアント認証の前に nonce を求める。#472）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -372,6 +373,40 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             if (!CmnDPoP.CheckNonceAndRecord(payload, jkt, noncePurpose, ref error, out errDescription))
             {
                 jkt = "";
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>DPoP の証明を、**台帳に記録せずに**確かめる（#472）</summary>
+        /// <param name="proof">`DPoP` ヘッダの値（証明の JWT）</param>
+        /// <param name="htm">期待する HTTP メソッド（**大文字**）</param>
+        /// <param name="htu">期待する宛先</param>
+        /// <param name="noncePurpose">nonce の用途（見ないなら null）</param>
+        /// <param name="error">out : error（`invalid_dpop_proof`、または `use_dpop_nonce`）</param>
+        /// <param name="errDescription">out : 断る理由</param>
+        /// <returns>`Verify` で通りうるなら true（**使い回しは見ない**）</returns>
+        /// <remarks>
+        /// **使い切りのほかの値（`client_assertion`）を消費する前に、`use_dpop_nonce` などで断るため**に使う。
+        /// **PAR は、クライアント認証の前にこれを呼び、記録はほかの確かめを通った後の `Verify` で行う**（#365 の順を保つ）。
+        /// **以前は、クライアント認証で `client_assertion` を使い切った後に `use_dpop_nonce` で断っていた**ので、
+        /// **nonce を付けて同じ `client_assertion` で送り直すクライアントが `invalid_client` になった**（RFC 9449 §8。#472 の別モデルのレビュー）。
+        /// </remarks>
+        public static bool PreVerify(
+            string proof, string htm, string htu, string noncePurpose,
+            out string error, out string errDescription)
+        {
+            error = OAuth2AndOIDCConst.invalid_dpop_proof;
+
+            if (!DPoPProof.Verify(proof, htm, htu, out string _, out JObject payload, out errDescription))
+            {
+                return CmnDPoP.Deny(errDescription);
+            }
+
+            if (!CmnDPoP.CheckNonce(payload, noncePurpose, out errDescription))
+            {
+                error = OAuth2AndOIDCConst.use_dpop_nonce;
                 return false;
             }
 
