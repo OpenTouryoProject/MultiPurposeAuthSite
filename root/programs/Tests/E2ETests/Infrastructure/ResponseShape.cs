@@ -32,6 +32,7 @@
 //*  2026/12/04  玄人 幸道         token_type の値・error_uri の文字と、リダイレクトの応答（307・token_type・error の文字）の規則を足した（#469 の作業 5）
 //*  2026/12/05  玄人 幸道         照会の exp・iat・nbf を直したので、Known から #473 を外した（#473）
 //*  2026/12/06  玄人 幸道         error_description の地域化を直したので、Known から #474 を外した（#474）
+//*  2026/12/08  玄人 幸道         構成ファイルが無い対象（Linux の net48 版）は、対象の判定で飛ばす（#494）
 //**********************************************************************************
 
 using System;
@@ -568,11 +569,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             {
                 string baseUrl;
 
+                //  **URL を決められない対象は飛ばす**（構成ファイルに URL が無い、構成ファイルそのものが無い）。
+                //  **Linux の CI（e2e-linux）には net48 版の構成ファイルが無い**ので、読まずに例外になり、
+                //  コンテナなど対象より後ろに並ぶ相手への要求が、すべて落ちていた（#494）。
                 try
                 {
                     baseUrl = t.BaseUrl;
                 }
-                catch (InvalidOperationException)
+                catch (Exception e) when (e is InvalidOperationException || e is System.IO.FileNotFoundException)
                 {
                     continue;
                 }
