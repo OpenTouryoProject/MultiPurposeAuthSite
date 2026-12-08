@@ -64,6 +64,7 @@
 //*  2026/11/27  玄人 幸道         画面の言語を日本語にする（Accept-Language: ja-JP。英語の OS の GitHub Actions のランナーでも、画面の文言で見分けるテストが通るように。#348）
 //*  2026/12/04  玄人 幸道         すべての JSON の応答に、口ごとの形の規則（ResponseShape）を当てる（#469）
 //*  2026/12/04  玄人 幸道         リダイレクトの応答にも形の規則を当てる（#469 の作業 5）
+//*  2026/12/08  玄人 幸道         DPoP に縛られた access_token で /userinfo を呼ぶ口（UserInfoWithDPoPAsync）を足した（#499）
 //**********************************************************************************
 
 using System;
@@ -1332,6 +1333,53 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             {
                 req.Headers.TryAddWithoutValidation("Authorization", authorization);
             }
+
+            if (headers != null)
+            {
+                foreach (KeyValuePair<string, string> header in headers)
+                {
+                    req.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                }
+            }
+
+            HttpResponseMessage res = await this._http.SendAsync(req);
+            return await ToJsonResponseAsync(res);
+        }
+
+        /// <summary>DPoP に縛られた access_token で、UserInfo エンドポイントを呼ぶ（任意のヘッダを足せる。#499）</summary>
+        /// <param name="accessToken">access_token（`cnf.jkt` が、この IdPClient の DPoP の鍵のもの）</param>
+        /// <param name="headers">足すヘッダ（無ければ null）</param>
+        /// <returns>JsonResponse</returns>
+        /// <remarks>
+        /// **`Authorization: DPoP …` と、同じ鍵で署名した証明（`ath` 付き）を送る**（RFC 9449 §7.1）。
+        /// **`TokenWithDPoPAsync` で取ったトークンを、縛ること自体を測るのではないテストが使うとき**の口。
+        /// **`htu` は Discovery が広告する `userinfo_endpoint`**（`TokenWithDPoPAsync` と同じ）。
+        /// </remarks>
+        public async Task<JsonResponse> UserInfoWithDPoPAsync(string accessToken, IDictionary<string, string> headers)
+        {
+            JsonResponse discovery = await this.GetJsonAsync("/.well-known/openid-configuration");
+            string userInfoEndpoint = discovery.String("userinfo_endpoint");
+
+            string ath;
+
+            using (System.Security.Cryptography.SHA256 sha256 = System.Security.Cryptography.SHA256.Create())
+            {
+                ath = Base64Url.Encode(sha256.ComputeHash(Encoding.ASCII.GetBytes(accessToken)));
+            }
+
+            string proof = JwsSigner.SignDPoP(this, new Dictionary<string, object>()
+            {
+                { "jti", Guid.NewGuid().ToString("N") },
+                { "htm", "GET" },
+                { "htu", userInfoEndpoint },
+                { "iat", DateTimeOffset.UtcNow.ToUnixTimeSeconds() },
+                { "ath", ath }
+            });
+
+            HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, this.Absolute(this.ToLocalUrl(userInfoEndpoint)));
+
+            req.Headers.TryAddWithoutValidation("Authorization", "DPoP " + accessToken);
+            req.Headers.TryAddWithoutValidation("DPoP", proof);
 
             if (headers != null)
             {

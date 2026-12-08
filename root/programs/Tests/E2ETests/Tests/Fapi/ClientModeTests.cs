@@ -39,6 +39,7 @@
 //*  2026/11/09  玄人 幸道         FA-3.2（device は private_key_jwt の認可コードでは通らない）を追加（#346）
 //*  2026/11/13  玄人 幸道         FA-2.1 の (1) の認可要求に S256 の PKCE を付けた（fapi2 は PKCE 無しの認可要求を断るようになった。#366）
 //*  2026/11/17  玄人 幸道         FA-1.1〜.3 の fapi1 の認可要求を JARM にした（fapi1 は JARM の要求だけを受けるようになった。#381）
+//*  2026/12/08  玄人 幸道         fapi1 の PKCE の引き換えに DPoP の証明を添えるようにした（fapi1 の登録は、送信者に縛れないトークン要求を断る。#499）
 //**********************************************************************************
 
 using System;
@@ -125,9 +126,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
         /// <param name="client">IdPClient</param>
         /// <param name="reg">ClientRegistration</param>
         /// <param name="jarm">JARM（response_mode=jwt）で要求するか（fapi1 の登録。#381）</param>
+        /// <param name="dpop">引き換えに DPoP の証明を添えるか（fapi1 の登録は、送信者に縛れないトークン要求を断る。#499）</param>
         /// <returns>JsonResponse（認可で失敗したら null）</returns>
         private static async Task<JsonResponse> CodeWithPkceAsync(
-            IdPClient client, ClientRegistration reg, bool jarm = false)
+            IdPClient client, ClientRegistration reg, bool jarm = false, bool dpop = false)
         {
             AuthZResponse authz = (await Flows.AuthorizeCodeAsync(
                 client, reg, redirectUri: reg.RedirectUri,
@@ -138,14 +140,16 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
                 return null;
             }
 
-            return await client.TokenAsync(new Dictionary<string, string>()
+            Dictionary<string, string> form = new Dictionary<string, string>()
             {
                 { "grant_type", "authorization_code" },
                 { "code", authz.Code },
                 { "client_id", reg.ClientId },
                 { "code_verifier", ClientModeTests.Verifier },
                 { "redirect_uri", reg.RedirectUri }
-            });
+            };
+
+            return dpop ? await client.TokenWithDPoPAsync(form) : await client.TokenAsync(form);
         }
 
         /// <summary>結果の表現（トークンの値は出さない）</summary>
@@ -210,9 +214,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
                     "unauthorized_client",
                     withSecret == null ? "（認可で失敗）" : (withSecret.Error ?? "（無し）"));
 
-                r.Step("(3) fapi1 ＋ PKCE(S256)（client_secret 無し）");
+                r.Step("(3) fapi1 ＋ PKCE(S256)（client_secret 無し。DPoP の証明を添える。fapi1 は送信者に縛れない要求を断る。#499）");
 
-                JsonResponse withPkce = await ClientModeTests.CodeWithPkceAsync(client, reg, jarm: true);
+                JsonResponse withPkce = await ClientModeTests.CodeWithPkceAsync(client, reg, jarm: true, dpop: true);
 
                 r.Verify("PKCE(S256) なら通る",
                     withPkce != null && !string.IsNullOrEmpty(withPkce.AccessToken),
@@ -295,9 +299,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
                     !string.IsNullOrEmpty(controlRefresh.AccessToken),
                     "トークンが返る", ClientModeTests.Outcome(controlRefresh));
 
-                r.Step("(2) fapi1 で PKCE(S256) のトークンを取る");
+                r.Step("(2) fapi1 で PKCE(S256) のトークンを取る（DPoP の証明を添える。#499）");
 
-                JsonResponse token = await ClientModeTests.CodeWithPkceAsync(client, reg, jarm: true);
+                JsonResponse token = await ClientModeTests.CodeWithPkceAsync(client, reg, jarm: true, dpop: true);
                 Assert.False(token == null || string.IsNullOrEmpty(token.AccessToken),
                     "前提: fapi1 で PKCE のトークンが取得できること");
 

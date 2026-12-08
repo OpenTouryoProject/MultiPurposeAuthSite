@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/14  玄人 幸道         新規（#387）
 //*  2026/11/17  玄人 幸道         client_assertion の aud を issuer にした（クライアント認証は issuer だけを受ける。RFC 10070 §4。#398）
+//*  2026/12/08  玄人 幸道         別のクライアントの CIBA のトークン要求に DPoP の証明を添えるようにした（fapi_ciba の登録は、送信者に縛れないトークン要求を断る。#502）
 //**********************************************************************************
 
 using System;
@@ -252,7 +253,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 { "exp", now + 300 }
             });
 
-            return client.TokenAsync(new Dictionary<string, string>()
+            //  **DPoP の証明を添える**（fapi_ciba の登録は、送信者に縛れない要求を、auth_req_id を照合する前に断る。#502）。
+            return client.TokenWithDPoPAsync(new Dictionary<string, string>()
             {
                 { "grant_type", PollingClientBindingTests.CibaGrantType },
                 { "auth_req_id", authReqId },

@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/14  玄人 幸道         新規（#394）
 //*  2026/11/17  玄人 幸道         fapi1 の認可要求を JARM にした（fapi1 は JARM の要求だけを受けるようになった。#381）
+//*  2026/12/08  玄人 幸道         fapi1 の引き換えに DPoP の証明を添えるようにした（fapi1 の登録は、送信者に縛れないトークン要求を断る。#499）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -97,7 +98,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1) fapi1 : 認可コード（PKCE）を引き換える");
 
-                JsonResponse fapiToken = await FapiDefaultSigningAlgTests.CodeAsync(client, fapi1, withPkce: true, jarm: true);
+                JsonResponse fapiToken = await FapiDefaultSigningAlgTests.CodeAsync(client, fapi1, withPkce: true, jarm: true, dpop: true);
 
                 Assert.False(fapiToken == null || string.IsNullOrEmpty(fapiToken.AccessToken),
                     "前提: fapi1 の登録がトークンを受け取れること（" + (fapiToken == null ? "認可で失敗" : fapiToken.ToString()) + "）");
@@ -141,8 +142,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="reg">クライアント</param>
         /// <param name="withPkce">PKCE（S256）で引き換えるか（false なら client_secret）</param>
         /// <param name="jarm">JARM（response_mode=jwt）で要求するか（fapi1 の登録。#381）</param>
+        /// <param name="dpop">引き換えに DPoP の証明を添えるか（fapi1 の登録は、送信者に縛れないトークン要求を断る。#499）</param>
         /// <returns>JsonResponse（認可で失敗したら null）</returns>
-        private static async Task<JsonResponse> CodeAsync(IdPClient client, ClientRegistration reg, bool withPkce, bool jarm = false)
+        private static async Task<JsonResponse> CodeAsync(IdPClient client, ClientRegistration reg, bool withPkce, bool jarm = false, bool dpop = false)
         {
             Dictionary<string, string> extra = withPkce
                 ? new Dictionary<string, string>()
@@ -177,7 +179,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 form["client_secret"] = reg.ClientSecret;
             }
 
-            return await client.TokenAsync(form);
+            return dpop ? await client.TokenWithDPoPAsync(form) : await client.TokenAsync(form);
         }
 
         /// <summary>JWT の alg と、JWKS での検証を確かめる</summary>

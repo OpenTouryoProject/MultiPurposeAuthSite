@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/15  玄人 幸道         新規（#384）
 //*  2026/11/17  玄人 幸道         fapi1 の認可要求を JARM にした（fapi1 は JARM の要求だけを受けるようになった。#381）
+//*  2026/12/08  玄人 幸道         fapi1 のトークンを DPoP の証明を添えて取り、/userinfo も DPoP で呼ぶようにした（fapi1 の登録は、送信者に縛れないトークン要求を断る。#499）
 //**********************************************************************************
 
 using System;
@@ -97,7 +98,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Target("GET /userinfo（" + KnownClients.Fapi1Client + "（fapi1）のトークン・"
                     + KnownClients.MvcSample + "（normal）のトークン）");
 
-                string fapiToken = await FapiInteractionIdTests.AccessTokenAsync(client, fapi1, withPkce: true, jarm: true);
+                //  **fapi1 のトークンは DPoP の鍵に縛って取り、/userinfo も DPoP で呼ぶ**（fapi1 は送信者に縛れない要求を断る。#499）。
+                string fapiToken = await FapiInteractionIdTests.AccessTokenAsync(client, fapi1, withPkce: true, jarm: true, dpop: true);
                 string normalToken = await FapiInteractionIdTests.AccessTokenAsync(client, normal, withPkce: false);
 
                 Assert.False(string.IsNullOrEmpty(fapiToken) || string.IsNullOrEmpty(normalToken),
@@ -107,7 +109,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 string requested = Guid.NewGuid().ToString("D");
 
-                JsonResponse echoed = await client.UserInfoWithHeadersAsync("Bearer " + fapiToken,
+                JsonResponse echoed = await client.UserInfoWithDPoPAsync(fapiToken,
                     new Dictionary<string, string>() { { FapiInteractionIdTests.HeaderName, requested } });
 
                 r.VerifyEqual("HTTP 200", "200", ((int)echoed.StatusCode).ToString());
@@ -116,13 +118,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(2) fapi1 : 要求に付けない（新しい UUID が返る）");
 
-                JsonResponse generated = await client.UserInfoWithHeadersAsync("Bearer " + fapiToken, null);
+                JsonResponse generated = await client.UserInfoWithDPoPAsync(fapiToken, null);
 
                 FapiInteractionIdTests.VerifyUuid(r, "x-fapi-interaction-id が UUID", generated.Header(FapiInteractionIdTests.HeaderName));
 
                 r.Step("(3) fapi1 : UUID の形でない値を付ける（使わずに、新しい UUID が返る）");
 
-                JsonResponse replaced = await client.UserInfoWithHeadersAsync("Bearer " + fapiToken,
+                JsonResponse replaced = await client.UserInfoWithDPoPAsync(fapiToken,
                     new Dictionary<string, string>() { { FapiInteractionIdTests.HeaderName, "not-a-uuid" } });
 
                 string replacedId = replaced.Header(FapiInteractionIdTests.HeaderName);
@@ -134,13 +136,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Step("(3') fapi1 : openid の無いトークン（検証できた後の 403。付く）");
 
                 //  **トークンを検証できた後のエラーにも付ける**（#384 のレビュー）。**openid の無いトークンは 403 / insufficient_scope。**
-                string noOpenidToken = await FapiInteractionIdTests.AccessTokenAsync(client, fapi1, withPkce: true, scope: "profile", jarm: true);
+                string noOpenidToken = await FapiInteractionIdTests.AccessTokenAsync(client, fapi1, withPkce: true, scope: "profile", jarm: true, dpop: true);
 
                 Assert.False(string.IsNullOrEmpty(noOpenidToken), "前提: openid の無い access_token を受け取れること");
 
                 string requested403 = Guid.NewGuid().ToString("D");
 
-                JsonResponse forbidden = await client.UserInfoWithHeadersAsync("Bearer " + noOpenidToken,
+                JsonResponse forbidden = await client.UserInfoWithDPoPAsync(noOpenidToken,
                     new Dictionary<string, string>() { { FapiInteractionIdTests.HeaderName, requested403 } });
 
                 r.VerifyEqual("HTTP 403", "403", ((int)forbidden.StatusCode).ToString());
@@ -190,9 +192,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="withPkce">PKCE（S256）で引き換えるか（false なら client_secret）</param>
         /// <param name="scope">scope（null なら既定。openid を含む）</param>
         /// <param name="jarm">JARM（response_mode=jwt）で要求するか（fapi1 の登録。#381）</param>
+        /// <param name="dpop">引き換えに DPoP の証明を添えるか（fapi1 の登録。#499）</param>
         /// <returns>access_token（取れなければ null）</returns>
         private static async Task<string> AccessTokenAsync(
-            IdPClient client, ClientRegistration reg, bool withPkce, string scope = null, bool jarm = false)
+            IdPClient client, ClientRegistration reg, bool withPkce, string scope = null, bool jarm = false, bool dpop = false)
         {
             Dictionary<string, string> extra = withPkce
                 ? new Dictionary<string, string>()
@@ -234,7 +237,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 form["client_secret"] = reg.ClientSecret;
             }
 
-            JsonResponse token = await client.TokenAsync(form);
+            JsonResponse token = dpop ? await client.TokenWithDPoPAsync(form) : await client.TokenAsync(form);
 
             return token.AccessToken;
         }

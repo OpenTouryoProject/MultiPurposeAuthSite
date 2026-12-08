@@ -41,6 +41,7 @@
 //*  2026/11/17  玄人 幸道         RT-294.54 に、issuer を含む要素 2 つ以上の配列の aud を断ることを足し、根拠に RFC 10070 §4 を足した（#397）
 //*  2026/11/17  玄人 幸道         RT-294.54 を、トークン エンドポイントの URL を断る形に改めた。client_assertion の既定の aud を issuer にした（RFC 10070 §4。#398）
 //*  2026/11/24  玄人 幸道         RT-294.51 は、fapi2 の登録でトークンを取るときに DPoP の証明を添える（fapi2 は送信者の拘束が必須になった。#429）
+//*  2026/12/08  玄人 幸道         CIBA のトークン要求に DPoP の証明を添えるようにした（fapi_ciba の登録は、送信者に縛れないトークン要求を断る。#502）
 //**********************************************************************************
 
 using System;
@@ -329,9 +330,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 Assert.Equal(200, (int)answer.StatusCode);
 
-                r.Step("(4) クライアント : client_assertion で POST /token");
+                r.Step("(4) クライアント : client_assertion で POST /token（DPoP の証明を添える。fapi_ciba は送信者に縛れない要求を断る。#502）");
 
-                JsonResponse granted = await client.TokenAsync(new Dictionary<string, string>()
+                JsonResponse granted = await client.TokenWithDPoPAsync(new Dictionary<string, string>()
                 {
                     { "grant_type", CibaGrantType },
                     { "auth_req_id", authReqId },
@@ -373,7 +374,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Target("POST /token（grant_type=ciba、発行していない auth_req_id）");
 
-                JsonResponse res = await client.TokenAsync(new Dictionary<string, string>()
+                //  **DPoP の証明を添える**（fapi_ciba の登録は、送信者に縛れない要求を、auth_req_id を見る前に断る。#502）。
+                JsonResponse res = await client.TokenWithDPoPAsync(new Dictionary<string, string>()
                 {
                     { "grant_type", CibaGrantType },
                     { "auth_req_id", "e2e-" + Guid.NewGuid().ToString("N") },
