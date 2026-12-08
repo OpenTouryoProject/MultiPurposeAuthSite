@@ -210,6 +210,18 @@ services:
       - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000d4__redirect_uri_code=https://noconsent.e2e.example/cb
       - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000d4__redirect_uri_token=-
       - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000d4__client_name=IdFederationNoConsent
+
+      # ---------------------------------------------------------------- Keycloak（下流）のクライアント（#470）
+      #   **Keycloak を下流（Identity Brokering）にし、この上流へ連携させる**（`RT-470.*`）。
+      #   **折り返し口は、Keycloak の IdP の別名ごとの口**（OIDC は mpas-oidc、SAML2 は mpas-saml。keycloak\mpas-realm.json）。
+      #   **SAML2 の要求の Issuer は、この client_id**（レルムの mpas-saml の entityId）。
+      #   **要求の署名の鍵は *_Client.pfx**（レルムの鍵。**鍵を登録していない SP の要求は断る**。#400）。
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000e1__client_secret=E2E_kE1rT6yU3iO9pA2sD5fG8hJ1kL4zX7cV
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000e1__redirect_uri_code=https://localhost:44308/realms/mpas/broker/mpas-oidc/endpoint
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000e1__redirect_uri_token=-
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000e1__client_name=KeycloakDownstream
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000e1__redirect_uri_saml=https://localhost:44308/realms/mpas/broker/mpas-saml/endpoint
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000e1__jwk_rsa_publickey=eyJrdHkiOiJSU0EiLCJhbGciOiJSUzI1NiIsIm4iOiJybUxucTNjaHNudThrMTFWX2FjSjlFQXhjSFU4dzZCNzRMbU5tMFdGVkVRV1htOXQ4bTZRU2ZkQlR6ZWotMXpFYmV6WllOWVNzSkZDZ283WW4tTjFXY0FEU01neTZYaFliVDhuYmJwUTc5VG1rSV91aVNVdktycnhSaVNtMklUOVJ3WjdWN2Z0VWVibUI5YmJDME9PRFpfVGJMMFpVaE1sV05xMG5BbjBwYnFlYloySmwxWHRMRFRxOVVyeWxBdWVSZ3V2ekU3Mno1Qlh3VTE4S08yeWp5dTRBSkpIOU9aLVNmUktHeVlwU3J3OEdqRFhMNm5ObnA1TU9mTk1veTF4VWVIa0xWXzJaVUgtMktYV3hCVnJQbVhFWDNWbXlwN2VWSWFrV2ZrazNpeG41c2ZDZkxyekZIRmpfMjFlX3RlT1ZRVGVYUUlRcUpxN0FaQ0d1NmlxUVEiLCJlIjoiQVFBQiIsImtpZCI6IkVzSF9xS281eWNLeVU2c2xuaEVZRkN2a2RhWXRWUXhjSmxvX1pac3VJQncifQ
     volumes:
       # **アプリの設定の土台**（手元の appsettings.json。**イメージの中の雛形を覆う**。#340）。
       #   **起動時にマウントするだけで、イメージには入らない。** **無ければ起動しない**（create_host_path: false）。
@@ -515,6 +527,53 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
+
+  # ------------------------------------------------------------------ Keycloak（相互運用。#470）
+  #   **他の実装の IdP を、ID 連携の上流・下流に入れる**（`RT-470.*`）。
+  #
+  #   | 並び | Keycloak の役 |
+  #   |---|---|
+  #   | ホストの MPAS（両版。下流） → **Keycloak（上流）** | OP・IdP（クライアント mpas-e2e-oidc・mpas-e2e-saml）。**MPAS が他の実装の応答を受けられるか** |
+  #   | RP → **Keycloak（下流）** → 上流のコンテナ（upstream） | Identity Brokering（IdP の別名 mpas-oidc・mpas-saml）。**他の実装が MPAS の応答を受けられるか** |
+  #
+  #   **下流の Keycloak が連携する上流は、コンテナの MPAS（net10.0 版）だけ**（#470 で決めた）。
+  #     **ホストの MPAS は localhost だけで待ち受ける**ので、コンテナから /token・/jwkcerts へ届かない。
+  #
+  #   **設定は keycloak\mpas-realm.json（起動のときに取り込む）。** **テスト専用**（start-dev。状態はコンテナの中だけ）。
+  #     **利用者・秘密・管理者のパスワードは、すべてテスト用の値**である。
+  #   **レルムの鍵は *_Client.pfx**（E2E_RESOURCE_DIR から写す。**鍵の写しをリポジトリに置かない**）。
+  #     **上流の MPAS は、鍵を登録していない SP の要求を断る**（#400）ので、登録済みの鍵で要求に署名させる。
+  #   **証明書は上流と同じ cert\aspnetapp.pfx**（ホストの dotnet dev-certs。ホストの MPAS が /token を呼ぶとき、信頼される）。
+  #   **版は固定する**（Open棟梁 の Samples4SpRp の container/KCK と同じ版）。
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.1
+    # **自動で復帰させない**（他のコンテナと同じ。頭の「メモリの節約」）。
+    restart: "no"
+    command:
+      - start-dev
+      - --import-realm
+      - --http-enabled=false
+      - --https-port=8443
+      - --https-key-store-file=/https/aspnetapp.pfx
+      - --https-key-store-password=${CERT_PASSWORD}
+      - --https-key-store-type=PKCS12
+    environment:
+      # **issuer を https://localhost:44308/realms/mpas に固定する**（ホストから見た URL）。
+      #   **テストも、ここから Keycloak の URL を読む**（docker inspect。テストに URL を書かない）
+      KC_HOSTNAME: https://localhost:44308
+      # **テストが鍵を入れ替えるのに、管理の API を使う**（`RT-470.3`。マスター レルムの admin。パスワードもテストが docker inspect で読む）
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # ヒープは、コンテナのメモリ（mem_limit）の 65% まで
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=65"
+    ports:
+      - 44308:8443
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+      - ./cert:/https:ro
+      # **レルムの鍵の保管庫は、レルムの置き場（data/<レルム名>）の下にしか置けない**（Keycloak の制約）。ファイルだけを写す
+      - ${E2E_RESOURCE_DIR:-C:/root/files/resource}/X509/SHA256RSA_Client.pfx:/opt/keycloak/data/mpas/SHA256RSA_Client.pfx:ro
+    mem_limit: 1g
 
   # ------------------------------------------------------------------ 相手の JWK Set（#309 の段階 1）
   #   **クライアント（RP）が公開する `jwks_uri` の代わり**である。

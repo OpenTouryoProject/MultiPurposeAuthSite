@@ -348,6 +348,7 @@ docker compose up -d upstream
 | **44305** | **相手（RP）の `jwks_uri` を配るだけのコンテナ**（#309 の段階 1。**平文の http**） |
 | **44306** | **上流と別のサイトにした下流**（net10.0。**`127.0.0.1` で待ち受ける**。#465） |
 | **44307** | **上流と別のサイトにした下流**（net48。IIS Express を **`127.0.0.1` で待ち受けさせる**。#465） |
+| **44308** | **相互運用の相手の Keycloak**（#470。**他の実装の IdP を、ID 連携の上流・下流に入れる**。下の「相互運用の相手の Keycloak」） |
 
 > **ポートを分けても Cookie は分かれない。**
 > **Cookie のスコープにポートは入らない**（RFC 6265 §8.5）ので、
@@ -370,6 +371,40 @@ docker compose up -d upstream
 >
 > **`log4net` だけは中身（出力先）も Windows のパス**なので、
 > **差し替えた構成**（`container/Common/LogConf.xml`。publish の際に `app/` へ写す）をイメージに入れてある。
+
+#### 相互運用の相手の Keycloak も `container/E2E/` で立てる（`RT-470.*`。#470）
+
+**自前の上流・下流どうしでは、同じ仕様の読み違いを共有する**ので、**他の実装（Keycloak）を、ID 連携の上流・下流に入れて一巡を回す**
+（[`ANALYSIS-IdP.testcase.md`](programs/ANALYSIS-IdP/ANALYSIS-IdP.testcase.md) の「受けるべき要求を断る」）。
+**`2_DockerComposeUp.bat` が、ほかの IdP と一緒に起動する。** **起動していなければ `RT-470.*` は Skip になる。**
+
+| ID | 並び | 何を測るか |
+|---|---|---|
+| `RT-470.1` | ホストの MPAS（下流。両版） → **Keycloak（上流）** | **MPAS が、他の実装の応答（id_token・UserInfo・SAML2 の応答）を受けられるか**。別のサイト（`127.0.0.1` の下流。#465）からも |
+| `RT-470.2` | RP → **Keycloak（下流）** → 上流コンテナ（net10.0 版） | **他の実装が、MPAS の応答を受けられるか** |
+| `RT-470.3` | `RT-470.1` の OIDC で、**Keycloak の署名の鍵を入れ替えた後** | **MPAS が `jwks_uri` を読み直し、新しい `kid` の id_token を受けるか** |
+
+| | 値 | なぜ |
+|---|---|---|
+| 版 | **`quay.io/keycloak/keycloak:26.8.1`（固定）** | タグの付け替えで、こちらが何も変えなくても動くものが変わらないように（Open棟梁 の Samples4SpRp の `container/KCK` と同じ版） |
+| URL | **`https://localhost:44308`**（issuer は `/realms/mpas`） | **テストはコンテナの環境変数 `KC_HOSTNAME` から読む**（テストに URL を書かない） |
+| 設定 | **`container/E2E/keycloak/mpas-realm.json`**（起動のときに取り込む。`start-dev`） | **テスト専用。状態はコンテナの中だけ**（作り直すと、取り込み直す） |
+| レルムの鍵 | **`SHA256RSA_Client.pfx`**（`E2E_RESOURCE_DIR` からファイルだけを写す） | **上流の MPAS は、鍵を登録していない SP の要求を断る**（#400）ので、登録済みの鍵で要求に署名させる。**鍵の写しをリポジトリに置かない** |
+| 証明書 | **`cert/aspnetapp.pfx`**（上流と同じ。ホストの `dotnet dev-certs`） | **ホストの MPAS が `/token` を呼ぶとき、信頼される** |
+| メモリ | **`mem_limit: 1g`** | Java のヒープは、その 65% まで |
+
+- **Keycloak を下流にしたときの上流は、上流コンテナ（net10.0 版）だけ**（#470 で決めた）。**ホストの MPAS は localhost だけで待ち受ける**ので、コンテナの Keycloak から `/token`・`/jwkcerts` へ届かない
+- **ホストの MPAS への Keycloak の登録は、テストの中で管理画面（`/IdFederationAdmin`）から足し、終わったら消す**（構成ファイルを変えない）
+- **MPAS は SAML2 の AuthnRequest に ACS の URL を入れない**（IdP の側の登録に任せる）ので、**Keycloak の SAML2 のクライアントは、下流ごと（両版 × `localhost`・`127.0.0.1`）に分けてある**。**MPAS の SP の entityID は `http://` ＋ 上流に登録した `client_id`**（`IdFederationSaml2Request.IssuerOf`）
+- **Keycloak の利用者名は、上流の主体から作る**（`mpas-realm.json` の `identityProviderMappers`。OIDC は `mpas-oidc.<sub>`、SAML2 は `mpas-saml.<NameID>`）。**同じメアドの利用者を 2 つの IdP から作るので、メアドの重複を許してある**
+- **CI でも回す**（#470 で決めた）。**`mem` のジョブ（`e2e-windows (mem)`・`e2e-linux (mem)`）が、`container/E2E` のサービスを名指さずに起動する**ので、Keycloak も起動する。**ほかのストアのジョブでは Skip になる**。**Open棟梁 の版（`OTR_REF`）を上げると、相互運用で振る舞いの変化に気付ける**（Keycloak は待機中に約 540MiB、`RT-470.*` の 12 件は手元で約 8 分。2026/12/08）
+- **鍵の入れ替え（`RT-470.3`）は、Keycloak の管理の API で、今の鍵より優先度の高い鍵を足して測り、終わったら消す**（管理者のパスワードも、テストがコンテナの環境変数から読む）。**入れ替えの後は、65 秒待ってから送る**（下流が上流の鍵を取り直す下限は 1 分。Open棟梁 の `RemoteJwkSetStore.MinRefetchInterval`。OpenTouryo#718。`RT-363.1` と同じ）。**同じクラスのケースを順に流す**ので、入れ替えの間に、ほかのケースが古い鍵を前提にすることは無い
+
+> **Keycloak を相手にして見つかったもの**（#470）
+>
+> | 何が | 直し |
+> |---|---|
+> | **Open棟梁 の `OAuth2AndOIDCClient.GetAccessTokenByCodeAsync` の PKCE の版が、`client_secret` を送らない**。MPAS を下流にした OIDC の連携が、Keycloak に `invalid_client` で断られた。**MPAS 同士で気付けなかったのは、MPAS が、登録で認証の方法を明示していないクライアントに PKCE だけの認証を許すため**（C-40・#294） | OpenTouryo#758 |
 
 #### 接頭辞を付けた配備を測る（#282 / #283）
 
@@ -4378,6 +4413,7 @@ Open棟梁 の `GetConfigParameter` は、`appSettings` の `FxContainerization`
 > **実測（Open棟梁 #603 / #604 の取り込み。2026/10/12）** : **複製だけを更新して回すと 20 件が落ちた** — **`SigAlg` の扱い**（`SA-1.1` / `SA-1.3` / `RT-246.4` / `RT-246.7` / `SA-6.*`）と、**自己テストの `aud` の確認**（`RT-246.1` / `RT-246.6` / `RT-232.9`）である。
 > **どちらも「確認するようになった」ことによる失敗**であり、緩む方向ではない。
 | **`CN-n.n`** | **下流コンテナ ＋ 上流コンテナ** | **両方 `mem` 固定**（切り替えない） |
+| **`RT-470.n`**（相互運用） | **ホストの core / netfx ＋ Keycloak**（`RT-470.2` は **Keycloak ＋ 上流コンテナ**だけ） | **下流 = `-UserStoreType` / Keycloak・上流 = コンテナの中**（`RT-470.2` はストアによらない） |
 | **`UI-n.n`** | **ホストの core だけ**（net48 版には WebAuthn の口が無い。#137） | `-UserStoreType` |
 
 **役割分担で言うと、こうなる。**

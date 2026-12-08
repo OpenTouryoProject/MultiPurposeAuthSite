@@ -30,9 +30,10 @@ jobs:
     timeout-minutes: 30
     env:
       OTR_REPO: OpenTouryoProject/OpenTouryo
-      # OpenTouryo#757 (6th agent) merged into develop. MPAS #490 / #491 use the RSA key length checks from it
-      # (DPoPProof.Verify, JwsFactory.HasAcceptableKeyLength. OpenTouryo#749 / #754).
-      OTR_REF: 7f88290ef934bddafd82cc6d57a50d79b855f2cb
+      # OpenTouryo#759 (fixed OpenTouryo#758) merged into develop. MPAS #470 (RT-470.*) needs it: the PKCE version of
+      # GetAccessTokenByCodeAsync now sends client_secret (basic / post), so the Hybrid-IdP can redeem codes at Keycloak.
+      # Earlier: OpenTouryo#757 for #490 / #491 (DPoPProof.Verify, JwsFactory.HasAcceptableKeyLength).
+      OTR_REF: e70adcf092c4666dd14f2b6d112bb83198c025de
 
     steps:
       - name: Checkout
