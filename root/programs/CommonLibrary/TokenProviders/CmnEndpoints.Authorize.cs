@@ -43,6 +43,7 @@
 //*  2026/11/23  玄人 幸道         FAPI の登録では redirect_uri を省けなくした。fapi2 は PAR の要求、fapi1 はすべての要求（FAPI 2.0 Security Profile §5.3.2.2 の 6・FAPI 1.0 Baseline §5.2.2 の 9。#422）
 //*  2026/12/06  玄人 幸道         error_description を地域化せずに引く（ErrorDescriptions.Of。RFC 6749 §5.2。#474）
 //*  2026/12/06  玄人 幸道         FAPI の登録と Implicit の応答で、http の redirect_uri を断る（FAPI 2.0 SP §5.3.2.2・FAPI 1.0 Baseline §5.2.2 の 20・OIDC Core 1.0 §3.2.2.1。#478）
+//*  2026/12/09  玄人 幸道         GetFlowOfResponseType を internal にした（PAR の口が使う。#503）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -771,8 +772,9 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <returns>経路</returns>
         /// <remarks>
         /// code だけなら認可コード、code を含まなければ Implicit、code と他を含めば Hybrid。
+        /// **PAR の口（`CmnRequestObjectEndpoint.PushedAuthorizationRequest`）も使う**（証明を登録種別と経路に突き合わせる。#503）。
         /// </remarks>
-        private static ClientModePolicy.Flow GetFlowOfResponseType(string response_type)
+        internal static ClientModePolicy.Flow GetFlowOfResponseType(string response_type)
         {
             string[] types = response_type.ToLower().Split(' ');
 

@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/17  玄人 幸道         新規（#381）
+//*  2026/12/09  玄人 幸道         RT-381.1 の PAR を、private_key_jwt の fapi1 の登録で送る（PAR の口も fapi1 の client_secret の認証を断る。#503）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -79,9 +80,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     "FAPI 1.0 Advanced §5.2.2 / JARM §2.3 / #381");
 
                 ClientRegistration fapi1 = Flows.Registration(client, KnownClients.Fapi1Client);
+
+                //  **PAR は private_key_jwt の fapi1 の登録で送る**（fapi1 の登録は、PAR の口でも `client_secret` の認証を断る。#503）。
+                ClientRegistration fapi1Pkjwt = Flows.Registration(client, KnownClients.Fapi1PrivateKeyJwtClient);
                 ClientRegistration normal = Flows.Registration(client, KnownClients.MvcSample);
 
-                r.Target("GET /authorize・POST /par（" + KnownClients.Fapi1Client + "（fapi1）・"
+                r.Target("GET /authorize・POST /par（" + KnownClients.Fapi1Client + "（fapi1）・PAR は "
+                    + KnownClients.Fapi1PrivateKeyJwtClient + "（fapi1。private_key_jwt）・"
                     + KnownClients.MvcSample + "（normal））");
 
                 r.Step("(1) fapi1・response_mode 無し（クエリ）は、invalid_request を RP へ返す");
@@ -125,12 +130,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(4) fapi1・response_mode 無し（PAR）は、400 ＋ invalid_request。jwt なら 201");
 
-                JsonResponse parNoMode = await Fapi1JarmTests.ParAsync(client, fapi1, null);
+                JsonResponse parNoMode = await Fapi1JarmTests.ParAsync(client, fapi1Pkjwt, null);
 
                 r.VerifyEqual("PAR・response_mode 無し : HTTP 400", "400", ((int)parNoMode.StatusCode).ToString());
                 r.VerifyEqual("PAR・response_mode 無し : invalid_request", "invalid_request", parNoMode.Error ?? "（無い）");
 
-                JsonResponse parJwt = await Fapi1JarmTests.ParAsync(client, fapi1, "jwt");
+                JsonResponse parJwt = await Fapi1JarmTests.ParAsync(client, fapi1Pkjwt, "jwt");
 
                 r.VerifyEqual("PAR・response_mode=jwt : HTTP 201", "201", ((int)parJwt.StatusCode).ToString());
 
@@ -198,7 +203,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 form["response_mode"] = responseMode;
             }
 
-            return await client.PostJsonWithBasicAuthAsync(client.ToLocalUrl(endpoint), form, reg.ClientId, reg.ClientSecret);
+            //  **client_assertion（PS256）で認証する**（fapi1 は MTLS か private_key_jwt に限る。#503。FAPI の登録は RS256 を断る。#395）。
+            form["client_assertion_type"] = IdPClient.JwtBearerClientAssertionType;
+            form["client_assertion"] = client.ClientAssertion(reg.ClientId, "PS256");
+
+            return await client.PostJsonAsync(client.ToLocalUrl(endpoint), form);
         }
 
         #endregion

@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/16  玄人 幸道         新規（#383）
 //*  2026/11/17  玄人 幸道         fapi1 の要求を JARM にした（fapi1 は JARM の要求だけを受けるようになった。#381）
+//*  2026/12/09  玄人 幸道         RT-383.1 を、private_key_jwt の fapi1 の登録（client_assertion）で PAR に送る（PAR の口も fapi1 の client_secret の認証を断る。#503）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -89,10 +90,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     + "（適合性テストの par-ensure-pkce-required・par-plain-pkce-rejected）。",
                     "FAPI 1.0 Advanced §5.2.2 / RFC 7636 §4.3 / RFC 7636 §4.4.1 / #383");
 
-                ClientRegistration reg = Flows.Registration(client, KnownClients.Fapi1Client);
+                //  **private_key_jwt の fapi1 の登録で送る**（fapi1 の登録は、PAR の口でも `client_secret` の認証を断る。#503）。
+                ClientRegistration reg = Flows.Registration(client, KnownClients.Fapi1PrivateKeyJwtClient);
                 string endpoint = await Fapi1ParPkceTests.ParEndpointAsync(client);
 
-                r.Target("POST /par（client_name=" + KnownClients.Fapi1Client + "。fapi1。client_secret_basic で認証する）");
+                r.Target("POST /par（client_name=" + KnownClients.Fapi1PrivateKeyJwtClient + "。fapi1。private_key_jwt（PS256）で認証する）");
 
                 r.Step("(1) S256 で預ける（受ける）");
 
@@ -239,7 +241,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 }
             }
 
-            return client.PostJsonWithBasicAuthAsync(endpoint, form, reg.ClientId, reg.ClientSecret);
+            //  **client_assertion（PS256）で認証する**（fapi1 は MTLS か private_key_jwt に限る。#503。FAPI の登録は RS256 を断る。#395）。
+            form["client_assertion_type"] = IdPClient.JwtBearerClientAssertionType;
+            form["client_assertion"] = client.ClientAssertion(reg.ClientId, "PS256");
+
+            return client.PostJsonAsync(endpoint, form);
         }
 
         /// <summary>PAR が invalid_request で断り、request_uri を返さないことを確かめる</summary>
