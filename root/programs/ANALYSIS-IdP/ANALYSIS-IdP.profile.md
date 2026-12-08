@@ -120,7 +120,50 @@
 
 ## 4. トークン エンドポイント
 
-（#496 の区切り 2 で書く。認可コード・refresh_token・client_credentials・ROPC・JWT Bearer の各グラント）
+**グラントごとに表を分ける。** どのグラントも、最後に `CmnEndpoints.TokenIssuance` の 2 つの確かめを通る。
+
+- **`CheckClientMode`**：経路と証明を、登録種別で許すか（`ClientModePolicy.IsAllowed`。許さなければ `unauthorized_client`）
+- **`CheckSenderConstraint`**（「送信者の拘束を必須にした登録（#346）」）：縛りを求める登録・種別で、DPoP の鍵にも証明書にも縛れなければ `invalid_request`
+
+**クライアント認証の JWT の `aud` は、トークン エンドポイントでは種別によらず issuer だけ**（RFC 10070 §4。fapi2 は口によらず issuer だけ。`IsClientAssertionAudience`）。種別で変わるのは CIBA の口だけなので、5 節に書く。
+**device_code と CIBA のトークン要求は 5 節**に書く。
+
+### 4.1 認可コード（`grant_type=authorization_code`）
+
+| 要件 | `normal` | `fapi1` | `fapi2` | `device` | `fapi_ciba` |
+|---|---|---|---|---|---|
+| **引き換えを許す証明（クライアント認証）**（FAPI 1.0 Advanced §5.2.2 の 14・16、`REQ-FAPI2-SP-5.3.2.1-3`・`-6`） | — `client_secret`・`client_secret` と PKCE・PKCE だけ・`private_key_jwt`・mTLS（`FA-1.1`・`RT-220.1`） | `private_key_jwt`・mTLS ✅（`CheckClientMode`）。`client_secret` を断る ✅（`FA-1.1`）。**PKCE だけの引き換えを通す ❌ #500** | ✅ `private_key_jwt`・mTLS だけ（`CheckClientMode`。`RT-238.4`・`RT-294.51`・`FA-6.1`。`client_secret`・PKCE だけを断る `FA-2.1`） | — PKCE の S256 だけ（`FA-3.1`） | — 使えない |
+| **`client_assertion` の alg を絞る**（FAPI 1.0 Advanced §8.6、`REQ-FAPI2-SP-5.4.1-1.2`） | RS256・PS256・ES256（`RT-395.1`） | ✅ PS256・ES256 だけ（`CmnEndpoints.AllowsClientAssertionAlg`。`IsFapiProfileClient`。fapi1 のテストは無い） | ✅ 同左（`RT-395.1`） | — `client_assertion` を使わない | — 使えない |
+| **送信者に縛ったトークンだけを出す**（FAPI 1.0 Advanced §5.2.2 の 5、`REQ-FAPI2-SP-5.3.2.1-4`） | 登録（`dpop_bound_access_tokens`・`tls_client_certificate_bound_access_tokens`。`RT-346.4`・`RT-346.5`） | ❌ #499（登録の項目を立てたときだけ） | ✅ 登録によらず（`CheckSenderConstraint`。`RT-429.1`） | 登録 | — 使えない |
+| **認可コードの寿命の上限（60 秒）**（`REQ-FAPI2-SP-5.3.2.1-11`） | — | — FAPI 1.0 は決めていない | ✅ コードの中身に持たせた期限で断る（`AuthorizationCodeProvider.IsPastOwnLifetime`。`RT-471.1`） | — | — |
+| **署名の alg の既定**（access_token・id_token。FAPI 1.0 Advanced §8.6、`REQ-FAPI2-SP-5.4.1-1.2`） | RS256（OIDC Core 1.0 §2 の既定） | ✅ ES256（`Helper.DefaultSigningAlg`。`IsFapiClient`。`RT-394.1`） | ✅ ES256（同。暗号化した id_token の中の JWS も登録の alg か ES256。`CmnIdToken.SigningAlgForEncrypted`。`RT-355.1`） | RS256 | — 使えない |
+| **id_token を暗号化する（Nested JWT）** | — | — | ✅ RSA の公開鍵を登録していれば（`CheckClientMode` が鍵を読み、`CreateAccessTokenResponse` が JWE にする。`RT-352.1`・`RT-355.1`）。**MPAS が選んだ形で、仕様は求めない** | — | — |
+| **refresh_token を出す** | ✅ | ✅ 出す（引き換えの証明によらず出る。**更新に使えるのは 4.2 の証明だけ**。`FA-1.2`） | ✅ 出す（`RT-239.5`） | — 出さない（更新を使えない。2 節） | — |
+
+### 4.2 refresh_token（`grant_type=refresh_token`）
+
+| 要件 | `normal` | `fapi1` | `fapi2` | `device` | `fapi_ciba` |
+|---|---|---|---|---|---|
+| **更新を許す証明** | — 証明を問わない（`FA-1.2` の対照） | ✅ `private_key_jwt`・mTLS だけ（`CheckClientMode`。`FA-1.2`） | ✅ 同左（`RT-239.5`・`FA-6.5`） | — 使えない | — 使えない（CIBA は refresh_token を出さない） |
+| **refresh_token を入れ替えない**（`REQ-FAPI2-SP-5.3.2.1-9`） | — 入れ替える（`RT-367.2`） | — 入れ替える（FAPI 1.0 は決めていない） | ✅ 入れ替えない（`CmnEndpoints.Token.cs` の refresh_token の「発行」。`RT-367.1`） | — | — |
+| **送信者に縛ったトークンだけを出す** | 登録（4.1 と同じ） | ❌ #499 | ✅（`CheckSenderConstraint`。`RT-429.2`） | — | — |
+| **署名の alg の既定** | RS256 | ✅ ES256（4.1 と同じ） | ✅ ES256（同） | — | — |
+
+- **公開クライアントの refresh_token を DPoP の鍵に縛る**（RFC 9449 §5。`RT-311.11`）のは、種別ではなく、秘密を持つかどうかで決まる（本書の範囲の外）
+
+### 4.3 client_credentials（`grant_type=client_credentials`）
+
+| 要件 | `normal` | `fapi1` | `fapi2` | `device` | `fapi_ciba` |
+|---|---|---|---|---|---|
+| **使える証明** | — 証明を問わない | — 使えない（FAPI 1.0 Advanced は認可コードの流れを前提にする。`FA-1.1`） | ✅ `private_key_jwt`・mTLS だけ（`CheckClientMode`。`RT-424.1`・`RT-424.2`。`client_secret` を断る `RT-424.3`）。FAPI 2.0 Security Profile §5.3.2.1 の NOTE 2 | — 使えない | — 使えない |
+| **送信者に縛ったトークンだけを出す** | 登録（`tls_client_auth` で認証すれば、その証明書に縛る。`RT-346.7`） | — | ✅（`CheckSenderConstraint`。`RT-429.3`） | — | — |
+| **署名の alg の既定** | RS256 | — | ✅ ES256（4.1 と同じ） | — | — |
+
+### 4.4 ROPC（`grant_type=password`）・JWT Bearer（RFC 7523 の認可グラント）
+
+| 要件 | `normal` | `fapi1` | `fapi2` | `device` | `fapi_ciba` |
+|---|---|---|---|---|---|
+| **使える種別**（`REQ-FAPI2-SP-5.3.2.1-2`） | ✅ 使える（サーバ全体の設定で有効にしたとき。`21-1.1`・`EX-7.1`） | ✅ 使えない（`CheckClientMode`。ROPC は `FA-1.1`） | ✅ 使えない（同。ROPC を断るテストは無い。`requirement.md` で「一部」） | ✅ 使えない（同） | ✅ 使えない（同） |
 
 ## 5. CIBA・Device・資源
 
