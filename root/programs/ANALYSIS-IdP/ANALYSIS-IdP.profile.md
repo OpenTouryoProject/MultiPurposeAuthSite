@@ -134,7 +134,7 @@
 |---|---|---|---|---|---|
 | **引き換えを許す証明（クライアント認証）**（FAPI 1.0 Advanced §5.2.2 の 14・16、`REQ-FAPI2-SP-5.3.2.1-3`・`-6`） | — `client_secret`・`client_secret` と PKCE・PKCE だけ・`private_key_jwt`・mTLS（`FA-1.1`・`RT-220.1`） | `private_key_jwt`・mTLS ✅（`CheckClientMode`）。`client_secret` を断る ✅（`FA-1.1`）。**PKCE だけの引き換えを通す ❌ #500** | ✅ `private_key_jwt`・mTLS だけ（`CheckClientMode`。`RT-238.4`・`RT-294.51`・`FA-6.1`。`client_secret`・PKCE だけを断る `FA-2.1`） | — PKCE の S256 だけ（`FA-3.1`） | — 使えない |
 | **`client_assertion` の alg を絞る**（FAPI 1.0 Advanced §8.6、`REQ-FAPI2-SP-5.4.1-1.2`） | RS256・PS256・ES256（`RT-395.1`） | ✅ PS256・ES256 だけ（`CmnEndpoints.AllowsClientAssertionAlg`。`IsFapiProfileClient`。fapi1 のテストは無い） | ✅ 同左（`RT-395.1`） | — `client_assertion` を使わない | — 使えない |
-| **送信者に縛ったトークンだけを出す**（FAPI 1.0 Advanced §5.2.2 の 5、`REQ-FAPI2-SP-5.3.2.1-4`） | 登録（`dpop_bound_access_tokens`・`tls_client_certificate_bound_access_tokens`。`RT-346.4`・`RT-346.5`） | ❌ #499（登録の項目を立てたときだけ） | ✅ 登録によらず（`CheckSenderConstraint`。`RT-429.1`） | 登録 | — 使えない |
+| **送信者に縛ったトークンだけを出す**（FAPI 1.0 Advanced §5.2.2 の 5、`REQ-FAPI2-SP-5.3.2.1-4`） | 登録（`dpop_bound_access_tokens`・`tls_client_certificate_bound_access_tokens`。`RT-346.4`・`RT-346.5`） | ✅ 登録によらず（`CheckSenderConstraint`。`RT-499.1`。**以前は登録の項目を立てたときだけ**。#499） | ✅ 登録によらず（`CheckSenderConstraint`。`RT-429.1`） | 登録 | — 使えない |
 | **認可コードの寿命の上限（60 秒）**（`REQ-FAPI2-SP-5.3.2.1-11`） | — | — FAPI 1.0 は決めていない | ✅ コードの中身に持たせた期限で断る（`AuthorizationCodeProvider.IsPastOwnLifetime`。`RT-471.1`） | — | — |
 | **署名の alg の既定**（access_token・id_token。FAPI 1.0 Advanced §8.6、`REQ-FAPI2-SP-5.4.1-1.2`） | RS256（OIDC Core 1.0 §2 の既定） | ✅ ES256（`Helper.DefaultSigningAlg`。`IsFapiClient`。`RT-394.1`） | ✅ ES256（同。暗号化した id_token の中の JWS も登録の alg か ES256。`CmnIdToken.SigningAlgForEncrypted`。`RT-355.1`） | RS256 | — 使えない |
 | **id_token を暗号化する（Nested JWT）** | — | — | ✅ RSA の公開鍵を登録していれば（`CheckClientMode` が鍵を読み、`CreateAccessTokenResponse` が JWE にする。`RT-352.1`・`RT-355.1`）。**MPAS が選んだ形で、仕様は求めない** | — | — |
@@ -146,7 +146,7 @@
 |---|---|---|---|---|---|
 | **更新を許す証明** | — 証明を問わない（`FA-1.2` の対照） | ✅ `private_key_jwt`・mTLS だけ（`CheckClientMode`。`FA-1.2`） | ✅ 同左（`RT-239.5`・`FA-6.5`） | — 使えない | — 使えない（CIBA は refresh_token を出さない） |
 | **refresh_token を入れ替えない**（`REQ-FAPI2-SP-5.3.2.1-9`） | — 入れ替える（`RT-367.2`） | — 入れ替える（FAPI 1.0 は決めていない） | ✅ 入れ替えない（`CmnEndpoints.Token.cs` の refresh_token の「発行」。`RT-367.1`） | — | — |
-| **送信者に縛ったトークンだけを出す** | 登録（4.1 と同じ） | ❌ #499 | ✅（`CheckSenderConstraint`。`RT-429.2`） | — | — |
+| **送信者に縛ったトークンだけを出す** | 登録（4.1 と同じ） | ✅（`CheckSenderConstraint`。`RT-499.2`。#499） | ✅（`CheckSenderConstraint`。`RT-429.2`） | — | — |
 | **署名の alg の既定** | RS256 | ✅ ES256（4.1 と同じ） | ✅ ES256（同） | — | — |
 
 - **公開クライアントの refresh_token を DPoP の鍵に縛る**（RFC 9449 §5。`RT-311.11`）のは、種別ではなく、秘密を持つかどうかで決まる（本書の範囲の外）
@@ -181,7 +181,7 @@
 | **`client_assertion` の alg を絞る**（FAPI-CIBA §7.10） | — | — | — | — | ✅ PS256・ES256 だけ（`CmnEndpoints.AllowsClientAssertionAlg`。`IsFapiProfileClient`。テストは無い） |
 | **署名した要求の alg を絞る**（FAPI-CIBA §7.10） | — | — | — | — | ✅ PS256・ES256 だけ（`CmnEndpoints.CibaRequestSigningAlgs`。`RT-395.2`） |
 | **署名した要求の寿命（60 分以内）**（FAPI-CIBA §5.2.2 の 9） | — | — | — | — | ✅（`CmnCibaEndpoint.IsWithinCibaRequestLifetime`。CIBA のすべての要求に掛ける。`RT-388.1`・`RT-388.2`） |
-| **送信者に縛ったトークンだけを出す**（FAPI 1.0 Advanced §5.2.2 の 5） | — | — | — | — | ❌ #502（`CheckSenderConstraint` の強制は fapi2 だけ。DPoP の証明か証明書があれば縛る） |
+| **送信者に縛ったトークンだけを出す**（FAPI 1.0 Advanced §5.2.2 の 5） | — | — | — | — | ✅ 登録によらず（`CheckSenderConstraint`。`RT-502.1`。**以前は強制が fapi2 だけで、DPoP の証明か証明書があれば縛るだけだった**。#502） |
 | **署名の alg**（access_token・id_token。FAPI-CIBA §7.10） | — | — | — | — | ✅ ES256 の固定（CIBA の引き換えが ES256 で作る。id_token は access_token の alg にそろう。`CreateAccessTokenResponse`。テストは無い） |
 | **refresh_token を出す** | — | — | — | — | — 出さない（CIBA の引き換えは refresh_token を作らない） |
 | **認可コードの寿命の上限（60 秒）** | — | — | — | — | — CIBA の内部のコードには当てない（承認を待つ間に切れるため。`AuthorizationCodeProvider.IsCapped`。#471） |

@@ -2048,6 +2048,28 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **ROPC** | fapi2 には許していない（`ClientModePolicy`）ので、この強制は掛からない |
 | **net48 版の mTLS** | 証明書の準備が要る（`-NetFxMtls`）。判定は `CommonLibrary` で共通 |
 
+##### fapi1・fapi_ciba の登録も、送信者に縛れないトークン要求を断る（`RT-499.*`・`RT-502.1`。#499・#502）
+
+| | 測ること |
+|---|---|
+| **`RT-499.1`** | **認可コード**：`private_key_jwt` の fapi1 の登録（`FAPI1_PrivateKeyJwt_Client`。縛りの項目は立てていない）が DPoP の証明を添えずに引き換えると `invalid_request`（理由は送信者の拘束）。**断られた code は使っておらず、DPoP の証明を添えれば引き換えられ、`token_type` は `DPoP`** |
+| **`RT-499.2`** | **refresh_token**：DPoP の証明が無ければ `invalid_request`、添えれば更新できる |
+| **`RT-502.1`** | **CIBA**：fapi_ciba の登録（`FAPI_CIBA_Client`）が、認証デバイスで許可された `auth_req_id` を DPoP の証明を添えずに引き換えると `invalid_request`。**断られた `auth_req_id` は使っておらず、添えれば引き換えられる**（認証デバイスが要るので、FCM の送り先が無ければ Skip） |
+
+- **FAPI 1.0 Advanced §5.2.2 の 5**（送信者に縛ったトークンだけを出す）。**FAPI-CIBA §5.2.2 がこれを取り込む。** **#429 は fapi2 だけに入れていた**（#496 の棚卸しで見つけた）
+- **判定は `CmnEndpoints.RequiresSenderConstraint`**（fapi1・fapi2・fapi_ciba で、**その経路と証明が許されているときだけ**。`CheckSenderConstraint` が使う）。**client_secret の fapi1 は従来どおり `unauthorized_client`**（`FA-1.1`・`FA-1.2`）。**縛り方は fapi2 と同じく DPoP の鍵か証明書**
+- **fapi1 の `RT-499.*` は、PKCE だけの引き換え（#500）と混ぜないため、クライアント認証の在る登録で測る**
+- **fapi1・fapi_ciba でトークンを取る既存のテスト**（`FA-1.1`・`FA-1.2`・`EX-8.*`・`RT-233.1`・`RT-294.43`・`.44`・`RT-305.2`・`RT-328.1`・`RT-332.4`・`RT-384.1`・`RT-387.1`・`RT-394.1`・`RT-398.2`）は、**DPoP の証明を添える**（確かめる値は変えていない）。**DPoP に縛ったトークンで `/userinfo` を呼ぶのは `IdPClient.UserInfoWithDPoPAsync`**
+- **同梱の自己テストの FAPI1 のボタン**（PKCE の有無の 2 つ）**と CIBA のポーリングも、DPoP の証明を添える**（`SelfTestWebApi`）。`RT-341.1`・`.2` が通ることで測る。**FAPI1 のボタンはアサーションだけを持つので `client_id` を送らない**（サーバは `iss` から引く）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **fapi1・fapi_ciba の `tls_client_auth`（証明書で縛って通る側）** | 証明書を残す判定（`x509`）は種別によらず共通で、fapi2 の `RT-424.2`・`FA-6.1` が測る。net48 版は `-NetFxMtls` のときだけ |
+| **fapi_ciba の `private_key_jwt` の CIBA** | 強制は認証の方法によらず同じ分岐（`RequiresSenderConstraint`）。`RT-502.1` は `client_secret` の登録で測る（`client_secret` を断るのは #501） |
+| **縛り方を FAPI 1.0 の MTLS に限ること** | 限らない（DPoP も受ける。fapi2 とそろえた）。**FAPI 1.0 Advanced §5.2.2 の 6 は MTLS への対応を求め、DPoP には触れない**ので、DPoP で縛ったトークンを受けるかは資源の側の判断になる |
+
 ##### 承認の画面に、クライアントのロゴ・ポリシー・利用規約を出す（`RT-427.*`。#427）
 
 | | 測ること |

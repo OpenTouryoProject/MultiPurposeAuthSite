@@ -7036,7 +7036,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 1. 利用者 : 認証デバイスを登録する
 1. クライアント : client_assertion で POST /ciba_authz
 1. 利用者 : 認証デバイスで許可する
-1. クライアント : client_assertion で POST /token
+1. クライアント : client_assertion で POST /token（DPoP の証明を添える。fapi_ciba は送信者に縛れない要求を断る。#502）
 
 **検証（合否を判定する）**
 
@@ -15908,6 +15908,76 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - **判定は Open棟梁 の `DPoPProof.Verify`**（OpenTouryo#749）。**PAR の口（`CmnDPoP.PreVerify`）も同じ判定を通る**ので、ここでは `/token` だけを測る。
 - **断る理由は、Open棟梁 の説明の文面（"RSA key" と "2048" を含む）で見分けている**（割り切り）。`DPoPProof.Verify` は、ほかの理由でも同じ `invalid_dpop_proof` を返すので、見分けないと、ほかの理由で断られて通ってしまう。**部品が文面を変えたら、ここを直す。**
 
+## RT-499.1 **fapi1 の登録の認可コードの引き換えは、DPoP の証明も証明書も無ければ `invalid_request` で断る。断られた code は使っておらず、DPoP の証明を添えれば引き換えられる**
+
+| | |
+|---|---|
+| 観点 | **FAPI 1.0 Advanced は、送信者に縛ったトークンだけを出すことを求める**（§5.2.2 の 5）。**以前は、縛りの登録の項目を立てていない fapi1 の登録に、Bearer のトークンを出していた**（#429 は fapi2 だけだった）。**断るのは code を使う前**（断られた後に、同じ code でやり直せる。`RT-429.1` と同じ）。 |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / #499 |
+| テスト | `RT49901_fapi1の認可コードは縛りが無ければ断る` |
+
+**手順**
+
+1. PKCE（S256）・JARM で認可コードを得る
+1. DPoP の証明を添えずに引き換える
+1. 同じ code を、DPoP の証明を添えて引き換える（client_assertion は作り直す）
+
+**検証（合否を判定する）**
+
+- invalid_request
+- 断る理由は、送信者の拘束が無いこと（error_description）
+- トークンを出さない
+- HTTP 200（断られた code は使っていない）
+- token_type が DPoP
+
+## RT-499.2 **fapi1 の登録の refresh_token の更新は、DPoP の証明も証明書も無ければ `invalid_request` で断り、DPoP の証明を添えれば更新できる**
+
+| | |
+|---|---|
+| 観点 | **更新で出す access_token も、送信者に縛ったものだけにする**（FAPI 1.0 Advanced §5.2.2 の 5）。**引き換えだけを縛っても、更新で Bearer のトークンが出れば同じこと**（`RT-429.2` と同じ）。 |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / #499 |
+| テスト | `RT49902_fapi1のrefresh_tokenは縛りが無ければ断る` |
+
+**手順**
+
+1. DPoP の証明を添えて、認可コードを引き換える（refresh_token を得る）
+1. DPoP の証明を添えずに更新する
+1. DPoP の証明を添えて更新する
+
+**検証（合否を判定する）**
+
+- invalid_request
+- 断る理由は、送信者の拘束が無いこと（error_description）
+- トークンを出さない
+- HTTP 200
+- token_type が DPoP
+
+## RT-502.1 **fapi_ciba の登録の CIBA のトークン要求は、DPoP の証明も証明書も無ければ `invalid_request` で断る。断られた auth_req_id は使っておらず、DPoP の証明を添えれば引き換えられる**
+
+| | |
+|---|---|
+| 観点 | **FAPI-CIBA は、FAPI 1.0 Advanced の認可サーバの規定を取り込み、送信者に縛ったトークンだけを出すことを求める**（§5.2.2。FAPI 1.0 Advanced §5.2.2 の 5）。**以前は、縛りの登録の項目を立てていない fapi_ciba の登録に、Bearer のトークンを出していた**（#429 は fapi2 だけだった）。 |
+| 根拠 | FAPI-CIBA §5.2.2 / FAPI 1.0 Advanced §5.2.2 / #502 |
+| テスト | `RT50201_fapi_cibaのトークン要求は縛りが無ければ断る` |
+
+**手順**
+
+1. 認証デバイスを登録し、CIBA の要求を送り、認証デバイスで許可する
+1. DPoP の証明を添えずに、トークンを要求する
+1. 同じ auth_req_id で、DPoP の証明を添えて要求する
+
+**検証（合否を判定する）**
+
+- 端末の登録 : HTTP 200
+- 端末の登録 : 本文は OK
+- プッシュ通知が送られる（auth_req_id を載せて）
+- 宛先は、登録した端末
+- invalid_request
+- 断る理由は、送信者の拘束が無いこと（error_description）
+- トークンを出さない
+- HTTP 200（断られた auth_req_id は使っていない）
+- token_type が DPoP
+
 # FA. FAPI（クライアント登録ごとに通る経路）
 
 ## FA-1.1 client_mode=fapi1 のクライアントは、PKCE(S256) の認可コードだけが通る
@@ -15922,7 +15992,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 1. 対照 : normal 登録のクライアントは、client_secret で通る
 1. fapi1 ＋ client_secret（PKCE 無し）
-1. fapi1 ＋ PKCE(S256)（client_secret 無し）
+1. fapi1 ＋ PKCE(S256)（client_secret 無し。DPoP の証明を添える。fapi1 は送信者に縛れない要求を断る。#499）
 1. fapi1 ＋ ROPC / client_credentials
 
 **検証（合否を判定する）**
@@ -15949,7 +16019,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 対照 : normal 登録では、refresh_token で更新できる
-1. fapi1 で PKCE(S256) のトークンを取る
+1. fapi1 で PKCE(S256) のトークンを取る（DPoP の証明を添える。#499）
 1. client_secret で更新しようとする（fapi1 には認めない証明）
 
 **検証（合否を判定する）**

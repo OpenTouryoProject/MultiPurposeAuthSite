@@ -1275,6 +1275,7 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN FrontChannelLogoutUri varchar(512) NULL;
 | DPoP・クライアント証明書（`token` を含む `response_type`。Implicit・Hybrid） | **認可エンドポイント**（エラーは RP へ返る。PAR の口でも同じ） | `unauthorized_client`（RFC 6749 §4.2.2.1。**そこで出す access_token は縛れない**ので、この経路を許さない） |
 
 - **fapi2 の登録（`client_mode=fapi2`）は、この 2 つの項目によらず、送信者の拘束を必須にする**（#429。FAPI 2.0 Security Profile §5.3.2.1 の 4）。**DPoP の証明も、証明書（`tls_client_auth` で認証したもの）も無いトークン要求を、`invalid_request` で断る**（全グラント。**code などを消費する前**）。**client_secret の fapi2 のように、そもそも許されない組み合わせは、従来どおり `unauthorized_client`**。**ほかの登録種別は、従来どおり項目を立てたときだけ** — **#424 までは fapi2 も項目しだいで、項目を立てていない `private_key_jwt` の fapi2 に、縛りの無い Bearer のトークンを出していた**
+- **fapi1・fapi_ciba の登録（`client_mode=fapi1`・`fapi_ciba`）も、fapi2 と同じく必須にした**（#499・#502。FAPI 1.0 Advanced §5.2.2 の 5。FAPI-CIBA §5.2.2 が取り込む）。**認可コード・refresh_token・CIBA のトークン要求に、DPoP の証明か証明書が要る。** **以前は項目を立てたときだけ縛っていた**ので、**項目を立てずに Bearer のトークンを取っていた fapi1・fapi_ciba の RP は、DPoP の証明を添えるか、`tls_client_auth` で認証する必要がある**（normal・device の登録は変わらない）
 - **PAR を必須にすると、`/ros`（独自の口）で預けた `request_uri` も断られる**（PAR ではないため）。
   経路は、預けた中身にサーバが付ける印で見分ける（クライアントが同じ名前を入れても上書きする）
 - **この実装は `request` パラメタを受けない**（`request_parameter_supported` は false）。

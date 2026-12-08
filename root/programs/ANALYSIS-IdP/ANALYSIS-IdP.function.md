@@ -114,7 +114,7 @@
 | `refresh_token` の入れ替え | FAPI 2.0 は入れ替えないことを求める。RFC 9449 §5 は公開クライアントの `refresh_token` を DPoP の鍵に縛る | 種別に応じて入れ替え・縛りを分ける | — | #367 |
 | FAPI 2.0 の PAR の必須 | FAPI 2.0 Security Profile §5.3.2.2 の 2・3 | **登録の項目（`require_pushed_authorization_requests`）を立てたときだけ**。fapi2 の登録だけでは強制しない | 残っている不適合 | #497（#496 の棚卸し。`ANALYSIS-IdP.profile.md`） |
 | FAPI 1.0 Advanced の署名した Request Object の必須 | FAPI 1.0 Advanced §5.2.2 の 1 | **登録の項目（`require_signed_request_object`）を立てたときだけ**。fapi1 の登録だけでは強制しない | 残っている不適合 | #498（同上） |
-| FAPI 1.0 Advanced の送信者の拘束 | FAPI 1.0 Advanced §5.2.2 の 5（FAPI-CIBA §5.2.2 が取り込む） | **fapi1・fapi_ciba は、登録の項目を立てたときだけ縛る**（登録によらず強制するのは fapi2 だけ） | 残っている不適合 | #499（fapi1）・#502（fapi_ciba）（同上） |
+| FAPI 1.0 Advanced の送信者の拘束 | FAPI 1.0 Advanced §5.2.2 の 5（FAPI-CIBA §5.2.2 が取り込む） | **fapi1・fapi_ciba の登録も、fapi2 と同じく、登録の項目によらず DPoP か MTLS を必須にする** | **直した（#499・#502）** | 以前は登録の項目を立てたときだけ縛っていた（#496 の棚卸し。`ANALYSIS-IdP.profile.md`）。`RT-499.1`・`.2`・`RT-502.1` |
 | FAPI 1.0 Advanced のクライアント認証 | FAPI 1.0 Advanced §5.2.2 の 14・16（MTLS か `private_key_jwt`。パブリック クライアントを認めない。FAPI-CIBA §5.2.2 が取り込む） | **fapi1 は PKCE だけ（クライアント認証なし）の引き換えを通す。fapi_ciba は `client_secret` の認証を通す** | 残っている不適合 | #500（fapi1）・#501（fapi_ciba）（同上） |
 
 ---

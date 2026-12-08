@@ -185,6 +185,7 @@
 | FAPI 1.0 Advanced の Hybrid | `FA-1.4` | 在る |
 | FAPI-CIBA の poll | `EX-8`・`FA-5.1` | 在る |
 | FAPI 2.0 の送信者の拘束 | `RT-429.*` | 在る |
+| FAPI 1.0 Advanced・FAPI-CIBA の送信者の拘束 | `RT-499.*`（fapi1）・`RT-502.1`（fapi_ciba） | 在る。**#499・#502 で足した** |
 | `refresh_token` の入れ替え・縛り | `RT-311.11`・`RT-367.1` | 在る |
 | **SAML2 の返す先（ACS URL）**（#463 で n 件にした） | `SA-5.1`（1 件の登録。要求の ACS URL が違えば登録値へ `Requester`）・**`RT-463.1`〜`.4`**（2 件の登録。一致・省略・不一致・大文字小文字だけの違い） | 在る。**#463 で足した** |
 | `AssertionConsumerServiceIndex` | 無い | 未対応の機能。足さない（任意の機能） |
