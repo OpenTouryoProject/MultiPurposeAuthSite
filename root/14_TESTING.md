@@ -2095,6 +2095,26 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **fapi_ciba の `self_signed_tls_client_auth`** | 登録の認証の方法（`AllowsAuthMethod`）が `tls_client_auth` だけを受ける（#501 より前から。この Issue の外） |
 | **自己テストの CIBA のポーリング（`private_key_jwt` で引き換える側）** | 認証デバイスの承認が要る。`RT-246.2` は端末を登録しないので、`/ciba_authz`（`access_denied`）で止まる |
 
+##### `/par` の口も、クライアント認証の証明を登録種別と経路に突き合わせる（`RT-503.1`。#503）
+
+| | 測ること |
+|---|---|
+| **`RT-503.1`** | **方法を明示していない fapi1 の登録（`FAPI1_Client`）が `client_secret`（Basic）で、`client_secret_post` の fapi2 の登録（種データの `TestClient_47`。#424）が本文の `client_secret` で `/par` に預けると、どちらも `unauthorized_client`（400。理由は「この経路に許されない認証の方法」。`request_uri` を返さない）。**対照として、`private_key_jwt` の fapi1 の登録（`FAPI1_PrivateKeyJwt_Client`。PS256 の `client_assertion`）と、`client_secret` の normal の登録（`TestClient`）は、同じ形の要求（`code`・JARM・S256 の PKCE・`nonce`）を預けられる（201） |
+
+- **FAPI 1.0 Advanced §5.2.2 の 14 と、RFC 9126 §2・§2.1 の手順 1**（PAR の口は、トークン エンドポイントと同じ方法・規則のクライアント認証）。#501 の派生で見つけた（`/par` は証明を捨てていた）
+- **判定は、預ける要求の確かめの後**（経路は `response_type` で決まる）。**許されない認証で送った要求の不備（`nonce`・`redirect_uri` の欠け）は、先に `invalid_request` で返る**（`FAPI1_Client` を秘密で送る `RT-382.1`・`RT-422.*` は、この順で測っている）
+- **`FAPI1_Client` を秘密で `/par` に送っていた `RT-381.1`・`RT-383.1` は、`FAPI1_PrivateKeyJwt_Client` で `client_assertion`（PS256）を送る形にした**（確かめる値は変えていない）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に `RT-503.1` が落ちること** | 直した後のコードでしか回していない（断る理由の `error_description` は、直した後の分岐にしか無い） |
+| **秘密を持つ device の登録の `/par`** | 種データの `Device_Client` は秘密を持たず、`/par` の認証を通らない（`invalid_client`）。秘密を持つ device の登録は、この変更で `unauthorized_client` になる |
+| **許す側の mTLS の fapi1 の `/par`** | 種データに `tls_client_auth` の fapi1 の登録が無い。**fapi2 の mTLS（`RT-461.1`。`TestClient2_2`）と、fapi2 の `private_key_jwt`（`RT-366.1` などの `FAPI2_Client`）の `/par` は、既存のテストが通しで測っている**（この判定を越えて 201） |
+| **Hybrid・Implicit の `response_type` の `/par`** | FAPI の登録は使えない経路で、`ValidateAuthZReqParam` が先に断る。normal は表の `Any` の行で、変化が無い |
+| **`/revoke`・`/introspect` の証明** | まだ突き合わせていない（#504） |
+
 ##### 承認の画面に、クライアントのロゴ・ポリシー・利用規約を出す（`RT-427.*`。#427）
 
 | | 測ること |

@@ -871,8 +871,12 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             //    **FAPI の登録は、クライアント認証を MTLS か private_key_jwt に限る**（FAPI 1.0 Advanced §5.2.2 の 14。FAPI 2.0 も同じ）。
             //    **以前は証明を捨てていた**ので、方法を明示していない fapi1・fapi2 の登録が、`client_secret` で要求を預けられた
             //    （トークン エンドポイントは同じ認証を断るので、トークンは出なかった）。
+            //    **PAR の口に当てる根拠は RFC 9126 §2・§2.1 の手順 1**（トークン エンドポイントと同じ方法・規則でクライアントを認証する）。
             //    **その経路を使えない登録種別は、上の `ValidateAuthZReqParam` が断っている**（`MayUse`）。ここは使える種別の、証明だけを見る。
-            //    RFC 9126 §2.3 : エラーはトークン エンドポイントと同じ（RFC 6749 §5.2 の unauthorized_client）。
+            //    **経路は預ける要求の `response_type` で決まるので、要求の確かめ（Request Object・`ValidateAuthZReqParam`）の後に置く。**
+            //    そのため、許されない認証で送った要求の不備（`nonce`・`redirect_uri` の欠け）は、先に `invalid_request` で返る。
+            //    **送られた `client_assertion` は、クライアント認証で使い切った後**（#472。許されない認証の方法は、送り直しで通るものではない）。
+            //    エラーは RFC 6749 §5.2 の `unauthorized_client`（RFC 9126 §2.3 は、トークン エンドポイントのエラーの応答に従う）。
             ClientModePolicy.Flow parFlow = CmnEndpoints.GetFlowOfResponseType(parResponseType);
             string parClientMode = Helper.GetInstance().GetClientMode(client_id);
 

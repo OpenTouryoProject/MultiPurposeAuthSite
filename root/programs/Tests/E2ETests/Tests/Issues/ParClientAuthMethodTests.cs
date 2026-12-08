@@ -48,6 +48,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// **FAPI 1.0 Advanced §5.2.2 の 14 は、クライアント認証を MTLS か `private_key_jwt` に限る**（FAPI 2.0 も同じ）。
     /// **以前は PAR の口が証明を捨てていた**ので、方法を明示していない fapi1 の登録（`FAPI1_Client`）が、`client_secret` で要求を預けられた
     /// （トークン エンドポイントは同じ認証を断るので、トークンは出なかった。#501 の派生で見つけた）。
+    /// **fapi2 は、秘密で認証する種データ（`TestClient_47`。`client_secret_post`）で測る。**
     ///
     /// - 預ける要求は、fapi1 の登録が受ける形（`code`・JARM・S256 の PKCE・`nonce`）にそろえる。**断る理由を、認証の証明に絞るため**
     /// - **対照は 2 つ**：`private_key_jwt` の fapi1 の登録（`FAPI1_PrivateKeyJwt_Client`）は同じ要求を預けられる。normal の登録（`TestClient`）は、従来どおり `client_secret` で預けられる
@@ -63,30 +64,32 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         #region RT-503.1
 
-        /// <summary>RT-503.1 PAR の口は、fapi1 の登録の client_secret の認証を unauthorized_client で断る</summary>
+        /// <summary>RT-503.1 PAR の口は、fapi1・fapi2 の登録の client_secret の認証を unauthorized_client で断る</summary>
         /// <param name="targetKey">core / netfx</param>
         /// <returns>Task</returns>
         [SkippableTheory]
         [MemberData(nameof(AllTargets))]
-        public async Task RT50301_PARの口はfapi1の登録の秘密の認証を断る(string targetKey)
+        public async Task RT50301_PARの口はFAPIの登録の秘密の認証を断る(string targetKey)
         {
             using (IdPClient client = this.Client(targetKey))
             {
                 TestReport r = this.Report("RT-503.1",
-                    "**PAR の口は、fapi1 の登録の `client_secret` の認証を `unauthorized_client` で断り、`request_uri` を返さない。`private_key_jwt` の fapi1 と、`client_secret` の normal の登録は、同じ形の要求を預けられる**",
+                    "**PAR の口は、fapi1・fapi2 の登録の `client_secret` の認証を `unauthorized_client` で断り、`request_uri` を返さない。`private_key_jwt` の fapi1 と、`client_secret` の normal の登録は、同じ形の要求を預けられる**",
                     "**FAPI 1.0 Advanced §5.2.2 の 14 は、クライアント認証を MTLS か private_key_jwt に限る。**"
-                    + "**RFC 9126 §2 は、PAR の口でトークン エンドポイントと同じクライアント認証を求める**ので、同じ表（`ClientModePolicy`）で判定する。"
+                    + "**RFC 9126 §2・§2.1 は、PAR の口でトークン エンドポイントと同じ方法・規則のクライアント認証を求める**ので、同じ表（`ClientModePolicy`）で判定する。"
                     + "**以前は PAR の口が証明を捨てていた。**",
-                    "FAPI 1.0 Advanced §5.2.2 / RFC 9126 §2・§2.3 / #503");
+                    "FAPI 1.0 Advanced §5.2.2 / RFC 9126 §2・§2.1・§2.3 / #503");
 
                 ClientRegistration fapi1 = Flows.Registration(client, KnownClients.Fapi1Client);
+                ClientRegistration fapi2 = Flows.InjectedRegistration(client, KnownClients.TestClient_47);
                 ClientRegistration pkjwt = Flows.Registration(client, KnownClients.Fapi1PrivateKeyJwtClient);
                 ClientRegistration normal = Flows.Registration(client, KnownClients.TestClient);
 
                 JsonResponse discovery = await client.GetJsonAsync("/.well-known/openid-configuration");
                 string endpoint = client.ToLocalUrl(discovery.String("pushed_authorization_request_endpoint"));
 
-                r.Target("POST /par（" + KnownClients.Fapi1Client + "（fapi1。方法を明示しない）・対照="
+                r.Target("POST /par（" + KnownClients.Fapi1Client + "（fapi1。方法を明示しない）・"
+                    + KnownClients.TestClient_47 + "（fapi2。client_secret_post）・対照="
                     + KnownClients.Fapi1PrivateKeyJwtClient + "（fapi1。private_key_jwt）・" + KnownClients.TestClient + "（normal））");
 
                 r.Step("(1) fapi1 : client_secret（Basic）で認証して預ける");
@@ -101,6 +104,21 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     "… not allowed for this flow.", rejected.ErrorDescription ?? "（無い）");
                 r.Verify("request_uri を返さない", string.IsNullOrEmpty(rejected.String("request_uri")),
                     "返さない", string.IsNullOrEmpty(rejected.String("request_uri")) ? "返さない" : "**返した**");
+
+                r.Step("(1') fapi2 : client_secret（本文。client_secret_post の登録）で認証して預ける");
+
+                //  **秘密で認証する fapi2 の種データ（`TestClient_47`。#424）で測る**（判定は fapi1 と同じ、認可コードの行）。
+                Dictionary<string, string> fapi2Form = ParClientAuthMethodTests.Form(fapi2, "state-rt5031-1b");
+                fapi2Form["client_id"] = fapi2.ClientId;
+                fapi2Form["client_secret"] = fapi2.ClientSecret;
+
+                JsonResponse fapi2Rejected = await client.PostJsonAsync(endpoint, fapi2Form);
+
+                r.VerifyEqual("fapi2 : HTTP 400", "400", ((int)fapi2Rejected.StatusCode).ToString());
+                r.VerifyEqual("fapi2 : unauthorized_client", "unauthorized_client", fapi2Rejected.Error ?? "（無い）");
+                r.Verify("fapi2 : 断る理由は、この経路に許されない認証の方法であること（error_description）",
+                    (fapi2Rejected.ErrorDescription ?? "").Contains("not allowed for this flow"),
+                    "… not allowed for this flow.", fapi2Rejected.ErrorDescription ?? "（無い）");
 
                 r.Step("(2) 対照 : private_key_jwt の fapi1 の登録は、client_assertion（PS256）で同じ形の要求を預けられる");
 

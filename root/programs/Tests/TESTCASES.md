@@ -16055,6 +16055,33 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - HTTP 200（断られた auth_req_id は使っていない）
 - token_type が DPoP
 
+## RT-503.1 **PAR の口は、fapi1・fapi2 の登録の `client_secret` の認証を `unauthorized_client` で断り、`request_uri` を返さない。`private_key_jwt` の fapi1 と、`client_secret` の normal の登録は、同じ形の要求を預けられる**
+
+| | |
+|---|---|
+| 観点 | **FAPI 1.0 Advanced §5.2.2 の 14 は、クライアント認証を MTLS か private_key_jwt に限る。****RFC 9126 §2・§2.1 は、PAR の口でトークン エンドポイントと同じ方法・規則のクライアント認証を求める**ので、同じ表（`ClientModePolicy`）で判定する。**以前は PAR の口が証明を捨てていた。** |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / RFC 9126 §2・§2.1・§2.3 / #503 |
+| テスト | `RT50301_PARの口はFAPIの登録の秘密の認証を断る` |
+
+**手順**
+
+1. fapi1 : client_secret（Basic）で認証して預ける
+1. (1') fapi2 : client_secret（本文。client_secret_post の登録）で認証して預ける
+1. 対照 : private_key_jwt の fapi1 の登録は、client_assertion（PS256）で同じ形の要求を預けられる
+1. 対照 : normal の登録は、従来どおり client_secret（Basic）で預けられる
+
+**検証（合否を判定する）**
+
+- HTTP 400
+- unauthorized_client
+- 断る理由は、この経路に許されない認証の方法であること（error_description）
+- request_uri を返さない
+- fapi2 : HTTP 400
+- fapi2 : unauthorized_client
+- fapi2 : 断る理由は、この経路に許されない認証の方法であること（error_description）
+- fapi1（private_key_jwt） : HTTP 201
+- normal（client_secret） : HTTP 201
+
 # FA. FAPI（クライアント登録ごとに通る経路）
 
 ## FA-1.1 client_mode=fapi1 のクライアントは、client_secret でも、PKCE(S256) だけ（クライアント認証なし）でも認可コードを引き換えられず、private_key_jwt なら引き換えられる

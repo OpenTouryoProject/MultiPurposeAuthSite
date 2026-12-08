@@ -98,6 +98,7 @@
 | **Request Object の alg を絞る**（FAPI 1.0 Advanced §8.6、`REQ-FAPI2-SP-5.4.1-1.2`） | RS256・PS256・ES256 | ✅ PS256・ES256 だけ（`CmnRequestObjectEndpoint` の検証鍵の選び方。`IsFapiClient`） | ✅ 同左（`RT-370.4`） | RS256・PS256・ES256 | — |
 | **Request Object の寿命（`exp`・`nbf` が在り、60 分以内）**（FAPI 1.0 Advanced §5.2.2 の 13・17、`REQ-FAPI2-MS-5.3.1-3`・`-4`） | — RFC 9101 は求めない | ✅（`CmnRequestObjectEndpoint.VerifyFapiTimeClaims`。`IsFapiClient`。`RT-336.6`） | ✅ 同左 | — | — |
 | **認可コードの寿命の上限（60 秒）** | — | — | ✅（3.1 と同じ） | — | — |
+| **`/par` のクライアント認証は MTLS か `private_key_jwt`**（FAPI 1.0 Advanced §5.2.2 の 14、`REQ-FAPI2-SP-5.3.2.1-3`） | — `client_secret`・`private_key_jwt`・mTLS | ✅ `private_key_jwt`・mTLS（`/par` で、証明を `ClientModePolicy` の認可コードの行に突き合わせる。`RT-503.1`。**以前は証明を捨て、`client_secret` で預けられた**。#503） | ✅ 同左 | 秘密・`private_key_jwt`・mTLS の認証を断る（認可コードの行は PKCE の S256 だけ。**PAR はクライアント認証を求めるので、device の登録は PAR を使えない**。#503） | — |
 
 ### 3.3 `/ros`（預けた Request Object の `request_uri`）
 
