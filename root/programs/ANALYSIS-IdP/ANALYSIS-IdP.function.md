@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.function.md — 機能ごとの、標準の仕様からのズレ
 
-対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2026-11-30（#399 で作成）
+対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2026-12-08（#496 で FAPI の残っている不適合を足した）
 
 **機能（OAuth 2.0 / 2.1・OIDC・FAPI・SAML2・ID 連携）ごとに、標準の仕様からどこがズレているかを書く。**
 対応している範囲の一覧ではなく、**RP・SP・運用者が「仕様どおり」と思って当たると困る所**を集める。
@@ -112,6 +112,10 @@
 | 地域のプロファイル（Open Banking・CDR・Brazil など） | 各エコシステムの追加の規定 | 対象にしていない | 未対応 | 同上 |
 | FAPI 2.0 の送信者の拘束 | FAPI 2.0 Security Profile §5.3.2.1 の 4 | **fapi2 の登録では、登録の項目によらず DPoP か MTLS を必須にする** | — | #429 |
 | `refresh_token` の入れ替え | FAPI 2.0 は入れ替えないことを求める。RFC 9449 §5 は公開クライアントの `refresh_token` を DPoP の鍵に縛る | 種別に応じて入れ替え・縛りを分ける | — | #367 |
+| FAPI 2.0 の PAR の必須 | FAPI 2.0 Security Profile §5.3.2.2 の 2・3 | **登録の項目（`require_pushed_authorization_requests`）を立てたときだけ**。fapi2 の登録だけでは強制しない | 残っている不適合 | #497（#496 の棚卸し。`ANALYSIS-IdP.profile.md`） |
+| FAPI 1.0 Advanced の署名した Request Object の必須 | FAPI 1.0 Advanced §5.2.2 の 1 | **登録の項目（`require_signed_request_object`）を立てたときだけ**。fapi1 の登録だけでは強制しない | 残っている不適合 | #498（同上） |
+| FAPI 1.0 Advanced の送信者の拘束 | FAPI 1.0 Advanced §5.2.2 の 5（FAPI-CIBA §5.2.2 が取り込む） | **fapi1・fapi_ciba は、登録の項目を立てたときだけ縛る**（登録によらず強制するのは fapi2 だけ） | 残っている不適合 | #499（fapi1）・#502（fapi_ciba）（同上） |
+| FAPI 1.0 Advanced のクライアント認証 | FAPI 1.0 Advanced §5.2.2 の 14・16（MTLS か `private_key_jwt`。パブリック クライアントを認めない。FAPI-CIBA §5.2.2 が取り込む） | **fapi1 は PKCE だけ（クライアント認証なし）の引き換えを通す。fapi_ciba は `client_secret` の認証を通す** | 残っている不適合 | #500（fapi1）・#501（fapi_ciba）（同上） |
 
 ---
 

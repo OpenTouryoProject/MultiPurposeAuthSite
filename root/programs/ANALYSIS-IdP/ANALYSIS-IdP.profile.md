@@ -54,7 +54,7 @@
 | refresh_token | 可 | 可（`private_key_jwt`・mTLS） | 可（同左） | — | — |
 | client_credentials | 可 | — | 可（`private_key_jwt`・mTLS。#424） | — | — |
 | ROPC・JWT Bearer | 可 | — | — | — | — |
-| CIBA | — | — | — | — | 可 |
+| CIBA | — | — | — | — | 可（証明を問わない。**`client_secret` の認証も通すのは ❌ #501**） |
 | Device | 可 | — | — | 可 | — |
 
 - **認可エンドポイントでは、証明がまだ分からない**ので、「何かの証明で使えるか」（`ClientModePolicy.MayUse`）で見る。最終の判定は、トークンを出す時点（`ClientModePolicy.IsAllowed`）
@@ -167,7 +167,44 @@
 
 ## 5. CIBA・Device・資源
 
-（#496 の区切り 3 で書く）
+### 5.1 CIBA（`/ciba_authz` と、`grant_type=urn:openid:params:grant-type:ciba` のトークンの要求）
+
+**CIBA を使えるのは `fapi_ciba` だけ**（`ClientModePolicy`。開始の `/ciba_authz` で `ClientModePolicy.MayUse` を見る）。
+**FAPI-CIBA §5.2.2 は、FAPI 1.0 Part 1・Part 2 の §5.2.2 を取り込む**（除外を挙げていない。原典は https://openid.net/specs/openid-financial-api-ciba-ID1.html 。ページは Draft-02、2019-08-15 の版）。
+**Part 2 の要件のうち、Request Object と認可エンドポイントのもの**（§5.2.2 の 1・2・10・13・15・17・18）**は CIBA に当たらない。** 当たるのは、クライアント認証（14）と送信者の拘束（5）である（§5.2.2 の注記：トークン エンドポイントには FAPI 1.0 と同じ要件が掛かる）。
+
+| 要件 | `normal` | `fapi1` | `fapi2` | `device` | `fapi_ciba` |
+|---|---|---|---|---|---|
+| **CIBA を使える種別** | ✅ 使えない（`CmnCibaEndpoint.ValidateCibaAuthZReqParam`。`unauthorized_client`。`FA-5.1`） | ✅ 使えない（同） | ✅ 使えない（同） | ✅ 使えない（同） | ✅ 使える（`EX-8.1`。既知でない種別は断る `FA-5.2`） |
+| **クライアント認証は MTLS か `private_key_jwt`**（FAPI 1.0 Advanced §5.2.2 の 14） | — | — | — | — | ❌ #501（`/ciba_authz` は `client_secret` も受け、トークンの要求も証明を問わない） |
+| **`client_assertion` の `aud` に、CIBA の口の URL も受ける**（CIBA Core 1.0 §7.1） | — | — | — | — | ✅ `/ciba_authz` だけ（`CmnEndpoints.ClientAssertionAudiences`。`RT-371.1`）。**fapi2 なら口によらず issuer だけ**（`IsClientAssertionAudience`。`RT-371.3`）だが、fapi2 は CIBA を使えない |
+| **`client_assertion` の alg を絞る**（FAPI-CIBA §7.10） | — | — | — | — | ✅ PS256・ES256 だけ（`CmnEndpoints.AllowsClientAssertionAlg`。`IsFapiProfileClient`。テストは無い） |
+| **署名した要求の alg を絞る**（FAPI-CIBA §7.10） | — | — | — | — | ✅ PS256・ES256 だけ（`CmnEndpoints.CibaRequestSigningAlgs`。`RT-395.2`） |
+| **署名した要求の寿命（60 分以内）**（FAPI-CIBA §5.2.2 の 9） | — | — | — | — | ✅（`CmnCibaEndpoint.IsWithinCibaRequestLifetime`。CIBA のすべての要求に掛ける。`RT-388.1`・`RT-388.2`） |
+| **送信者に縛ったトークンだけを出す**（FAPI 1.0 Advanced §5.2.2 の 5） | — | — | — | — | ❌ #502（`CheckSenderConstraint` の強制は fapi2 だけ。DPoP の証明か証明書があれば縛る） |
+| **署名の alg**（access_token・id_token。FAPI-CIBA §7.10） | — | — | — | — | ✅ ES256 の固定（CIBA の引き換えが ES256 で作る。id_token は access_token の alg にそろう。`CreateAccessTokenResponse`。テストは無い） |
+| **refresh_token を出す** | — | — | — | — | — 出さない（CIBA の引き換えは refresh_token を作らない） |
+| **認可コードの寿命の上限（60 秒）** | — | — | — | — | — CIBA の内部のコードには当てない（承認を待つ間に切れるため。`AuthorizationCodeProvider.IsCapped`。#471） |
+
+- **`Helper.DefaultSigningAlg`（署名の alg の既定）は `IsFapiClient` で見るので、`fapi_ciba` を含まない。** CIBA は引き換えで ES256 を直に渡すので、今の経路では既定を使わない。**CIBA の経路で既定を使うように変えるときは、`IsFapiProfileClient` にそろえる**
+
+### 5.2 Device（`/device_authz` と、`grant_type=urn:ietf:params:oauth:grant-type:device_code` のトークンの要求）
+
+**RFC 8628 にプロファイルは無い。** 種別で変わるのは、使える種別だけである。
+
+| 要件 | `normal` | `fapi1` | `fapi2` | `device` | `fapi_ciba` |
+|---|---|---|---|---|---|
+| **Device を使える種別** | ✅ 使える（`FA-4.1`） | ✅ 使えない（`ClientModePolicy`。`FA-4.1`） | ✅ 使えない（同） | ✅ 使える（同） | ✅ 使えない（同） |
+| **送信者に縛ったトークンだけを出す** | 登録（4.1 と同じ） | — | — | 登録（`tls_client_certificate_bound_access_tokens`。`RT-346.8`） | — |
+| **access_token の種別のクレーム** | ✅ 登録の種別で書く（`CmnEndpoints.Token.cs` の device_code の引き換え。#294） | — | — | ✅ 同左 | — |
+
+### 5.3 資源（`/userinfo` と、テスト用の資源 `/TestResource`）
+
+**資源は、トークンの `cnf`（DPoP の鍵・証明書）を、種別によらず確かめる**（本書の範囲の外）。種別で変わるのは、FAPI の応答のヘッダだけである。
+
+| 要件 | `normal` | `fapi1` | `fapi2` | `device` | `fapi_ciba` |
+|---|---|---|---|---|---|
+| **`x-fapi-interaction-id` を返す**（FAPI 1.0 Baseline §6.2.1 の 11・12） | — | ✅（トークンの `aud` で引いた登録で決める。`IsFapiProfileClient`。`/userinfo` は `SetFapiInteractionId`、`/TestResource` は `TestResource.FapiInteractionIdOf`。`RT-384.1`） | ✅ 同左 | — | ✅ 同左（テストは fapi1 だけ） |
 
 ---
 

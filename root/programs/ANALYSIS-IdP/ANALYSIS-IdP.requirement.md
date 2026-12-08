@@ -72,9 +72,9 @@ MPAS では `client_mode=fapi2` の登録に当たる。
 
 | ID | 要求 | 適合性テスト | E2E・単体 | 判定 |
 |---|---|---|---|---|
-| REQ-FAPI2-SP-5.3.2.2-1 | `response_type` を `code` に限る | ensure-response-type-code-idtoken-fails・ensure-response-type-token-fails | `RT-346.9` | 測る |
+| REQ-FAPI2-SP-5.3.2.2-1 | `response_type` を `code` に限る | ensure-response-type-code-idtoken-fails・ensure-response-type-token-fails | — | 測る（適合性テスト。**`RT-346.9` は送信者の拘束の登録の項目を測るテストで、fapi2 の限定は測っていない**。#496） |
 | REQ-FAPI2-SP-5.3.2.2-2 | クライアント認証付きの PAR（RFC 9126）を扱う | happy-flow | `RT-229.1`・`RT-246.1` | 測る |
-| REQ-FAPI2-SP-5.3.2.2-3 | PAR を使わない認可要求を断る | ensure-unsigned-authorization-request-without-using-par-fails | `RT-346.2` | 測る（登録の `require_pushed_authorization_requests` を立てたとき。#346） |
+| REQ-FAPI2-SP-5.3.2.2-3 | PAR を使わない認可要求を断る | ensure-unsigned-authorization-request-without-using-par-fails | `RT-346.2` | 不適合（登録の `require_pushed_authorization_requests` を立てたときだけ断る。fapi2 の登録だけでは断らない。#497） |
 | REQ-FAPI2-SP-5.3.2.2-4 | クライアント認証の無い PAR を断る | — | `RT-229.2` | 測る |
 | REQ-FAPI2-SP-5.3.2.2-5 | PKCE を必須にし、方式は S256 に限る | par-plain-pkce-rejected・par-ensure-pkce-required・ensure-pkce-code-verifier-required | `RT-366.1`・`RT-366.3` | 測る |
 | REQ-FAPI2-SP-5.3.2.2-6 | PAR の要求に `redirect_uri` を求める | ensure-redirect-uri-in-authorization-request・ensure-request-object-without-redirect-uri-fails | `RT-422.1` | 測る |
@@ -365,11 +365,11 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 
 | 仕様 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| FAPI 2.0 Security Profile | 46 | 30 | 5 | 0 | 0 | 0 | 11 |
+| FAPI 2.0 Security Profile | 46 | 29 | 5 | 0 | 0 | 1 | 11 |
 | FAPI 2.0 Message Signing | 7 | 5 | 1 | 0 | 0 | 0 | 1 |
 | CIBA Core 1.0 | 36 | 25 | 0 | 0 | 0 | 0 | 11 |
 | OpenID Connect Core 1.0 | 132 | 89 | 14 | 0 | 0 | 1 | 28 |
 
 - **次は PAR（RFC 9126）・DPoP（RFC 9449）・JARM・RFC 9700・FAPI-CIBA**（#469 の後）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：OIDC Core は #273（`prompt=select_account`）
+- 不適合：OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile は #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）
