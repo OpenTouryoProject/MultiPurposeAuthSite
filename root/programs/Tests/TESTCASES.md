@@ -16082,6 +16082,76 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - fapi1（private_key_jwt） : HTTP 201
 - normal（client_secret） : HTTP 201
 
+## RT-504.1 **/introspect は、fapi1・fapi2・fapi_ciba の登録の `client_secret` の認証を `unauthorized_client`（400）で断る。`private_key_jwt` の fapi2・fapi_ciba と、`client_secret` の normal の登録は、従来どおり照会できる（発行していない値なので active=false）**
+
+| | |
+|---|---|
+| 観点 | **FAPI 1.0 Advanced §5.2.2 の 14 は、機密クライアントの認証を MTLS か private_key_jwt に限る**（口を名指ししないので、MPAS はクライアントを認証するすべての口に当てる。#504 の決め）。**RFC 7662 §2.1 は「何らかの認可」を求め、MPAS はトークン エンドポイントと同じクライアント認証にしている**（#239）ので、同じ表（`ClientModePolicy`）のどれかの経路で許す証明だけを通す。**資格情報は正しいので、RFC 7662 §2.3 の 401（資格情報が無効）ではなく、RFC 6749 §5.2 の unauthorized_client（400）で断る。****以前は証明を捨てていた。** |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / RFC 7662 §2.1・§2.2・§2.3 / RFC 6749 §5.2 / #504 |
+| テスト | `RT50401_introspectはFAPIの登録の秘密の認証を断る` |
+
+**手順**
+
+1. fapi1 : client_secret（Basic）で認証する
+1. fapi2 : client_secret（本文。client_secret_post の登録）で認証する
+1. fapi_ciba : client_secret（Basic。client_secret_basic の登録）で認証する
+1. 対照 : private_key_jwt の fapi2 の登録は、client_assertion（PS256）で通る
+1. 対照 : private_key_jwt の fapi_ciba の登録は、client_assertion（ES256。EC の鍵）で通る
+1. 対照 : normal の登録は、従来どおり client_secret（Basic）で通る
+
+**検証（合否を判定する）**
+
+- fapi1 : HTTP 400
+- fapi1 : unauthorized_client
+- fapi1 : 断る理由は、このクライアントに許されない認証の方法であること（error_description）
+- fapi2（client_secret_post） : HTTP 400
+- fapi2（client_secret_post） : unauthorized_client
+- fapi2（client_secret_post） : 断る理由は、このクライアントに許されない認証の方法であること（error_description）
+- fapi_ciba（client_secret_basic） : HTTP 400
+- fapi_ciba（client_secret_basic） : unauthorized_client
+- fapi_ciba（client_secret_basic） : 断る理由は、このクライアントに許されない認証の方法であること（error_description）
+- fapi2（private_key_jwt） : HTTP 200
+- fapi2（private_key_jwt） : active=false（発行していない値。JSON の真偽値）
+- fapi_ciba（private_key_jwt） : HTTP 200
+- fapi_ciba（private_key_jwt） : active=false（発行していない値。JSON の真偽値）
+- normal（client_secret） : HTTP 200
+- normal（client_secret） : active=false（発行していない値。JSON の真偽値）
+
+## RT-504.2 **/revoke は、fapi1・fapi2・fapi_ciba の登録の `client_secret` の認証を `unauthorized_client`（400）で断る。`private_key_jwt` の fapi2・fapi_ciba と、`client_secret` の normal の登録は、従来どおり取り消せる（発行していない値でも 200）**
+
+| | |
+|---|---|
+| 観点 | **FAPI 1.0 Advanced §5.2.2 の 14 は、機密クライアントの認証を MTLS か private_key_jwt に限る**（口を名指ししないので、MPAS はクライアントを認証するすべての口に当てる。#504 の決め）。**RFC 7009 §2.1 は、トークン エンドポイントと同じ（RFC 6749 §2.3 の）クライアント認証を求める**ので、同じ表（`ClientModePolicy`）のどれかの経路で許す証明だけを通す。**エラーは RFC 6749 §5.2 に従う**（RFC 7009 §2.2.1）。**以前は証明を捨てていた。** |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / RFC 7009 §2.1・§2.2・§2.2.1 / RFC 6749 §5.2 / #504 |
+| テスト | `RT50402_revokeはFAPIの登録の秘密の認証を断る` |
+
+**手順**
+
+1. fapi1 : client_secret（Basic）で認証する
+1. fapi2 : client_secret（本文。client_secret_post の登録）で認証する
+1. fapi_ciba : client_secret（Basic。client_secret_basic の登録）で認証する
+1. 対照 : private_key_jwt の fapi2 の登録は、client_assertion（PS256）で通る
+1. 対照 : private_key_jwt の fapi_ciba の登録は、client_assertion（ES256。EC の鍵）で通る
+1. 対照 : normal の登録は、従来どおり client_secret（Basic）で通る
+
+**検証（合否を判定する）**
+
+- fapi1 : HTTP 400
+- fapi1 : unauthorized_client
+- fapi1 : 断る理由は、このクライアントに許されない認証の方法であること（error_description）
+- fapi2（client_secret_post） : HTTP 400
+- fapi2（client_secret_post） : unauthorized_client
+- fapi2（client_secret_post） : 断る理由は、このクライアントに許されない認証の方法であること（error_description）
+- fapi_ciba（client_secret_basic） : HTTP 400
+- fapi_ciba（client_secret_basic） : unauthorized_client
+- fapi_ciba（client_secret_basic） : 断る理由は、このクライアントに許されない認証の方法であること（error_description）
+- fapi2（private_key_jwt） : HTTP 200
+- fapi2（private_key_jwt） : エラーを返さない
+- fapi_ciba（private_key_jwt） : HTTP 200
+- fapi_ciba（private_key_jwt） : エラーを返さない
+- normal（client_secret） : HTTP 200
+- normal（client_secret） : エラーを返さない
+
 # FA. FAPI（クライアント登録ごとに通る経路）
 
 ## FA-1.1 client_mode=fapi1 のクライアントは、client_secret でも、PKCE(S256) だけ（クライアント認証なし）でも認可コードを引き換えられず、private_key_jwt なら引き換えられる

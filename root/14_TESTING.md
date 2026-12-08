@@ -2113,7 +2113,29 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **秘密を持つ device の登録の `/par`** | 種データの `Device_Client` は秘密を持たず、`/par` の認証を通らない（`invalid_client`）。秘密を持つ device の登録は、この変更で `unauthorized_client` になる |
 | **許す側の mTLS の fapi1 の `/par`** | 種データに `tls_client_auth` の fapi1 の登録が無い。**fapi2 の mTLS（`RT-461.1`。`TestClient2_2`）と、fapi2 の `private_key_jwt`（`RT-366.1` などの `FAPI2_Client`）の `/par` は、既存のテストが通しで測っている**（この判定を越えて 201） |
 | **Hybrid・Implicit の `response_type` の `/par`** | FAPI の登録は使えない経路で、`ValidateAuthZReqParam` が先に断る。normal は表の `Any` の行で、変化が無い |
-| **`/revoke`・`/introspect` の証明** | まだ突き合わせていない（#504） |
+| **`/revoke`・`/introspect` の証明** | #504 で突き合わせた（`RT-504.*`） |
+
+##### `/revoke`・`/introspect` も、クライアント認証の証明を登録種別と突き合わせる（`RT-504.1`・`.2`。#504）
+
+| | 測ること |
+|---|---|
+| **`RT-504.1`** | **`/introspect`**：fapi1（`FAPI1_Client`。方法を明示しない。Basic）・fapi2（`TestClient_47`。`client_secret_post`）・fapi_ciba（`TestClient4_8`。`client_secret_basic`）の登録が秘密で照会すると、どれも `unauthorized_client`（400。理由は「このクライアントに許されない認証の方法」）。**対照として、`private_key_jwt` の fapi2 の登録（`FAPI2_Client`。PS256 の `client_assertion`）・fapi_ciba の登録（`FAPI_CIBA_Client`。EC の鍵。ES256）と、`client_secret` の normal の登録（`TestClient`）は、200 と `active=false`（発行していない値。JSON の真偽値） |
+| **`RT-504.2`** | **`/revoke`**：同じ 3 つの登録を、同じく `unauthorized_client` で断る。**対照の 3 つは、発行していない値でも 200**（RFC 7009 §2.2） |
+
+- **FAPI 1.0 Advanced §5.2.2 の 14**（機密クライアントの認証の方法。口を名指ししないので、クライアントを認証するすべての口に当てる。#504 の決め）と、**RFC 7009 §2.1**（トークン エンドポイントと同じ RFC 6749 §2.3 の認証）・**RFC 7662 §2.1**（何らかの認可。MPAS は同じクライアント認証にしている。#239）。#503 の派生で見つけた（両版の `OAuth2EndpointController.Revocation.cs` が証明を捨てていた）
+- **経路の無い口なので、`ClientModePolicy` のどれかの経路で許す証明だけを通す**（`IsAllowedOnAnyFlow`。表の許す範囲の和集合）。**エラーは `unauthorized_client`（400。RFC 6749 §5.2）**（トークン エンドポイント・`/par`・`/ciba_authz` とそろえる。**RFC 7662 §2.3 の 401 は資格情報が無効なときで、ここは資格情報が正しい**）
+- **送るトークンは、発行していない値**にする（断る理由を、認証の証明に絞るため。判定はトークンを探すより前）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に `RT-504.*` が落ちること** | 直した後のコードでしか回していない（断る理由の `error_description` は、直した後の分岐にしか無い） |
+| **既知でない登録種別（空・書き間違い）の `/revoke`・`/introspect`** | 種データに無い。今は `unauthorized_client` で断る（トークン エンドポイントと同じ。以前は通していた） |
+| **mTLS の FAPI の登録の `/revoke`・`/introspect`（許す側）** | 種データの mTLS の登録で `/revoke`・`/introspect` を測るのは、normal の `TestClient_42`（`RT-461.3`・`.4`）だけ。判定は同じ表の行（認可コード・CIBA の mTLS の行） |
+| **公開クライアント（証明なし）** | クライアント認証を通らない（`invalid_client`）ので、この判定に届かない |
+| **表に、FAPI の種別を通す `Any` の行が無いこと** | 測る単体テストは無い（`IsAllowedOnAnyFlow` の remarks に、`Any` の行に FAPI の種別を入れると、この 2 つの口も緩むと書いた） |
+| **秘密を持つ device の登録** | 種データの `Device_Client` は秘密を持たない。表の Device の行が証明を問わないので、通る（変化は無い） |
 
 ##### 承認の画面に、クライアントのロゴ・ポリシー・利用規約を出す（`RT-427.*`。#427）
 

@@ -48,14 +48,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// </summary>
     /// <remarks>
     /// **FAPI 1.0 Advanced §5.2.2 の 14 は、クライアント認証を MTLS か `private_key_jwt` に限る**（FAPI 2.0 も同じ）。
-    /// **RFC 7009 §2.1・RFC 7662 §2.1 は、トークン エンドポイントと同じクライアント認証を求める**ので、
+    /// **RFC 7009 §2.1 は、トークン エンドポイントと同じ（RFC 6749 §2.3 の）クライアント認証を求める。RFC 7662 §2.1 は「何らかの認可」を求め、MPAS は同じクライアント認証にしている**（#239）ので、
     /// **トークン エンドポイントと同じ表（`ClientModePolicy`）の、どれかの経路で許す証明だけを通す**（#504 の決め）。
     /// **以前は証明を捨てていた**ので、方法を明示していない fapi1 の登録などが、秘密で取り消し・照会できた（#503 の派生で見つけた）。
     ///
     /// - **トークンの値は、発行していない値**にする（通る側は、照会なら `active=false`、取り消しなら空の 200。RFC 7662 §2.2・RFC 7009 §2.2）。
     ///   **断る理由を、認証の証明に絞るため**（トークンの持ち主の照合より前に断る）
     /// - **断る側は 3 つ**：fapi1（`FAPI1_Client`。方法を明示しない。Basic）、fapi2（`TestClient_47`。`client_secret_post`）、fapi_ciba（`TestClient4_8`。`client_secret_basic`）
-    /// - **対照は 2 つ**：`private_key_jwt` の fapi2（`FAPI2_Client`。PS256）と、秘密の normal（`TestClient`）
+    /// - **対照は 3 つ**：`private_key_jwt` の fapi2（`FAPI2_Client`。PS256）・fapi_ciba（`FAPI_CIBA_Client`。EC の鍵。ES256）と、秘密の normal（`TestClient`）
     /// </remarks>
     public class TokenManagementClientAuthMethodTests : TargetTestBase
     {
@@ -78,10 +78,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = this.Client(targetKey))
             {
                 TestReport r = this.Report("RT-504.1",
-                    "**/introspect は、fapi1・fapi2・fapi_ciba の登録の `client_secret` の認証を `unauthorized_client`（400）で断る。`private_key_jwt` の fapi2 と、`client_secret` の normal の登録は、従来どおり照会できる（発行していない値なので active=false）**",
-                    "**FAPI 1.0 Advanced §5.2.2 の 14 は、クライアント認証を MTLS か private_key_jwt に限る。****RFC 7662 §2.1 は、トークン エンドポイントと同じクライアント認証を求める**ので、同じ表（`ClientModePolicy`）のどれかの経路で許す証明だけを通す。"
-                    + "**エラーは RFC 6749 §5.2 に従う**（RFC 7662 §2.3）。**以前は証明を捨てていた。**",
-                    "FAPI 1.0 Advanced §5.2.2 / RFC 7662 §2.1・§2.2・§2.3 / #504");
+                    "**/introspect は、fapi1・fapi2・fapi_ciba の登録の `client_secret` の認証を `unauthorized_client`（400）で断る。`private_key_jwt` の fapi2・fapi_ciba と、`client_secret` の normal の登録は、従来どおり照会できる（発行していない値なので active=false）**",
+                    "**FAPI 1.0 Advanced §5.2.2 の 14 は、機密クライアントの認証を MTLS か private_key_jwt に限る**（口を名指ししないので、MPAS はクライアントを認証するすべての口に当てる。#504 の決め）。"
+                    + "**RFC 7662 §2.1 は「何らかの認可」を求め、MPAS はトークン エンドポイントと同じクライアント認証にしている**（#239）ので、同じ表（`ClientModePolicy`）のどれかの経路で許す証明だけを通す。"
+                    + "**資格情報は正しいので、RFC 7662 §2.3 の 401（資格情報が無効）ではなく、RFC 6749 §5.2 の unauthorized_client（400）で断る。****以前は証明を捨てていた。**",
+                    "FAPI 1.0 Advanced §5.2.2 / RFC 7662 §2.1・§2.2・§2.3 / RFC 6749 §5.2 / #504");
 
                 await TokenManagementClientAuthMethodTests.RunAsync(r, client, "/introspect",
                     (res, label) =>
@@ -109,10 +110,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = this.Client(targetKey))
             {
                 TestReport r = this.Report("RT-504.2",
-                    "**/revoke は、fapi1・fapi2・fapi_ciba の登録の `client_secret` の認証を `unauthorized_client`（400）で断る。`private_key_jwt` の fapi2 と、`client_secret` の normal の登録は、従来どおり取り消せる（発行していない値でも 200）**",
-                    "**FAPI 1.0 Advanced §5.2.2 の 14 は、クライアント認証を MTLS か private_key_jwt に限る。****RFC 7009 §2.1 は、トークン エンドポイントと同じクライアント認証を求める**ので、同じ表（`ClientModePolicy`）のどれかの経路で許す証明だけを通す。"
+                    "**/revoke は、fapi1・fapi2・fapi_ciba の登録の `client_secret` の認証を `unauthorized_client`（400）で断る。`private_key_jwt` の fapi2・fapi_ciba と、`client_secret` の normal の登録は、従来どおり取り消せる（発行していない値でも 200）**",
+                    "**FAPI 1.0 Advanced §5.2.2 の 14 は、機密クライアントの認証を MTLS か private_key_jwt に限る**（口を名指ししないので、MPAS はクライアントを認証するすべての口に当てる。#504 の決め）。"
+                    + "**RFC 7009 §2.1 は、トークン エンドポイントと同じ（RFC 6749 §2.3 の）クライアント認証を求める**ので、同じ表（`ClientModePolicy`）のどれかの経路で許す証明だけを通す。"
                     + "**エラーは RFC 6749 §5.2 に従う**（RFC 7009 §2.2.1）。**以前は証明を捨てていた。**",
-                    "FAPI 1.0 Advanced §5.2.2 / RFC 7009 §2.1・§2.2・§2.2.1 / #504");
+                    "FAPI 1.0 Advanced §5.2.2 / RFC 7009 §2.1・§2.2・§2.2.1 / RFC 6749 §5.2 / #504");
 
                 await TokenManagementClientAuthMethodTests.RunAsync(r, client, "/revoke",
                     (res, label) =>
@@ -130,7 +132,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         #region 補助
 
-        /// <summary>断る 3 つと、通る 2 つを送って確かめる</summary>
+        /// <summary>断る 3 つと、通る 3 つを送って確かめる</summary>
         /// <param name="r">TestReport</param>
         /// <param name="client">IdPClient</param>
         /// <param name="path">口（/introspect・/revoke）</param>
@@ -143,11 +145,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             ClientRegistration fapi2Secret = Flows.InjectedRegistration(client, KnownClients.TestClient_47);
             ClientRegistration cibaSecret = Flows.InjectedRegistration(client, KnownClients.TestClient4_8);
             ClientRegistration fapi2 = Flows.Registration(client, KnownClients.Fapi2Client);
+            ClientRegistration ciba = Flows.Registration(client, KnownClients.FapiCibaClient);
             ClientRegistration normal = Flows.Registration(client, KnownClients.TestClient);
 
             r.Target("POST " + path + "（断る：" + KnownClients.Fapi1Client + "（fapi1。方法を明示しない。Basic）・"
                 + KnownClients.TestClient_47 + "（fapi2。client_secret_post）・" + KnownClients.TestClient4_8 + "（fapi_ciba。client_secret_basic）。"
-                + "対照：" + KnownClients.Fapi2Client + "（fapi2。private_key_jwt）・" + KnownClients.TestClient + "（normal。Basic））");
+                + "対照：" + KnownClients.Fapi2Client + "（fapi2。private_key_jwt）・" + KnownClients.FapiCibaClient + "（fapi_ciba。private_key_jwt）・"
+                + KnownClients.TestClient + "（normal。Basic））");
 
             r.Step("(1) fapi1 : client_secret（Basic）で認証する");
 
@@ -176,7 +180,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
             verifyAccepted(await client.PostJsonAsync(path, assertion), "fapi2（private_key_jwt）");
 
-            r.Step("(5) 対照 : normal の登録は、従来どおり client_secret（Basic）で通る");
+            r.Step("(5) 対照 : private_key_jwt の fapi_ciba の登録は、client_assertion（ES256。EC の鍵）で通る");
+
+            Dictionary<string, string> cibaAssertion = TokenManagementClientAuthMethodTests.Form();
+            cibaAssertion["client_assertion_type"] = IdPClient.JwtBearerClientAssertionType;
+            cibaAssertion["client_assertion"] = client.ClientAssertion(ciba.ClientId, "ES256");
+
+            verifyAccepted(await client.PostJsonAsync(path, cibaAssertion), "fapi_ciba（private_key_jwt）");
+
+            r.Step("(6) 対照 : normal の登録は、従来どおり client_secret（Basic）で通る");
 
             verifyAccepted(await client.PostJsonWithBasicAuthAsync(path, TokenManagementClientAuthMethodTests.Form(), normal.ClientId, normal.ClientSecret),
                 "normal（client_secret）");

@@ -207,6 +207,15 @@
 |---|---|---|---|---|---|
 | **`x-fapi-interaction-id` を返す**（FAPI 1.0 Baseline §6.2.1 の 11・12） | — | ✅（トークンの `aud` で引いた登録で決める。`IsFapiProfileClient`。`/userinfo` は `SetFapiInteractionId`、`/TestResource` は `TestResource.FapiInteractionIdOf`。`RT-384.1`） | ✅ 同左 | — | ✅ 同左（テストは fapi1 だけ） |
 
+
+### 5.4 トークンの管理（`/revoke`・`/introspect`）
+
+**経路（グラント）の無い口**なので、**2 節の表のどれかの経路で許す証明だけを通す**（`ClientModePolicy.IsAllowedOnAnyFlow`。表の許す範囲の和集合。#504）。
+
+| 要件 | `normal` | `fapi1` | `fapi2` | `device` | `fapi_ciba` |
+|---|---|---|---|---|---|
+| **クライアント認証は MTLS か `private_key_jwt`**（FAPI 1.0 Advanced §5.2.2 の 14、`REQ-FAPI2-SP-5.3.2.1-3`。口を名指ししないので、すべての口に当てる。#504 の決め） | — `client_secret`・`private_key_jwt`・mTLS | ✅ `private_key_jwt`・mTLS（`CmnEndpoints.CheckProofOnTokenManagement`。`RT-504.1`・`.2`。**以前は証明を捨て、`client_secret` で取り消し・照会できた**。#504） | ✅ 同左 | — `client_secret` も通す（Device の行が証明を問わない） | ✅ 同左 |
+
 ---
 
 ## 6. 本書の直し方

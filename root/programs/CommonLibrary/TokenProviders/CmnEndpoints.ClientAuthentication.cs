@@ -1499,13 +1499,15 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <param name="err">断るときのエラー（`unauthorized_client`）を入れる辞書</param>
         /// <returns>続けてよければ true</returns>
         /// <remarks>
-        /// **FAPI 1.0 Advanced §5.2.2 の 14 は、クライアント認証を MTLS か `private_key_jwt` に限る**（FAPI 2.0 も同じ）。
-        /// **RFC 7009 §2.1・RFC 7662 §2.1 は、トークン エンドポイントと同じクライアント認証を求める**ので、
-        /// **トークン エンドポイントと同じ表（`ClientModePolicy`）の、どれかの経路で許す証明だけを通す**（`IsAllowedOnAnyFlow`。表の許す範囲の和集合）。
+        /// **FAPI 1.0 Advanced §5.2.2 の 14 は、機密クライアントの認証を MTLS か `private_key_jwt` に限る**（FAPI 2.0 も同じ）。
+        /// **口を名指ししていないので、MPAS はクライアントを認証するすべての口に当てる**（#504 の決め）。
+        /// **RFC 7009 §2.1 は、RFC 6749 §2.3 のクライアント認証（トークン エンドポイントと同じ）を求める。**
+        /// **RFC 7662 §2.1 は「何らかの認可（クライアント認証など）」を求めるだけ**で、方法は決めていない。MPAS は `/revoke` と同じクライアント認証にしている（#239）。
+        /// そのため、**トークン エンドポイントと同じ表（`ClientModePolicy`）の、どれかの経路で許す証明だけを通す**（`IsAllowedOnAnyFlow`。表の許す範囲の和集合）。
         /// **以前は証明を捨てていた**ので、方法を明示していない fapi1・fapi2 の登録（と fapi_ciba の秘密の登録）が、秘密で取り消し・照会できた。
         ///
-        /// - **エラーは `unauthorized_client`（400）**：認証は通っているので、トークン エンドポイント・`/par`（#503）・`/ciba_authz`（#501）とそろえる
-        ///   （RFC 7009 §2.2.1・RFC 7662 §2.3 は、RFC 6749 §5.2 のエラーに従う）
+        /// - **エラーは `unauthorized_client`（400。RFC 6749 §5.2）**：トークン エンドポイント・`/par`（#503）・`/ciba_authz`（#501）とそろえる。
+        ///   RFC 7009 §2.2.1 は RFC 6749 §5.2 の形に従う。**RFC 7662 §2.3 の 401 は「資格情報が無効」なときで、ここは資格情報が正しい**（認証は通っている）ので当たらないと読む
         /// - **既知でない登録種別（空・書き間違い）は断る**（`ClientModePolicy.TryParse`。トークン エンドポイントも断る）
         /// </remarks>
         public static bool CheckProofOnTokenManagement(
