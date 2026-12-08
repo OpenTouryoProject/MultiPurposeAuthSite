@@ -49,6 +49,7 @@
 //*  2026/11/24  玄人 幸道         送信者の拘束の確かめに、経路と証明を渡す（fapi2 の登録の強制を、許された組み合わせだけに掛ける。#429）
 //*  2026/11/29  玄人 幸道         ROPC で資格情報が通らないときの error を、access_denied から invalid_grant にした（RFC 6749 §5.2。#443）
 //*  2026/12/06  玄人 幸道         error_description を地域化せずに引く（ErrorDescriptions.Of。RFC 6749 §5.2。#474）
+//*  2026/12/08  玄人 幸道         PKCE だけの証明のコメントを、fapi1 を通さない表に合わせた（#500）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -186,7 +187,7 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                             // S256 か plain か（#224）。通す登録種別は ClientModePolicy の表で決まる。
                             //   以前は S256 のとき水準を fapi1 に格上げしていた。表では
-                            //   「認可コード × PKCE S256 → normal / fapi1 / device」の 1 行にあたる。
+                            //   「認可コード × PKCE S256 → normal / device」の 1 行にあたる（fapi1 は #500 で外した。FAPI 1.0 Advanced §5.2.2 の 14・16）。
                             proof = usedS256
                                 ? ClientModePolicy.Proof.PkceS256 : ClientModePolicy.Proof.PkcePlain;
 

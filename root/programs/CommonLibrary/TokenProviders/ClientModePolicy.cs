@@ -35,6 +35,7 @@
 //*  2026/11/09  玄人 幸道         認可コード × private_key_jwt の行から device を外した（#346。#224 で水準の比較から移しただけの行で、意図が無かった）
 //*  2026/11/24  玄人 幸道         client_credentials を、非対称の証明（private_key_jwt・mTLS）なら fapi2 にも開いた（#424）
 //*  2026/11/24  玄人 幸道         client_credentials の行のコメントを、fapi2 は送信者の拘束を項目によらず強制する形に直した（#429）
+//*  2026/12/08  玄人 幸道         認可コード × PKCE だけの行から fapi1 を外した（FAPI 1.0 Advanced §5.2.2 の 14・16。#500）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
@@ -168,7 +169,10 @@ namespace MultiPurposeAuthSite.TokenProviders
             new Rule(Flow.AuthorizationCode,     Proof.ClientSecret,        Normal),                  // FA-1.1
             new Rule(Flow.AuthorizationCode,     Proof.ClientSecretAndPkce, Normal),                  // FA-1.3
             new Rule(Flow.AuthorizationCode,     Proof.PkcePlain,           Normal),                  // RT-220.2
-            new Rule(Flow.AuthorizationCode,     Proof.PkceS256,            Normal, Fapi1, Device),   // FA-1.1 / FA-3.1
+            //   **PKCE だけ（クライアント認証なし）の行から fapi1 を外した（#500）。**
+            //   FAPI 1.0 Advanced §5.2.2 の 16 はパブリック クライアントを認めず、14 はクライアント認証を MTLS か private_key_jwt に限る。
+            //   #224 で「水準の大小」の比較を表に移したときに引き継いだ行で、意図の記録が無かった。
+            new Rule(Flow.AuthorizationCode,     Proof.PkceS256,            Normal, Device),          // FA-3.1 / RT-500.1
 
             // **fapi2 を足した（#238）。** FAPI 2.0 はクライアント認証を
             //   MTLS か private_key_jwt に限っており、**fapi2 は client_secret を通さない**ので、

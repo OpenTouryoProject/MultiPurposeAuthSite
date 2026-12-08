@@ -31,6 +31,7 @@
 //*  2026/11/14  玄人 幸道         新規（#394）
 //*  2026/11/17  玄人 幸道         fapi1 の認可要求を JARM にした（fapi1 は JARM の要求だけを受けるようになった。#381）
 //*  2026/12/08  玄人 幸道         fapi1 の引き換えに DPoP の証明を添えるようにした（fapi1 の登録は、送信者に縛れないトークン要求を断る。#499）
+//*  2026/12/08  玄人 幸道         fapi1 の登録を private_key_jwt の FAPI1_PrivateKeyJwt_Client にした（fapi1 は PKCE だけの引き換えを通さなくなった。#500）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -89,16 +90,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     + "**FAPI でない登録の既定は RS256**（OIDC Core・JARM §3）。",
                     "FAPI 1.0 Advanced §8.6 / FAPI 2.0 Security Profile §5.4.1 / #394");
 
-                ClientRegistration fapi1 = Flows.Registration(client, KnownClients.Fapi1Client);
+                //  **fapi1 は PKCE だけの引き換えを通さない**ので（#500）、`private_key_jwt` の fapi1 の登録で取る（署名の alg は、こちらも登録していない）。
+                ClientRegistration fapi1 = Flows.Registration(client, KnownClients.Fapi1PrivateKeyJwtClient);
                 ClientRegistration normal = Flows.Registration(client, KnownClients.MvcSample);
                 JsonElement jwkSet = await Flows.JwkSetAsync(client);
 
-                r.Target("client_name=" + KnownClients.Fapi1Client + "（fapi1。id_token_signed_response_alg・authorization_signed_response_alg を登録していない）"
+                r.Target("client_name=" + KnownClients.Fapi1PrivateKeyJwtClient + "（fapi1。private_key_jwt。id_token_signed_response_alg・authorization_signed_response_alg を登録していない）"
                     + " / 対照=" + KnownClients.MvcSample + "（normal。登録していない）");
 
-                r.Step("(1) fapi1 : 認可コード（PKCE）を引き換える");
+                r.Step("(1) fapi1 : 認可コード（PKCE・private_key_jwt）を引き換える");
 
-                JsonResponse fapiToken = await FapiDefaultSigningAlgTests.CodeAsync(client, fapi1, withPkce: true, jarm: true, dpop: true);
+                JsonResponse fapiToken = await FapiDefaultSigningAlgTests.CodeAsync(client, fapi1, withPkce: true, jarm: true, dpop: true, privateKeyJwt: true);
 
                 Assert.False(fapiToken == null || string.IsNullOrEmpty(fapiToken.AccessToken),
                     "前提: fapi1 の登録がトークンを受け取れること（" + (fapiToken == null ? "認可で失敗" : fapiToken.ToString()) + "）");
@@ -143,8 +145,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="withPkce">PKCE（S256）で引き換えるか（false なら client_secret）</param>
         /// <param name="jarm">JARM（response_mode=jwt）で要求するか（fapi1 の登録。#381）</param>
         /// <param name="dpop">引き換えに DPoP の証明を添えるか（fapi1 の登録は、送信者に縛れないトークン要求を断る。#499）</param>
+        /// <param name="privateKeyJwt">client_assertion（PS256）で認証するか（fapi1 の登録。#500）</param>
         /// <returns>JsonResponse（認可で失敗したら null）</returns>
-        private static async Task<JsonResponse> CodeAsync(IdPClient client, ClientRegistration reg, bool withPkce, bool jarm = false, bool dpop = false)
+        private static async Task<JsonResponse> CodeAsync(IdPClient client, ClientRegistration reg, bool withPkce, bool jarm = false, bool dpop = false, bool privateKeyJwt = false)
         {
             Dictionary<string, string> extra = withPkce
                 ? new Dictionary<string, string>()
@@ -177,6 +180,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             else
             {
                 form["client_secret"] = reg.ClientSecret;
+            }
+
+            if (privateKeyJwt)
+            {
+                //  **fapi1 は、PKCE だけ（クライアント認証なし）の引き換えを通さない**（#500）。FAPI の登録は RS256 を断る（#395）。
+                form["client_assertion_type"] = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
+                form["client_assertion"] = JwtBearerAssertion.Create(client, reg.ClientId,
+                    new Dictionary<string, object>() { { "aud", await client.IssuerAsync() }, { "scope", null } }, "PS256");
             }
 
             return dpop ? await client.TokenWithDPoPAsync(form) : await client.TokenAsync(form);
