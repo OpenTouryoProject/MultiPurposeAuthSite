@@ -61,6 +61,7 @@
 //*  2026/12/06  玄人 幸道         2048 ビットより短い RSA の鍵を、クライアントの JWT の検証に使わないようにした（HasAcceptableKeyLength。RFC 7518 §3.3・§3.5。#477）
 //*  2026/12/07  玄人 幸道         client_assertion を 1 回だけ使わせる（iss と jti の組を exp まで記録する。jti の無いものは断る。OIDC Core 1.0 §9。#472）
 //*  2026/12/07  玄人 幸道         鍵の長さの判定（HasAcceptableKeyLength・MinRsaKeyBits・BitLength）を外し、Open棟梁 の JwsFactory.HasAcceptableKeyLength を使うようにした（数え方は同じ。OpenTouryo#749・#754。#491）
+//*  2026/12/09  玄人 幸道         /revoke・/introspect で、クライアント認証の証明を登録種別と突き合わせる CheckProofOnTokenManagement を足した（FAPI 1.0 Advanced §5.2.2 の 14。#504）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1486,6 +1487,40 @@ namespace MultiPurposeAuthSite.TokenProviders
 
             return !string.IsNullOrEmpty(actualAlg)
                 && registeredAlg == actualAlg;
+        }
+
+        #endregion
+
+        #region 経路の無い口の、登録種別と証明（#504）
+
+        /// <summary>経路（グラント）の無い口（`/revoke`・`/introspect`）で、クライアント認証の証明を登録種別と突き合わせる（#504）</summary>
+        /// <param name="client_id">認証したクライアント</param>
+        /// <param name="proof">クライアント認証で証明したこと</param>
+        /// <param name="err">断るときのエラー（`unauthorized_client`）を入れる辞書</param>
+        /// <returns>続けてよければ true</returns>
+        /// <remarks>
+        /// **FAPI 1.0 Advanced §5.2.2 の 14 は、クライアント認証を MTLS か `private_key_jwt` に限る**（FAPI 2.0 も同じ）。
+        /// **RFC 7009 §2.1・RFC 7662 §2.1 は、トークン エンドポイントと同じクライアント認証を求める**ので、
+        /// **トークン エンドポイントと同じ表（`ClientModePolicy`）の、どれかの経路で許す証明だけを通す**（`IsAllowedOnAnyFlow`。表の許す範囲の和集合）。
+        /// **以前は証明を捨てていた**ので、方法を明示していない fapi1・fapi2 の登録（と fapi_ciba の秘密の登録）が、秘密で取り消し・照会できた。
+        ///
+        /// - **エラーは `unauthorized_client`（400）**：認証は通っているので、トークン エンドポイント・`/par`（#503）・`/ciba_authz`（#501）とそろえる
+        ///   （RFC 7009 §2.2.1・RFC 7662 §2.3 は、RFC 6749 §5.2 のエラーに従う）
+        /// - **既知でない登録種別（空・書き間違い）は断る**（`ClientModePolicy.TryParse`。トークン エンドポイントも断る）
+        /// </remarks>
+        public static bool CheckProofOnTokenManagement(
+            string client_id, ClientModePolicy.Proof proof, Dictionary<string, string> err)
+        {
+            if (ClientModePolicy.TryParse(
+                    Helper.GetInstance().GetClientMode(client_id), out OAuth2AndOIDCEnum.ClientMode clientMode)
+                && ClientModePolicy.IsAllowedOnAnyFlow(clientMode, proof))
+            {
+                return true;
+            }
+
+            err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.unauthorized_client);
+            err.Add(OAuth2AndOIDCConst.error_description, "This client authentication is not allowed for this client.");
+            return false;
         }
 
         #endregion

@@ -37,10 +37,12 @@
 //*  2026/11/24  玄人 幸道         client_credentials の行のコメントを、fapi2 は送信者の拘束を項目によらず強制する形に直した（#429）
 //*  2026/12/08  玄人 幸道         認可コード × PKCE だけの行から fapi1 を外した（FAPI 1.0 Advanced §5.2.2 の 14・16。#500）
 //*  2026/12/08  玄人 幸道         CIBA の行を private_key_jwt・mTLS に限った（FAPI-CIBA §5.2.2。#501）
+//*  2026/12/09  玄人 幸道         どれかの経路でその証明を許すかの判定（IsAllowedOnAnyFlow）を足した（/revoke・/introspect が使う。#504）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
 
+using System;
 using System.Linq;
 
 using Touryo.Infrastructure.Framework.Authentication;
@@ -244,6 +246,29 @@ namespace MultiPurposeAuthSite.TokenProviders
                 x => x.Flow == flow && (x.Proof == Proof.Any || x.Proof == proof));
 
             return rule != null && rule.Allowed.Contains(clientMode);
+        }
+
+        /// <summary>この登録種別が、どれかの経路で、この証明を許すか（#504）</summary>
+        /// <param name="clientMode">登録種別</param>
+        /// <param name="proof">その要求で証明したこと</param>
+        /// <returns>どれかの経路で `IsAllowed` が通すなら true</returns>
+        /// <remarks>
+        /// **経路（グラント）の無い口**（`/revoke`・`/introspect`）**で、クライアント認証の証明を登録種別と突き合わせるために使う**（#504）。
+        /// **表の行の許す範囲の和集合**である — **トークンを取れる証明なら、取り消し・照会もできる。**
+        /// **緩い方に効くのは、証明を問わない（`Proof.Any`）行**である（normal の Implicit・Hybrid など、device のデバイス フロー）。
+        /// **FAPI の種別（fapi1・fapi2・fapi_ciba）を `Proof.Any` の行に入れると、この 2 つの口でも秘密の認証が通るようになる。**
+        /// </remarks>
+        public static bool IsAllowedOnAnyFlow(OAuth2AndOIDCEnum.ClientMode clientMode, Proof proof)
+        {
+            foreach (Flow flow in Enum.GetValues(typeof(Flow)))
+            {
+                if (ClientModePolicy.IsAllowed(clientMode, flow, proof))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>この登録種別が、この経路を（何かの証明で）使えるか</summary>
