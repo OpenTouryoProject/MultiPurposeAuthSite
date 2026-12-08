@@ -2067,8 +2067,33 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | | なぜ |
 |---|---|
 | **fapi1・fapi_ciba の `tls_client_auth`（証明書で縛って通る側）** | 証明書を残す判定（`x509`）は種別によらず共通で、fapi2 の `RT-424.2`・`FA-6.1` が測る。net48 版は `-NetFxMtls` のときだけ |
-| **fapi_ciba の `private_key_jwt` の CIBA** | 強制は認証の方法によらず同じ分岐（`RequiresSenderConstraint`）。`RT-502.1` は `client_secret` の登録で測る（`client_secret` を断るのは #501） |
+| **fapi_ciba の `client_secret` の CIBA** | **#501 で、fapi_ciba の `client_secret` の認証そのものを断るようにした**（`RT-501.*`）。`RT-502.1` は `private_key_jwt` の登録（`FAPI_CIBA_Client`）で測る |
 | **縛り方を FAPI 1.0 の MTLS に限ること** | 限らない（DPoP も受ける。fapi2 とそろえた）。**FAPI 1.0 Advanced §5.2.2 の 6 は MTLS への対応を求め、DPoP には触れない**ので、DPoP で縛ったトークンを受けるかは資源の側の判断になる |
+
+##### fapi1・fapi_ciba の登録は、クライアント認証を MTLS か `private_key_jwt` に限る（`RT-500.1`・`RT-501.*`。#500・#501）
+
+| | 測ること |
+|---|---|
+| **`RT-500.1`** | **fapi1**：方法を明示していない fapi1 の登録（`FAPI1_Client`）が、PKCE（S256）だけ（クライアント認証なし）で認可コードを引き換えると `unauthorized_client`（理由は「この経路を使えない」。DPoP の証明は添える）。**対照として、normal の登録（`MVC_Sample`）は同じ形の引き換えで通る** |
+| **`RT-501.1`** | **fapi_ciba の `/ciba_authz`**：秘密（`client_secret_basic`）で認証する fapi_ciba の登録（種データの `TestClient4_8`）を `unauthorized_client` で断る（理由は「CIBA に許されない認証の方法」。`auth_req_id` を返さない）。**対照として、`private_key_jwt` の `FAPI_CIBA_Client` は同じ要求で先へ進む**（居ない利用者を指すので `unknown_user_id`。利用者に通知を送らない） |
+| **`RT-501.2`** | **fapi_ciba のトークン要求**：`TestClient4_8` が本文の `client_secret` で CIBA のトークンを要求すると `unauthorized_client`（DPoP の証明は添える）。**対照の `FAPI_CIBA_Client`（`client_assertion`）は、発行していない `auth_req_id` を引くところまで進む**（`invalid_grant`） |
+| **`RT-501.3`** | **fapi_ciba の mTLS**：`tls_client_auth` の fapi_ciba の登録（種データの `TestClient4_7`）が、証明書で CIBA のトークンを要求すると、登録種別の判定を越えて `auth_req_id` を引くところまで進む（`invalid_grant`）。証明書に縛れるので DPoP の証明は添えない。`MtlsClientAuthEndpointsTests` にある（mTLS の準備が要る。net48 版は `-NetFxMtls` のときだけ） |
+
+- **FAPI 1.0 Advanced §5.2.2 の 14**（クライアント認証は MTLS か `private_key_jwt`）**と 16**（パブリック クライアントを認めない）。**FAPI-CIBA §5.2.2 がこれを取り込む。** #496 の棚卸しで見つけた
+- **fapi1**：`ClientModePolicy` の「認可コード × PKCE（S256）だけ」の行から fapi1 を外した。**`FA-1.1` を、PKCE だけを断る形に改めた**。`FAPI1_Client` に PKCE だけでトークンを取らせていた `FA-1.2`・`RT-384.1`・`RT-394.1` は、`FAPI1_PrivateKeyJwt_Client` で `private_key_jwt` と PKCE で取る（`FA-1.2` の、秘密で更新する段は `invalid_client` になる。登録の認証の方法で先に断る。#307）
+- **fapi_ciba**：CIBA の行を `private_key_jwt`・mTLS の 2 行にし、**`/ciba_authz` も証明を突き合わせる**（`CmnCibaEndpoint.ReceiveCibaRequest`。利用者に通知を送る前）。**雛形の `FAPI_CIBA_Client` を `private_key_jwt`（EC の鍵。ES256）にした**ので、**CIBA の E2E は `client_assertion` で認証する**（`IdPClient.CibaAuthorizeWithClientAssertionAsync`・`IdPClient.ClientAssertion`。確かめる値は変えていない）
+  - **種データの `TestClient4_5`・`4_6` も `private_key_jwt` にした**（`RT-395.2`・`RT-408.2`）。`RT-408.2` は `client_assertion` も `jwks_uri` の鍵で検証するので、鍵を取り直すまでの `invalid_client` の間も待つ
+  - **`FA-4.1` の fapi_ciba は `TestClient4_8` で測る**（`FAPI_CIBA_Client` を秘密で送ると、登録種別の判定の前に `invalid_client` になる）
+  - **同梱の自己テストの CIBA のボタンも `private_key_jwt`（ES256）で送る**（`SelfTestClient.CreateClientAssertion` は、EC の鍵だけを登録したクライアントに ES256 で作る。ポーリングのたびに作り直す）。`RT-246.2` が `/ciba_authz` の認証を通ることで測る
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に `RT-500.1`・`RT-501.*` が落ちること** | 直した後のコードでしか回していない（断る理由の `error_description` は、直した後の分岐にしか無い） |
+| **fapi1 の「refresh_token × `client_secret`」の表の行**（`normal` だけを通す） | **`FA-1.2` が測っていた**が、#500 で `FAPI1_Client` がトークンを取れなくなったので、`private_key_jwt` の登録を秘密で送る形にした（`invalid_client`。登録の認証の方法で、表より先に断る）。**秘密で認証する fapi1 の登録は、認可コードも引き換えられないので、そもそも refresh_token を持てない**（表の行に届く要求を作れない） |
+| **fapi_ciba の `self_signed_tls_client_auth`** | 登録の認証の方法（`AllowsAuthMethod`）が `tls_client_auth` だけを受ける（#501 より前から。この Issue の外） |
+| **自己テストの CIBA のポーリング（`private_key_jwt` で引き換える側）** | 認証デバイスの承認が要る。`RT-246.2` は端末を登録しないので、`/ciba_authz`（`access_denied`）で止まる |
 
 ##### 承認の画面に、クライアントのロゴ・ポリシー・利用規約を出す（`RT-427.*`。#427）
 

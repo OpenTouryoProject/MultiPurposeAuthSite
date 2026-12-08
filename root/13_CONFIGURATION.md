@@ -539,12 +539,12 @@ CreateJwkSetJson.exe
 | `client_name` | 用途 |
 |---|---|
 | `TestClient` | 自己テスト用（`redirect_uri` は `test_self_code` / `test_self_token`） |
-| `FAPI1_Client` | FAPI1（`client_mode` = `fapi1`。旧 `TestClient1`）。**`token_endpoint_auth_method` を明示していない**（E2E が `client_secret` で使う。#341） |
+| `FAPI1_Client` | FAPI1（`client_mode` = `fapi1`。旧 `TestClient1`）。**`token_endpoint_auth_method` を明示していない**（E2E が `client_secret` で使う。#341）。**明示していないので、トークンは取れない**（fapi1 は `client_secret` も PKCE だけの引き換えも断る。#500） |
 | `FAPI1_PrivateKeyJwt_Client` | **FAPI1 の自己テストが使う**（`client_mode` = `fapi1`、**`token_endpoint_auth_method` = `private_key_jwt`**。#341） |
 | `FAPI2_Client` | FAPI2（`client_mode` = `fapi2`。Request Object を使う。旧 `TestClient2`）。**`token_endpoint_auth_method` = `private_key_jwt`**（自己テストの FAPI2 のボタンが使う） |
 | `FAPI2_MTLS_Client` | **自己テストの MTLS のボタンが使う**（`client_mode` = `fapi2`、**`token_endpoint_auth_method` = `tls_client_auth`**。秘密を持たない。#345）。**Subject は `SpRp_ClientCertPfxFilePath` の証明書に合わせる**（`CN=MPAS Test Client`）。**サイトがクライアント証明書を求めていないと使えない**（VS から起動した IIS Express は既定で求めない。E2E の `-Launch` の net10.0 版で測る） |
 | `Device_Client` | Device Authorization Grant（`client_mode` = `device`）。**`client_secret` を持たない**（パブリック クライアント。旧 `TestClient3`） |
-| `FAPI_CIBA_Client` | CIBA（`client_mode` = `fapi_ciba`。旧 `TestClient4`） |
+| `FAPI_CIBA_Client` | CIBA（`client_mode` = `fapi_ciba`。旧 `TestClient4`）。**`token_endpoint_auth_method` = `private_key_jwt`**（EC の鍵。ES256。fapi_ciba は MTLS か `private_key_jwt` に限る。#501）。自己テストの CIBA のボタンが使う |
 | `RequirePKCE_Client` | **クライアント単位で PKCE を必須**（`require_pkce`。#221。旧 `TestClient6`） |
 | `MVC_Sample` ほか | 絶対 URL の `redirect_uri` を持つサンプル |
 
@@ -1276,6 +1276,7 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN FrontChannelLogoutUri varchar(512) NULL;
 
 - **fapi2 の登録（`client_mode=fapi2`）は、この 2 つの項目によらず、送信者の拘束を必須にする**（#429。FAPI 2.0 Security Profile §5.3.2.1 の 4）。**DPoP の証明も、証明書（`tls_client_auth` で認証したもの）も無いトークン要求を、`invalid_request` で断る**（全グラント。**code などを消費する前**）。**client_secret の fapi2 のように、そもそも許されない組み合わせは、従来どおり `unauthorized_client`**。**ほかの登録種別は、従来どおり項目を立てたときだけ** — **#424 までは fapi2 も項目しだいで、項目を立てていない `private_key_jwt` の fapi2 に、縛りの無い Bearer のトークンを出していた**
 - **fapi1・fapi_ciba の登録（`client_mode=fapi1`・`fapi_ciba`）も、fapi2 と同じく必須にした**（#499・#502。FAPI 1.0 Advanced §5.2.2 の 5。FAPI-CIBA §5.2.2 が取り込む）。**認可コード・refresh_token・CIBA のトークン要求に、DPoP の証明か証明書が要る。** **以前は項目を立てたときだけ縛っていた**ので、**項目を立てずに Bearer のトークンを取っていた fapi1・fapi_ciba の RP は、DPoP の証明を添えるか、`tls_client_auth` で認証する必要がある**（normal・device の登録は変わらない）
+- **fapi1・fapi_ciba の登録は、クライアント認証を MTLS か `private_key_jwt` に限る**（#500・#501。FAPI 1.0 Advanced §5.2.2 の 14・16。FAPI-CIBA §5.2.2 が取り込む）。**fapi1 は PKCE だけ（クライアント認証なし）の認可コードの引き換えを、fapi_ciba は `/ciba_authz`・CIBA のトークン要求の `client_secret` の認証を、`unauthorized_client` で断る。** **以前は通していた**ので、**そうしていた RP は、`token_endpoint_auth_method` を `private_key_jwt`（鍵を登録する）か `tls_client_auth` にする必要がある**（方法を明示していない登録は `client_secret` でしか認証できない。#307）。normal・device の登録は変わらない（PKCE だけの引き換えは、normal・device に残る）
 - **PAR を必須にすると、`/ros`（独自の口）で預けた `request_uri` も断られる**（PAR ではないため）。
   経路は、預けた中身にサーバが付ける印で見分ける（クライアントが同じ名前を入れても上書きする）
 - **この実装は `request` パラメタを受けない**（`request_parameter_supported` は false）。

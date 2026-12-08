@@ -50,11 +50,11 @@
 | 経路 | `normal` | `fapi1` | `fapi2` | `device` | `fapi_ciba` |
 |---|---|---|---|---|---|
 | Implicit・Hybrid（認可エンドポイント） | 可 | — | — | — | — |
-| 認可コード | 可 | 可（PKCE の S256 か、`private_key_jwt`・mTLS。**PKCE だけの引き換えは ❌ #500**） | 可（`private_key_jwt`・mTLS） | 可（PKCE の S256 だけ） | — |
+| 認可コード | 可 | 可（`private_key_jwt`・mTLS。**PKCE だけの引き換えは断る**。#500） | 可（`private_key_jwt`・mTLS） | 可（PKCE の S256 だけ） | — |
 | refresh_token | 可 | 可（`private_key_jwt`・mTLS） | 可（同左） | — | — |
 | client_credentials | 可 | — | 可（`private_key_jwt`・mTLS。#424） | — | — |
 | ROPC・JWT Bearer | 可 | — | — | — | — |
-| CIBA | — | — | — | — | 可（証明を問わない。**`client_secret` の認証も通すのは ❌ #501**） |
+| CIBA | — | — | — | — | 可（`private_key_jwt`・mTLS。**`client_secret` の認証は断る**。#501） |
 | Device | 可 | — | — | 可 | — |
 
 - **認可エンドポイントでは、証明がまだ分からない**ので、「何かの証明で使えるか」（`ClientModePolicy.MayUse`）で見る。最終の判定は、トークンを出す時点（`ClientModePolicy.IsAllowed`）
@@ -132,7 +132,7 @@
 
 | 要件 | `normal` | `fapi1` | `fapi2` | `device` | `fapi_ciba` |
 |---|---|---|---|---|---|
-| **引き換えを許す証明（クライアント認証）**（FAPI 1.0 Advanced §5.2.2 の 14・16、`REQ-FAPI2-SP-5.3.2.1-3`・`-6`） | — `client_secret`・`client_secret` と PKCE・PKCE だけ・`private_key_jwt`・mTLS（`FA-1.1`・`RT-220.1`） | `private_key_jwt`・mTLS ✅（`CheckClientMode`）。`client_secret` を断る ✅（`FA-1.1`）。**PKCE だけの引き換えを通す ❌ #500** | ✅ `private_key_jwt`・mTLS だけ（`CheckClientMode`。`RT-238.4`・`RT-294.51`・`FA-6.1`。`client_secret`・PKCE だけを断る `FA-2.1`） | — PKCE の S256 だけ（`FA-3.1`） | — 使えない |
+| **引き換えを許す証明（クライアント認証）**（FAPI 1.0 Advanced §5.2.2 の 14・16、`REQ-FAPI2-SP-5.3.2.1-3`・`-6`） | — `client_secret`・`client_secret` と PKCE・PKCE だけ・`private_key_jwt`・mTLS（`FA-1.1`・`RT-220.1`） | `private_key_jwt`・mTLS ✅（`CheckClientMode`）。`client_secret` を断る ✅（`FA-1.1`）。PKCE だけの引き換えを断る ✅（`RT-500.1`。**以前は「認可コード × PKCE だけ」の行が fapi1 も通していた**。#500） | ✅ `private_key_jwt`・mTLS だけ（`CheckClientMode`。`RT-238.4`・`RT-294.51`・`FA-6.1`。`client_secret`・PKCE だけを断る `FA-2.1`） | — PKCE の S256 だけ（`FA-3.1`） | — 使えない |
 | **`client_assertion` の alg を絞る**（FAPI 1.0 Advanced §8.6、`REQ-FAPI2-SP-5.4.1-1.2`） | RS256・PS256・ES256（`RT-395.1`） | ✅ PS256・ES256 だけ（`CmnEndpoints.AllowsClientAssertionAlg`。`IsFapiProfileClient`。fapi1 のテストは無い） | ✅ 同左（`RT-395.1`） | — `client_assertion` を使わない | — 使えない |
 | **送信者に縛ったトークンだけを出す**（FAPI 1.0 Advanced §5.2.2 の 5、`REQ-FAPI2-SP-5.3.2.1-4`） | 登録（`dpop_bound_access_tokens`・`tls_client_certificate_bound_access_tokens`。`RT-346.4`・`RT-346.5`） | ✅ 登録によらず（`CheckSenderConstraint`。`RT-499.1`。**以前は登録の項目を立てたときだけ**。#499） | ✅ 登録によらず（`CheckSenderConstraint`。`RT-429.1`） | 登録 | — 使えない |
 | **認可コードの寿命の上限（60 秒）**（`REQ-FAPI2-SP-5.3.2.1-11`） | — | — FAPI 1.0 は決めていない | ✅ コードの中身に持たせた期限で断る（`AuthorizationCodeProvider.IsPastOwnLifetime`。`RT-471.1`） | — | — |
@@ -176,7 +176,7 @@
 | 要件 | `normal` | `fapi1` | `fapi2` | `device` | `fapi_ciba` |
 |---|---|---|---|---|---|
 | **CIBA を使える種別** | ✅ 使えない（`CmnCibaEndpoint.ValidateCibaAuthZReqParam`。`unauthorized_client`。`FA-5.1`） | ✅ 使えない（同） | ✅ 使えない（同） | ✅ 使えない（同） | ✅ 使える（`EX-8.1`。既知でない種別は断る `FA-5.2`） |
-| **クライアント認証は MTLS か `private_key_jwt`**（FAPI 1.0 Advanced §5.2.2 の 14） | — | — | — | — | ❌ #501（`/ciba_authz` は `client_secret` も受け、トークンの要求も証明を問わない） |
+| **クライアント認証は MTLS か `private_key_jwt`**（FAPI 1.0 Advanced §5.2.2 の 14） | — | — | — | — | ✅ `/ciba_authz` とトークンの要求で（`ClientModePolicy` の CIBA の行。`/ciba_authz` は `CmnCibaEndpoint.ReceiveCibaRequest` が証明を突き合わせ、通知を送る前に断る。`RT-501.1`・`.2`。mTLS は `RT-461.2`・`RT-501.3`。**以前は `/ciba_authz` が `client_secret` も受け、トークンの要求も証明を問わなかった**。#501） |
 | **`client_assertion` の `aud` に、CIBA の口の URL も受ける**（CIBA Core 1.0 §7.1） | — | — | — | — | ✅ `/ciba_authz` だけ（`CmnEndpoints.ClientAssertionAudiences`。`RT-371.1`）。**fapi2 なら口によらず issuer だけ**（`IsClientAssertionAudience`。`RT-371.3`）だが、fapi2 は CIBA を使えない |
 | **`client_assertion` の alg を絞る**（FAPI-CIBA §7.10） | — | — | — | — | ✅ PS256・ES256 だけ（`CmnEndpoints.AllowsClientAssertionAlg`。`IsFapiProfileClient`。テストは無い） |
 | **署名した要求の alg を絞る**（FAPI-CIBA §7.10） | — | — | — | — | ✅ PS256・ES256 だけ（`CmnEndpoints.CibaRequestSigningAlgs`。`RT-395.2`） |

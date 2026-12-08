@@ -13157,7 +13157,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. fapi1 : 認可コード（PKCE）を引き換える
+1. fapi1 : 認可コード（PKCE・private_key_jwt）を引き換える
 1. fapi1 : JARM（response_mode=query.jwt）
 1. 対照 : FAPI でない登録（normal）は RS256 のまま
 
@@ -15952,6 +15952,83 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - HTTP 200
 - token_type が DPoP
 
+## RT-500.1 **fapi1 の登録は、クライアント認証の無い（PKCE の S256 だけの）認可コードの引き換えを `unauthorized_client` で断る。normal の登録は同じ引き換えで通る**
+
+| | |
+|---|---|
+| 観点 | **FAPI 1.0 Advanced はパブリック クライアントを認めず（§5.2.2 の 16）、クライアント認証を MTLS か private_key_jwt に限る（同 14）。****以前は PKCE の S256 だけの行が fapi1 も通していた**（#224 で引き継いだ行）。 |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / #500 |
+| テスト | `RT50001_fapi1のPKCEだけの引き換えは断る` |
+
+**手順**
+
+1. fapi1 : PKCE（S256）・JARM で認可コードを得て、client_id と code_verifier だけで引き換える（DPoP の証明は添える）
+1. 対照 : normal の登録は、同じ形の引き換えで通る
+
+**検証（合否を判定する）**
+
+- unauthorized_client
+- 断る理由は、この登録に許されない経路であること（error_description）
+- トークンを出さない
+- normal : HTTP 200
+
+## RT-501.1 **fapi_ciba の登録は、`/ciba_authz` で秘密（client_secret_basic）の認証を `unauthorized_client` で断る。`private_key_jwt` の登録は同じ要求で先へ進む**
+
+| | |
+|---|---|
+| 観点 | **FAPI-CIBA §5.2.2 が取り込む FAPI 1.0 Advanced §5.2.2 の 14 は、クライアント認証を MTLS か private_key_jwt に限る。****利用者に通知を送る前（開始）に断る。** **以前は `/ciba_authz` が証明を見ておらず、秘密で通っていた。** |
+| 根拠 | FAPI-CIBA §5.2.2 / FAPI 1.0 Advanced §5.2.2 / CIBA Core 1.0 §13 / #501 |
+| テスト | `RT50101_fapi_cibaのciba_authzは秘密の認証を断る` |
+
+**手順**
+
+1. 秘密（Basic）で認証して送る
+1. 対照 : private_key_jwt の登録は、client_assertion で同じ要求を送ると先へ進む
+
+**検証（合否を判定する）**
+
+- HTTP 400
+- unauthorized_client
+- 断る理由は、この登録に許されない認証の方法であること（error_description）
+- auth_req_id を返さない
+- 居ない利用者なので unknown_user_id（認証と登録種別の判定は越えた）
+
+## RT-501.2 **fapi_ciba の登録は、CIBA のトークン要求で秘密（client_secret）の認証を `unauthorized_client` で断る。`private_key_jwt` の登録は同じ要求で `auth_req_id` を引くところまで進む**
+
+| | |
+|---|---|
+| 観点 | **FAPI-CIBA §5.2.2 が取り込む FAPI 1.0 Advanced §5.2.2 の 14 は、クライアント認証を MTLS か private_key_jwt に限る。****以前は CIBA の行が証明を問わず（Any）、秘密でトークンを取れた。** |
+| 根拠 | FAPI-CIBA §5.2.2 / FAPI 1.0 Advanced §5.2.2 / RFC 6749 §5.2 / #501 |
+| テスト | `RT50102_fapi_cibaのCIBAのトークン要求は秘密の認証を断る` |
+
+**手順**
+
+1. 秘密（本文の client_secret）で認証して送る
+1. 対照 : private_key_jwt の登録は、client_assertion で送ると auth_req_id を引くところまで進む
+
+**検証（合否を判定する）**
+
+- HTTP 400
+- unauthorized_client
+- 断る理由は、この登録に許されない経路であること（error_description）
+- 発行していない auth_req_id なので invalid_grant（認証と登録種別の判定は越えた）
+
+## RT-501.3 fapi_ciba の `tls_client_auth` の登録は、CIBA のトークン要求を証明書で認証し、`auth_req_id` を引くところまで進む（`unauthorized_client` にならない）
+
+| | |
+|---|---|
+| 観点 | **fapi_ciba の登録は、クライアント認証を MTLS か `private_key_jwt` に限る**（FAPI-CIBA §5.2.2 が取り込む FAPI 1.0 Advanced §5.2.2 の 14）。**#501 で CIBA の行を `private_key_jwt`・mTLS の 2 行に分けた**ので、mTLS の行もトークン要求で測る（`/ciba_authz` は `RT-461.2`）。**証明書に縛れるので、DPoP の証明は添えない**（#502）。発行していない `auth_req_id` を引くので、利用者に通知しない。 |
+| 根拠 | FAPI-CIBA §5.2.2 / FAPI 1.0 Advanced §5.2.2 / RFC 8705 §2.1 / #501 |
+| テスト | `RT50103_fapi_cibaのCIBAのトークン要求はtls_client_authで認証できる` |
+
+**手順**
+
+1. Subject が一致する証明書を添えて、POST /token
+
+**検証（合否を判定する）**
+
+- 認証と登録種別の判定を越え、発行していない auth_req_id なので invalid_grant（CIBA Core 1.0 §11）
+
 ## RT-502.1 **fapi_ciba の登録の CIBA のトークン要求は、DPoP の証明も証明書も無ければ `invalid_request` で断る。断られた auth_req_id は使っておらず、DPoP の証明を添えれば引き換えられる**
 
 | | |
@@ -15980,19 +16057,20 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 
-## FA-1.1 client_mode=fapi1 のクライアントは、PKCE(S256) の認可コードだけが通る
+## FA-1.1 client_mode=fapi1 のクライアントは、client_secret でも、PKCE(S256) だけ（クライアント認証なし）でも認可コードを引き換えられず、private_key_jwt なら引き換えられる
 
 | | |
 |---|---|
-| 観点 | **登録が上位のクライアントほど、通る経路が狭い。**CheckClientMode は ClientModePolicy の表（経路 × 何を証明したか）で判定する。認可コードを client_secret で取る行は normal だけを通すので、fapi1 の登録は通らない。**PKCE の S256 で取る行は fapi1 も通すので、そこだけが通る。** |
-| 根拠 | FAPI 1.0 Advanced / #222 |
-| テスト | `FA0101_fapi1はPKCEの経路だけを通す` |
+| 観点 | **登録が上位のクライアントほど、通る経路が狭い。**CheckClientMode は ClientModePolicy の表（経路 × 何を証明したか）で判定する。**FAPI 1.0 Advanced は、クライアント認証を MTLS か private_key_jwt に限り（§5.2.2 の 14）、パブリック クライアントを認めない（同 16）。****以前は PKCE の S256 だけの行が fapi1 も通していた**（#500）。 |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / #222 / #500 |
+| テスト | `FA0101_fapi1はクライアント認証の無い引き換えとclient_secretを通さない` |
 
 **手順**
 
 1. 対照 : normal 登録のクライアントは、client_secret で通る
 1. fapi1 ＋ client_secret（PKCE 無し）
-1. fapi1 ＋ PKCE(S256)（client_secret 無し。DPoP の証明を添える。fapi1 は送信者に縛れない要求を断る。#499）
+1. fapi1 ＋ PKCE(S256) だけ（クライアント認証なし。DPoP の証明は添える。断る理由を送信者の拘束と分けるため）
+1. (3') 対照 : private_key_jwt の fapi1 の登録（FAPI1_PrivateKeyJwt_Client）は、PKCE と private_key_jwt で通る
 1. fapi1 ＋ ROPC / client_credentials
 
 **検証（合否を判定する）**
@@ -16000,7 +16078,9 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 対照（normal）は通る
 - client_secret だけでは通らない
 - エラーは unauthorized_client
-- PKCE(S256) なら通る
+- PKCE(S256) だけでは通らない
+- PKCE(S256) だけのエラーは unauthorized_client
+- private_key_jwt なら通る
 - ROPC は通らない
 - client_credentials は通らない
 
@@ -16019,7 +16099,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 対照 : normal 登録では、refresh_token で更新できる
-1. fapi1 で PKCE(S256) のトークンを取る（DPoP の証明を添える。#499）
+1. fapi1 で private_key_jwt と PKCE(S256) のトークンを取る（DPoP の証明を添える。#499・#500）
 1. client_secret で更新しようとする（fapi1 には認めない証明）
 
 **検証（合否を判定する）**
@@ -16027,17 +16107,18 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 対照（normal）は更新できる
 - refresh_token が発行される（#239 の段階 3 で開いた）
 - client_secret では更新できない
-- エラーは unauthorized_client
+- エラーは invalid_client（private_key_jwt の登録を、秘密では認証しない）
 
 **補足**
 
+- **fapi1 の登録は、秘密で認証してもトークンを取れない**（#500）ので、**更新に使う refresh_token は `private_key_jwt` の登録が持つ。** その登録を秘密で認証すると、表（refresh_token × client_secret は normal だけ）より先に、登録の認証の方法で `invalid_client` になる（#307）。以前は、秘密も持つ fapi1 の登録（FAPI1_Client）が PKCE だけでトークンを取れたので、表の `unauthorized_client` を測れていた。
 - **(1) の対照で、サーバ全体では refresh_token が有効**であることが分かる。fapi1 が更新できないのは**証明の種類**によるもので、登録種別そのものではない（`private_key_jwt` / mTLS なら通る。`RT-239.5` が fapi2 で測っている）。
 
 ## FA-1.3 fapi1 のクライアントが client_secret と PKCE(S256) を両方送ると、拒否される
 
 | | |
 |---|---|
-| 観点 | **表の「認可コード × client_secret と PKCE の併用」の行は、normal だけを通す。**fapi1 を通すのは、client_secret を送らない「PKCE の S256」の行だけ（併用の経路では PKCE は検証だけ行い、判定には使わない。#220）。FAPI 1.0 Advanced は client_secret を認めていないので、拒否は設計どおり（#224）。 |
+| 観点 | **表の「認可コード × client_secret と PKCE の併用」の行は、normal だけを通す。****fapi1 を通すのは、private_key_jwt・mTLS の行だけ**（併用の経路では PKCE は検証だけ行い、判定には使わない。#220。PKCE だけの行も fapi1 を通さない。#500）。FAPI 1.0 Advanced は client_secret を認めていないので、拒否は設計どおり（#224）。 |
 | 根拠 | FAPI 1.0 Advanced §5.2.2 / RFC 7636 / #224 |
 | テスト | `FA0103_fapi1はclient_secretとPKCEの併用を通さない` |
 
@@ -16052,7 +16133,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- **設計どおり**（#224 の段階 2 で、拒否のままとすることにした）。FAPI 1.0 Advanced は client_secret によるクライアント認証を認めていない（private_key_jwt か mTLS）。同じクライアントが client_secret を送らなければ通る（FA-1.1）のは、PKCE の S256 の行による。
+- **設計どおり**（#224 の段階 2 で、拒否のままとすることにした）。FAPI 1.0 Advanced は client_secret によるクライアント認証を認めていない（private_key_jwt か mTLS）。**client_secret を送らず PKCE だけで送っても通らない**（FA-1.1。FAPI 1.0 Advanced §5.2.2 の 16。#500）。
 
 ## FA-1.4 fapi1 のクライアントは、Hybrid フロー（code id_token）で code も id_token も受け取らず、unauthorized_client が RP へ返る
 
@@ -16162,13 +16243,13 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - Device_Client は device_code を得る
 - MVC_Sample は device_code を得る
 - FAPI1_Client は unauthorized_client（400）
-- FAPI_CIBA_Client は unauthorized_client（400）
+- TestClient4_8 は unauthorized_client（400）
 - FAPI2_Client は invalid_client（401）
 
 **補足**
 
 - **client_secret は正しいものを送っている。** 拒否の理由は認証の失敗ではなく、**登録種別がこのグラントを許さないこと**（だから invalid_client ではなく unauthorized_client）。
-- **`FAPI1_Client` / `FAPI_CIBA_Client` は方法を明示していない**ので、**`client_secret` で認証が通り、登録種別の判定まで進む**（`unauthorized_client`）。**どちらの道でも、このグラントは使えない。**
+- **`FAPI1_Client` は方法を明示しておらず、`TestClient4_8` は `client_secret_basic` を登録している**ので、**`client_secret` で認証が通り、登録種別の判定まで進む**（`unauthorized_client`）。**どちらの道でも、このグラントは使えない。**
 - **トークン発行（/token）側でも同じ判定をしている**が、開始で弾かれるため到達できず、この E2E では単独で測っていない。
 
 ## FA-5.1 CIBA を normal 登録のクライアントで使うと、開始（/ciba_authz）で unauthorized_client になる
