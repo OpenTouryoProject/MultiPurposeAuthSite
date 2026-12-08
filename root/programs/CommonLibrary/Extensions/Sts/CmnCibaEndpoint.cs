@@ -42,6 +42,7 @@
 //*  2026/11/19  玄人 幸道         CIBA の署名した要求の検証鍵に jwks_uri の鍵も加え、jwks_uri の登録を鍵の登録として数えるようにした（#408）
 //*  2026/11/20  玄人 幸道         nbf を、Open棟梁 と同じ時計のずれの許容幅（ClockSkewSeconds）で確かめる（OpenTouryo#689。#412）
 //*  2026/12/06  玄人 幸道         error_description を地域化せずに引く（ErrorDescriptions.Of。RFC 6749 §5.2。#474）
+//*  2026/12/08  玄人 幸道         クライアント認証の証明を登録種別で確かめ、fapi_ciba の client_secret の認証を断る（FAPI-CIBA §5.2.2。#501）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -113,6 +114,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             #region クライアント認証（CIBA Core 7.1 : MUST）
 
             bool authned = false;
+            ClientModePolicy.Proof proof = ClientModePolicy.Proof.None;
 
             if (!string.IsNullOrEmpty(assertion))
             {
@@ -122,13 +124,13 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 authned = CmnEndpoints.ClientAuthentication(
                     assertion,
                     Config.OAuth2AuthorizationServerEndpointsRootURI + Config.CibaAuthorizeEndpoint,
-                    out client_id, ref x509, out ClientModePolicy.Proof _);
+                    out client_id, ref x509, out proof);
             }
             else
             {
                 // client_secret（basic / post）または mTLS
                 authned = CmnEndpoints.ClientAuthentication(
-                    client_id, client_secret, ref x509, out ClientModePolicy.Proof _);
+                    client_id, client_secret, ref x509, out proof);
             }
 
             if (!authned)
@@ -136,6 +138,23 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 // CIBA Core 13 : クライアント認証の失敗は invalid_client（401）
                 err = OAuth2AndOIDCConst.invalid_client;
                 errDescription = "Invalid credential.";
+                return false;
+            }
+
+            //  **CIBA を使える登録種別なら、その証明を許すかも、ここで確かめる**（#501）。
+            //    **fapi_ciba は、クライアント認証を MTLS か private_key_jwt に限る**（FAPI-CIBA §5.2.2 が取り込む FAPI 1.0 Advanced §5.2.2 の 14）。
+            //    **以前は、どの証明でも受け、トークンの要求も証明を問わなかった。**
+            //    **利用者にプッシュ通知を届ける前に断る**（トークンの時点では、承認させた後で失敗する）。
+            //    CIBA を使えない登録種別・登録の無いクライアントは、従来どおり `ValidateCibaAuthZReqParam` が断る（`FA-5.*`）。
+            //    CIBA Core 13 : このクライアントに許されていない要求は unauthorized_client。
+            string clientModeString = Helper.GetInstance().GetClientMode(client_id);
+
+            if (ClientModePolicy.MayUse(clientModeString, ClientModePolicy.Flow.Ciba)
+                && ClientModePolicy.TryParse(clientModeString, out OAuth2AndOIDCEnum.ClientMode clientMode)
+                && !ClientModePolicy.IsAllowed(clientMode, ClientModePolicy.Flow.Ciba, proof))
+            {
+                err = OAuth2AndOIDCConst.unauthorized_client;
+                errDescription = "This client authentication is not allowed for CIBA.";
                 return false;
             }
 

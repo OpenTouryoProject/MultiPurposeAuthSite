@@ -41,6 +41,7 @@
 //*  2026/11/17  玄人 幸道         FA-1.1〜.3 の fapi1 の認可要求を JARM にした（fapi1 は JARM の要求だけを受けるようになった。#381）
 //*  2026/12/08  玄人 幸道         fapi1 の PKCE の引き換えに DPoP の証明を添えるようにした（fapi1 の登録は、送信者に縛れないトークン要求を断る。#499）
 //*  2026/12/08  玄人 幸道         FA-1.1 の fapi1 ＋ PKCE だけを、断る形に改めた。FA-1.2 のトークンは private_key_jwt の fapi1 の登録で取る（fapi1 は PKCE だけの引き換えを通さなくなった。#500）
+//*  2026/12/08  玄人 幸道         FA-4.1 の fapi_ciba は、秘密で認証する TestClient4_8 で測る（FAPI_CIBA_Client を private_key_jwt にした。#501）
 //**********************************************************************************
 
 using System;
@@ -729,7 +730,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
 
                 r.Target("device=" + KnownClients.DeviceClient + " / normal=" + KnownClients.MvcSample
                     + " / fapi1=" + KnownClients.Fapi1Client + " / fapi2=" + KnownClients.Fapi2Client
-                    + " / fapi_ciba=" + KnownClients.FapiCibaClient);
+                    + " / fapi_ciba=" + KnownClients.TestClient4_8 + "（FAPI_CIBA_Client の写しで、秘密で認証する。#501）");
 
                 r.Step("(1) 対照 : device / normal の登録は、開始できる");
 
@@ -748,11 +749,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
 
                 r.Step("(2) fapi1 / fapi2 / fapi_ciba の登録は、開始の時点で拒否される");
 
+                //  **fapi_ciba は、秘密で認証する写し（TestClient4_8）で測る**（#501）。
+                //    **`FAPI_CIBA_Client` は `private_key_jwt` を登録した**ので、秘密では認証の段で断られ（`invalid_client`）、登録種別の判定まで届かない。
                 foreach (string name in new string[]
-                    { KnownClients.Fapi1Client, KnownClients.FapiCibaClient })
+                    { KnownClients.Fapi1Client, KnownClients.TestClient4_8 })
                 {
                     JsonResponse start = await ClientModeTests.StartDeviceAuthZAsync(
-                        client, Flows.Registration(client, name));
+                        client, name == KnownClients.TestClient4_8
+                            ? Flows.InjectedRegistration(client, name) : Flows.Registration(client, name));
 
                     r.Verify(name + " は unauthorized_client（400）",
                         start.StatusCode == System.Net.HttpStatusCode.BadRequest
@@ -785,7 +789,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
                         (int)start.StatusCode + " / " + (start.Error ?? "（無し）"));
                 }
 
-                r.Note("**`FAPI1_Client` / `FAPI_CIBA_Client` は方法を明示していない**ので、"
+                r.Note("**`FAPI1_Client` は方法を明示しておらず、`TestClient4_8` は `client_secret_basic` を登録している**ので、"
                     + "**`client_secret` で認証が通り、登録種別の判定まで進む**（`unauthorized_client`）。"
                     + "**どちらの道でも、このグラントは使えない。**");
 

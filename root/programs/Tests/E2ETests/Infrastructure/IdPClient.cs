@@ -65,6 +65,7 @@
 //*  2026/12/04  玄人 幸道         すべての JSON の応答に、口ごとの形の規則（ResponseShape）を当てる（#469）
 //*  2026/12/04  玄人 幸道         リダイレクトの応答にも形の規則を当てる（#469 の作業 5）
 //*  2026/12/08  玄人 幸道         DPoP に縛られた access_token で /userinfo を呼ぶ口（UserInfoWithDPoPAsync）を足した（#499）
+//*  2026/12/08  玄人 幸道         client_assertion で /ciba_authz を呼ぶ口（CibaAuthorizeWithClientAssertionAsync）と ClientAssertion を足した（#501）
 //**********************************************************************************
 
 using System;
@@ -1581,6 +1582,58 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             IDictionary<string, string> form, string clientId, string clientSecret)
         {
             return this.PostJsonWithBasicAuthAsync("/ciba_authz", form, clientId, clientSecret);
+        }
+
+        /// <summary>
+        /// CIBA の認証リクエストを、client_assertion（private_key_jwt）で送る（POST /ciba_authz）。
+        /// </summary>
+        /// <param name="form">フォーム（request または request_uri）</param>
+        /// <param name="clientId">client_id（アサーションの iss・sub）</param>
+        /// <param name="alg">`ES256`（既定。EC の鍵）・`PS256`（RSA の鍵）</param>
+        /// <returns>JsonResponse</returns>
+        /// <remarks>
+        /// **fapi_ciba の登録は、クライアント認証を MTLS か private_key_jwt に限る**（FAPI-CIBA §5.2.2 が取り込む FAPI 1.0 Advanced §5.2.2 の 14。#501）。
+        /// 秘密で送る <see cref="CibaAuthorizeWithBasicAuthAsync"/> は、**断られることを確かめる**ために残してある。
+        /// </remarks>
+        public Task<JsonResponse> CibaAuthorizeWithClientAssertionAsync(
+            IDictionary<string, string> form, string clientId, string alg = "ES256")
+        {
+            Dictionary<string, string> withAssertion = new Dictionary<string, string>(form)
+            {
+                { "client_assertion_type", IdPClient.JwtBearerClientAssertionType },
+                { "client_assertion", this.ClientAssertion(clientId, alg) }
+            };
+
+            return this.PostJsonAsync("/ciba_authz", withAssertion);
+        }
+
+        /// <summary>client_assertion_type（RFC 7523 §2.2）</summary>
+        public const string JwtBearerClientAssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
+
+        /// <summary>
+        /// client_assertion を作る（`aud` は issuer。`jti` は呼ぶたびに作る）。
+        /// </summary>
+        /// <param name="clientId">client_id（iss・sub）</param>
+        /// <param name="alg">`ES256`（既定。EC の鍵）・`PS256`（RSA の鍵）。FAPI の登録は RS256 を断る（#395）</param>
+        /// <returns>client_assertion</returns>
+        /// <remarks>
+        /// **`aud` は issuer**（RFC 10070 §4。CIBA の口も issuer を受ける。CIBA Core 1.0 §7.1）。
+        /// </remarks>
+        public string ClientAssertion(string clientId, string alg = "ES256")
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            Dictionary<string, object> payload = new Dictionary<string, object>()
+            {
+                { "iss", clientId },
+                { "sub", clientId },
+                { "aud", this.Issuer() },
+                { "jti", Guid.NewGuid().ToString("N") },
+                { "iat", now },
+                { "exp", now + 300 }
+            };
+
+            return alg == "PS256" ? JwsSigner.SignPS256(this, payload) : JwsSigner.SignES256(this, payload);
         }
 
         #endregion

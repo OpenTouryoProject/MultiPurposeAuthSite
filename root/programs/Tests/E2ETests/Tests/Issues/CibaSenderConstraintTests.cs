@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/08  玄人 幸道         新規（#502）
+//*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //**********************************************************************************
 
 using System;
@@ -105,7 +106,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(2) DPoP の証明を添えずに、トークンを要求する");
 
-                JsonResponse bare = await client.TokenAsync(CibaSenderConstraintTests.TokenForm(reg, authReqId));
+                JsonResponse bare = await client.TokenAsync(CibaSenderConstraintTests.TokenForm(client, reg, authReqId));
 
                 r.VerifyEqual("invalid_request", "invalid_request", bare.Error ?? "（無い）");
                 r.Verify("断る理由は、送信者の拘束が無いこと（error_description）",
@@ -116,7 +117,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(3) 同じ auth_req_id で、DPoP の証明を添えて要求する");
 
-                JsonResponse token = await client.TokenWithDPoPAsync(CibaSenderConstraintTests.TokenForm(reg, authReqId));
+                JsonResponse token = await client.TokenWithDPoPAsync(CibaSenderConstraintTests.TokenForm(client, reg, authReqId));
 
                 r.VerifyEqual("HTTP 200（断られた auth_req_id は使っていない）", "200", ((int)token.StatusCode).ToString());
                 r.VerifyEqual("token_type が DPoP", "DPoP", token.String("token_type") ?? "（無し）");
@@ -129,18 +130,19 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         #region 補助
 
-        /// <summary>CIBA のトークン要求のフォーム（client_secret。CIBA の口は証明を問わない。#501）</summary>
+        /// <summary>CIBA のトークン要求のフォーム（client_assertion。fapi_ciba は MTLS か private_key_jwt に限る。#501）</summary>
+        /// <param name="client">IdPClient</param>
         /// <param name="reg">クライアント</param>
         /// <param name="authReqId">auth_req_id</param>
-        /// <returns>フォーム</returns>
-        private static Dictionary<string, string> TokenForm(ClientRegistration reg, string authReqId)
+        /// <returns>フォーム（client_assertion は呼ぶたびに作る。jti は使い捨て）</returns>
+        private static Dictionary<string, string> TokenForm(IdPClient client, ClientRegistration reg, string authReqId)
         {
             return new Dictionary<string, string>()
             {
                 { "grant_type", CibaSenderConstraintTests.CibaGrantType },
                 { "auth_req_id", authReqId },
-                { "client_id", reg.ClientId },
-                { "client_secret", reg.ClientSecret }
+                { "client_assertion_type", IdPClient.JwtBearerClientAssertionType },
+                { "client_assertion", client.ClientAssertion(reg.ClientId) }
             };
         }
 

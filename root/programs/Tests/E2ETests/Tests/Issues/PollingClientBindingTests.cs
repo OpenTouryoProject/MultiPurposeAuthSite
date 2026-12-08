@@ -1,4 +1,4 @@
-//**********************************************************************************
+﻿//**********************************************************************************
 //* Copyright (C) 2026 Hitachi Solutions,Ltd.
 //**********************************************************************************
 
@@ -31,6 +31,7 @@
 //*  2026/11/14  玄人 幸道         新規（#387）
 //*  2026/11/17  玄人 幸道         client_assertion の aud を issuer にした（クライアント認証は issuer だけを受ける。RFC 10070 §4。#398）
 //*  2026/12/08  玄人 幸道         別のクライアントの CIBA のトークン要求に DPoP の証明を添えるようにした（fapi_ciba の登録は、送信者に縛れないトークン要求を断る。#502）
+//*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //**********************************************************************************
 
 using System;
@@ -104,7 +105,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 ClientRegistration other = Flows.InjectedRegistration(client, KnownClients.TestClient4_4);
 
                 r.Target("auth_req_id を出したクライアント=" + KnownClients.FapiCibaClient
-                    + "（client_secret）/ 別のクライアント=" + KnownClients.TestClient4_4 + "（fapi_ciba。private_key_jwt）");
+                    + "（private_key_jwt。#501）/ 別のクライアント=" + KnownClients.TestClient4_4 + "（fapi_ciba。private_key_jwt）");
 
                 r.Step("(1) 利用者 : 認証デバイスを登録し、" + KnownClients.FapiCibaClient + " が CIBA を始める");
 

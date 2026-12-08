@@ -36,6 +36,7 @@
 //*  2026/11/24  玄人 幸道         client_credentials を、非対称の証明（private_key_jwt・mTLS）なら fapi2 にも開いた（#424）
 //*  2026/11/24  玄人 幸道         client_credentials の行のコメントを、fapi2 は送信者の拘束を項目によらず強制する形に直した（#429）
 //*  2026/12/08  玄人 幸道         認可コード × PKCE だけの行から fapi1 を外した（FAPI 1.0 Advanced §5.2.2 の 14・16。#500）
+//*  2026/12/08  玄人 幸道         CIBA の行を private_key_jwt・mTLS に限った（FAPI-CIBA §5.2.2。#501）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
@@ -220,7 +221,11 @@ namespace MultiPurposeAuthSite.TokenProviders
             new Rule(Flow.JwtBearer,             Proof.Any,                 Normal),                  // EX-7
 
             // バックチャネル
-            new Rule(Flow.Ciba,                  Proof.Any,                 FapiCiba),                // EX-8 / FA-5.1
+            //   **fapi_ciba は、クライアント認証を MTLS か private_key_jwt に限る（#501）。**
+            //   FAPI-CIBA §5.2.2 は FAPI 1.0 Advanced §5.2.2 を取り込み、その 14 が方法を限る。以前は Proof.Any で、client_secret も通していた。
+            //   /ciba_authz でも、同じ表で証明を確かめる（`CmnCibaEndpoint.ReceiveCibaRequest`）。
+            new Rule(Flow.Ciba,                  Proof.PrivateKeyJwt,       FapiCiba),                // EX-8 / RT-501.1
+            new Rule(Flow.Ciba,                  Proof.Mtls,                FapiCiba),                // RT-461.2（tls_client_auth の fapi_ciba）
             new Rule(Flow.DeviceAuthZ,           Proof.Any,                 Normal, Device)           // FA-4.1
         };
 

@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/15  玄人 幸道         新規（#395）
 //*  2026/11/17  玄人 幸道         client_assertion の aud を issuer にした（クライアント認証は issuer だけを受ける。RFC 10070 §4。#398）
+//*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //**********************************************************************************
 
 using System;
@@ -160,12 +161,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1) PS256 で署名した要求（受け付ける）");
 
-                JsonResponse ps256 = await client.CibaAuthorizeWithBasicAuthAsync(
+                JsonResponse ps256 = await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>()
                     {
                         { "request", JwsSigner.SignPS256(client, Ps256VerificationTests.CibaPayload(reg.ClientId, issuer, targetKey)) }
                     },
-                    reg.ClientId, reg.ClientSecret);
+                    reg.ClientId);
 
                 string authReqId = ps256.String("auth_req_id");
 
@@ -181,12 +182,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(2) ES256 で署名した要求（同じクライアント。EC の鍵で検証する）");
 
-                JsonResponse es256 = await client.CibaAuthorizeWithBasicAuthAsync(
+                JsonResponse es256 = await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>()
                     {
                         { "request", JwsSigner.SignES256(client, Ps256VerificationTests.CibaPayload(reg.ClientId, issuer, targetKey)) }
                     },
-                    reg.ClientId, reg.ClientSecret);
+                    reg.ClientId);
 
                 string esAuthReqId = es256.String("auth_req_id");
 
@@ -201,12 +202,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(3) RS256 で署名した要求（FAPI-CIBA は RS256 を認めない）");
 
-                JsonResponse rs256 = await client.CibaAuthorizeWithBasicAuthAsync(
+                JsonResponse rs256 = await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>()
                     {
                         { "request", JwsSigner.SignRS256(client, Ps256VerificationTests.CibaPayload(reg.ClientId, issuer, targetKey)) }
                     },
-                    reg.ClientId, reg.ClientSecret);
+                    reg.ClientId);
 
                 r.Verify("auth_req_id を返さない", string.IsNullOrEmpty(rs256.String("auth_req_id")),
                     "返さない", string.IsNullOrEmpty(rs256.String("auth_req_id")) ? "返さなかった" : "**返した**");

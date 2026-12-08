@@ -42,6 +42,7 @@
 //*  2026/11/17  玄人 幸道         RT-294.54 を、トークン エンドポイントの URL を断る形に改めた。client_assertion の既定の aud を issuer にした（RFC 10070 §4。#398）
 //*  2026/11/24  玄人 幸道         RT-294.51 は、fapi2 の登録でトークンを取るときに DPoP の証明を添える（fapi2 は送信者の拘束が必須になった。#429）
 //*  2026/12/08  玄人 幸道         CIBA のトークン要求に DPoP の証明を添えるようにした（fapi_ciba の登録は、送信者に縛れないトークン要求を断る。#502）
+//*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //**********************************************************************************
 
 using System;
@@ -379,8 +380,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 {
                     { "grant_type", CibaGrantType },
                     { "auth_req_id", "e2e-" + Guid.NewGuid().ToString("N") },
-                    { "client_id", reg.ClientId },
-                    { "client_secret", reg.ClientSecret }
+                    { "client_assertion_type", IdPClient.JwtBearerClientAssertionType },
+                    { "client_assertion", client.ClientAssertion(reg.ClientId) }
                 });
 
                 r.VerifyEqual("HTTP 400", "400", ((int)res.StatusCode).ToString());
@@ -545,21 +546,21 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1) payload が配列の JWT");
 
-                JsonResponse array = await client.CibaAuthorizeWithBasicAuthAsync(
+                JsonResponse array = await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>()
                     {
                         { "request", CmnEndpointsReviewTests.UnsignedJwt("[1]") }
-                    }, reg.ClientId, reg.ClientSecret);
+                    }, reg.ClientId);
 
                 r.VerifyEqual("HTTP 400", "400", ((int)array.StatusCode).ToString());
 
                 r.Step("(2) iss がオブジェクトの JWT");
 
-                JsonResponse objectIss = await client.CibaAuthorizeWithBasicAuthAsync(
+                JsonResponse objectIss = await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>()
                     {
                         { "request", CmnEndpointsReviewTests.UnsignedJwt("{\"iss\":{\"a\":1}}") }
-                    }, reg.ClientId, reg.ClientSecret);
+                    }, reg.ClientId);
 
                 r.VerifyEqual("HTTP 400", "400", ((int)objectIss.StatusCode).ToString());
 
@@ -1095,9 +1096,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     { "login_hint", TestEnv.TestUserName(targetKey) }
                 });
 
-                JsonResponse start = await client.CibaAuthorizeWithBasicAuthAsync(
+                JsonResponse start = await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>() { { "request", request } },
-                    reg.ClientId, reg.ClientSecret);
+                    reg.ClientId);
 
                 string authReqId = start.String("auth_req_id");
 
@@ -1168,9 +1169,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         claims["client_notification_token"] = token;
                     }
 
-                    JsonResponse start = await client.CibaAuthorizeWithBasicAuthAsync(
+                    JsonResponse start = await client.CibaAuthorizeWithClientAssertionAsync(
                         new Dictionary<string, string>() { { "request", JwsSigner.SignES256(client, claims) } },
-                        reg.ClientId, reg.ClientSecret);
+                        reg.ClientId);
 
                     string authReqId = start.String("auth_req_id");
                     string label = (authReqIds.Count + 1) + " 件目（token " + (token == null ? "無し" : "同じ") + "）";

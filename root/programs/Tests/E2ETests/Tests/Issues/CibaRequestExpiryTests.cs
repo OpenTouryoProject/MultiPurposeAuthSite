@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/17  玄人 幸道         新規（#388）
+//*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //**********************************************************************************
 
 using System;
@@ -158,10 +159,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 { "exp", exp }
             });
 
-            return await client.CibaAuthorizeWithBasicAuthAsync(new Dictionary<string, string>()
+            return await client.CibaAuthorizeWithClientAssertionAsync(new Dictionary<string, string>()
             {
                 { "request", jws }
-            }, reg.ClientId, reg.ClientSecret);
+            }, reg.ClientId);
         }
 
         /// <summary>exp・nbf を指定した要求を送り、invalid_request で断ることを確かめる</summary>

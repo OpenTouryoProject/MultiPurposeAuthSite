@@ -37,6 +37,7 @@
 //*  2026/11/08  玄人 幸道         FAPI2 の引き換え・PAR・更新・取り消し・照会を、登録の方法で送る版にした（OpenTouryo#676。#345）
 //*  2026/11/24  玄人 幸道         fapi2 の登録（tls_client_auth 以外）の引き換え・更新に DPoP の証明を添え、縛られた access_token の /userinfo を DPoP で呼ぶ（#429）
 //*  2026/12/08  玄人 幸道         fapi1・fapi_ciba の登録の引き換え・更新・CIBA のトークン要求にも DPoP の証明を添える（fapi1・fapi_ciba の登録も、送信者に縛れないトークン要求を断る。#499・#502）
+//*  2026/12/08  玄人 幸道         CIBA の開始・トークン要求を、登録の方法（private_key_jwt）で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -720,7 +721,7 @@ namespace MultiPurposeAuthSite.Util.Test
         /// <remarks>
         /// **request_uri を渡す独自拡張の形**（CIBA Core には無い）。
         /// **クライアント認証もしない**ので、#234 の段階 3 以降は認可サーバに断られる。
-        /// 新しい呼び出しは <see cref="SelfTestWebApi.CibaAuthZRequestAsync(Uri, string, string, string)"/> を使う。
+        /// 新しい呼び出しは <see cref="SelfTestWebApi.CibaAuthZRequestAsync(Uri, string, SelfTestClient.ClientCredential)"/> を使う。
         /// </remarks>
         public static async Task<string> CibaAuthZRequestAsync(Uri cibaAuthZUri, string requestObjectUri)
         {
@@ -736,48 +737,55 @@ namespace MultiPurposeAuthSite.Util.Test
         /// </summary>
         /// <param name="cibaAuthZUri">Uri</param>
         /// <param name="requestObject">署名付きJWT</param>
-        /// <param name="client_id">client_id</param>
-        /// <param name="client_secret">client_secret</param>
+        /// <param name="credential">送るクライアント認証（`SelfTestClient.CredentialOf`。登録の方法）</param>
         /// <returns>結果のJSON文字列</returns>
         /// <remarks>
         /// **CIBA Core が定めている形**（§7.1 : クライアント認証は MUST、§7.1.1 : 要求は request パラメタ）。
         ///
-        /// **Open棟梁 の `OAuth2AndOIDCClient.CibaAuthZRequestAsync`（資格情報を受ける版）で送る**（#337）。
-        /// 以前は、資格情報を渡す引数が無かった（OpenTouryoProject/OpenTouryo#592）ので、自前で組み立てていた。
-        /// **送るものは同じ**（client_secret_basic。id と秘密を符号化してから Base64 にする。本文は `request` だけ）。
+        /// **`private_key_jwt` は、`client_assertion` を本文に入れて送る**（fapi_ciba の登録は MTLS か private_key_jwt に限る。#501）。
+        /// **Open棟梁 の `OAuth2AndOIDCClient.CibaAuthZRequestAsync`（資格情報を受ける版。OpenTouryo#592）は秘密しか受けない**ので、
+        /// その口は、秘密の登録（client_secret_basic・client_secret_post）のときだけ使う（#337）。
         /// </remarks>
         public static async Task<string> CibaAuthZRequestAsync(
-            Uri cibaAuthZUri, string requestObject, string client_id, string client_secret)
+            Uri cibaAuthZUri, string requestObject, SelfTestClient.ClientCredential credential)
         {
             // コンテナ化サポート
             cibaAuthZUri = SelfTestWebApi.ToContainerUri(cibaAuthZUri);
 
+            if (credential.AuthMethod == OAuth2AndOIDCEnum.AuthMethods.private_key_jwt)
+            {
+                using (FormUrlEncodedContent content = new FormUrlEncodedContent(new Dictionary<string, string>()
+                {
+                    { "request", requestObject },
+                    { "client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" },
+                    { "client_assertion", credential.ClientAssertion }
+                }))
+                using (HttpResponseMessage res = await OAuth2AndOIDCClient.HttpClient.PostAsync(cibaAuthZUri, content))
+                {
+                    return await res.Content.ReadAsStringAsync();
+                }
+            }
+
             // WebAPI呼び出し。
             return await OAuth2AndOIDCClient.CibaAuthZRequestAsync(
-                cibaAuthZUri, requestObject, client_id, client_secret,
-                OAuth2AndOIDCEnum.AuthMethods.client_secret_basic);
+                cibaAuthZUri, requestObject, credential.ClientId, credential.ClientSecret,
+                credential.AuthMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_post
+                    ? OAuth2AndOIDCEnum.AuthMethods.client_secret_post
+                    : OAuth2AndOIDCEnum.AuthMethods.client_secret_basic);
         }
 
         /// <summary>
         /// FAPI2 CIBAのTokenリクエスト（WebAPI）
         /// </summary>
         /// <param name="tokenEndpointUri">TokenエンドポイントのUri</param>
-        /// <param name="client_id">client_id</param>
-        /// <param name="client_secret">client_secret</param>
+        /// <param name="credential">送るクライアント認証（`SelfTestClient.CredentialOf`。登録の方法。**呼ぶたびに作る**：client_assertion は 1 回だけ）</param>
         /// <param name="auth_req_id">string</param>
         /// <returns>結果のJSON文字列</returns>
         public static async Task<string> GetAccessTokenByCibaAsync(
-            Uri tokenEndpointUri, string client_id, string client_secret, string auth_req_id)
+            Uri tokenEndpointUri, SelfTestClient.ClientCredential credential, string auth_req_id)
         {
             //  **fapi_ciba の登録は、DPoP の証明を添える**（送信者に縛れないトークン要求を断る。FAPI-CIBA §5.2.2。#502）。
-            //    **秘密は本文で送る**（client_secret_post）。**コンテナ化の対応は、送る側で行う**（`SendWithDPoPAsync`）。
-            SelfTestClient.ClientCredential credential = new SelfTestClient.ClientCredential()
-            {
-                AuthMethod = OAuth2AndOIDCEnum.AuthMethods.client_secret_post,
-                ClientId = client_id,
-                ClientSecret = client_secret
-            };
-
+            //    **登録の方法（private_key_jwt。#501）で認証する**（秘密の登録なら本文で送る）。**コンテナ化の対応は、送る側で行う**（`SendWithDPoPAsync`）。
             if (SelfTestWebApi.UsesDPoP(credential))
             {
                 return await SelfTestWebApi.TokenRequestWithDPoPAsync(tokenEndpointUri, credential,
@@ -793,7 +801,7 @@ namespace MultiPurposeAuthSite.Util.Test
 
             // WebAPI呼び出し。
             return await OAuth2AndOIDCClient.GetAccessTokenByCibaAsync(
-                tokenEndpointUri, client_id, client_secret, auth_req_id);
+                tokenEndpointUri, credential.ClientId, credential.ClientSecret, auth_req_id);
         }
         #endregion
 

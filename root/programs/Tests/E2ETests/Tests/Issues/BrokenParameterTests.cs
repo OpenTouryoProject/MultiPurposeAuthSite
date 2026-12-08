@@ -32,6 +32,7 @@
 //*  2026/10/03  玄人 幸道         RT-245.4のSkipを外した（#263）
 //*  2026/11/04  玄人 幸道         クライアント名を改めた（TestClient1〜4・6。TestClient5 は種データの TestClient_36 へ移した）
 //*  2026/11/17  玄人 幸道         client_assertion の aud を issuer にした（クライアント認証は issuer だけを受ける。RFC 10070 §4。#398）
+//*  2026/12/08  玄人 幸道         FAPI_CIBA_Client の /ciba_authz・/par を client_assertion で認証する（private_key_jwt にした。#501）
 //**********************************************************************************
 
 using System;
@@ -128,9 +129,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(2) その request_uri を /ciba_authz に渡す");
 
-                JsonResponse crossed = await client.CibaAuthorizeWithBasicAuthAsync(
+                JsonResponse crossed = await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>() { { "request_uri", requestUri } },
-                    ciba.ClientId, ciba.ClientSecret);
+                    ciba.ClientId);
 
                 string authReqId = crossed.String("auth_req_id");
 
@@ -149,9 +150,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 string cibaRequest = await RequestObjectBuilder.CreateCibaAsync(
                     client, ciba.ClientId, new Dictionary<string, object>());
 
-                JsonResponse pushed = await client.PostJsonWithBasicAuthAsync("/par",
-                    new Dictionary<string, string>() { { "request", cibaRequest } },
-                    ciba.ClientId, ciba.ClientSecret);
+                //  **client_assertion で認証する**（`FAPI_CIBA_Client` は private_key_jwt を登録した。#501）。
+                //    **秘密で送ると、認証の失敗で断られ、測りたい理由（認可リクエストの検証）に届かない。**
+                JsonResponse pushed = await client.PostJsonAsync("/par",
+                    new Dictionary<string, string>()
+                    {
+                        { "request", cibaRequest },
+                        { "client_assertion_type", IdPClient.JwtBearerClientAssertionType },
+                        { "client_assertion", client.ClientAssertion(ciba.ClientId) }
+                    });
 
                 r.Verify("request_uri を返さない",
                     string.IsNullOrEmpty(pushed.String("request_uri")),
