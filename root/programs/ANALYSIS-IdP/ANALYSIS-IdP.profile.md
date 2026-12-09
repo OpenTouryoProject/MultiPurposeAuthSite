@@ -73,7 +73,7 @@
 |---|---|---|---|---|---|
 | **経路（`response_type`）を種別で限る**（`REQ-FAPI2-SP-5.3.2.2-1`、FAPI 1.0 Advanced §5.2.2 の 2） | — | ✅ `code` だけ（`ValidateAuthZReqParam` の「登録種別」。`FA-1.4`） | ✅ `code` だけ（同。E2E は無く、適合性テストの ensure-response-type-code-idtoken-fails・ensure-response-type-token-fails） | ✅ `code` だけ（同。テストは無い） | ✅ 使えない（同。`unauthorized_client`。テストは無い） |
 | **PAR を必須にする**（`REQ-FAPI2-SP-5.3.2.2-3`） | 登録（`require_pushed_authorization_requests`。`RT-346.2`） | — FAPI 1.0 Advanced §5.2.2 の 11 は PAR を任意とする。登録で選べる | ✅ 登録の項目によらず断る（`ValidateAuthZReqParam`。#497。`RT-497.1`） | 登録 | — 使えない |
-| **署名した Request Object を必須にする**（FAPI 1.0 Advanced §5.2.2 の 1、`REQ-FAPI2-MS-5.3.1-1`） | 登録（`require_signed_request_object`。`RT-346.3`） | ❌ #498（登録の項目を立てたときだけ） | 登録（Security Profile は求めない。Message Signing を選ぶ登録が立てる） | 登録 | — 使えない |
+| **署名した Request Object を必須にする**（FAPI 1.0 Advanced §5.2.2 の 1、`REQ-FAPI2-MS-5.3.1-1`） | 登録（`require_signed_request_object`。`RT-346.3`） | ✅ 登録の項目によらず断る（`ValidateAuthZReqParam`。#498。`RT-498.1` の (1)） | 登録（Security Profile は求めない。Message Signing を選ぶ登録が立てる） | 登録 | — 使えない |
 | **`redirect_uri` を必須にする**（FAPI 1.0 Baseline §5.2.2 の 9、`REQ-FAPI2-SP-5.3.2.2-6`） | — OIDC Core の `openid` の要求だけ（種別によらない） | ✅ `openid` の有無によらず（`ValidateAuthZReqParam` の「FAPI の登録の redirect_uri」。`RT-422.2`） | — PAR の要求だけに掛かる（3.2。原典が PAR の要求を求める） | — | — |
 | **`redirect_uri` のスキームを絞る**（FAPI 1.0 Baseline §5.2.2 の 20、`REQ-FAPI2-SP-5.3.2.2-8`、`REQ-OIDC-3.2.2.1-2`） | ✅ Implicit だけ、ループバックでない http を断る（`CheckRedirectUri`。`RT-478.3`） | ✅ https だけ（同。`RT-478.2`） | ✅ ループバックでない http を断る（同。`RT-478.1`） | — Implicit を使えない | — 使えない |
 | **PKCE を必須にし、S256 に限る**（`REQ-FAPI2-SP-5.3.2.2-5`、FAPI 1.0 Advanced §5.2.2 の 18） | 登録（`require_pkce`・`RequirePkce`。`RT-221.1`・`21-1.1`） | — Advanced は PAR の要求だけに求める（3.2。Baseline §5.2.2 の 7 を外した） | ✅ 登録によらず S256（`ValidateAuthZReqParam` の「code_challenge（PKCE）」。`RT-366.3`） | ✅ トークンの時点（`ClientModePolicy` の行が PKCE の S256 だけ。`FA-3.1`） | — 使えない |
@@ -92,6 +92,7 @@
 | **経路（`response_type`）を種別で限る** | — | ✅ `code` だけ（3.1 と同じ） | ✅ `code` だけ（同） | ✅ `code` だけ（同） | ✅ 使えない（同） |
 | **`redirect_uri` を必須にする** | — `openid` の要求だけ（OIDC Core） | ✅（3.1 と同じ。`RT-422.2`） | ✅ `openid` の有無によらず（`ValidateAuthZReqParam` の「FAPI の登録の redirect_uri」。`RT-422.1`） | — | — |
 | **`redirect_uri` のスキームを絞る** | ✅ Implicit だけ（3.1 と同じ） | ✅ https だけ（同） | ✅ ループバックでない http を断る（同） | — | — |
+| **署名した Request Object を必須にする** | 登録（3.1 と同じ） | ✅ フォームだけの PAR を断る（`request`（JAR）なら預かる。#498。`RT-498.1` の (2)・(4)） | 登録 | 登録 | — |
 | **PKCE を必須にし、S256 に限る** | 登録（3.1 と同じ） | ✅ 登録によらず S256（`ValidateAuthZReqParam` の「code_challenge（PKCE）」。`RT-383.1`） | ✅ 登録によらず S256（同。`RT-366.1`） | ✅ トークンの時点（3.1 と同じ） | — |
 | **JARM を必須にする** | — | ✅（3.1 と同じ。経路によらない。#381） | — | — | — |
 | **`nonce` を必須にする** | — | ✅（3.1 と同じ。Request Object の外の値は使わない。FAPI 1.0 Advanced §5.2.2 の 10） | — | — | — |
@@ -108,6 +109,7 @@
 |---|---|---|---|---|---|
 | **経路（`response_type`）を種別で限る** | — | ✅ `code` だけ（3.1 と同じ） | ✅ `code` だけ（同） | ✅ `code` だけ（同） | ✅ 使えない（同） |
 | **PAR を必須にする** | 登録（3.1 と同じ） | — | ✅ `/authorize` で断る（`/ros` の `request_uri` は PAR ではない。`/ros` は預かる。#497。`RT-497.1` の (2)） | 登録 | — |
+| **署名した Request Object を必須にする** | 登録（満たす） | ✅ 満たす（`/ros` は署名した Request Object だけを預かる。fapi1 の満たし方の 1 つ。#498。`RT-498.1` の (3)） | 登録（満たす） | 登録（満たす） | — |
 | **`redirect_uri` を必須にする** | — | ✅（3.1 と同じ） | — PAR の要求だけに掛かる | — | — |
 | **`redirect_uri` のスキームを絞る** | ✅ Implicit だけ（3.1 と同じ） | ✅ https だけ（同） | ✅ ループバックでない http を断る（同） | — | — |
 | **PKCE を必須にし、S256 に限る** | 登録 | — PAR の要求だけに掛かる | ✅ 登録によらず S256（3.1 と同じ） | ✅ トークンの時点 | — |

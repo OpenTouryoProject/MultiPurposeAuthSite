@@ -4668,9 +4668,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **検証（合否を判定する）**
 
-- 認可エンドポイントへ送る
-- code_challenge_method は S256
-- code_challenge は S256 の長さ（43 文字の BASE64URL）
+- 認可エンドポイントへ、request_uri（/ros に預けた Request Object）で送る
 
 **観測（判定しない）**
 
@@ -4678,7 +4676,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- **値そのものは照合できない**（`code_verifier` はサイトのセッションにある）。**宣言と長さが噛み合っていることまでを見る。**実際に交換できるかは、同意まで通す目視の経路で確かめる。
+- **宣言（S256）と値が噛み合っていることは、`RT-341.2` で、`code_verifier` を送った引き換えが通ることで確かめる**（plain と宣言していれば、challenge == verifier の比較になり通らない）。**以前は URL の `code_challenge_method` と `code_challenge` の長さを見ていた**（#498 で Request Object の中に移った）。
 
 ## RT-246.1 自己テストの PAR ボタンが、Open棟梁 のクライアントで /par に預け、その request_uri で認可できる
 
@@ -10431,23 +10429,20 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - JWTBearerTokenFlow : HTTP 200
 - JWTBearerTokenFlow : JWT の access_token が出る
 
-## RT-324.7 自己テストの FAPI1 の入口が、code と、OIDC なら nonce を付けて /authorize へ送る
+## RT-324.7 自己テストの FAPI1 の入口が、署名した Request Object を /ros に預け、その request_uri で /authorize へ送る
 
 | | |
 |---|---|
-| 観点 | **これらの入口は、一度も通っていなかった**（`COVERAGE.md`）。**`state` の接頭辞で、自己テストの戻り先がクライアントを見分ける。** |
-| 根拠 | OIDC Core 1.0 §3.1.2.1 / #324 |
+| 観点 | **これらの入口は、一度も通っていなかった**（`COVERAGE.md`）。**#498 から、認可要求は署名した Request Object の中にあり、URL には client_id と request_uri だけが載る**（中身が通ることは `RT-341.*`）。 |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / RFC 9101 §5 / #324 / #498 |
 | テスト | `RT32407_自己テストのFAPI1の入口がパラメタを組み立てる` |
 
 **検証（合否を判定する）**
 
 - AuthorizationCodeFAPI1 : /authorize へ送る
-- AuthorizationCodeFAPI1 : response_type
-- AuthorizationCodeFAPI1 : state は fapi1 で始まる
+- AuthorizationCodeFAPI1 : request_uri（/ros に預けた Request Object）で送る
 - AuthorizationCodeFAPI1_OIDC : /authorize へ送る
-- AuthorizationCodeFAPI1_OIDC : response_type
-- AuthorizationCodeFAPI1_OIDC : state は fapi1 で始まる
-- OIDC : nonce が付く
+- AuthorizationCodeFAPI1_OIDC : request_uri（/ros に預けた Request Object）で送る
 
 ## RT-328.1 poll の CIBA は、client_notification_token が無くても同じでも、要求を別々に保存する
 
@@ -10944,9 +10939,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **検証（合否を判定する）**
 
 - client_id は FAPI1_PrivateKeyJwt_Client
-- code_challenge_method は S256
-- code_challenge が付く
-- response_mode は jwt（JARM）
+- request_uri（/ros に預けた署名した Request Object）で送る
+- 応答は JARM（response に JWT。Request Object の response_mode=jwt）
 - 結果の画面が返る（エラー画面にならない）
 - access_token が出る（トークン要求が通った）
 - id_token が出る
@@ -12149,12 +12143,16 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - S256 : PAR を使わないことで断る（invalid_request。#497）
 - plain : code を出さない
 - plain : RP へ invalid_request を返す
+- plain : 断る理由は PAR の必須（PKCE の判定には届かない。#497）
 - code_challenge_method の省略 : code を出さない
 - code_challenge_method の省略 : RP へ invalid_request を返す
+- code_challenge_method の省略 : 断る理由は PAR の必須（PKCE の判定には届かない。#497）
 - 小文字の s256 : code を出さない
 - 小文字の s256 : RP へ invalid_request を返す
+- 小文字の s256 : 断る理由は PAR の必須（PKCE の判定には届かない。#497）
 - PKCE 無し : code を出さない
 - PKCE 無し : RP へ invalid_request を返す
+- PKCE 無し : 断る理由は PAR の必須（PKCE の判定には届かない。#497）
 
 ## RT-367.1 fapi2 の登録は、更新で新しい refresh_token を返さず、同じ refresh_token で（DPoP の鍵を作り直しても）何度でも更新できる
 
@@ -12694,7 +12692,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - フォームの request_uri : HTTP 400
 - フォームの request_uri : invalid_request
 
-## RT-381.1 fapi1 の登録は、JARM でない認可要求（response_mode 無し・query）を invalid_request で断り（クエリ・PAR とも）、JARM の要求には code を返す。fapi1 でない登録は従来どおり
+## RT-381.1 fapi1 の登録は、JARM でない認可要求（response_mode 無し・query）を invalid_request で断り（/ros・PAR とも）、JARM の要求には code を返す。fapi1 でない登録は従来どおり
 
 | | |
 |---|---|
@@ -12704,10 +12702,10 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. fapi1・response_mode 無し（クエリ）は、invalid_request を RP へ返す
-1. fapi1・response_mode=query は、invalid_request を RP へ返す
-1. fapi1・JARM（jwt・query.jwt・fragment.jwt・大文字の JWT）は、code を返す
-1. fapi1・response_mode 無し（PAR）は、400 ＋ invalid_request。jwt なら 201
+1. fapi1・response_mode 無し（/ros の Request Object）は、invalid_request を RP へ返す
+1. fapi1・response_mode=query（/ros の Request Object）は、invalid_request を RP へ返す
+1. fapi1・JARM（jwt・query.jwt・fragment.jwt・大文字の JWT。/ros の Request Object）は、code を返す
+1. fapi1・response_mode 無し（PAR の request）は、400 ＋ invalid_request。jwt なら 201
 1. 対照：fapi1 でない登録・response_mode 無しは、従来どおり code をクエリで返す
 
 **検証（合否を判定する）**
@@ -12745,9 +12743,9 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. fapi1・openid・nonce 無し（クエリ）は、invalid_request を RP へ返す
-1. 対照：fapi1・openid・nonce 在り（クエリ）は、code を返す
-1. fapi1・openid・nonce 無し（PAR）は、400 ＋ invalid_request
+1. fapi1・openid・nonce 無し（/ros の Request Object）は、invalid_request を RP へ返す
+1. 対照：fapi1・openid・nonce 在り（/ros の Request Object）は、code を返す
+1. fapi1・openid・nonce 無し（PAR の request）は、400 ＋ invalid_request
 1. fapi1・openid を含まない要求は、nonce 無しでも nonce では断らない
 1. fapi1 でない登録・openid・nonce 無しは、従来どおり code を返す（OIDC Core では任意）
 
@@ -12785,15 +12783,18 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 認可の口で断られない（同意画面か code）
 - plain : HTTP 400
 - plain : invalid_request
+- plain : 断る理由は PKCE（code_challenge）
 - plain : request_uri を返さない
 - code_challenge_method の省略 : HTTP 400
 - code_challenge_method の省略 : invalid_request
+- code_challenge_method の省略 : 断る理由は PKCE（code_challenge）
 - code_challenge_method の省略 : request_uri を返さない
 - PKCE 無し : HTTP 400
 - PKCE 無し : invalid_request
+- PKCE 無し : 断る理由は PKCE（code_challenge）
 - PKCE 無し : request_uri を返さない
 
-## RT-383.2 PAR を使わない fapi1 の登録の要求（/authorize のクエリ）は、従来どおり PKCE 無しでも断らない
+## RT-383.2 PAR を使わない fapi1 の登録の要求（/ros に預けた署名した Request Object）は、従来どおり PKCE 無しでも断らない
 
 | | |
 |---|---|
@@ -12803,7 +12804,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. PKCE を付けずに、クエリで認可要求を送る
+1. PKCE を付けずに、/ros に預けた Request Object で認可要求を送る
 
 **検証（合否を判定する）**
 
@@ -13759,19 +13760,19 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - openid・redirect_uri 無し : 理由が redirect_uri（error_description）
 - openid・redirect_uri 無し : request_uri を返さない
 
-## RT-422.2 fapi1 の登録は、openid の無い要求でも、クエリ・PAR のどちらでも redirect_uri を求める（省くと invalid_request）
+## RT-422.2 fapi1 の登録は、openid の無い要求でも、/ros・PAR のどちらでも redirect_uri を求める（省くと invalid_request）
 
 | | |
 |---|---|
-| 観点 | **FAPI 1.0 Baseline は、認可サーバに「認可要求に redirect_uri を求める」ことを求め、経路を限らない**（Advanced §5.2.2 が引き継ぐ）。**クエリでは、エラーを登録の redirect_uri へ返す**（登録が 1 件なので、返し先は決まる。RFC 6749 §4.1.2.1）。**PAR では、400 で断り、request_uri を返さない。** |
+| 観点 | **FAPI 1.0 Baseline は、認可サーバに「認可要求に redirect_uri を求める」ことを求め、経路を限らない**（Advanced §5.2.2 が引き継ぐ）。**認可エンドポイント（/ros に預けた Request Object。fapi1 は署名した Request Object を伴わない要求を断る。#498）では、エラーを登録の redirect_uri へ返す**（登録が 1 件なので、返し先は決まる。RFC 6749 §4.1.2.1）。**PAR では、400 で断り、request_uri を返さない。** |
 | 根拠 | FAPI 1.0 Baseline §5.2.2 / FAPI 1.0 Advanced §5.2.2 / RFC 6749 §4.1.2.1 / #422 |
 | テスト | `RT42202_fapi1の登録は経路によらずredirect_uriを求める` |
 
 **手順**
 
-1. クエリ：openid の無い要求に、redirect_uri を付ける（断らない）
-1. クエリ：openid の無い要求から、redirect_uri を省く
-1. PAR：openid の無い要求から、redirect_uri を省く（S256 の PKCE と JARM は付ける。#383・#381）
+1. /ros の Request Object：openid の無い要求に、redirect_uri を付ける（断らない）
+1. /ros の Request Object：openid の無い要求から、redirect_uri を省く
+1. PAR の request：openid の無い要求から、redirect_uri を省く（S256 の PKCE と JARM は付ける。#383・#381）
 
 **検証（合否を判定する）**
 
@@ -15926,6 +15927,35 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - /ros の request_uri : invalid_request
 - /ros の request_uri : 断る理由は、PAR を使っていないこと（error_description）
 - PAR : 認可コードを得る
+- normal : 認可コードを得る
+
+## RT-498.1 **fapi1 の登録は、登録の項目で署名した Request Object を必須にしていなくても、平文のクエリの認可要求を `invalid_request` で RP へ返し、フォームだけの PAR を 400 ＋ `invalid_request` で断る。同じ中身を署名した Request Object（`/ros` の `request_uri`・PAR の `request`）で送れば通り、normal の登録は平文のクエリで通る**
+
+| | |
+|---|---|
+| 観点 | **FAPI 1.0 Advanced §5.2.2 の 1 は、JWS で署名した Request Object を必須にする（shall）。****以前は登録の `require_signed_request_object` を立てたときだけ断っていた**（#497 と同じ型）。**エラーは、項目を立てたときと同じ `invalid_request`**（PAR の口では RFC 9126 §2.3）。 |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / RFC 9126 §2.3 / #498 |
+| テスト | `RT49801_fapi1は署名したRequestObjectを伴わない認可要求を断る` |
+
+**手順**
+
+1. fapi1 : 平文のクエリの認可要求（code・openid・nonce・JARM・S256 の PKCE・redirect_uri）を送る
+1. fapi1 : 同じ中身を、フォームのパラメタだけで PAR に預ける（private_key_jwt で認証する）
+1. 対照 : 同じ中身を、署名した Request Object（PS256）にして /ros に預け、その request_uri で送ると、認可コードを得る
+1. 対照 : 同じ中身を、PAR の request（PS256 の Request Object）で預けると、預けられる
+1. 対照 : normal の登録は、従来どおり平文のクエリで認可コードを得る
+
+**検証（合否を判定する）**
+
+- 平文のクエリ : code を出さない
+- 平文のクエリ : RP へ invalid_request を返す
+- 平文のクエリ : 断る理由は、署名した Request Object が無いこと（error_description）
+- フォームだけの PAR : HTTP 400
+- フォームだけの PAR : invalid_request
+- フォームだけの PAR : 断る理由は、署名した Request Object が無いこと（error_description）
+- フォームだけの PAR : request_uri を返さない
+- /ros の request_uri : 認可コードを得る
+- PAR の request : HTTP 201
 - normal : 認可コードを得る
 
 ## RT-499.1 **fapi1 の登録の認可コードの引き換えは、DPoP の証明も証明書も無ければ `invalid_request` で断る。断られた code は使っておらず、DPoP の証明を添えれば引き換えられる**

@@ -2158,6 +2158,29 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **サーバ全体の `RequirePushedAuthorizationRequests`** | 従来どおり（`RT-346.2` の登録の項目と OR で効く） |
 | **自己テストの「FAPI2 CC」のボタンが無いこと（画面）** | 画面の要素は測っていない。ボタンを送る口（`submit.AuthorizationCodeFAPI2`）の分岐も消した |
 
+##### fapi1 の登録は、署名した Request Object を伴わない認可要求を断る（`RT-498.1`。#498）
+
+| | 測ること |
+|---|---|
+| **`RT-498.1`** | **fapi1 の登録（`FAPI1_Client`。`require_signed_request_object` を立てていない）**の (1) 平文のクエリの認可要求（`nonce`・JARM・S256 の PKCE・`redirect_uri` 付き）を `invalid_request`（理由は署名した Request Object の必須）で RP へ返し、code を出さない。(2) 同じ中身をフォームのパラメタだけで PAR に預けると（`FAPI1_PrivateKeyJwt_Client`。`private_key_jwt`）、400 ＋ `invalid_request`（理由も同じ）で、`request_uri` を返さない。**対照として**、(3) 同じ中身の Request Object（PS256）を `/ros` に預けた `request_uri` なら code を得る、(4) PAR の `request`（JAR）なら 201 で預かる、(5) normal の登録（`TestClient`）は平文のクエリで code を得る |
+
+- **FAPI 1.0 Advanced §5.2.2 の 1**（JWS で署名した Request Object を必須にする）。**以前は登録の項目を立てたときだけ断っていた**（#497 と同じ型。#496 の棚卸しで見つけた）
+- **エラーは、項目を立てたときと同じ `invalid_request`**（PAR の口では RFC 9126 §2.3）。判定は `ValidateAuthZReqParam` の署名した Request Object の必須の分岐で、`redirect_uri`・送信者の拘束・PKCE・JARM・`nonce` の判定より前
+- **fapi1 の登録で平文のクエリかフォームだけの PAR を使っていた既存のテストは、`/ros` か PAR の `request` に移した**（`Flows.AuthorizeCodeViaRosAsync`、`Flows.AuthorizeCodeViaParAsync` の `signedRequestObject`、各テストの PAR の補助）。測る中身は変えていない（`RT-381.1`・`RT-382.1`・`RT-383.*`・`RT-384.1`・`RT-394.1`・`RT-422.2`・`RT-499.*`・`RT-500.1`・`RT-503.1`・`FA-1.1`〜`1.3`）。**JARM・`nonce`・`redirect_uri`・PKCE で断ることを測るテストは、Request Object の中にその不備を入れて送り、断る理由まで確かめる**（署名の必須で先に断られて「通った」ことにしない。`RT-383.1` は理由の確かめを足した）
+- **自己テストの FAPI1 の 3 つのボタンは、`/ros` に預けて送る**ので、URL のパラメタを見ていた `RT-245.6`・`RT-324.7`・`RT-341.2` は、`request_uri` の確かめに替えた（Request Object の中の値は、`RT-341.*` がボタンを結果の画面まで通して見る）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に `RT-498.1` が落ちること** | 直した後のコードでしか回していない（`FAPI1_Client` は項目を立てていないので、直す前は (1) で code が出ていたはず。#496 の棚卸しはコードを読んで見つけた） |
+| **値で渡す `request` の fapi1 の要求** | この実装は値で渡す `request` を受けない（`request_not_supported`。#446） |
+| **mTLS（`tls_client_auth`）の fapi1 の登録** | 判定は登録種別だけを見るので、認証の方法で変わらない |
+| **サーバ全体の `RequireSignedRequestObject`** | 従来どおり（`RT-346.3` の登録の項目と OR で効く） |
+| **PAR の `request` で預けた fapi1 の要求を `/authorize` で読む経路（`RT-498.1` の (4) は 201 まで）** | `RT-383.1` の (1') が、同じ形（PAR の `request`。`private_key_jwt`）の `request_uri` で `/authorize` へ進み、断られない（同意の画面か code）ことを測る |
+| **自己テストの FAPI1 のボタンで、画面の `prompt`・`max_age` が効かないこと** | 測っていない（Request Object の中の値だけを使う。`max_age` は `SelfTestClient.CreateRequestObject` が 600 に決める。PAR のボタンと同じ） |
+| **fapi1 の Hybrid・Implicit の平文の要求** | 署名の必須より前に、`ClientModePolicy.MayUse` が `unauthorized_client` で断る（`FA-1.4`） |
+
 ##### 承認の画面に、クライアントのロゴ・ポリシー・利用規約を出す（`RT-427.*`。#427）
 
 | | 測ること |
