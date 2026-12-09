@@ -191,6 +191,7 @@
 | FAPI 1.0 Advanced・FAPI-CIBA のクライアント認証（MTLS か `private_key_jwt`） | `RT-500.1`（fapi1 の PKCE だけ）・`RT-501.*`（fapi_ciba の `client_secret`）・`RT-503.1`（fapi1 の `/par` の `client_secret`）・`RT-504.*`（`/introspect`・`/revoke` の `client_secret`）・`FA-1.1` | 在る。**#500・#501・#503・#504 で足した** |
 | `refresh_token` の入れ替え・縛り | `RT-311.11`・`RT-367.1` | 在る |
 | 公開クライアントの `refresh_token` の更新と縛り | `RT-506.*` | 在る。**#506 で足した**（以前は公開クライアントが更新できず、縛りを測れなかった） |
+| 公開クライアントの失効（`/revoke`） | `RT-508.*`・`RT-294.49` | 在る。**#508 で足した** |
 | **SAML2 の返す先（ACS URL）**（#463 で n 件にした） | `SA-5.1`（1 件の登録。要求の ACS URL が違えば登録値へ `Requester`）・**`RT-463.1`〜`.4`**（2 件の登録。一致・省略・不一致・大文字小文字だけの違い） | 在る。**#463 で足した** |
 | `AssertionConsumerServiceIndex` | 無い | 未対応の機能。足さない（任意の機能） |
 | SAML2 の `Audience` | `RT-389.1`・`RT-445.1` | 在る（`RT-389.2` は #445 で外した） |

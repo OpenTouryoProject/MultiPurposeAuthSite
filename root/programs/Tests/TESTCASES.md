@@ -7140,18 +7140,18 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - error が invalid_grant
 - access_token が返る
 
-## RT-294.49 **revoke / introspect の認証方法は、トークン エンドポイントと同じ一覧を広告する**
+## RT-294.49 **revoke の認証方法は、トークン エンドポイントと同じ一覧（`none` を含む）を、introspect は `none` を除いた一覧を広告する**
 
 | | |
 |---|---|
-| 観点 | **#239 から、revoke / introspect も private_key_jwt と mTLS で通る**のに、**広告は秘密の 2 つのままだった**（広告を見て方法を選ぶ RP は、使えないと判断する）。**一覧は 1 か所（`TokenEndpointAuthMethods`）から作る。** |
-| 根拠 | RFC 8414 §2 / RFC 7009 §2.1 / RFC 7662 §2.1 / #294 |
+| 観点 | **#239 から、revoke / introspect も private_key_jwt と mTLS で通る**のに、**広告は秘密の 2 つのままだった**（広告を見て方法を選ぶ RP は、使えないと判断する）。**一覧は 1 か所（`TokenEndpointAuthMethods`）から作る。****revoke は、秘密を持たないクライアントを `client_id` だけで受ける**ので、`none` も広告する（#508。`RT-508.1`）。**introspect は認証を要する**ので、`none` を除く。 |
+| 根拠 | RFC 8414 §2 / RFC 7009 §2.1 / RFC 7662 §2.1 / #294 / #508 |
 | テスト | `RT29449_Discoveryが受け付ける認証方法を広告する` |
 
 **検証（合否を判定する）**
 
 - token_endpoint_auth_methods_supported に none（パブリック）が在る
-- revocation_endpoint_auth_methods_supported が token_endpoint_auth_methods_supported から none を除いたもの
+- revocation_endpoint_auth_methods_supported が token_endpoint_auth_methods_supported と同じ（none を含む）
 - introspection_endpoint_auth_methods_supported が token_endpoint_auth_methods_supported から none を除いたもの
 - request_object_signing_alg_values_supported に RS256 が在る
 
@@ -16277,6 +16277,55 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - ほかのクライアント : HTTP 400
 - ほかのクライアント : invalid_grant
 - 持ち主 : HTTP 200
+
+## RT-508.1 **秘密を持たないクライアントは、`client_id` だけ（秘密も証明も無し）で、自分に出した refresh_token と access_token を `/revoke` で失効でき、失効したものは使えなくなる**
+
+| | |
+|---|---|
+| 観点 | **RFC 7009 §2.1 は、トークン エンドポイントと同じクライアント認証を求める。公開クライアントは資格情報を持たないので、`client_id` で自分を示す**（§5 は公開クライアントの失効を想定している）。**以前は `invalid_client`（`Invalid credential.`）で断っていた**（#508）。 |
+| 根拠 | RFC 7009 §2.1 / RFC 7009 §5 / #508 |
+| テスト | `RT50801_秘密を持たないクライアントはclient_idだけで失効できる` |
+
+**手順**
+
+1. PKCE（S256）で認可コードを引き換え、access_token と refresh_token を受け取る
+1. client_id だけで access_token を失効させ、/userinfo に出す（refresh_token を先に失効させると、同じ認可から出た access_token も失効するので、先に測る。RFC 7009 §2.1）
+1. client_id だけで refresh_token を失効させる
+1. 失効させた refresh_token で更新する
+
+**検証（合否を判定する）**
+
+- 引き換え : HTTP 200
+- access_token の失効 : HTTP 200
+- 失効させた後の /userinfo : 受けない
+- refresh_token の失効 : HTTP 200
+- 失効させた後の更新 : invalid_grant
+
+## RT-508.2 **秘密を持たないクライアントも、ほかのクライアントに出したトークンは失効できない（`invalid_grant`。持ち主のトークンは使える）。`/introspect` は `client_id` だけでは受けない（`invalid_client`）。秘密を持つクライアントは、秘密なしでは失効できない（`invalid_client`）**
+
+| | |
+|---|---|
+| 観点 | **RFC 7009 §2.1 は、トークンが要求したクライアントに出したものかを確かめることを求める**（#196）。**`/introspect` は資源サーバの口で、RFC 7662 §2.1 は何らかの認可を求める**（#508 は開かない）。**秘密を持つクライアントは、RFC 6749 §2.3 の認証ができるので、従来どおり求める**（RFC 7009 §2.1）。 |
+| 根拠 | RFC 7009 §2.1 / RFC 7662 §2.1 / RFC 6749 §5.2 / #508 |
+| テスト | `RT50802_ほかのクライアントのトークンは失効できず照会は開かない` |
+
+**手順**
+
+1. 秘密を持たないクライアントの refresh_token を受け取る
+1. ほかの秘密を持たないクライアントの client_id で、その refresh_token を失効させる
+1. 持ち主が、同じ refresh_token で更新する（失効していない）
+1. 秘密を持たないクライアントの client_id だけで /introspect に出す
+1. 秘密を持つクライアントが、秘密を付けずに自分の refresh_token を失効させる
+
+**検証（合否を判定する）**
+
+- ほかのクライアント : HTTP 400
+- ほかのクライアント : invalid_grant
+- 持ち主の更新 : HTTP 200
+- /introspect : HTTP 401
+- /introspect : invalid_client
+- 秘密を持つクライアント・秘密なし : HTTP 401
+- 秘密を持つクライアント・秘密なし : invalid_client
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

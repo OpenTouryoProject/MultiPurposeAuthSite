@@ -2204,6 +2204,28 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **資格情報を持たない FAPI の登録（fapi1・fapi2）が、`client_id` だけで更新すること** | 種データに無い。`IsPublicClientForRefresh` は真になりうるが、`ClientModePolicy` の refresh_token の行は、FAPI を `PrivateKeyJwt`・`Mtls` でしか通さないので、`unauthorized_client` で断る（コードを辿って確かめた。別モデルのレビュー）。そうした登録は、認可コードを PKCE だけで引き換えられない（#500）ので、refresh_token を受け取れない |
 | **デバイスの経路で出した、normal の公開クライアントの `refresh_token`** | 発行の条件が認可コードと同じなので、同じ判定で受ける。デバイスの経路から更新までを通すテストを足していない |
 
+##### 秘密を持たないクライアントは、client_id だけで /revoke を使える（`RT-508.*`。#508）
+
+| | 測ること |
+|---|---|
+| **`RT-508.1`** | **秘密も鍵も持たないクライアント（`AuthenticationDevice_Web`。normal）**が、`client_id` だけ（秘密も証明も無し）で、自分に出した access_token と refresh_token を `/revoke` で失効でき（200）、失効させた access_token は `/userinfo` で受けられず、refresh_token は更新で `invalid_grant` になる |
+| **`RT-508.2`** | **ほかの公開クライアント（`AuthenticationDevice`）の `client_id` では失効できず（`invalid_grant`）、持ち主は同じ refresh_token で更新できる。`/introspect` は `client_id` だけでは `invalid_client`（401）。秘密を持つクライアント（`TestClient`）は、秘密なしでは `invalid_client`（401）** |
+| `RT-294.49` | Discovery の `revocation_endpoint_auth_methods_supported` が、トークン エンドポイントと同じ一覧（`none` を含む）。`introspection_endpoint_auth_methods_supported` は `none` を除いたまま |
+
+- **RFC 7009 §5**（公開クライアントの要求は `client_id` を含み、失効するトークンはそのクライアントのものでなければならない）と **§2.1**（RFC 6749 §2.3 の認証情報を含める）。**以前は `/revoke` がクライアント認証を必須にしていた**ので、秘密を持たない SPA・ネイティブ アプリは、ログアウトのときに refresh_token を失効させられなかった（`invalid_client`）。**#506 の別モデルのレビューで見つかった**
+- **判定は `CmnEndpoints.IsPublicClientRequest`**（refresh_token のグラントと共有）。証明は `None` で、`CheckProofOnTokenManagement`（#504）が通すのは normal だけ。提示された証明書は使わない
+- **refresh_token を失効させると、同じ認可から出た access_token も失効する**（RFC 7009 §2.1 の SHOULD。従来の振る舞い）ので、`RT-508.1` は access_token を先に測る
+- **`/introspect` は開かない**（資源サーバの口。RFC 7662 §2.1）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に `RT-508.1` が落ちること** | 直した後のコードでしか回していない（Issue の現象は、コードを読んで確かめた） |
+| **資格情報を持たない FAPI の登録が、`client_id` だけで失効すること** | 種データに無い。`CheckProofOnTokenManagement` は `ClientModePolicy` のどれかの経路で `None` を許す登録種別だけを通す（そうした登録は、そもそもトークンを受け取れない。#500・#506）。**断り方は、以前の `invalid_client`（401）から `unauthorized_client` に変わる見込み**（公開クライアントの経路に入ってから、証明で断るため。コードを辿った。別モデルのレビュー） |
+| **公開クライアントが証明書を提示した失効** | 証明書は使わない（`x509` を捨てる）。組み合わせを足していない |
+| **トークンの値を知るだけの第三者が、公開クライアントの `client_id` で失効させること** | **`client_id` は秘密ではないので、トークンの値を知る者は失効させられる。** RFC 7009 §5 が受け入れている形（失効できるだけで、トークンを使えるわけではない）。測るのは「ほかのクライアントの `client_id` では失効できない」（`RT-508.2`）まで |
+
 ##### 承認の画面に、クライアントのロゴ・ポリシー・利用規約を出す（`RT-427.*`。#427）
 
 | | 測ること |
@@ -5280,7 +5302,7 @@ The ID federation did not complete. (the error view was returned)
 | `RT-294.46` | **scope を省いた**トークン要求（client_credentials / password / JWT Bearer）でもトークンが取れる | **500**（null の `Split`） |
 | `RT-294.47` | **CIBA の壊れた request**（payload が配列・`iss` がオブジェクト）は 400 | **500** |
 | `RT-294.48` | **他のクライアントが出した refresh_token** は、消費せずに断る（**持ち主はその後も更新できる**） | **消費してから断っていた**（持ち主が次に使うと、一族ごと失効した） |
-| `RT-294.49` | Discovery の **revoke / introspect の認証方法**が、トークン エンドポイントの一覧から `none` を除いたもの | **秘密の 2 つしか広告していなかった** |
+| `RT-294.49` | Discovery の **revoke の認証方法**がトークン エンドポイントと同じ一覧（`none` を含む。#508）、**introspect の認証方法**が、そこから `none` を除いたもの | **秘密の 2 つしか広告していなかった**。**#508 で、revoke は公開クライアントを `client_id` だけで受けるので `none` も広告する** |
 | `RT-294.50` | **client_credentials のトークンは、クライアントと同じ名前の利用者が居ても、その利用者に結び付かない**（`sub` はクライアント名。`/userinfo` は利用者のメアドを返さない） | **同じ名前の利用者の `sub` になった**（S3） |
 | `RT-294.51` | **fapi2 のクライアントが、PKCE と private_key_jwt を併用して認可コードを引き換えられる**（違う `code_verifier` では通らない） | **`code_verifier` が在ると `client_assertion` を無視した**（fapi2 は通らなかった） |
 | `RT-294.52` | **方法を明示したクライアントは PKCE だけでは引き換えられず、`none` のクライアントは PKCE だけで引き換えられる**（秘密では通らない） | **登録に関わらず PKCE だけで引き換えられた**（C-40） |
