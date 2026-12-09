@@ -147,12 +147,12 @@
 
 | 要件 | `normal` | `fapi1` | `fapi2` | `device` | `fapi_ciba` |
 |---|---|---|---|---|---|
-| **更新を許す証明** | — 証明を問わない（`FA-1.2` の対照） | ✅ `private_key_jwt`・mTLS だけ（`CheckClientMode`。`FA-1.2`） | ✅ 同左（`RT-239.5`・`FA-6.5`） | — 使えない | — 使えない（CIBA は refresh_token を出さない） |
+| **更新を許す証明** | — 証明を問わない（`FA-1.2` の対照）。**秘密も鍵も持たない公開クライアント（方法が空か `none`）は、クライアント認証なしに `client_id` だけで受ける**（RFC 6749 §6。`IsPublicClientForRefresh`。#506。`RT-506.1`。秘密を持つクライアントは方法が空でも認証が要る。`RT-506.3`） | ✅ `private_key_jwt`・mTLS だけ（`CheckClientMode`。`FA-1.2`） | ✅ 同左（`RT-239.5`・`FA-6.5`） | — 使えない | — 使えない（CIBA は refresh_token を出さない） |
 | **refresh_token を入れ替えない**（`REQ-FAPI2-SP-5.3.2.1-9`） | — 入れ替える（`RT-367.2`） | — 入れ替える（FAPI 1.0 は決めていない） | ✅ 入れ替えない（`CmnEndpoints.Token.cs` の refresh_token の「発行」。`RT-367.1`） | — | — |
 | **送信者に縛ったトークンだけを出す** | 登録（4.1 と同じ） | ✅（`CheckSenderConstraint`。`RT-499.2`。#499） | ✅（`CheckSenderConstraint`。`RT-429.2`） | — | — |
 | **署名の alg の既定** | RS256 | ✅ ES256（4.1 と同じ） | ✅ ES256（同） | — | — |
 
-- **公開クライアントの refresh_token を DPoP の鍵に縛る**（RFC 9449 §5。`RT-311.11`）のは、種別ではなく、秘密を持つかどうかで決まる（本書の範囲の外）
+- **公開クライアントの refresh_token を DPoP の鍵に縛る**（RFC 9449 §5。公開クライアントは `RT-506.2`、秘密を持つクライアントは縛らない `RT-311.11`）のは、種別ではなく、秘密を持つかどうかで決まる（本書の範囲の外）
 
 ### 4.3 client_credentials（`grant_type=client_credentials`）
 

@@ -1723,7 +1723,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 
 | | なぜ |
 |---|---|
-| **公開クライアントの `refresh_token` を DPoP の鍵に縛ること** | **公開クライアント（`none`）は、`refresh_token` の経路で認証できない**（クライアント認証を必須にしている）。発行のときに縛るが、更新で照合する場面が無い |
+| ~~**公開クライアントの `refresh_token` を DPoP の鍵に縛ること**~~ | **#506 で測れるようになった**（秘密を持たないクライアントが `client_id` だけで更新できる。`RT-506.2`） |
 | **fapi2 の登録で、利用者が消された・パスワードを変えたときに、入れ替えない refresh_token を失効させること** | 入れ替える登録と同じ `CheckUserOfRefreshToken` で断り、続けて失効させる。利用者を消す操作を fapi2 のテストに足していない |
 | **デバイスの経路で、秘密を持つクライアントの `refresh_token` を縛らないこと** | `DeviceAuthZClientAuthentication` の `confidential` を読むだけ。DPoP の証明を添えたデバイスの経路の組み合わせを足していない |
 
@@ -2181,6 +2181,29 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **自己テストの FAPI1 のボタンで、画面の `prompt`・`max_age` が効かないこと** | 測っていない（Request Object の中の値だけを使う。`max_age` は `SelfTestClient.CreateRequestObject` が 600 に決める。PAR のボタンと同じ） |
 | **fapi1 の Hybrid・Implicit の平文の要求** | 署名の必須より前に、`ClientModePolicy.MayUse` が `unauthorized_client` で断る（`FA-1.4`） |
 
+##### 秘密を持たないクライアントは、client_id だけで refresh_token を使える（`RT-506.*`。#506）
+
+| | 測ること |
+|---|---|
+| **`RT-506.1`** | **秘密も鍵も持たないクライアント（`AuthenticationDevice_Web`。normal）**が PKCE で引き換えて受け取った `refresh_token` で、`client_id` だけ（秘密も証明も無し）で更新でき（200）、`refresh_token` が入れ替わる。**使用済みのものを再び出すと `invalid_grant`、入れ替えた後のものも一族ごと失効する**（#188） |
+| **`RT-506.2`** | **DPoP の証明（EC）を添えて受け取った公開クライアントの `refresh_token` は、その鍵に縛られる**（RFC 9449 §5）。証明なし・別の鍵（RSA）の証明は `invalid_grant`、**断られた後も同じ値で、同じ鍵の証明なら更新でき**、入れ替えた後も縛りが続く（証明なしは `invalid_grant`） |
+| **`RT-506.3`** | **秘密を持つクライアント（`TestClient`。方法は空）は、秘密なしでは `invalid_client`（401）**で、秘密を付ければ通る（対照）。**公開クライアントの `refresh_token` を、ほかの公開クライアント（`AuthenticationDevice`）の `client_id` で出すと `invalid_grant`** で、持ち主の分は消費されない |
+
+- **RFC 6749 §6**（コンフィデンシャル クライアントか資格情報を発行したクライアントにだけ、更新での認証を求める）と **RFC 9700 §4.14.2**（公開クライアントの `refresh_token` は、送信者に縛るか入れ替える）。**以前は資格情報の認証を必須にしていた**ので、出した `refresh_token` が更新で `invalid_client` になった（OpenTouryo#762 の SPA の E2E で見つかった）
+- **判定は `CmnEndpoints.IsPublicClientForRefresh`**：PKCE だけで引き換えてよい登録（方法が空か `none`）で、`client_secret`・`jwk_rsa_publickey`・`jwk_ecdsa_publickey`・`jwks_uri` のどれも無いもの。`GrantRefreshTokenCredentials` で、秘密・`client_assertion`・（`tls_client_auth` の登録の）証明書が無いときだけ通す。証明は `None`（`ClientModePolicy` の表で normal だけ）
+- **`invalid_client` は 401 で返す**（RFC 6749 §5.2。トークン エンドポイントの従来の振る舞い）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に `RT-506.1` が落ちること** | 直した後のコードでしか回していない（Issue の再現は、OpenTouryo の SPA の E2E と、`invalid_client`・`Invalid credential.` の応答） |
+| **方法を `none` と明示した公開クライアント** | 種データに無い（判定は空と同じく通す） |
+| **鍵だけを登録した（秘密の無い）クライアントが、秘密なしで更新すること** | 判定は鍵が在れば公開と見ない（認証が要る）。種データの組み合わせを足していない |
+| **公開クライアントが証明書を提示した更新** | 証明書は縛りに使わない（`x509` を捨てる）。TLS でクライアント証明書を出す公開クライアントの組み合わせを足していない |
+| **資格情報を持たない FAPI の登録（fapi1・fapi2）が、`client_id` だけで更新すること** | 種データに無い。`IsPublicClientForRefresh` は真になりうるが、`ClientModePolicy` の refresh_token の行は、FAPI を `PrivateKeyJwt`・`Mtls` でしか通さないので、`unauthorized_client` で断る（コードを辿って確かめた。別モデルのレビュー）。そうした登録は、認可コードを PKCE だけで引き換えられない（#500）ので、refresh_token を受け取れない |
+| **デバイスの経路で出した、normal の公開クライアントの `refresh_token`** | 発行の条件が認可コードと同じなので、同じ判定で受ける。デバイスの経路から更新までを通すテストを足していない |
+
 ##### 承認の画面に、クライアントのロゴ・ポリシー・利用規約を出す（`RT-427.*`。#427）
 
 | | 測ること |
@@ -2302,7 +2325,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 >
 > **#367 で、`RT-311.11` を「秘密を持つクライアントの `refresh_token` は縛らない」期待に改めた**ので、
 > **上の 2 行（`refresh_token` の縛り）は、いまの `RT-311.11` には当たらない**（実測は #311 の時点のもの）。
-> **公開クライアントの `refresh_token` は、いまも縛る**が、**公開クライアントは `refresh_token` の経路で認証できない**ので、E2E では測れない（下の #367）。
+> **公開クライアントの `refresh_token` は、いまも縛る。** **#506 で公開クライアントが更新できるようになったので、`RT-506.2` で測る。**
 
 ###### 測っていないこと
 

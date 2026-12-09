@@ -1152,7 +1152,10 @@ namespace MultiPurposeAuthSite.TokenProviders
         ///   **秘密を持つクライアントは、方法が空でも、従来どおり認証が要る**（雛形の `Native_Application` など）
         /// - **公開クライアントの refresh_token は、入れ替え（#188）と DPoP の鍵の縛り（#311）で守る**（RFC 9700 §4.14.2）。
         ///   どちらも既にあり、`IsConfidentialProof` が偽の証明（`None`）で働く
-        /// - **使える登録種別は、`ClientModePolicy` の refresh_token の行で決まる**（`Proof.Any` は normal だけ）
+        /// - **使える登録種別は、`ClientModePolicy` の refresh_token の行で決まる**（`Proof.Any` は normal だけ）。
+        ///   **FAPI の登録（fapi1・fapi2）を、この経路で通さないのは、表の並び（`PrivateKeyJwt`・`Mtls` の行だけが FAPI を通す）による。**
+        ///   **表に、FAPI を通す `Any`・`None` の行を足すと、資格情報を持たない FAPI の登録が、認証なしに更新できるようになる**
+        ///   （そうした登録は、認可コードを PKCE だけで引き換えられない（#500）ので、今は refresh_token を受け取れない）
         /// </remarks>
         private static bool IsPublicClientForRefresh(string client_id)
         {
