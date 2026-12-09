@@ -40,6 +40,7 @@
 //*  2026/11/15  玄人 幸道         backchannel_authentication_request_signing_alg_values_supported を CibaRequestSigningAlgs から作る（PS256・ES256。#395）
 //*  2026/11/17  玄人 幸道         response_modes_supported に jwt を足した（JARM §2.3.4。#379）
 //*  2026/11/19  玄人 幸道         require_request_uri_registration（true）を広告するようにした（外部の request_uri は登録の request_uris だけ。#374）
+//*  2026/12/09  玄人 幸道         コメントの RFC 7662 §2.1 の引き方を直した（「何らかの認可」を求めるだけ。#505）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -314,7 +315,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             OpenIDConfig.Add("revocation_endpoint",
                 Config.OAuth2AuthorizationServerEndpointsRootURI + Config.OAuth2RevokeTokenEndpoint);
 
-            //  **トークン エンドポイントと同じ一覧から、`none` を除いたもの**（RFC 7009 §2.1 / RFC 7662 §2.1。#294）。
+            //  **トークン エンドポイントと同じ一覧から、`none` を除いたもの**（RFC 7009 §2.1 はトークン エンドポイントと同じクライアント認証を求める。#294）。
             //    **#239 から private_key_jwt / mTLS でも通る**のに、秘密の 2 つしか広告していなかった。
             //    **この口は認証を要する**ので、**パブリック（`none`）は出さない。**
             OpenIDConfig.Add("revocation_endpoint_auth_methods_supported",
@@ -325,7 +326,8 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             OpenIDConfig.Add("introspection_endpoint",
                 Config.OAuth2AuthorizationServerEndpointsRootURI + Config.OAuth2IntrospectTokenEndpoint);
 
-            //  **トークン エンドポイントと同じ一覧から、`none` を除いたもの**（RFC 7009 §2.1 / RFC 7662 §2.1。#294）。
+            //  **トークン エンドポイントと同じ一覧から、`none` を除いたもの**（#294）。
+            //    RFC 7662 §2.1 は「何らかの認可」を求めるだけで、方法は決めていない。**MPAS は照会の口も、トークン エンドポイントと同じクライアント認証にしている**（#239。#505）。
             //    **#239 から private_key_jwt / mTLS でも通る**のに、秘密の 2 つしか広告していなかった。
             //    **この口は認証を要する**ので、**パブリック（`none`）は出さない。**
             OpenIDConfig.Add("introspection_endpoint_auth_methods_supported",
