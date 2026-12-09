@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/17  玄人 幸道         新規（#381）
 //*  2026/12/09  玄人 幸道         RT-381.1 の PAR を、private_key_jwt の fapi1 の登録で送る（PAR の口も fapi1 の client_secret の認証を断る。#503）
+//*  2026/12/09  玄人 幸道         RT-381.1 は、fapi1 の要求を /ros の Request Object と PAR の request で送る（fapi1 は署名した Request Object が必須になった。#498）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -73,7 +74,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-381.1",
-                    "fapi1 の登録は、JARM でない認可要求（response_mode 無し・query）を invalid_request で断り（クエリ・PAR とも）、JARM の要求には code を返す。fapi1 でない登録は従来どおり",
+                    "fapi1 の登録は、JARM でない認可要求（response_mode 無し・query）を invalid_request で断り（/ros・PAR とも）、JARM の要求には code を返す。fapi1 でない登録は従来どおり",
                     "**FAPI 1.0 Advanced は、認可サーバが「code id_token、または code と response_mode=jwt の組」を求めることを求める。**"
                     + "**MPAS は fapi1 に Hybrid を許さないので、code ＋ JARM だけを受ける。**"
                     + "**以前は fapi1 の素の code（クエリ）に code を返していた**（適合性テストの ensure-response-type-code-fails・ensure-response-mode-query）。",
@@ -85,31 +86,33 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 ClientRegistration fapi1Pkjwt = Flows.Registration(client, KnownClients.Fapi1PrivateKeyJwtClient);
                 ClientRegistration normal = Flows.Registration(client, KnownClients.MvcSample);
 
-                r.Target("GET /authorize・POST /par（" + KnownClients.Fapi1Client + "（fapi1）・PAR は "
+                r.Target("POST /ros ＋ GET /authorize・POST /par（" + KnownClients.Fapi1Client + "（fapi1）・PAR は "
                     + KnownClients.Fapi1PrivateKeyJwtClient + "（fapi1。private_key_jwt）・"
                     + KnownClients.MvcSample + "（normal））");
 
-                r.Step("(1) fapi1・response_mode 無し（クエリ）は、invalid_request を RP へ返す");
+                r.Step("(1) fapi1・response_mode 無し（/ros の Request Object）は、invalid_request を RP へ返す");
 
-                AuthZResponse noMode = await Flows.AuthorizeCodeAsync(
+                AuthZResponse noMode = await Flows.AuthorizeCodeViaRosAsync(
                     client, fapi1, "openid", "state-rt3811-1", redirectUri: fapi1.RedirectUri);
 
                 Fapi1JarmTests.VerifyRejected(r, "response_mode 無し", noMode);
 
-                r.Step("(2) fapi1・response_mode=query は、invalid_request を RP へ返す");
+                r.Step("(2) fapi1・response_mode=query（/ros の Request Object）は、invalid_request を RP へ返す");
 
-                AuthZResponse queryMode = await Flows.AuthorizeCodeAsync(
+                AuthZResponse queryMode = await Flows.AuthorizeCodeViaRosAsync(
                     client, fapi1, "openid", "state-rt3811-2", redirectUri: fapi1.RedirectUri,
                     extra: new Dictionary<string, string>() { { "response_mode", "query" } });
 
                 Fapi1JarmTests.VerifyRejected(r, "response_mode=query", queryMode);
 
-                r.Step("(3) fapi1・JARM（jwt・query.jwt・fragment.jwt・大文字の JWT）は、code を返す");
+                r.Step("(3) fapi1・JARM（jwt・query.jwt・fragment.jwt・大文字の JWT。/ros の Request Object）は、code を返す");
+
+                //  **fapi1 の登録は、署名した Request Object を伴わない認可要求を断る**ので、/ros に預けてから認可する（FAPI 1.0 Advanced §5.2.2 の 1。#498）。
 
                 //  **大文字小文字は区別しない**（両版の TryResolveResponseMode と同じ。IsJarmResponseMode）。
                 foreach (string mode in new string[] { "jwt", "query.jwt", "fragment.jwt", "JWT" })
                 {
-                    AuthZResponse jarm = await Flows.AuthorizeCodeAsync(
+                    AuthZResponse jarm = await Flows.AuthorizeCodeViaRosAsync(
                         client, fapi1, "openid", "state-rt3811-3", redirectUri: fapi1.RedirectUri,
                         extra: new Dictionary<string, string>() { { "response_mode", mode } });
 
@@ -128,7 +131,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                             : "**error=" + (unwrapped.Error ?? "なし") + "（" + (unwrapped.ErrorDescription ?? "") + "）**");
                 }
 
-                r.Step("(4) fapi1・response_mode 無し（PAR）は、400 ＋ invalid_request。jwt なら 201");
+                r.Step("(4) fapi1・response_mode 無し（PAR の request）は、400 ＋ invalid_request。jwt なら 201");
 
                 JsonResponse parNoMode = await Fapi1JarmTests.ParAsync(client, fapi1Pkjwt, null);
 
@@ -187,7 +190,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
             Assert.False(string.IsNullOrEmpty(endpoint), "前提: PAR の口が広告されていること");
 
-            Dictionary<string, string> form = new Dictionary<string, string>()
+            Dictionary<string, object> ro = new Dictionary<string, object>()
             {
                 { "response_type", "code" },
                 { "redirect_uri", reg.RedirectUri },
@@ -195,13 +198,16 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 { "state", "state-rt3811-4" },
                 { "nonce", "nonce-rt3811-4" },
                 { "code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" },
-                { "code_challenge_method", "S256" }
+                { "code_challenge_method", "S256" },
+                { "response_mode", responseMode }
             };
 
-            if (responseMode != null)
+            //  **パラメタは Request Object（PS256）の request で送る**（fapi1 の登録は、フォームだけの PAR を断る。FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+            Dictionary<string, string> form = new Dictionary<string, string>()
             {
-                form["response_mode"] = responseMode;
-            }
+                { "client_id", reg.ClientId },
+                { "request", await RequestObjectBuilder.CreateFapiAsync(client, reg.ClientId, ro) }
+            };
 
             //  **client_assertion（PS256）で認証する**（fapi1 は MTLS か private_key_jwt に限る。#503。FAPI の登録は RS256 を断る。#395）。
             form["client_assertion_type"] = IdPClient.JwtBearerClientAssertionType;

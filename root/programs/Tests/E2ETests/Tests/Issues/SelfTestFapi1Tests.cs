@@ -31,6 +31,7 @@
 //*  2026/11/07  玄人 幸道         新規（#341）
 //*  2026/11/07  玄人 幸道         RT-341.2（「FAPI1 PC, PKCE」のボタン）を足した（OpenTouryo#670 の取り込みの後。#341）
 //*  2026/11/17  玄人 幸道         FAPI1 のボタンは JARM で要求するので、応答を Unwrap して読む。RT-341.2 に response_mode の確かめを足した（#381）
+//*  2026/12/09  玄人 幸道         RT-341.2 は、/ros に預けた Request Object の中の PKCE・response_mode を、URL ではなく、JARM の応答と code_verifier の引き換えで確かめる（#498）
 //**********************************************************************************
 
 using System.Net;
@@ -180,21 +181,23 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.VerifyEqual("client_id は " + KnownClients.Fapi1PrivateKeyJwtClient, configured,
                     Saml2.QueryValue(authorizeUrl, "client_id"));
 
-                r.VerifyEqual("code_challenge_method は S256", "S256",
-                    Saml2.QueryValue(authorizeUrl, "code_challenge_method"));
-
-                string challenge = Saml2.QueryValue(authorizeUrl, "code_challenge");
-
-                r.Verify("code_challenge が付く", !string.IsNullOrEmpty(challenge),
-                    "付く", string.IsNullOrEmpty(challenge) ? "**付かない**" : "付く");
-
-                //  **fapi1 の登録は JARM の要求だけを受ける**（FAPI 1.0 Advanced §5.2.2 の 2。#381）。
-                r.VerifyEqual("response_mode は jwt（JARM）", "jwt",
-                    Saml2.QueryValue(authorizeUrl, "response_mode") ?? "（無い）");
+                //  **認可要求のパラメタは、/ros に預けた署名した Request Object の中にある**（fapi1 の登録は、署名した Request Object を
+                //    伴わない認可要求を断る。FAPI 1.0 Advanced §5.2.2 の 1。#498）。**URL には client_id と request_uri だけが載る**ので、
+                //    **code_challenge・code_challenge_method（S256）は URL では見えない。** **S256 の宣言が値と噛み合っていることは、下の (2) で、
+                //    code_verifier を送った引き換えが通ることで確かめる**（plain と宣言していれば、challenge == verifier の比較になり通らない。#245）。
+                r.Verify("request_uri（/ros に預けた署名した Request Object）で送る",
+                    !string.IsNullOrEmpty(Saml2.QueryValue(authorizeUrl, "request_uri")),
+                    "request_uri あり", string.IsNullOrEmpty(Saml2.QueryValue(authorizeUrl, "request_uri")) ? "**無い**" : "あり");
 
                 r.Step("(2) 認可して、戻りの画面を開く（トークン要求は private_key_jwt ＋ code_verifier）");
 
-                AuthZResponse authz = (await client.AuthorizeAndGrantAsync(client.ToLocalUrl(authorizeUrl))).Unwrap();
+                AuthZResponse raw = await client.AuthorizeAndGrantAsync(client.ToLocalUrl(authorizeUrl));
+
+                //  **fapi1 の登録は JARM の要求だけを受ける**（FAPI 1.0 Advanced §5.2.2 の 2。#381）。**応答が JARM（response に JWT）であることで見る。**
+                r.Verify("応答は JARM（response に JWT。Request Object の response_mode=jwt）", !string.IsNullOrEmpty(raw.Get("response")),
+                    "response あり", string.IsNullOrEmpty(raw.Get("response")) ? "**無い**（" + raw.ToString() + "）" : "あり");
+
+                AuthZResponse authz = raw.Unwrap();
                 Assert.False(string.IsNullOrEmpty(authz.Code), "前提: 認可コードが返ること（" + authz.ToString() + "）");
 
                 HttpResponseMessage screen = await client.GetAsync(authz.Location);

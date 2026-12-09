@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/09  玄人 幸道         新規（#503）
+//*  2026/12/09  玄人 幸道         RT-503.1 の fapi1 の要求は、PAR の request（Request Object）で送る（fapi1 は署名した Request Object が必須になった。#498）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -94,8 +95,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1) fapi1 : client_secret（Basic）で認証して預ける");
 
+                //  **fapi1 の要求は Request Object（PS256）の request で送る**（fapi1 の登録は、フォームだけの PAR を断る。FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+                //    **要求の確かめを通った後に、認証の方法の判定で断られる**（下の error_description で確かめる）。
                 JsonResponse rejected = await client.PostJsonWithBasicAuthAsync(endpoint,
-                    ParClientAuthMethodTests.Form(fapi1, "state-rt5031-1"), fapi1.ClientId, fapi1.ClientSecret);
+                    await ParClientAuthMethodTests.SignedFormAsync(client, fapi1, "state-rt5031-1"), fapi1.ClientId, fapi1.ClientSecret);
 
                 r.VerifyEqual("HTTP 400", "400", ((int)rejected.StatusCode).ToString());
                 r.VerifyEqual("unauthorized_client", "unauthorized_client", rejected.Error ?? "（無い）");
@@ -122,7 +125,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(2) 対照 : private_key_jwt の fapi1 の登録は、client_assertion（PS256）で同じ形の要求を預けられる");
 
-                Dictionary<string, string> withAssertion = ParClientAuthMethodTests.Form(pkjwt, "state-rt5031-2");
+                Dictionary<string, string> withAssertion = await ParClientAuthMethodTests.SignedFormAsync(client, pkjwt, "state-rt5031-2");
+                withAssertion["client_id"] = pkjwt.ClientId;
                 withAssertion["client_assertion_type"] = IdPClient.JwtBearerClientAssertionType;
                 withAssertion["client_assertion"] = client.ClientAssertion(pkjwt.ClientId, "PS256");
 
@@ -161,6 +165,27 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 { "response_mode", "jwt" },      // fapi1 は JARM の要求だけを受ける（#381）
                 { "code_challenge", ParClientAuthMethodTests.Challenge },
                 { "code_challenge_method", "S256" }
+            };
+        }
+
+        /// <summary>`Form` と同じパラメタを、Request Object（PS256）の request にしたフォーム（fapi1 の登録。#498）</summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="reg">クライアント（`jwk_rsa_publickey` を登録したもの）</param>
+        /// <param name="state">state</param>
+        /// <returns>フォーム（request だけ。認証は呼び出し側で足す）</returns>
+        /// <remarks>**fapi1 の登録は、フォームだけの PAR を断る**（FAPI 1.0 Advanced §5.2.2 の 1。#498）。</remarks>
+        private static async Task<Dictionary<string, string>> SignedFormAsync(IdPClient client, ClientRegistration reg, string state)
+        {
+            Dictionary<string, object> ro = new Dictionary<string, object>();
+
+            foreach (KeyValuePair<string, string> p in ParClientAuthMethodTests.Form(reg, state))
+            {
+                ro[p.Key] = p.Value;
+            }
+
+            return new Dictionary<string, string>()
+            {
+                { "request", await RequestObjectBuilder.CreateFapiAsync(client, reg.ClientId, ro) }
             };
         }
 

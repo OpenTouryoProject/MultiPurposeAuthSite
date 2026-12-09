@@ -74,6 +74,7 @@
 //*  2026/12/06  玄人 幸道         http の redirect_uri を登録した TestClient_52・_53・_54 を追加（#478）
 //*  2026/12/08  玄人 幸道         TestClient4_8（client_secret_basic の fapi_ciba）を追加し、TestClient4_5・4_6 を private_key_jwt にした（#501）
 //*  2026/12/09  玄人 幸道         認可コードを PAR に預けてから取得する AuthorizeCodeViaParAsync を足した（fapi2 は PAR が必須になった。#497）
+//*  2026/12/09  玄人 幸道         署名した Request Object を /ros に預けて認可コードを取る AuthorizeCodeViaRosAsync と、PAR に Request Object で預ける指定を足した（fapi1 は署名した Request Object が必須になった。#498）
 //**********************************************************************************
 
 using System;
@@ -918,6 +919,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <param name="nonce">nonce（null なら送らない）</param>
         /// <param name="redirectUri">redirect_uri（null なら送らない）</param>
         /// <param name="extra">追加パラメタ</param>
+        /// <param name="signedRequestObject">true なら、パラメタを Request Object（PS256）にして `request` で預ける（fapi1 の登録。#498）</param>
         /// <returns>AuthZResponse（PAR が断ったら、その error・error_description を入れたもの）</returns>
         /// <remarks>
         /// **fapi2 の登録は、PAR を使わない認可要求を断る**（FAPI 2.0 Security Profile §5.3.2.2 の 2・3。#497）。
@@ -928,7 +930,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             IdPClient client, ClientRegistration registration,
             string assertionAlg = null, X509Certificate2 certificate = null,
             string scope = "openid email", string state = "state1", string nonce = "nonce1",
-            string redirectUri = null, IDictionary<string, string> extra = null)
+            string redirectUri = null, IDictionary<string, string> extra = null, bool signedRequestObject = false)
         {
             Dictionary<string, string> form = new Dictionary<string, string>()
             {
@@ -946,6 +948,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 {
                     form[p.Key] = p.Value;
                 }
+            }
+
+            if (signedRequestObject)
+            {
+                //  **fapi1 の登録は、フォームだけの PAR を断る**（署名した Request Object が要る。FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+                //    **パラメタは Request Object の中だけに入れ、フォームには client_id とクライアント認証だけを残す**（RFC 9126 §3）。
+                form = new Dictionary<string, string>()
+                {
+                    { "client_id", registration.ClientId },
+                    { "request", await RequestObjectBuilder.CreateFapiAsync(client, registration.ClientId, Flows.ToObjects(form)) }
+                };
             }
 
             if (!string.IsNullOrEmpty(assertionAlg))
@@ -976,6 +989,83 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
             return await client.AuthorizeAndGrantAsync(client.Target.Url(
                 "/authorize?client_id=" + Uri.EscapeDataString(registration.ClientId) + "&request_uri=" + requestUri));
+        }
+
+        /// <summary>
+        /// 認可コードを、署名した Request Object（PS256）を `/ros` に預けてから取得する（サインイン済みであること。#498）。
+        /// </summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="registration">クライアント（`jwk_rsa_publickey` を登録したもの）</param>
+        /// <param name="scope">スコープ</param>
+        /// <param name="state">state（null なら入れない）</param>
+        /// <param name="nonce">nonce（null なら入れない）</param>
+        /// <param name="redirectUri">redirect_uri（null なら入れない）</param>
+        /// <param name="extra">追加パラメタ（値が null なら入れない）</param>
+        /// <returns>AuthZResponse（`/ros` が預からなければ、error=ros_failed を入れたもの）</returns>
+        /// <remarks>
+        /// **fapi1 の登録は、署名した Request Object を伴わない認可要求を断る**（FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+        /// **送るパラメタは `AuthorizeCodeAsync` と同じ**で、それを Request Object の中に入れる。認可要求の URL は client_id と request_uri だけ。
+        /// **PAR ではない**（`/ros` は独自の口。クライアント認証は無い）ので、PAR の要求だけに掛かる判定（fapi1 の S256 の PKCE など）は掛からない。
+        /// </remarks>
+        public static async Task<AuthZResponse> AuthorizeCodeViaRosAsync(
+            IdPClient client, ClientRegistration registration,
+            string scope = "openid email", string state = "state1", string nonce = "nonce1",
+            string redirectUri = null, IDictionary<string, string> extra = null)
+        {
+            Dictionary<string, string> q = new Dictionary<string, string>()
+            {
+                { "response_type", "code" },
+                { "client_id", registration.ClientId },
+                { "scope", scope },
+                { "state", state },
+                { "nonce", nonce },
+                { "redirect_uri", redirectUri }
+            };
+
+            if (extra != null)
+            {
+                foreach (KeyValuePair<string, string> p in extra)
+                {
+                    q[p.Key] = p.Value;
+                }
+            }
+
+            string requestUri = await RequestObjectBuilder.RegisterAsync(client,
+                await RequestObjectBuilder.CreateFapiAsync(client, registration.ClientId, Flows.ToObjects(q)));
+
+            if (string.IsNullOrEmpty(requestUri))
+            {
+                return new AuthZResponse()
+                {
+                    Parameters = new Dictionary<string, string>()
+                    {
+                        { "error", "ros_failed" },
+                        { "error_description", "/ros did not return request_uri" }
+                    }
+                };
+            }
+
+            //  **request_uri は URL エンコードしない**（`RequestObjectBuilder.BuildAuthorizeUrlAsync` と同じ）。
+            return await client.AuthorizeAndGrantAsync(client.Target.Url(
+                "/authorize?client_id=" + Uri.EscapeDataString(registration.ClientId) + "&request_uri=" + requestUri));
+        }
+
+        /// <summary>Request Object に入れるパラメタにする（値が null のものは入れない）</summary>
+        /// <param name="parameters">パラメタ</param>
+        /// <returns>Request Object の中身</returns>
+        private static Dictionary<string, object> ToObjects(IDictionary<string, string> parameters)
+        {
+            Dictionary<string, object> ret = new Dictionary<string, object>();
+
+            foreach (KeyValuePair<string, string> p in parameters)
+            {
+                if (p.Value != null)
+                {
+                    ret[p.Key] = p.Value;
+                }
+            }
+
+            return ret;
         }
 
         /// <summary>

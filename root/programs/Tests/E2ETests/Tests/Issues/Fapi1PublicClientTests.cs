@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/08  玄人 幸道         新規（#500）
+//*  2026/12/09  玄人 幸道         fapi1 の認可コードを、/ros に預けた Request Object で取る（fapi1 は署名した Request Object が必須になった。#498）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -135,8 +136,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 { "code_challenge_method", "S256" }
             };
 
-            AuthZResponse authz = (await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri,
-                extra: jarm ? Flows.WithJarm(pkce) : pkce)).Unwrap();
+            //  **jarm は fapi1 の登録**：署名した Request Object を伴わない認可要求を断るので、/ros に預けてから認可する（FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+            AuthZResponse authz = (jarm
+                ? await Flows.AuthorizeCodeViaRosAsync(client, reg, redirectUri: reg.RedirectUri, extra: Flows.WithJarm(pkce))
+                : await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri, extra: pkce)).Unwrap();
 
             return authz.Code;
         }

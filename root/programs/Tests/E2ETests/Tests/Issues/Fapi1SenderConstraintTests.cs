@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/08  玄人 幸道         新規（#499）
+//*  2026/12/09  玄人 幸道         fapi1 の認可コードを、/ros に預けた Request Object で取る（fapi1 は署名した Request Object が必須になった。#498）
 //**********************************************************************************
 
 using System;
@@ -200,7 +201,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <returns>認可コード（得られなければ null）</returns>
         private static async Task<string> CodeAsync(IdPClient client, ClientRegistration reg)
         {
-            AuthZResponse authz = (await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri,
+            //  **fapi1 の登録は、署名した Request Object を伴わない認可要求を断る**ので、/ros に預けてから認可する（FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+            AuthZResponse authz = (await Flows.AuthorizeCodeViaRosAsync(client, reg, redirectUri: reg.RedirectUri,
                 extra: Flows.WithJarm(new Dictionary<string, string>()
                 {
                     { "code_challenge", Fapi1SenderConstraintTests.Challenge },

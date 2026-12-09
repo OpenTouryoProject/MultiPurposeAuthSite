@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/16  玄人 幸道         新規（#382）
 //*  2026/11/17  玄人 幸道         fapi1 の要求を JARM にし、断る理由が nonce であることも確かめる（fapi1 は JARM の要求だけを受けるようになった。#381）
+//*  2026/12/09  玄人 幸道         RT-382.1 は、fapi1 の要求を /ros の Request Object と PAR の request で送る（fapi1 は署名した Request Object が必須になった。#498）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -85,12 +86,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 ClientRegistration fapi1 = Flows.Registration(client, KnownClients.Fapi1Client);
                 ClientRegistration normal = Flows.Registration(client, KnownClients.MvcSample);
 
-                r.Target("GET /authorize・POST /par（" + KnownClients.Fapi1Client + "（fapi1）・"
+                r.Target("POST /ros ＋ GET /authorize・POST /par（" + KnownClients.Fapi1Client + "（fapi1）・"
                     + KnownClients.MvcSample + "（normal））");
 
-                r.Step("(1) fapi1・openid・nonce 無し（クエリ）は、invalid_request を RP へ返す");
+                r.Step("(1) fapi1・openid・nonce 無し（/ros の Request Object）は、invalid_request を RP へ返す");
 
-                AuthZResponse noNonce = (await Flows.AuthorizeCodeAsync(
+                //  **fapi1 の登録は、署名した Request Object を伴わない認可要求を断る**ので、/ros に預けてから認可する（FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+
+                AuthZResponse noNonce = (await Flows.AuthorizeCodeViaRosAsync(
                     client, fapi1, "openid", "state-rt3821-1", nonce: null, redirectUri: fapi1.RedirectUri,
                     extra: Flows.WithJarm())).Unwrap();
 
@@ -99,15 +102,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Verify("code を返さない", string.IsNullOrEmpty(noNonce.Code),
                     "返さない", string.IsNullOrEmpty(noNonce.Code) ? "返さなかった" : "**返した**");
 
-                r.Step("(2) 対照：fapi1・openid・nonce 在り（クエリ）は、code を返す");
+                r.Step("(2) 対照：fapi1・openid・nonce 在り（/ros の Request Object）は、code を返す");
 
-                AuthZResponse withNonce = (await Flows.AuthorizeCodeAsync(
+                AuthZResponse withNonce = (await Flows.AuthorizeCodeViaRosAsync(
                     client, fapi1, "openid", "state-rt3821-2", "nonce-rt3821-2", fapi1.RedirectUri,
                     Flows.WithJarm())).Unwrap();
 
                 Fapi1NonceTests.VerifyCode(r, "fapi1・nonce 在り", withNonce);
 
-                r.Step("(3) fapi1・openid・nonce 無し（PAR）は、400 ＋ invalid_request");
+                r.Step("(3) fapi1・openid・nonce 無し（PAR の request）は、400 ＋ invalid_request");
 
                 JsonResponse par = await Fapi1NonceTests.ParWithoutNonceAsync(client, fapi1);
 
@@ -117,7 +120,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(4) fapi1・openid を含まない要求は、nonce 無しでも nonce では断らない");
 
-                AuthZResponse noOpenid = (await Flows.AuthorizeCodeAsync(
+                AuthZResponse noOpenid = (await Flows.AuthorizeCodeViaRosAsync(
                     client, fapi1, "profile", "state-rt3821-4", nonce: null, redirectUri: fapi1.RedirectUri,
                     extra: Flows.WithJarm())).Unwrap();
 
@@ -172,7 +175,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
             Assert.False(string.IsNullOrEmpty(endpoint), "前提: PAR の口が広告されていること");
 
-            return await client.PostJsonWithBasicAuthAsync(client.ToLocalUrl(endpoint), new Dictionary<string, string>()
+            //  **パラメタは Request Object（PS256）の request で送る**（fapi1 の登録は、フォームだけの PAR を断る。FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+            //    **認証は従来どおり Basic**（要求の確かめ（nonce）は、クライアント認証の証明の判定（#503）より前なので、nonce で断られる）。
+            string request = await RequestObjectBuilder.CreateFapiAsync(client, reg.ClientId, new Dictionary<string, object>()
             {
                 { "response_type", "code" },
                 { "redirect_uri", reg.RedirectUri },
@@ -181,6 +186,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 { "response_mode", "jwt" },
                 { "code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" },
                 { "code_challenge_method", "S256" }
+            });
+
+            return await client.PostJsonWithBasicAuthAsync(client.ToLocalUrl(endpoint), new Dictionary<string, string>()
+            {
+                { "request", request }
             }, reg.ClientId, reg.ClientSecret);
         }
 

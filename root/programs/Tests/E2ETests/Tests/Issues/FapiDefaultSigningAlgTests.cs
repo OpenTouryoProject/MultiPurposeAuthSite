@@ -32,6 +32,7 @@
 //*  2026/11/17  玄人 幸道         fapi1 の認可要求を JARM にした（fapi1 は JARM の要求だけを受けるようになった。#381）
 //*  2026/12/08  玄人 幸道         fapi1 の引き換えに DPoP の証明を添えるようにした（fapi1 の登録は、送信者に縛れないトークン要求を断る。#499）
 //*  2026/12/08  玄人 幸道         fapi1 の登録を private_key_jwt の FAPI1_PrivateKeyJwt_Client にした（fapi1 は PKCE だけの引き換えを通さなくなった。#500）
+//*  2026/12/09  玄人 幸道         fapi1 の認可コードを、/ros に預けた Request Object で取る（fapi1 は署名した Request Object が必須になった。#498）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -110,7 +111,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(2) fapi1 : JARM（response_mode=query.jwt）");
 
-                AuthZResponse jarm = await Flows.AuthorizeCodeAsync(client, fapi1,
+                //  **fapi1 の登録は、署名した Request Object を伴わない認可要求を断る**ので、/ros に預けてから認可する（FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+                AuthZResponse jarm = await Flows.AuthorizeCodeViaRosAsync(client, fapi1,
                     state: "state-rt3941", redirectUri: fapi1.RedirectUri,
                     extra: new Dictionary<string, string>()
                     {
@@ -157,8 +159,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 }
                 : null;
 
-            AuthZResponse authz = (await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri,
-                extra: jarm ? Flows.WithJarm(extra) : extra)).Unwrap();
+            //  **jarm は fapi1 の登録**：署名した Request Object を伴わない認可要求を断るので、/ros に預けてから認可する（FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+            AuthZResponse authz = (jarm
+                ? await Flows.AuthorizeCodeViaRosAsync(client, reg, redirectUri: reg.RedirectUri, extra: Flows.WithJarm(extra))
+                : await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri, extra: extra)).Unwrap();
 
             if (string.IsNullOrEmpty(authz.Code))
             {

@@ -31,6 +31,7 @@
 //*  2026/11/16  玄人 幸道         新規（#383）
 //*  2026/11/17  玄人 幸道         fapi1 の要求を JARM にした（fapi1 は JARM の要求だけを受けるようになった。#381）
 //*  2026/12/09  玄人 幸道         RT-383.1 を、private_key_jwt の fapi1 の登録（client_assertion）で PAR に送る（PAR の口も fapi1 の client_secret の認証を断る。#503）
+//*  2026/12/09  玄人 幸道         RT-383.1 は PAR の request（Request Object）で預け、断る理由まで確かめる。RT-383.2 は /ros の Request Object で送る（fapi1 は署名した Request Object が必須になった。#498）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -170,19 +171,20 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-383.2",
-                    "PAR を使わない fapi1 の登録の要求（/authorize のクエリ）は、従来どおり PKCE 無しでも断らない",
+                    "PAR を使わない fapi1 の登録の要求（/ros に預けた署名した Request Object）は、従来どおり PKCE 無しでも断らない",
                     "**FAPI 1.0 Advanced §5.2.2 の 18 が S256 の PKCE を求めるのは、PAR の要求だけ。**"
                     + "**PAR を使わない fapi1 の RP を壊さない**（#383 の決め。fapi2 は #366 で全要求に必須）。",
                     "FAPI 1.0 Advanced §5.2.2 / #383");
 
                 ClientRegistration reg = Flows.Registration(client, KnownClients.Fapi1Client);
 
-                r.Target("GET /authorize（client_name=" + KnownClients.Fapi1Client + "。fapi1。PKCE 無し）");
+                r.Target("POST /ros ＋ GET /authorize（client_name=" + KnownClients.Fapi1Client + "。fapi1。PKCE 無し）");
 
-                r.Step("(1) PKCE を付けずに、クエリで認可要求を送る");
+                r.Step("(1) PKCE を付けずに、/ros に預けた Request Object で認可要求を送る");
 
                 //  **fapi1 は JARM の要求だけを受ける**（#381）。**PKCE は付けない。**
-                AuthZResponse authz = (await Flows.AuthorizeCodeAsync(
+                //  **fapi1 の登録は、署名した Request Object を伴わない認可要求を断る**ので、/ros に預けてから認可する（FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+                AuthZResponse authz = (await Flows.AuthorizeCodeViaRosAsync(
                     client, reg, redirectUri: reg.RedirectUri, extra: Flows.WithJarm())).Unwrap();
 
                 r.Verify("code が返る（PKCE 無しで断らない）",
@@ -213,17 +215,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             return client.ToLocalUrl(endpoint);
         }
 
-        /// <summary>fapi1 の登録（client_secret_basic）で、フォームのパラメタを PAR に預ける（JARM。#381）</summary>
+        /// <summary>fapi1 の登録（private_key_jwt）で、パラメタを Request Object（PS256）の request にして PAR に預ける（JARM。#381・#498）</summary>
         /// <param name="client">IdPClient</param>
         /// <param name="reg">クライアント</param>
         /// <param name="endpoint">PAR の口</param>
         /// <param name="state">state</param>
         /// <param name="pkce">PKCE のパラメタ（無ければ PKCE 無し）</param>
         /// <returns>応答</returns>
-        private static Task<JsonResponse> ParAsync(
+        private static async Task<JsonResponse> ParAsync(
             IdPClient client, ClientRegistration reg, string endpoint, string state, IDictionary<string, string> pkce)
         {
-            Dictionary<string, string> form = new Dictionary<string, string>()
+            Dictionary<string, object> ro = new Dictionary<string, object>()
             {
                 { "response_type", "code" },
                 { "redirect_uri", reg.RedirectUri },
@@ -237,15 +239,22 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             {
                 foreach (KeyValuePair<string, string> p in pkce)
                 {
-                    form[p.Key] = p.Value;
+                    ro[p.Key] = p.Value;
                 }
             }
+
+            //  **パラメタは Request Object（PS256）の request で送る**（fapi1 の登録は、フォームだけの PAR を断る。FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+            Dictionary<string, string> form = new Dictionary<string, string>()
+            {
+                { "client_id", reg.ClientId },
+                { "request", await RequestObjectBuilder.CreateFapiAsync(client, reg.ClientId, ro) }
+            };
 
             //  **client_assertion（PS256）で認証する**（fapi1 は MTLS か private_key_jwt に限る。#503。FAPI の登録は RS256 を断る。#395）。
             form["client_assertion_type"] = IdPClient.JwtBearerClientAssertionType;
             form["client_assertion"] = client.ClientAssertion(reg.ClientId, "PS256");
 
-            return client.PostJsonAsync(endpoint, form);
+            return await client.PostJsonAsync(endpoint, form);
         }
 
         /// <summary>PAR が invalid_request で断り、request_uri を返さないことを確かめる</summary>
@@ -256,6 +265,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         {
             r.VerifyEqual(label + " : HTTP 400", "400", ((int)res.StatusCode).ToString());
             r.VerifyEqual(label + " : invalid_request", "invalid_request", res.Error ?? "（無い）");
+
+            //  **断る理由まで確かめる**（PKCE の判定より前の判定（署名した Request Object の必須など）で断られて「通って」いないか。#498）。
+            string reason = res.String("error_description") ?? "";
+            r.Verify(label + " : 断る理由は PKCE（code_challenge）", reason.Contains("code_challenge"),
+                "code_challenge …", reason.Length == 0 ? "（無い）" : reason);
+
             r.Verify(label + " : request_uri を返さない", string.IsNullOrEmpty(res.String("request_uri")),
                 "返さない", string.IsNullOrEmpty(res.String("request_uri")) ? "返さなかった" : "**返した**");
         }

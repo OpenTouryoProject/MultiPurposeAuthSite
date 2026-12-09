@@ -43,6 +43,7 @@
 //*  2026/12/08  玄人 幸道         FA-1.1 の fapi1 ＋ PKCE だけを、断る形に改めた。FA-1.2 のトークンは private_key_jwt の fapi1 の登録で取る（fapi1 は PKCE だけの引き換えを通さなくなった。#500）
 //*  2026/12/08  玄人 幸道         FA-4.1 の fapi_ciba は、秘密で認証する TestClient4_8 で測る（FAPI_CIBA_Client を private_key_jwt にした。#501）
 //*  2026/12/09  玄人 幸道         FA-2.1 は、認可要求を PAR に（private_key_jwt で認証して）預けてから、交換の段を測る（fapi2 は PAR が必須になった。#497）
+//*  2026/12/09  玄人 幸道         fapi1 の認可コードを、/ros に預けた Request Object で取る（fapi1 は署名した Request Object が必須になった。#498）
 //**********************************************************************************
 
 using System;
@@ -115,9 +116,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
             IDictionary<string, string> extra = jarm ? Flows.WithJarm(authzExtra) : authzExtra;
 
             //  **fapi2 の登録は、PAR を使わない認可要求を断る**（#497）。
-            AuthZResponse authz = (string.IsNullOrEmpty(parAssertionAlg)
-                ? await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri, extra: extra)
-                : await Flows.AuthorizeCodeViaParAsync(client, reg, parAssertionAlg, redirectUri: reg.RedirectUri, extra: extra)).Unwrap();
+            //  **jarm は fapi1 の登録**：署名した Request Object を伴わない認可要求を断るので、/ros に預けてから認可する（FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+            AuthZResponse authz = (!string.IsNullOrEmpty(parAssertionAlg)
+                ? await Flows.AuthorizeCodeViaParAsync(client, reg, parAssertionAlg, redirectUri: reg.RedirectUri, extra: extra)
+                : jarm
+                    ? await Flows.AuthorizeCodeViaRosAsync(client, reg, redirectUri: reg.RedirectUri, extra: extra)
+                    : await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri, extra: extra)).Unwrap();
 
             if (string.IsNullOrEmpty(authz.Code))
             {
@@ -147,9 +151,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
             IDictionary<string, string> extra = jarm ? Flows.WithJarm(ClientModeTests.Pkce()) : ClientModeTests.Pkce();
 
             //  **fapi2 の登録は、PAR を使わない認可要求を断る**（#497）。
-            AuthZResponse authz = (string.IsNullOrEmpty(parAssertionAlg)
-                ? await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri, extra: extra)
-                : await Flows.AuthorizeCodeViaParAsync(client, reg, parAssertionAlg, redirectUri: reg.RedirectUri, extra: extra)).Unwrap();
+            //  **jarm は fapi1 の登録**：署名した Request Object を伴わない認可要求を断るので、/ros に預けてから認可する（FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+            AuthZResponse authz = (!string.IsNullOrEmpty(parAssertionAlg)
+                ? await Flows.AuthorizeCodeViaParAsync(client, reg, parAssertionAlg, redirectUri: reg.RedirectUri, extra: extra)
+                : jarm
+                    ? await Flows.AuthorizeCodeViaRosAsync(client, reg, redirectUri: reg.RedirectUri, extra: extra)
+                    : await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri, extra: extra)).Unwrap();
 
             if (string.IsNullOrEmpty(authz.Code))
             {
@@ -178,7 +185,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
         /// </remarks>
         private static async Task<JsonResponse> CodeWithPrivateKeyJwtAsync(IdPClient client, ClientRegistration reg)
         {
-            AuthZResponse authz = (await Flows.AuthorizeCodeAsync(
+            //  **fapi1 の登録は、署名した Request Object を伴わない認可要求を断る**ので、/ros に預けてから認可する（FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+            AuthZResponse authz = (await Flows.AuthorizeCodeViaRosAsync(
                 client, reg, redirectUri: reg.RedirectUri, extra: Flows.WithJarm(ClientModeTests.Pkce()))).Unwrap();
 
             if (string.IsNullOrEmpty(authz.Code))
@@ -436,7 +444,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
                 r.Step("PKCE(S256) で認可コードを取り、client_secret と code_verifier の両方を送って交換する");
 
                 //  **fapi1 は JARM の要求だけを受ける**（#381）。
-                AuthZResponse authz = (await Flows.AuthorizeCodeAsync(
+                //  **fapi1 の登録は、署名した Request Object を伴わない認可要求を断る**ので、/ros に預けてから認可する（FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+                AuthZResponse authz = (await Flows.AuthorizeCodeViaRosAsync(
                     client, reg, redirectUri: reg.RedirectUri, extra: Flows.WithJarm(ClientModeTests.Pkce()))).Unwrap();
 
                 Assert.False(string.IsNullOrEmpty(authz.Code), "前提: code が取得できること");

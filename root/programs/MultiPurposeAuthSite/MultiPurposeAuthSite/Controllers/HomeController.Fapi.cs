@@ -21,6 +21,7 @@
 //*  2026/11/08  玄人 幸道         FAPI2 のボタンで PKCE（S256）を使う。PAR の認証は登録の方法で送り、MTLS のボタンを足した（#345）
 //*  2026/11/17  玄人 幸道         FAPI1 のスターターは、JARM（response_mode=jwt）で要求するようにした（#381）
 //*  2026/12/09  玄人 幸道         /ros に預ける FAPI2 のボタン（FAPI2 CC）の組み立てを消した（fapi2 の登録は、PAR を使わない認可要求を断る。#497）
+//*  2026/12/09  玄人 幸道         FAPI1 のボタンは、署名した Request Object を /ros に預けて送る（fapi1 の登録は、署名した Request Object を伴わない認可要求を断る。#498）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -46,49 +47,61 @@ namespace MultiPurposeAuthSite.Controllers
         #region FAPI
         /// <summary>FAPI1スターターを組み立てて返す</summary>
         /// <param name="response_type">string</param>
-        /// <returns>組み立てたFAPI1スターター</returns>
-        private string AssembleFAPI1Starter(string response_type)
+        /// <returns>認可エンドポイントの URL（Request Object を預けられなければ null）</returns>
+        private Task<string> AssembleFAPI1StarterAsync(string response_type)
         {
-            string temp = "";
-
-            temp = this.OAuth2AuthorizeEndpoint +
-                string.Format(
-                    "?client_id={0}&response_type={1}&scope={2}&state={3}",
-                    Enc(this.ClientId), Enc(response_type), Enc(Const.SelfTestScopes),
-                    Enc(OAuth2AndOIDCEnum.ClientMode.fapi1.ToStringByEmit() + ":" + this.State));
-            // テストコードで、clientを識別するために、Stateに細工する。
-
-            // **fapi1 の登録は JARM の要求だけを受ける**（FAPI 1.0 Advanced §5.2.2 の 2。#381）。
-            //   **画面で JARM を選んでいなければ、jwt にする。**
-            this.UseJarmForFapi1();
-
-            temp = AndAddAdditionalParamToOAuth2Starter(temp, response_type);
-
-            return temp;
+            //  **OIDC でない FAPI1**：scope は OAuth2 のもので、nonce は入れない（従来のボタンと同じ）。
+            return this.AssembleFAPI1RosStarterAsync(response_type, Const.SelfTestScopes, "");
         }
 
         /// <summary>FAPI1 + OIDCスターターを組み立てて返す</summary>
         /// <param name="response_type">string</param>
-        /// <returns>組み立てたFAPI1スターター</returns>
-        private string AssembleFAPI1_OIDCStarter(string response_type)
+        /// <returns>認可エンドポイントの URL（Request Object を預けられなければ null）</returns>
+        private Task<string> AssembleFAPI1_OIDCStarterAsync(string response_type)
         {
-            string temp = "";
+            return this.AssembleFAPI1RosStarterAsync(response_type, Const.OidcScopes, this.Nonce);
+        }
 
-            temp = this.OAuth2AuthorizeEndpoint +
-                string.Format(
-                    "?client_id={0}&response_type={1}&scope={2}&state={3}",
-                    Enc(this.ClientId), Enc(response_type), Enc(Const.OidcScopes),
-                    Enc(OAuth2AndOIDCEnum.ClientMode.fapi1.ToStringByEmit() + ":" + this.State))
-                    + "&nonce=" + Enc(this.Nonce);
-            // テストコードで、clientを識別するために、Stateに細工する。
+        /// <summary>FAPI1 のスターターを、署名した Request Object を `/ros` に預けて組み立てる（#498）</summary>
+        /// <param name="response_type">string</param>
+        /// <param name="scopes">scope</param>
+        /// <param name="nonce">nonce（空なら入れない）</param>
+        /// <returns>認可エンドポイントの URL（Request Object を預けられなければ null）</returns>
+        /// <remarks>
+        /// **fapi1 の登録は、署名した Request Object を伴わない認可要求を断る**（FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+        /// **以前は平文のクエリで送っていた。** 預け先は **`/ros`**（独自。RFC 9101 §5.2.1 の任意機能。クライアント認証は無い）。
+        /// **PAR は fapi1 では任意**（FAPI 1.0 Advanced §5.2.2 の 11）なので、ボタンの意味（PKCE の有無など）は変えない。
+        /// **認可エンドポイントは Request Object の中のパラメタだけを使う**（同 §5.2.2 の 10）ので、
+        /// **画面の prompt・max_age は効かない**（PAR のボタンと同じ。Request Object の max_age は `SelfTestClient.CreateRequestObject` が決める）。
+        /// </remarks>
+        private async Task<string> AssembleFAPI1RosStarterAsync(string response_type, string scopes, string nonce)
+        {
+            if (this.ClarifyRedirectUri)
+            {
+                string temp = Helper.GetInstance().GetClientsRedirectUri(this.ClientId, response_type);
+                this.RedirectUri = CmnEndpoints.GetRedirectUriFromConstr(temp);
+            }
 
             // **fapi1 の登録は JARM の要求だけを受ける**（FAPI 1.0 Advanced §5.2.2 の 2。#381）。
             //   **画面で JARM を選んでいなければ、jwt にする。**
             this.UseJarmForFapi1();
 
-            temp = AndAddAdditionalParamToOAuth2Starter(temp, response_type);
+            // テストコードで、clientを識別するために、Stateに細工する。
+            //   **code_challenge は Request Object に入る**（RFC 9101 §4。PKCE のボタンだけ。#245）。
+            SelfTestClient.PushResult ret = await SelfTestClient.RegisterRequestObjectAsync(
+                this.ClientId, response_type, this.ResponseMode, this.RedirectUri,
+                OAuth2AndOIDCEnum.ClientMode.fapi1.ToStringByEmit() + ":" + this.State, nonce,
+                null, this.CodeChallenge, scopes);
 
-            return temp;
+            if (string.IsNullOrEmpty(ret.RequestUri))
+            {
+                // 署名の検証ができなかった、または預けられなかった。
+                return null;
+            }
+
+            // request_uri の認可リクエストを投げる。
+            //   **client_id も付ける**（RFC 9101 §5 は、request_uri と一緒に client_id を求める。#498）。
+            return this.OAuth2AuthorizeEndpoint + string.Format("?client_id={0}&request_uri={1}", Enc(this.ClientId), Enc(ret.RequestUri));
         }
 
         /// <summary>FAPI1 のスターターの response_mode を、JARM にする（#381）</summary>
@@ -216,38 +229,34 @@ namespace MultiPurposeAuthSite.Controllers
         #region FAPI1
 
         /// <summary>Test Authorization Code Flow (FAPI1)</summary>
-        /// <returns>ActionResult</returns>
-        private ActionResult AuthorizationCodeFAPI1()
+        /// <returns>ActionResult（Request Object を預けられなければ null。理由は ModelState）</returns>
+        private async Task<ActionResult> AuthorizationCodeFAPI1Async()
         {
             this.InitOAuth2Params();
 
             // Assemble
-            string redirect = this.AssembleFAPI1Starter(
+            string redirect = await this.AssembleFAPI1StarterAsync(
                 OAuth2AndOIDCConst.AuthorizationCodeResponseType);
 
-            this.SaveOAuth2Params();
-
-            return Redirect(redirect);
+            return this.RedirectToFapi1Starter(redirect);
         }
 
         /// <summary>Test Authorization Code Flow (FAPI1, OIDC)</summary>
-        /// <returns>ActionResult</returns>
-        private ActionResult AuthorizationCodeFAPI1_OIDC()
+        /// <returns>ActionResult（Request Object を預けられなければ null。理由は ModelState）</returns>
+        private async Task<ActionResult> AuthorizationCodeFAPI1_OIDCAsync()
         {
             this.InitOAuth2Params();
 
             // Assemble
-            string redirect = this.AssembleFAPI1_OIDCStarter(
+            string redirect = await this.AssembleFAPI1_OIDCStarterAsync(
                 OAuth2AndOIDCConst.AuthorizationCodeResponseType);
 
-            this.SaveOAuth2Params();
-
-            return Redirect(redirect);
+            return this.RedirectToFapi1Starter(redirect);
         }
 
         /// <summary>Test Authorization Code Flow (FAPI1 PC, PKCE)</summary>
-        /// <returns>ActionResult</returns>
-        private ActionResult AuthorizationCodeFAPI1_PKCE()
+        /// <returns>ActionResult（Request Object を預けられなければ null。理由は ModelState）</returns>
+        private async Task<ActionResult> AuthorizationCodeFAPI1_PKCEAsync()
         {
             this.InitOAuth2Params();
 
@@ -259,10 +268,24 @@ namespace MultiPurposeAuthSite.Controllers
             // **S256 で計算した値なので、宣言も S256 にする**（#245 の段階 2）。
             //   plain と宣言していたため、トークン要求で challenge == verifier の比較になり、
             //   **このボタンは必ず失敗していた**（FAPI 1.0 Advanced も S256 を求める）。
-            string redirect = this.AssembleFAPI1_OIDCStarter(
-                OAuth2AndOIDCConst.AuthorizationCodeResponseType)
-                + "&code_challenge=" + Enc(this.CodeChallenge)
-                + "&code_challenge_method=" + OAuth2AndOIDCConst.PKCE_S256;
+            //   **code_challenge・code_challenge_method（S256）は Request Object に入る**（#498。Open棟梁 が S256 を入れる）。
+            string redirect = await this.AssembleFAPI1_OIDCStarterAsync(
+                OAuth2AndOIDCConst.AuthorizationCodeResponseType);
+
+            return this.RedirectToFapi1Starter(redirect);
+        }
+
+        /// <summary>FAPI1 のスターターへリダイレクトする（預けられなければ null。#498）</summary>
+        /// <param name="redirect">認可エンドポイントの URL（預けられなければ null）</param>
+        /// <returns>ActionResult（null なら、呼び出し元が画面を出し直す）</returns>
+        private ActionResult RedirectToFapi1Starter(string redirect)
+        {
+            if (string.IsNullOrEmpty(redirect))
+            {
+                // **預けられなかった**（以前の FAPI2 CC のボタンと同じ。Redirect(null) の例外で 500 にしない。#294）。
+                ModelState.AddModelError("", "The request object could not be registered (/ros).");
+                return null;
+            }
 
             this.SaveOAuth2Params();
 

@@ -33,6 +33,7 @@
 //*  2026/11/04  玄人 幸道         クライアント名を改めた（TestClient1〜4・6。TestClient5 は種データの TestClient_36 へ移した）
 //*  2026/11/17  玄人 幸道         client_assertion の aud を issuer にした（クライアント認証は issuer だけを受ける。RFC 10070 §4。#398）
 //*  2026/12/08  玄人 幸道         FAPI_CIBA_Client の /ciba_authz・/par を client_assertion で認証する（private_key_jwt にした。#501）
+//*  2026/12/09  玄人 幸道         RT-245.6 は、FAPI1 PKCE のボタンが /ros の request_uri で送ることを確かめる（PKCE は Request Object の中に移った。宣言は RT-341.2 で確かめる。#498）
 //**********************************************************************************
 
 using System;
@@ -526,27 +527,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     r.Observe("リダイレクト先", "HTTP " + (int)res.StatusCode
                         + " / " + (location.Length > 120 ? location.Substring(0, 120) + "…" : location));
 
-                    r.Verify("認可エンドポイントへ送る",
-                        location.Contains("code_challenge"),
-                        "code_challenge を含む URL",
-                        location.Contains("code_challenge")
-                            ? "含む" : "**含まない**");
+                    //  **#498 から、FAPI1 のボタンは、認可要求を署名した Request Object にして /ros に預ける**
+                    //    （fapi1 の登録は、署名した Request Object を伴わない認可要求を断る。FAPI 1.0 Advanced §5.2.2 の 1）。
+                    //    **code_challenge・code_challenge_method は Request Object の中にあり、URL では見えない。**
+                    r.Verify("認可エンドポイントへ、request_uri（/ros に預けた Request Object）で送る",
+                        location.Contains("/authorize") && !string.IsNullOrEmpty(BrokenParameterTests.QueryValue(location, "request_uri")),
+                        "/authorize?…request_uri=…",
+                        string.IsNullOrEmpty(BrokenParameterTests.QueryValue(location, "request_uri")) ? "**request_uri が無い**" : "あり");
 
-                    Assert.Contains("code_challenge", location);
-
-                    r.VerifyEqual("code_challenge_method は S256",
-                        "S256",
-                        BrokenParameterTests.QueryValue(location, "code_challenge_method"));
-
-                    string challenge = BrokenParameterTests.QueryValue(location, "code_challenge");
-
-                    r.Verify("code_challenge は S256 の長さ（43 文字の BASE64URL）",
-                        challenge.Length == 43,
-                        "43 文字", challenge.Length + " 文字");
-
-                    r.Note("**値そのものは照合できない**（`code_verifier` はサイトのセッションにある）。"
-                        + "**宣言と長さが噛み合っていることまでを見る。**"
-                        + "実際に交換できるかは、同意まで通す目視の経路で確かめる。");
+                    r.Note("**宣言（S256）と値が噛み合っていることは、`RT-341.2` で、`code_verifier` を送った引き換えが通ることで確かめる**"
+                        + "（plain と宣言していれば、challenge == verifier の比較になり通らない）。"
+                        + "**以前は URL の `code_challenge_method` と `code_challenge` の長さを見ていた**（#498 で Request Object の中に移った）。");
                 }
 
                 r.Done();
