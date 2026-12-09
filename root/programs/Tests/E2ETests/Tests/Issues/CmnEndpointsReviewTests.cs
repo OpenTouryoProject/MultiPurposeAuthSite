@@ -44,6 +44,7 @@
 //*  2026/12/08  玄人 幸道         CIBA のトークン要求に DPoP の証明を添えるようにした（fapi_ciba の登録は、送信者に縛れないトークン要求を断る。#502）
 //*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //*  2026/12/09  玄人 幸道         RT-294.51 は、認可コードを PAR に預けてから取る（fapi2 は PAR が必須になった。#497）
+//*  2026/12/09  玄人 幸道         RT-294.49 で、revocation_endpoint_auth_methods_supported に none が在ることを確かめるようにした（#508）
 //**********************************************************************************
 
 using System;
@@ -633,11 +634,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = this.Client(targetKey))
             {
                 TestReport r = this.Report("RT-294.49",
-                    "**revoke / introspect の認証方法は、トークン エンドポイントと同じ一覧を広告する**",
+                    "**revoke の認証方法は、トークン エンドポイントと同じ一覧（`none` を含む）を、introspect は `none` を除いた一覧を広告する**",
                     "**#239 から、revoke / introspect も private_key_jwt と mTLS で通る**のに、"
                     + "**広告は秘密の 2 つのままだった**（広告を見て方法を選ぶ RP は、使えないと判断する）。"
-                    + "**一覧は 1 か所（`TokenEndpointAuthMethods`）から作る。**",
-                    "RFC 8414 §2 / RFC 7009 §2.1 / RFC 7662 §2.1 / #294");
+                    + "**一覧は 1 か所（`TokenEndpointAuthMethods`）から作る。**"
+                    + "**revoke は、秘密を持たないクライアントを `client_id` だけで受ける**ので、`none` も広告する（#508。`RT-508.1`）。"
+                    + "**introspect は認証を要する**ので、`none` を除く。",
+                    "RFC 8414 §2 / RFC 7009 §2.1 / RFC 7662 §2.1 / #294 / #508");
 
                 r.Target("GET /.well-known/openid-configuration");
 
@@ -648,18 +651,18 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Verify("token_endpoint_auth_methods_supported に none（パブリック）が在る",
                     Array.IndexOf(token, "none") >= 0, "在る", string.Join(" ", token));
 
-                //  **revoke / introspect は認証を要する**ので、**none を除いた一覧**である（#294）。
+                //  **revoke は、秘密を持たないクライアントを client_id だけで受ける**ので、**トークン エンドポイントと同じ一覧**である（#508）。
+                string[] revocation = res.Strings("revocation_endpoint_auth_methods_supported") ?? new string[0];
+
+                r.VerifyEqual("revocation_endpoint_auth_methods_supported が token_endpoint_auth_methods_supported と同じ（none を含む）",
+                    string.Join(" ", token), string.Join(" ", revocation));
+
+                //  **introspect は認証を要する**ので、**none を除いた一覧**である（#294）。
                 string expected = string.Join(" ", Array.FindAll(token, x => x != "none"));
+                string[] introspection = res.Strings("introspection_endpoint_auth_methods_supported") ?? new string[0];
 
-                foreach (string name in new string[] {
-                    "revocation_endpoint_auth_methods_supported",
-                    "introspection_endpoint_auth_methods_supported" })
-                {
-                    string[] methods = res.Strings(name) ?? new string[0];
-
-                    r.VerifyEqual(name + " が token_endpoint_auth_methods_supported から none を除いたもの",
-                        expected, string.Join(" ", methods));
-                }
+                r.VerifyEqual("introspection_endpoint_auth_methods_supported が token_endpoint_auth_methods_supported から none を除いたもの",
+                    expected, string.Join(" ", introspection));
 
                 r.Verify("request_object_signing_alg_values_supported に RS256 が在る",
                     res.ArrayContains("request_object_signing_alg_values_supported", "RS256"),

@@ -41,6 +41,7 @@
 //*  2026/11/17  玄人 幸道         response_modes_supported に jwt を足した（JARM §2.3.4。#379）
 //*  2026/11/19  玄人 幸道         require_request_uri_registration（true）を広告するようにした（外部の request_uri は登録の request_uris だけ。#374）
 //*  2026/12/09  玄人 幸道         コメントの RFC 7662 §2.1 の引き方を直した（「何らかの認可」を求めるだけ。#505）
+//*  2026/12/09  玄人 幸道         revocation_endpoint_auth_methods_supported に none を足した（公開クライアントの失効を受ける。#508）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -315,11 +316,12 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             OpenIDConfig.Add("revocation_endpoint",
                 Config.OAuth2AuthorizationServerEndpointsRootURI + Config.OAuth2RevokeTokenEndpoint);
 
-            //  **トークン エンドポイントと同じ一覧から、`none` を除いたもの**（RFC 7009 §2.1 はトークン エンドポイントと同じクライアント認証を求める。#294）。
+            //  **トークン エンドポイントと同じ一覧**（RFC 7009 §2.1 はトークン エンドポイントと同じクライアント認証を求める。#294）。
             //    **#239 から private_key_jwt / mTLS でも通る**のに、秘密の 2 つしか広告していなかった。
-            //    **この口は認証を要する**ので、**パブリック（`none`）は出さない。**
+            //    **パブリック（`none`）も出す**（#508）：秘密も鍵も持たないクライアントは、`client_id` だけで自分に出したトークンを失効できる
+            //    （RFC 7009 §2.1・§5。`CmnEndpoints.IsPublicClientRequest`）。**以前は `none` を除き、受けてもいなかった。**
             OpenIDConfig.Add("revocation_endpoint_auth_methods_supported",
-                new List<string>(CmnEndpoints.AuthenticatingMethods));
+                new List<string>(CmnEndpoints.TokenEndpointAuthMethods));
             #endregion
 
             #region Introspect

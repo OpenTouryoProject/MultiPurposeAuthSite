@@ -51,6 +51,7 @@
 //*  2026/12/06  玄人 幸道         error_description を地域化せずに引く（ErrorDescriptions.Of。RFC 6749 §5.2。#474）
 //*  2026/12/08  玄人 幸道         PKCE だけの証明のコメントを、fapi1 を通さない表に合わせた（#500）
 //*  2026/12/09  玄人 幸道         秘密を持たないクライアント（方法が空か none で、資格情報を持たない）の refresh_token の更新を、client_id だけで受ける（RFC 6749 §6。RFC 9700 §4.14.2。#506）
+//*  2026/12/09  玄人 幸道         公開クライアントの判定を IsPublicClientRequest にまとめた（/revoke と共有。#508）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -425,11 +426,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                 ClientModePolicy.Proof proof = ClientModePolicy.Proof.None; // 何を証明したか（#224）
                 if (grant_type.ToLower() == OAuth2AndOIDCConst.RefreshTokenGrantType)
                 {
-                    if (string.IsNullOrEmpty(client_secret) && string.IsNullOrEmpty(clientAssertion)
-                        && (x509 == null
-                            || Helper.GetInstance().GetTokenEndpointAuthMethod(client_id)
-                                != OAuth2AndOIDCEnum.AuthMethods.tls_client_auth.ToStringByEmit())
-                        && CmnEndpoints.IsPublicClientForRefresh(client_id))
+                    if (CmnEndpoints.IsPublicClientRequest(client_id, client_secret, clientAssertion, x509))
                     {
                         // **公開クライアント : client_id だけで更新を受ける**（RFC 6749 §6。#506）。
                         //   **以前は資格情報の認証を必須にしていた**ので、秘密を持たないクライアントに出した refresh_token が、

@@ -63,6 +63,7 @@
 //*  2026/12/07  玄人 幸道         鍵の長さの判定（HasAcceptableKeyLength・MinRsaKeyBits・BitLength）を外し、Open棟梁 の JwsFactory.HasAcceptableKeyLength を使うようにした（数え方は同じ。OpenTouryo#749・#754。#491）
 //*  2026/12/09  玄人 幸道         /revoke・/introspect で、クライアント認証の証明を登録種別と突き合わせる CheckProofOnTokenManagement を足した（FAPI 1.0 Advanced §5.2.2 の 14。#504）
 //*  2026/12/09  玄人 幸道         秘密を持たないクライアントが client_id だけで refresh_token を使えるかを決める IsPublicClientForRefresh を足した（RFC 6749 §6。#506）
+//*  2026/12/09  玄人 幸道         公開クライアントの要求かの判定（IsPublicClientRequest）を足した（refresh_token のグラントと /revoke が使う。#508）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1070,7 +1071,7 @@ namespace MultiPurposeAuthSite.TokenProviders
         ///
         /// **`none`（パブリック クライアント。RFC 7591 §2）も受ける**（#294）。
         /// **認証しないことの明示**で、**認可コードは PKCE だけで引き換える**（`MayUsePkceOnly`）。
-        /// **認証を要する口（revoke / introspect）の広告には出さない**（`AuthenticatingMethods`）。
+        /// **照会の口（introspect）の広告には出さない**（`AuthenticatingMethods`）。**失効の口（revoke）は、公開クライアントを `client_id` だけで受けるので出す**（#508）。
         /// </remarks>
         public static readonly string[] TokenEndpointAuthMethods = new string[]
         {
@@ -1085,7 +1086,7 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <remarks>**値の本体は `Const.TokenEndpointAuthMethodNone`**（`Helper` も使うため）。</remarks>
         public const string TokenEndpointAuthMethodNone = Const.TokenEndpointAuthMethodNone;
 
-        /// <summary>認証する方法だけ（`none` を除く。revoke / introspect の広告。#294）</summary>
+        /// <summary>認証する方法だけ（`none` を除く。introspect の広告。#294。revoke は #508 から `none` も受ける）</summary>
         public static string[] AuthenticatingMethods
         {
             get
@@ -1168,6 +1169,28 @@ namespace MultiPurposeAuthSite.TokenProviders
                 && string.IsNullOrEmpty(helper.GetJwkRsaPublickey(client_id))
                 && string.IsNullOrEmpty(helper.GetJwkECDsaPublickey(client_id))
                 && string.IsNullOrEmpty(helper.GetJwksUri(client_id));
+        }
+
+        /// <summary>資格情報を何も添えない、公開クライアントの要求か（refresh_token のグラント・`/revoke`。#506・#508）</summary>
+        /// <param name="client_id">client_id</param>
+        /// <param name="client_secret">client_secret</param>
+        /// <param name="clientAssertion">client_assertion</param>
+        /// <param name="x509">提示されたクライアント証明書</param>
+        /// <returns>そうなら true（クライアント認証なしに、client_id だけで受けてよい）</returns>
+        /// <remarks>
+        /// - **秘密・`client_assertion` が無く**、**`tls_client_auth` の登録の証明書でもなく**、`IsPublicClientForRefresh` に当たる
+        /// - **呼び出し元は、証明を `None` とし、提示された証明書を縛りに使わない**（認証で確かめていないため。#346）
+        /// - **`/revoke` も、公開クライアントは `client_id` で自分を示す**（RFC 7009 §2.1・§5。#508）。
+        ///   **`/introspect` には使わない**（資源サーバの口。RFC 7662 §2.1 は何らかの認可を求める）
+        /// </remarks>
+        public static bool IsPublicClientRequest(
+            string client_id, string client_secret, string clientAssertion, X509Certificate2 x509)
+        {
+            return string.IsNullOrEmpty(client_secret) && string.IsNullOrEmpty(clientAssertion)
+                && (x509 == null
+                    || Helper.GetInstance().GetTokenEndpointAuthMethod(client_id)
+                        != OAuth2AndOIDCEnum.AuthMethods.tls_client_auth.ToStringByEmit())
+                && CmnEndpoints.IsPublicClientForRefresh(client_id);
         }
 
         /// <summary>JWT Bearer グラントの assertion の aud が、この IdP を指しているか（#294・#398）</summary>
