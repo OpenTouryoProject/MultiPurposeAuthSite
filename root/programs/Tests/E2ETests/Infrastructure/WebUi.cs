@@ -31,6 +31,7 @@
 //*  2026/10/10  玄人 幸道         新規（#277 の段階 7）
 //*  2026/11/01  玄人 幸道         サインイン後の遷移で load を待たない（#325）
 //*  2026/11/27  玄人 幸道         ブラウザの言語を日本語にする（Locale = ja-JP。英語の OS の GitHub Actions のランナーでも同じ画面になるように。#348）
+//*  2026/12/10  玄人 幸道         リダイレクトで移った画面のボタンを、スクリプトが動いてから押し、送信が出なければ押し直す ClickToSendAsync を足した（#509）
 //**********************************************************************************
 
 using System;
@@ -239,6 +240,75 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             return page.GotoAsync(url,
                 new PageGotoOptions() { WaitUntil = WaitUntilState.DOMContentLoaded });
         }
+
+        /// <summary>
+        /// リダイレクトで移った画面のボタンを、画面のスクリプトが動いてから押し、送信が出なければ 1 回だけ押し直す（#509）。
+        /// </summary>
+        /// <param name="page">IPage</param>
+        /// <param name="selector">押すボタン</param>
+        /// <param name="diag">手掛かり（#468。null なら控えない）</param>
+        /// <param name="label">手掛かりに出す名前</param>
+        /// <returns>押し直したら true</returns>
+        /// <remarks>
+        /// **サインインの画面のボタンは `type="button"` で、送信するのは、ページの末尾のスクリプトが付けるハンドラだけ**である（#440）。
+        /// **`GotoAsync` で開いた画面は `DOMContentLoaded`（末尾のスクリプトが動いた後）まで待つが、
+        /// リダイレクトで移った画面は、URL が変わった時点で次へ進む**ので、要素が現れてもハンドラがまだ無いことがある。
+        /// **そのときに押すと、何も起きない**（通しの負荷で、上流のサインインの画面に移って 0.6 秒で押し、送信が出なかった。#509）。
+        ///
+        /// - **押す前に、`document.readyState` が `loading` でなくなるのを待つ**（末尾のスクリプトまで動いた）
+        /// - **それでも数秒、要求が出なければ、1 回だけ押し直し、手掛かりに残す**（押し直しても出なければ、呼び出し元の確かめで落ちる。製品の不具合を隠さない）
+        /// </remarks>
+        public static async Task<bool> ClickToSendAsync(IPage page, string selector, PageDiagnostics diag, string label)
+        {
+            await page.WaitForFunctionAsync("document.readyState !== 'loading'", null,
+                new PageWaitForFunctionOptions() { Timeout = WebUi.ScriptReadySeconds * 1000 });
+
+            bool sent = false;
+            EventHandler<IRequest> onRequest = (sender, req) => { sent = true; };
+            page.Request += onRequest;
+
+            try
+            {
+                diag?.Mark(label + " を押す");
+                await page.ClickAsync(selector);
+                diag?.Mark(label + " を押した");
+
+                DateTime deadline = DateTime.UtcNow.AddSeconds(WebUi.ResendSeconds);
+
+                while (!sent && DateTime.UtcNow < deadline)
+                {
+                    await Task.Delay(100);
+                }
+
+                if (sent)
+                {
+                    return false;
+                }
+
+                diag?.Mark(label + " を押しても " + WebUi.ResendSeconds + " 秒、要求が出ないので、押し直す");
+
+                try
+                {
+                    await page.ClickAsync(selector, new PageClickOptions() { Timeout = WebUi.ResendSeconds * 1000 });
+                }
+                catch (PlaywrightException)
+                {
+                    //  押し直す前に画面が移った（遅れて送信された）。
+                }
+
+                return true;
+            }
+            finally
+            {
+                page.Request -= onRequest;
+            }
+        }
+
+        /// <summary>画面のスクリプトが動くのを待つ上限（秒。#509）</summary>
+        private const int ScriptReadySeconds = 30;
+
+        /// <summary>押してから要求が出るのを待つ秒数。過ぎたら押し直す（#509）</summary>
+        private const int ResendSeconds = 5;
 
         #endregion
 

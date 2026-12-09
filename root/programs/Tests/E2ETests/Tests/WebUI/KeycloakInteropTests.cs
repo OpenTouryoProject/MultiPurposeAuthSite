@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/08  玄人 幸道         新規（#470）
+//*  2026/12/10  玄人 幸道         戻りの印をヘッダを控えた後に立て、上流の MPAS のボタンはスクリプトが動いてから押す（送信が出なければ押し直す）ようにした（#509）
 //**********************************************************************************
 
 using System;
@@ -241,8 +242,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                     await page.Locator("#Email").WaitForAsync();
                     await page.FillAsync("#Email", TestEnv.UpstreamUserName);
                     await page.FillAsync("#Password", up.Config.Get("TestUserPWD"));
-                    diag.Mark("上流の #normal_signin を押す");
-                    await page.ClickAsync("#normal_signin");
+                    //  **上流の画面にはリダイレクトで移ったので、スクリプトが動いてから押す**（送信が出なければ押し直す。#509）。
+                    if (await WebUi.ClickToSendAsync(page, "#normal_signin", diag, "上流の #normal_signin"))
+                    {
+                        r.Note("上流の #normal_signin を押しても要求が出ず、押し直した（#509）");
+                    }
 
                     DateTime deadline = DateTime.UtcNow.AddSeconds(KeycloakInteropTests.WaitSeconds * 2);
 
@@ -509,10 +513,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
 
                     if (new Uri(req.Url).AbsolutePath.EndsWith(returnPath, StringComparison.OrdinalIgnoreCase))
                     {
-                        o.Returned = true;
                         o.ReturnMethod = req.Method;
                         Dictionary<string, string> headers = await req.AllHeadersAsync();
                         o.ReturnOrigin = headers.ContainsKey("origin") ? headers["origin"] : "（無い）";
+                        //  **印は、ヘッダを控えた後に立てる**（#509。先に立てると、`Origin` を読む前に進むことがある）。
+                        o.Returned = true;
                     }
 
                     await route.ContinueAsync();
