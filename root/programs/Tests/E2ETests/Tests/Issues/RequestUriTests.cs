@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/12  玄人 幸道         新規（#362）
 //*  2026/11/30  玄人 幸道         RT-446.1（request パラメタは request_not_supported で断る。GET・POST）を足した（#446）
+//*  2026/12/10  玄人 幸道         AuthorizeWithRequestUriAsync・VerifyRefused を internal にした（RT-511.1 が使う。#511）
 //**********************************************************************************
 
 using System;
@@ -299,7 +300,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <remarks>
         /// **クエリだけでも成り立つ要求にする**（以前の「クエリだけで続ける」動きなら、code が返る）。
         /// </remarks>
-        private static async Task<AuthZResponse> AuthorizeWithRequestUriAsync(
+        internal static async Task<AuthZResponse> AuthorizeWithRequestUriAsync(
             IdPClient client, ClientRegistration reg, string requestUri, string state)
         {
             AuthZResponse res = await client.AuthorizeAsync(new Dictionary<string, string>()
@@ -319,7 +320,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="r">TestReport</param>
         /// <param name="res">AuthZResponse</param>
         /// <param name="error">期待する error</param>
-        private static void VerifyRefused(TestReport r, AuthZResponse res, string error)
+        internal static void VerifyRefused(TestReport r, AuthZResponse res, string error)
         {
             r.Verify("**code を返さない**（クエリだけで続けない）", string.IsNullOrEmpty(res.Code),
                 "code なし", string.IsNullOrEmpty(res.Code) ? "なし" : "**あり**（クエリだけで続けた）");

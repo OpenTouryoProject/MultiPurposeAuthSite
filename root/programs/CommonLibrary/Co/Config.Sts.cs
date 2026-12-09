@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/23  玄人 幸道         新規（Config.cs から partial に分割。#294）
+//*  2026/12/10  玄人 幸道         RequestObjectMaxCount を足した（預ける口の件数の上限。#511）
 //**********************************************************************************
 
 using System;
@@ -133,6 +134,36 @@ namespace MultiPurposeAuthSite.Co
             {
                 return TimeSpan.FromSeconds(int.Parse(
                     GetConfigParameter.GetConfigValue("RequestObjectExpireTimeSpanFromSeconds")));
+            }
+        }
+
+        /// <summary>
+        /// 預ける口（PAR・`/ros`）で、期限の内に預かる要求の数の上限（#511）
+        /// </summary>
+        /// <remarks>
+        /// **超えたら、預けずに `503` ＋ `Retry-After` を返す**（`RequestObjectProvider.DepositRetryAfterSeconds`）。
+        /// **全体の件数**であり、クライアントごとではない（クライアントごとは、口ごとのレート制限 `RateLimitPerClientPermits` に任せる）。
+        ///
+        /// | 値 | |
+        /// |---|---|
+        /// | **未設定** | **10000 件** |
+        /// | 正の数 | その件数 |
+        /// | **0（か負の数）** | **上限なし**（#511 より前と同じ） |
+        /// | 数でない値 | 10000 件 |
+        /// </remarks>
+        public static int RequestObjectMaxCount
+        {
+            get
+            {
+                string value = GetConfigParameter.GetConfigValue("RequestObjectMaxCount");
+
+                if (string.IsNullOrEmpty(value))
+                {
+                    return 10000;
+                }
+
+                int max = 0;
+                return int.TryParse(value, out max) ? max : 10000;
             }
         }
 

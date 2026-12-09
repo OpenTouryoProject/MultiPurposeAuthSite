@@ -28,6 +28,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/19  玄人 幸道         新規（#374）
+//*  2026/12/10  玄人 幸道         預ける要求の数が上限に当たっていたら、取りに行かずに temporarily_unavailable で断る（#511）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Log;
@@ -73,6 +74,9 @@ namespace MultiPurposeAuthSite.Extensions.Sts
         /// <summary>error : invalid_request_uri（OIDC Core 1.0 §3.1.2.6）</summary>
         public const string InvalidRequestUri = "invalid_request_uri";
 
+        /// <summary>temporarily_unavailable（RFC 6749 §4.1.2.1。預ける要求の数が上限に当たっているとき。#511）</summary>
+        public const string TemporarilyUnavailable = "temporarily_unavailable";
+
         /// <summary>取りに行くときの時間の上限</summary>
         public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
@@ -111,6 +115,15 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 || requestUri.StartsWith(OAuth2AndOIDCConst.UrnRequestUriBase, StringComparison.Ordinal))
             {
                 return new Result() { RequestUri = requestUri };
+            }
+
+            //  1'. **預ける要求の数が上限に当たっていたら、取りに行かない**（#511）。
+            //    **取りに行った Request Object は `/ros` と同じく預ける**ので、ここも預ける口である（`/par`・`/ros` は `503` で断る）。
+            //    **認可エンドポイントなので、`temporarily_unavailable`**（RFC 6749 §4.1.2.1）。
+            if (RequestObjectProvider.DepositRetryAfterSeconds().HasValue)
+            {
+                return ExternalRequestUri.Fail(requestUri, ExternalRequestUri.TemporarilyUnavailable,
+                    "The authorization server cannot accept the request object now. Retry later.");
             }
 
             //  2. **どのクライアントの登録で見るかが要る**（OIDC Core 1.0 §6.2 も client_id を求める）。

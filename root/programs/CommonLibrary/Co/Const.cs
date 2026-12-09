@@ -65,6 +65,7 @@
 //*  2026/11/30  玄人 幸道         サインインを待つ SAML2 の POST の要求の Cookie の名前と、続きの口の印を足した（#448）
 //*  2026/12/03  玄人 幸道         POST の /end_session を同じサイトから送り直したことの印を足した（#455）
 //*  2026/12/05  玄人 幸道         枠への埋め込みを防ぐヘッダ（X-Frame-Options・CSP の frame-ancestors）の名前と値を足した（#475）
+//*  2026/12/10  玄人 幸道         EndpointRos を足した（/ros をレート制限の対象にした。#511）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
@@ -433,6 +434,9 @@ namespace MultiPurposeAuthSite.Co
 
         /// <summary>/par</summary>
         public const string EndpointPar = "par";
+
+        /// <summary>/ros（Request Object の登録。#511）</summary>
+        public const string EndpointRos = "ros";
 
         /// <summary>/jwkcerts</summary>
         public const string EndpointJwkCerts = "jwkcerts";

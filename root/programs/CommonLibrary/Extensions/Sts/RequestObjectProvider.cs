@@ -32,6 +32,7 @@
 //*  2026/09/13  玄人 幸道         SQL系: 行なしで500になる不具合と、Result(NULL)のキャストを修正（#207で判明）
 //*  2026/09/24  玄人 幸道         有効期限を検証する（期限切れは無いものとして扱う）（#188）
 //*  2026/11/03  玄人 幸道         列の幅を超える値は、引かずに「無い」とする（Oracle で 500 になっていた。#331）
+//*  2026/12/10  玄人 幸道         預ける口（/par・/ros）の件数の上限を足した（DepositRetryAfterSeconds。#511）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -85,6 +86,128 @@ namespace MultiPurposeAuthSite.Extensions.Sts
         {
             get { return DateTime.Now - Config.RequestObjectExpireTimeSpanFromSeconds; }
         }
+
+        #region 預け入れの件数の上限（#511）
+
+        /// <summary>上限に当たったときに返す `Retry-After` の上限（秒）</summary>
+        public const int DepositRetryAfterMaxSeconds = 60;
+
+        /// <summary>預けた要求（PAR・`/ros`）のキーか</summary>
+        /// <param name="urn">キー</param>
+        /// <returns>預けた要求のキーなら true</returns>
+        /// <remarks>
+        /// **預けた要求のキーは GUID（`N` の形。`:` を含まない）**である（`CmnRequestObjectEndpoint`）。
+        /// **同じ保管を使うほかの記録（CIBA の使い切りの `jti`。`ciba:` で始まる）は、`:` を含む**ので数えない。
+        /// **ほかの記録を足すときも、キーに `:` を含める**（数えないため）。
+        /// </remarks>
+        public static bool IsDepositKey(string urn)
+        {
+            return !string.IsNullOrEmpty(urn) && urn.IndexOf(':') < 0;
+        }
+
+        /// <summary>上限に当たっているなら、待つ秒数を返す</summary>
+        /// <param name="liveDeposits">期限の内の預けた要求の数</param>
+        /// <param name="max">上限（0 以下は上限なし）</param>
+        /// <param name="expire">預けた要求の期限</param>
+        /// <returns>上限に当たっていれば待つ秒数、当たっていなければ null</returns>
+        /// <remarks>
+        /// **預けた要求は期限で切れ、切れた分だけ空く**ので、期限（既定 300 秒）より長くは待たせない。
+        /// **ただし 60 秒を上限にする**（古い行から順に切れるので、たいていはもっと早く空く）。
+        /// </remarks>
+        public static int? RetryAfterFor(long liveDeposits, int max, TimeSpan expire)
+        {
+            if (max <= 0 || liveDeposits < max)
+            {
+                return null;
+            }
+
+            int seconds = (int)Math.Ceiling(expire.TotalSeconds);
+            return Math.Max(1, Math.Min(RequestObjectProvider.DepositRetryAfterMaxSeconds, seconds));
+        }
+
+        /// <summary>預ける口（PAR・`/ros`）で、上限に当たっていれば待つ秒数を返す（#511）</summary>
+        /// <returns>上限に当たっていれば待つ秒数（呼ぶ側は `503` ＋ `Retry-After` を返す）、当たっていなければ null</returns>
+        /// <remarks>
+        /// **認証なしで預けられる口がある**（秘密を持たないクライアントの PAR。#507）ので、
+        /// **保管（`mem` ならプロセスのメモリ）を使い切らせないよう、全体の件数に上限を置く**（`Config.RequestObjectMaxCount`）。
+        ///
+        /// - **全体の件数だけを数える。** クライアントごとの上限は、口ごとのレート制限（`RateLimitPerClientPermits`。#305）に任せる
+        ///   （**表にクライアントの列が無い**。預けた要求は期限で切れるので、レート制限があれば生きている件数も抑えられる）
+        /// - **CIBA の使い切りの `jti` は数えず、断らない**（`IsDepositKey`。断ると CIBA の要求が通らなくなる）
+        /// - **数えてから預けるまでの間は錠を取らない**ので、同時に来た要求の数だけ上限を超えうる（上限は目安である）
+        /// - **期限切れの行は数えない**（掃除の前でも）
+        /// </remarks>
+        public static int? DepositRetryAfterSeconds()
+        {
+            int max = Config.RequestObjectMaxCount;
+
+            if (max <= 0)
+            {
+                return null;
+            }
+
+            return RequestObjectProvider.RetryAfterFor(
+                RequestObjectProvider.CountLiveDeposits(), max, Config.RequestObjectExpireTimeSpanFromSeconds);
+        }
+
+        /// <summary>期限の内の、預けた要求の数</summary>
+        /// <returns>数</returns>
+        public static long CountLiveDeposits()
+        {
+            DateTime limit = RequestObjectProvider.ExpireLimit;
+
+            switch (Config.UserStoreType)
+            {
+                case EnumUserStoreType.SqlServer:
+                case EnumUserStoreType.ODPManagedDriver:
+                case EnumUserStoreType.PostgreSQL: // DMBMS
+
+                    using (IDbConnection cnn = DataAccess.CreateConnection())
+                    {
+                        cnn.Open();
+
+                        switch (Config.UserStoreType)
+                        {
+                            case EnumUserStoreType.SqlServer:
+
+                                return cnn.ExecuteScalar<long>(
+                                    "SELECT COUNT_BIG(*) FROM [RequestObject]" +
+                                    " WHERE [CreatedDate] > @Limit AND [Urn] NOT LIKE '%:%'",
+                                    new { Limit = limit });
+
+                            case EnumUserStoreType.ODPManagedDriver:
+
+                                return cnn.ExecuteScalar<long>(
+                                    "SELECT COUNT(*) FROM \"RequestObject\"" +
+                                    " WHERE \"CreatedDate\" > :Limit AND \"Urn\" NOT LIKE '%:%'",
+                                    new { Limit = limit });
+
+                            default:
+
+                                return cnn.ExecuteScalar<long>(
+                                    "SELECT COUNT(*) FROM \"requestobject\"" +
+                                    " WHERE \"createddate\" > @Limit AND \"urn\" NOT LIKE '%:%'",
+                                    new { Limit = limit });
+                        }
+                    }
+
+                default:
+
+                    long count = 0;
+
+                    foreach (KeyValuePair<string, RequestObjectBean> kv in RequestObjectProvider.RequestObjects)
+                    {
+                        if (RequestObjectProvider.IsDepositKey(kv.Key) && limit < kv.Value.CreatedDate)
+                        {
+                            count++;
+                        }
+                    }
+
+                    return count;
+            }
+        }
+
+        #endregion
 
 
         #region 掃除（期限切れの行）

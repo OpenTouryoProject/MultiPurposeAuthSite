@@ -32,6 +32,7 @@
 //*  2026/10/18  玄人 幸道         動的クライアント登録の口を対象に足した（#307 の段階 1）
 //*  2026/10/31  玄人 幸道         Extensions/Sts から Util/Sts へ移した（配置の見直し。#294）
 //*  2026/11/06  玄人 幸道         PAR と JWK Set の口を、Config で読む（OpenTouryo#666。#339）
+//*  2026/12/10  玄人 幸道         /ros を対象に足した（/par と揃える。#511）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -152,6 +153,10 @@ namespace MultiPurposeAuthSite.Util.Sts
                         RateLimitProvider.Add(map, Config.DeviceAuthZVerifyEndpoint, Const.EndpointDeviceVerify);
                         RateLimitProvider.Add(map, Config.CibaAuthorizeEndpoint, Const.EndpointCibaAuthZ);
                         RateLimitProvider.Add(map, Config.AuthRequestPushUri, Const.EndpointPar);
+                        //  **`/ros` も預ける口**（#511）。**本文は JWT なので、入口では client_id が分からない**
+                        //    （署名を確かめる前の `iss` は数えない。ほかのクライアントの枠を、鍵なしで使い切らせない）。
+                        //    **数えるのは送信元ごと**（`RateLimitPerIpPermits`）だけになる。
+                        RateLimitProvider.Add(map, Config.RequestObjectRegUri, Const.EndpointRos);
                         RateLimitProvider.Add(map, Config.JwkSetUri, Const.EndpointJwkCerts);
 
                         //  **動的クライアント登録**（#307 の段階 1）。
