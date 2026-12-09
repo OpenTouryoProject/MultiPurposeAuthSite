@@ -1630,6 +1630,25 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **Redirect Binding で返る応答** | 確認は応答を作る前（`VerifySamlRequest`・`CreateSamlResponse`）で、Binding によらない |
 | **鍵を登録した SP の、署名した要求の NCName でない `ID`** | 署名の有無によらず同じ確認で断る（ログは署名の失敗と別の行に残す） |
 
+##### SAML2 の IdP は、`NameIDPolicy` の無い要求を受ける（`RT-510.1`。#510）
+
+| | 測ること |
+|---|---|
+| **`RT-510.1`** | **`NameIDPolicy` の要素の無い AuthnRequest（`TestClient_21` の鍵で署名し、HTTP-Redirect Binding で送る要求。応答は POST）に、`Success` の応答を返し、NameID の Format が `unspecified` で、NameID と署名がある**。**署名の正規化の方式（`CanonicalizationMethod`）は観測**にする |
+
+- **SAML Core 3.4.1**（`NameIDPolicy` は任意の要素）。**以前は、Open棟梁 の部品（`SAML2Bindings.VerifyByXPath`）が必須にしており、IdP は要求を検証で断っていた**（**OpenTouryo#763 で任意になった**。OpenTouryo#765 で develop に入った）
+- **無ければ、部品（`GetNameIDPolicyFormatInRequest`）は空文字を返し、`SamlProviders.CmnEndpoints` は `unspecified` として扱う**（MPAS のコードは変えていない。部品の更新で振る舞いが変わった）
+- **OpenTouryo#763 は、署名の正規化も Inclusive から Exclusive C14N に変えた**（SAML Core 5.4.3 は Exclusive を SHOULD とする）。**検証は署名に書かれた方式に従う**ので、判定はせず観測にした。**SP の検証の互換は、通しの SAML 系**（自己テストの SP・ID 連携・Keycloak の `RT-470.*`）**で見ている**
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前（以前の部品）に `RT-510.1` が落ちること** | 新しい部品でしか回していない（以前の振る舞いは、部品のコードを読んで確かめた） |
+| **HTTP-POST Binding で送る `NameIDPolicy` の無い要求** | 要素の検証の部品は Binding によらず同じ（`VerifyByXPath`）。Redirect の 1 本だけにした |
+| **`Format` 属性の無い `NameIDPolicy`（`<samlp:NameIDPolicy />`）・`Format` が空の要求** | **#763 の前から受けていた**（要素の数だけを見ていた）。部品（`XmlLib.GetAttributeByXPath`）は、要素が無いときと同じく空を返し、`unspecified` になる（部品のコードを読んで確かめた。動かしてはいない） |
+| **署名を、MPAS とは別の実装（.NET の `SignedXml` など）で確かめること** | E2E は応答の署名を自前では検証していない（SP の役の部品と Keycloak が検証する） |
+
 ##### CIBA・Device のトークン要求は、`auth_req_id`・`device_code` を出したクライアントと照合する（`RT-387.*`。#387）
 
 | | 測ること |

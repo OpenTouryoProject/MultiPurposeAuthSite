@@ -16327,6 +16327,29 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 秘密を持つクライアント・秘密なし : HTTP 401
 - 秘密を持つクライアント・秘密なし : invalid_client
 
+## RT-510.1 NameIDPolicy の無い AuthnRequest に、unspecified の NameID で応答する
+
+| | |
+|---|---|
+| 観点 | **`NameIDPolicy` は AuthnRequest の任意の要素**（SAML Core 3.4.1 の [Optional]）。**以前は、Open棟梁 の部品（`SAML2Bindings.VerifyByXPath`）が必須にしており、IdP は要求を検証で断っていた**（OpenTouryo#763 で任意になった）。**無ければ、部品は空文字を返し、`CmnEndpoints` は `unspecified` として扱う**（#510）。 |
+| 根拠 | SAML Core 3.4.1 / OpenTouryo#763 / #510 |
+| テスト | `RT51001_NameIDPolicyの無い要求はunspecifiedで応答する` |
+
+**検証（合否を判定する）**
+
+- HTTP 200（自動送信フォーム）
+- SAMLResponse がある
+- StatusCode
+- InResponseTo（送った要求の ID）
+- NameID の Format は unspecified
+- NameID がある
+- 応答に署名がある
+
+**観測（判定しない）**
+
+- 署名の正規化の方式（CanonicalizationMethod）
+  - OpenTouryo#763 から Exclusive C14N（http://www.w3.org/2001/10/xml-exc-c14n#）
+
 # FA. FAPI（クライアント登録ごとに通る経路）
 
 ## FA-1.1 client_mode=fapi1 のクライアントは、client_secret でも、PKCE(S256) だけ（クライアント認証なし）でも認可コードを引き換えられず、private_key_jwt なら引き換えられる

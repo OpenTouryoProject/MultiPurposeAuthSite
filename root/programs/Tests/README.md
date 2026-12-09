@@ -498,7 +498,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 |---|---|---|
 | `Tests/Saml/WebSsoBindingTests.cs` | `SA-1` | **要求の 2 通りのバインディング**（Redirect / POST。応答は POST。**`SA-1.1`・`.3`（応答 Redirect）は #445 で外した**）。**SP 側の照合**（`Audience` / `Recipient` / `InResponseTo` / `RelayState`）と、**アサーションの有効期限の幅**（#276） |
 | `Tests/Saml/MetadataTests.cs` | `SA-2` | `/samlmetadata`（`entityID` が Discovery の `issuer` と一致・署名用の証明書・`NameIDFormat` 3 種・SSO の口 2 件・CORS） **`SA-2.2` は、退役前の署名証明書も並べて広告すること**（#292 の段階 3。鍵の入れ替えに要る） |
-| `Tests/Saml/NameIdFormatTests.cs` | `SA-3` | `NameIDPolicy` の値ごとの `NameID`（`unspecified` / `emailAddress` / **`persistent` は RP ごとに違う PPID**） |
+| `Tests/Saml/NameIdFormatTests.cs` | `SA-3`・`RT-510` | `NameIDPolicy` の値ごとの `NameID`（`unspecified` / `emailAddress` / **`persistent` は RP ごとに違う PPID**）。**`NameIDPolicy` の無い要求は `unspecified` で応答する**（`RT-510.1`。OpenTouryo#763 で、部品が任意にした。#510） |
 | `Tests/Saml/SignInFlowTests.cs` | `SA-4` | **未サインイン → サインイン画面 → アサーション**（SP-initiated SSO の本来の形） |
 | `Tests/Saml/ErrorResponseTests.cs` | `SA-5` | 異常系（**ACS URL の不一致**／未登録の `Issuer`／壊れた `SAMLRequest`／**署名の無い要求**） |
 | `Tests/Saml/IdFederationSaml2Tests.cs` | `SA-6` | **SAML2 の ID 連携**（#286）。**この IdP が上流の IdP に対して SP になる。** 一巡してサインインできること／**二度目も同じ利用者**（連携キーは `(上流の EntityID, NameID)`）／**上流が未サインインなら成立しない**（`IsPassive` を送らないので、上流がサインイン画面を出す）／**属性（`mail` / `uid` / `email_verified`）を使うこと**（段階 4）。**上流は `container/E2E/` のコンテナ**。**建っていなければ Skip**。**`SA-6.5` は、署名を壊した `AuthnRequest` を上流が弾くこと**（#293 の段階 4。(2) の検証が効いていること）。**`SA-6.6` は、上流が証明書を 2 本広告していても連携できること**（#292 の段階 3。**受け取る側は全部試す**） |

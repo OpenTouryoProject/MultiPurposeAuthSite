@@ -3190,7 +3190,8 @@ SessionStoreType が SqlServer なので、SessionStoreConnectionString が必�
 **預けられる要求は 1 つ**（同じブラウザで、サインインの前に別の POST の要求が届くと、後の要求で上書きされる）。**http では Cookie が保持されないので、未サインインの POST の要求は続かない**（5 節「https で動かすこと」）。**net10.0 を複数台で動かすなら、DataProtection の鍵を共有する**（#251。net48 は `machineKey` をそろえる）。
 
 > `saml_name_id_format` という登録項目が雛形に書かれているが、**実装は読んでいない。**
-> **`NameID` の形は、要求の `NameIDPolicy` だけで決まる。**
+> **`NameID` の形は、要求の `NameIDPolicy` だけで決まる。** **`NameIDPolicy` の無い要求は `unspecified` として扱う**（SAML Core 3.4.1 の任意の要素。**以前は、Open棟梁 の部品が必須にしており、断っていた**。OpenTouryo#763。#510）。
+> **IdP の役の SAML2 の応答・アサーションの署名は、Exclusive C14N で正規化する**（OpenTouryo#763 から。以前は Inclusive C14N）。SP の検証は署名に書かれた方式に従うので、ふつうは影響しない。
 
 #### ID 連携の 4 つの脚（#286 / #289 / #290 / #291）
 

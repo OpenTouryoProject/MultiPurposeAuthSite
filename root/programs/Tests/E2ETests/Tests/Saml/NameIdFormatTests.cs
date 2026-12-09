@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/07  玄人 幸道         新規（#275）
 //*  2026/11/17  玄人 幸道         要求を署名して送る（#400）
+//*  2026/12/09  玄人 幸道         NameIDPolicy の無い要求（RT-510.1。#510）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -215,7 +216,67 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
             }
         }
 
+        /// <summary>RT-510.1 NameIDPolicy の無い要求は、unspecified として応答する</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT51001_NameIDPolicyの無い要求はunspecifiedで応答する(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-510.1",
+                    "NameIDPolicy の無い AuthnRequest に、unspecified の NameID で応答する",
+                    "**`NameIDPolicy` は AuthnRequest の任意の要素**（SAML Core 3.4.1 の [Optional]）。"
+                    + "**以前は、Open棟梁 の部品（`SAML2Bindings.VerifyByXPath`）が必須にしており、"
+                    + "IdP は要求を検証で断っていた**（OpenTouryo#763 で任意になった）。"
+                    + "**無ければ、部品は空文字を返し、`CmnEndpoints` は `unspecified` として扱う**（#510）。",
+                    "SAML Core 3.4.1 / OpenTouryo#763 / #510");
+
+                r.Target("GET /saml2request（NameIDPolicy の要素なし）");
+
+                Saml2Response res = await this.RequestAsync(
+                    client, r, KnownClients.TestClient_21, null);
+
+                r.VerifyEqual("NameID の Format は unspecified",
+                    Saml2.FormatUnspecified, res.NameIdFormat);
+
+                r.Verify("NameID がある", !string.IsNullOrEmpty(res.NameId),
+                    "ある",
+                    string.IsNullOrEmpty(res.NameId)
+                        ? "**無い**" : "ある（長さ " + res.NameId.Length + " 文字。値は伏せる）");
+
+                r.Verify("応答に署名がある", res.HasSignature,
+                    "ある", res.HasSignature ? "ある" : "**無い**");
+
+                //  **署名の正規化の方式は観測にする**（OpenTouryo#763 で Inclusive から Exclusive C14N に変わった。
+                //    SAML Core 5.4.3 は Exclusive を SHOULD とする。検証は署名に書かれた方式に従うので、SP の検証には影響しない）。
+                r.Observe("署名の正規化の方式（CanonicalizationMethod）",
+                    NameIdFormatTests.CanonicalizationOf(res.Xml),
+                    "OpenTouryo#763 から Exclusive C14N（http://www.w3.org/2001/10/xml-exc-c14n#）");
+
+                r.Done();
+            }
+        }
+
         #region 補助
+
+        /// <summary>
+        /// 応答の最初の署名の `CanonicalizationMethod/@Algorithm` を読む（RT-510.1）。
+        /// </summary>
+        /// <param name="xml">応答の XML</param>
+        /// <returns>Algorithm（無ければ "(無し)"）</returns>
+        private static string CanonicalizationOf(string xml)
+        {
+            System.Xml.XmlDocument doc = new System.Xml.XmlDocument();
+            doc.LoadXml(xml);
+
+            System.Xml.XmlNode node = doc.SelectSingleNode(
+                "//*[local-name()='SignedInfo']/*[local-name()='CanonicalizationMethod']/@Algorithm");
+
+            return node == null ? "(無し)" : node.Value;
+        }
+
 
         /// <summary>
         /// 要求を組み立てて送り、応答（POST Binding）を読む。
@@ -223,7 +284,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
         /// <param name="client">IdPClient</param>
         /// <param name="r">TestReport</param>
         /// <param name="clientName">種データのクライアント名</param>
-        /// <param name="nameIdFormat">NameIDPolicy の Format</param>
+        /// <param name="nameIdFormat">NameIDPolicy の Format（null なら要素を入れない。RT-510.1）</param>
         /// <returns>Saml2Response</returns>
         /// <remarks>
         /// **要求は `TestClient_21` / `TestClient_22` の鍵で署名して送る**（`Saml2.SignedRequestQuery`。IdP は署名の無い要求を断る。#400）。

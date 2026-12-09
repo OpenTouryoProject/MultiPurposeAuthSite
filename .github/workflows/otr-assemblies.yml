@@ -30,10 +30,12 @@ jobs:
     timeout-minutes: 30
     env:
       OTR_REPO: OpenTouryoProject/OpenTouryo
-      # OpenTouryo#759 (fixed OpenTouryo#758) merged into develop. MPAS #470 (RT-470.*) needs it: the PKCE version of
+      # OpenTouryo#765 (OpenTouryo#763: NameIDPolicy is optional in AuthnRequest, SAML2 signatures use Exclusive C14N)
+      # merged into develop. MPAS #510 (RT-510.1) needs it.
+      # Earlier: OpenTouryo#759 (fixed OpenTouryo#758) merged into develop. MPAS #470 (RT-470.*) needs it: the PKCE version of
       # GetAccessTokenByCodeAsync now sends client_secret (basic / post), so the Hybrid-IdP can redeem codes at Keycloak.
       # Earlier: OpenTouryo#757 for #490 / #491 (DPoPProof.Verify, JwsFactory.HasAcceptableKeyLength).
-      OTR_REF: e70adcf092c4666dd14f2b6d112bb83198c025de
+      OTR_REF: 2830679660b96abe5fb38ee9be93b80155f261ae
 
     steps:
       - name: Checkout
