@@ -3280,6 +3280,7 @@ CORS の許可オリジンに、`redirect_uri_code` のオリジンを入れる�
 > **公開クライアントの `refresh_token` の更新（#506。2026/12/09）**：**PKCE だけで引き換えてよい登録（`MayUsePkceOnly`）のうち、秘密も鍵（`jwk_rsa_publickey`・`jwk_ecdsa_publickey`・`jwks_uri`）も持たないもの**は、**`refresh_token` のグラントを `client_id` だけで受ける**（RFC 6749 §6。`IsPublicClientForRefresh`）。**以前は資格情報の認証を必須にしていた**ので、出した `refresh_token` が更新で `invalid_client` になった（出す側と使う側の条件が合っていなかった。OpenTouryo#762 の SPA の E2E で見つかった）。**秘密を持つクライアントは、方法が空でも認証が要る**（上の「残り」の、秘密を持ったまま PKCE だけで引き換える雛形のネイティブも、更新では秘密が要る）。**守りは、入れ替え（#188）と DPoP の鍵の縛り（#311）**（RFC 9700 §4.14.2）。提示された証明書は、認証で確かめていないので縛りに使わない。`RT-506.*`
 
 > **公開クライアントの失効（#508。2026/12/09）**：**同じ条件のクライアント（`IsPublicClientRequest`）は、`/revoke` も `client_id` だけで使える**（RFC 7009 §5）。**以前はクライアント認証を必須にしていた**ので、出す・使える・失効できる、のうち失効だけができなかった（#506 の別モデルのレビューで見つかった）。**ほかのクライアントのトークンは、従来どおり断る。** **人の決め：Discovery の `revocation_endpoint_auth_methods_supported` に `none` を足す**（受けるものと広告をそろえる）。**`/introspect` は開かない**（資源サーバの口。RFC 7662 §2.1）。`RT-508.*`・`RT-294.49`
+> **公開クライアントの PAR（#507。2026/12/09）**：**同じ条件のクライアント（`IsPublicClientRequest`）は、PAR も `client_id` だけで使える**（RFC 9126 §2：トークン エンドポイントと同じ規則）。**証明は、預ける要求の PKCE**（`PkceProofOf`）で、#503 の「登録種別と証明」の表に突き合わせる（認可コードの経路で、normal は S256・plain、device は S256。PKCE が無ければ `unauthorized_client`。Implicit・Hybrid は証明を問わない）。**以前は `invalid_client` で断っていた**（OpenTouryo#762 の、部品を使わない CLI の E2E で見つかった）。`RT-507.*`
 
 **同じ分岐に、逆向きの不具合も在った**（`code_verifier` が在ると `client_assertion` と証明書を見なかった）。A-16 の N1。
 

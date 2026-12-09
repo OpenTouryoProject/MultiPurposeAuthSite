@@ -2236,6 +2236,29 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **refresh_token を失効させると、同じ認可から出た access_token も失効する**（RFC 7009 §2.1 の SHOULD。従来の振る舞い）ので、`RT-508.1` は access_token を先に測る
 - **`/introspect` は開かない**（資源サーバの口。RFC 7662 §2.1）
 
+##### 秘密を持たないクライアントは、client_id だけで PAR を使える（`RT-507.*`。#507）
+
+| | 測ること |
+|---|---|
+| **`RT-507.1`** | **秘密も鍵も持たないクライアント（`AuthenticationDevice_Web`。normal、`Device_Client`。device）**が、`client_id` だけ（秘密も証明も無し）で PKCE（S256）付きの要求を `/par` に預け、その `request_uri` で認可コードを取り、`code_verifier` で引き換えられる（200・access_token） |
+| **`RT-507.2`** | **秘密を持たないクライアントでも、PKCE の無い要求は預からない（400・`unauthorized_client`）。秘密を持つクライアント（`TestClient`）は、秘密なしでは預けられない（401・`invalid_client`）** |
+
+- **RFC 9126 §2**（PAR の口のクライアント認証は、トークン エンドポイントと同じ規則（RFC 6749 §2.3）に従う）。**トークン エンドポイントは、資格情報を持たないクライアントの認可コードを PKCE だけで引き換える**ので、PAR の口も認証を求めない。**以前は `invalid_client`（401）で断っていた**（OpenTouryo#762 の、部品を使わない CLI（Duende.IdentityModel.OidcClient）の E2E で見つかった）
+- **判定は `CmnEndpoints.IsPublicClientRequest`**（refresh_token のグラント・`/revoke` と共有。#506・#508）。**提示された証明書は使わない**
+- **証明は、預ける要求の PKCE**（`CmnRequestObjectEndpoint.PkceProofOf`。`code_challenge_method` が無ければ plain。RFC 7636 §4.3）。**#503 の「登録種別と証明」で、トークン エンドポイントと同じ表に突き合わせる**（認可コードの経路で、normal は S256・plain、device は S256。**Implicit・Hybrid の行は証明を問わない**ので、PKCE が無くても預かる。認可エンドポイントと同じ）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に `RT-507.1` が落ちること** | 直した後のコードでしか回していない（Issue の現象は、コードを読んで確かめた） |
+| **plain の PKCE で預けること・device の登録の plain（表に無いので `unauthorized_client`）** | S256 だけを測った。表の行は、トークン エンドポイントの `RT-220.2`・`FA-3.1` が守る |
+| **資格情報を持たない FAPI の登録が、`client_id` だけで預けること** | 種データに無い。**断る応答が `invalid_client`（401）から `unauthorized_client`（400）に変わる見込み**（公開クライアントの経路に入ってから、表が PKCE の証明を FAPI に許さないため）。断ること自体は変わらない |
+| **公開クライアントが、署名した Request Object（`request`）で預けること・`DPoP` で縛ること** | 秘密を持たないクライアントは鍵を登録していない。DPoP の縛りは、クライアント認証によらず同じ処理（`BindDPoPProof`）を通る |
+| **公開クライアントの Implicit・Hybrid の要求を、PKCE 無しで預けること** | 認可エンドポイントと同じく通る（表の `Any` の行）。測っていない |
+| **公開クライアントが証明書を提示した要求・`client_secret` を付けた要求・空の秘密の Basic ヘッダ（net48）** | 証明書は使わない（`x509` を捨てる。`tls_client_auth` の登録なら公開扱いにしない）。秘密を付ければ公開扱いにせず、従来のクライアント認証で `invalid_client`。組み合わせを足していない |
+| **OpenTouryo の `SpRp_CLI2`（Duende.IdentityModel.OidcClient）を相手にすること** | Open棟梁 の側の E2E（`CliLoginE2E.ps1`）で測る。こちらは同じ形の要求を E2E で送った |
+
 ###### 測っていないこと
 
 | | なぜ |

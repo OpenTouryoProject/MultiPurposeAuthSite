@@ -64,6 +64,7 @@
 //*  2026/12/09  玄人 幸道         /revoke・/introspect で、クライアント認証の証明を登録種別と突き合わせる CheckProofOnTokenManagement を足した（FAPI 1.0 Advanced §5.2.2 の 14。#504）
 //*  2026/12/09  玄人 幸道         秘密を持たないクライアントが client_id だけで refresh_token を使えるかを決める IsPublicClientForRefresh を足した（RFC 6749 §6。#506）
 //*  2026/12/09  玄人 幸道         公開クライアントの要求かの判定（IsPublicClientRequest）を足した（refresh_token のグラントと /revoke が使う。#508）
+//*  2026/12/09  玄人 幸道         IsPublicClientRequest を PAR の口でも使うことを、コメントに書いた（#507）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1171,7 +1172,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                 && string.IsNullOrEmpty(helper.GetJwksUri(client_id));
         }
 
-        /// <summary>資格情報を何も添えない、公開クライアントの要求か（refresh_token のグラント・`/revoke`。#506・#508）</summary>
+        /// <summary>資格情報を何も添えない、公開クライアントの要求か（refresh_token のグラント・`/revoke`・PAR。#506・#508・#507）</summary>
         /// <param name="client_id">client_id</param>
         /// <param name="client_secret">client_secret</param>
         /// <param name="clientAssertion">client_assertion</param>
@@ -1182,6 +1183,7 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// - **呼び出し元は、証明を `None` とし、提示された証明書を縛りに使わない**（認証で確かめていないため。#346）
         /// - **`/revoke` も、公開クライアントは `client_id` で自分を示す**（RFC 7009 §2.1・§5。#508）。
         ///   **`/introspect` には使わない**（資源サーバの口。RFC 7662 §2.1 は何らかの認可を求める）
+        /// - **PAR の口も、トークン エンドポイントと同じ規則で受ける**（RFC 9126 §2。#507）。**証明は、預ける要求の PKCE で決める**（`CmnRequestObjectEndpoint.PkceProofOf`）
         /// </remarks>
         public static bool IsPublicClientRequest(
             string client_id, string client_secret, string clientAssertion, X509Certificate2 x509)

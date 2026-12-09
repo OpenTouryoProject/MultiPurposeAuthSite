@@ -16278,6 +16278,48 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - ほかのクライアント : invalid_grant
 - 持ち主 : HTTP 200
 
+## RT-507.1 **秘密を持たないクライアント（normal・device）は、`client_id` だけ（秘密も証明も無し）で、PKCE（S256）付きの要求を PAR に預けられ、その `request_uri` で認可コードを取り、`code_verifier` で引き換えられる**
+
+| | |
+|---|---|
+| 観点 | **RFC 9126 §2 は、PAR の口のクライアント認証を、トークン エンドポイントと同じ規則（RFC 6749 §2.3）に従わせる。****トークン エンドポイントは、資格情報を持たないクライアントの認可コードを PKCE だけで引き換える。****以前は `invalid_client`（`Invalid credential.`）で断っていた**（#507）。 |
+| 根拠 | RFC 9126 §2 / RFC 6749 §2.3 / RFC 7636 §4.3 / #507 |
+| テスト | `RT50701_秘密を持たないクライアントはclient_idだけでPARに預けられる` |
+
+**手順**
+
+1. AuthenticationDevice_Web で、PKCE（S256）付きの要求を PAR に預け、認可コードを引き換える
+1. Device_Client で、PKCE（S256）付きの要求を PAR に預け、認可コードを引き換える
+
+**検証（合否を判定する）**
+
+- AuthenticationDevice_Web : 認可コードが返る（PAR が預かった）
+- AuthenticationDevice_Web : 引き換え : HTTP 200
+- AuthenticationDevice_Web : access_token が返る
+- Device_Client : 認可コードが返る（PAR が預かった）
+- Device_Client : 引き換え : HTTP 200
+- Device_Client : access_token が返る
+
+## RT-507.2 **秘密を持たないクライアントでも、PKCE の無い要求は PAR が預からない（`unauthorized_client`）。秘密を持つクライアントは、秘密なしでは預けられない（`invalid_client`）**
+
+| | |
+|---|---|
+| 観点 | **秘密を持たないクライアントの証明は、預ける要求の PKCE で、トークン エンドポイントと同じ表（`ClientModePolicy`）に突き合わせる**（#507。#503 の判定）。**PKCE が無ければ、引き換えのときに証明が無い**ので、表のどの行にも当たらない（RFC 6749 §5.2 の `unauthorized_client`。RFC 9126 §2.3 はトークン エンドポイントのエラーに従う）。**秘密を持つクライアントは、RFC 6749 §2.3 の認証ができるので、従来どおり求める**（RFC 9126 §2）。 |
+| 根拠 | RFC 9126 §2 / RFC 9126 §2.3 / RFC 6749 §5.2 / #503 / #507 |
+| テスト | `RT50702_PKCEの無い要求と秘密を持つクライアントの秘密なしは断る` |
+
+**手順**
+
+1. 秘密を持たないクライアントが、PKCE の無い要求を預ける
+1. 秘密を持つクライアントが、秘密を付けずに（PKCE 付きで）預ける
+
+**検証（合否を判定する）**
+
+- PKCE なし : HTTP 400
+- PKCE なし : unauthorized_client
+- 秘密なし : HTTP 401
+- 秘密なし : invalid_client
+
 ## RT-508.1 **秘密を持たないクライアントは、`client_id` だけ（秘密も証明も無し）で、自分に出した refresh_token と access_token を `/revoke` で失効でき、失効したものは使えなくなる**
 
 | | |
