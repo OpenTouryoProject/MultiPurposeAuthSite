@@ -182,7 +182,7 @@
                     <li><input type="submit" name="submit.AuthorizationCodeFAPI1" value="Test Authorization Code Flow (FAPI1 CC)" class="btn btn-link" /></li>
                     <li><input type="submit" name="submit.AuthorizationCodeFAPI1_OIDC" value="Test Authorization Code Flow (FAPI1 CC, OIDC)" class="btn btn-link" /></li>
                     <li><input type="submit" name="submit.AuthorizationCodeFAPI1_PKCE" value="Test Authorization Code Flow (FAPI1 PC, PKCE)" class="btn btn-link" /></li>
-                    <li><input type="submit" name="submit.AuthorizationCodeFAPI2" value="Test Authorization Code Flow (FAPI2 CC)" class="btn btn-link" /></li>
+                    @* /ros に預ける FAPI2 CC のボタンは消した（fapi2 の登録は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497） *@
                     @* PAR（RFC 9126）に預けてから認可する。FAPI 2.0 の正規の形（#246） *@
                     <li><input type="submit" name="submit.AuthorizationCodeFAPI2_PAR" value="Test Authorization Code Flow (FAPI2 CC, PAR)" class="btn btn-link" /></li>
                     @*

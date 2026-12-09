@@ -20,6 +20,7 @@
 //*  2026/10/31  玄人 幸道         CIBA の login_hint に TestUserSuffix を付ける（ROPC と揃える。#294）
 //*  2026/11/08  玄人 幸道         FAPI2 のボタンで PKCE（S256）を使う。PAR の認証は登録の方法で送り、MTLS のボタンを足した（#345）
 //*  2026/11/17  玄人 幸道         FAPI1 のスターターは、JARM（response_mode=jwt）で要求するようにした（#381）
+//*  2026/12/09  玄人 幸道         /ros に預ける FAPI2 のボタン（FAPI2 CC）の組み立てを消した（fapi2 の登録は、PAR を使わない認可要求を断る。#497）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -104,49 +105,13 @@ namespace MultiPurposeAuthSite.Controllers
             }
         }
 
-        /// <summary>FAPI2CCスターターを組み立てて返す</summary>
-        /// <param name="response_type">string</param>
-        /// <returns>組み立てたFAPI2CCスターター</returns>
-        /// <remarks>
-        /// **組み立ては SelfTestClient に寄せた**（#246。両アプリに同文で二重に在ったため）。
-        /// ここは「どのパターンを試すか」だけを決める。
-        ///
-        /// 預け先は **`/ros`**（独自。RFC 9101 §5.2.1 の任意機能として維持）。
-        /// **クライアント認証は無い**（Request Object の署名だけを見る口）。
-        /// PAR（RFC 9126）に預ける形は AssembleFAPI2ParStarterAsync。
-        /// </remarks>
-        private async Task<string> AssembleFAPI2CCStarterAsync(string response_type)
-        {
-            if (this.ClarifyRedirectUri)
-            {
-                string temp = Helper.GetInstance().GetClientsRedirectUri(this.ClientId, response_type);
-                this.RedirectUri = CmnEndpoints.GetRedirectUriFromConstr(temp);
-            }
-
-            // テストコードで、clientを識別するために、Stateに細工する。
-            // TestCase（max_age, auth_time）: 無し, 不要、有り, 不要、無し, 必要
-            //   **code_challenge は Request Object に入る**（RFC 9101 §4。#345）。
-            SelfTestClient.PushResult ret = await SelfTestClient.RegisterRequestObjectAsync(
-                this.ClientId, response_type, this.ResponseMode, this.RedirectUri,
-                OAuth2AndOIDCEnum.ClientMode.fapi2.ToStringByEmit() + ":" + this.State, this.Nonce,
-                SelfTestClient.SampleClaims(), this.CodeChallenge);
-
-            if (string.IsNullOrEmpty(ret.RequestUri))
-            {
-                // 署名の検証ができなかった、または預けられなかった。
-                return null;
-            }
-
-            // request_uriの認可リクエストを投げる。
-            return this.OAuth2AuthorizeEndpoint + string.Format("?request_uri={0}", Enc(ret.RequestUri));
-        }
-
         /// <summary>FAPI2CC ＋ PAR のスターターを組み立てて返す（#246）</summary>
         /// <param name="response_type">string</param>
         /// <returns>認可エンドポイントの URL（預けられなければ null）</returns>
         /// <remarks>
         /// **FAPI 2.0 の正規の形。** 認可リクエストを **PAR（RFC 9126）に預けてから**認可する。
-        /// AssembleFAPI2CCStarterAsync との違いは、預け先と認証だけ。
+        /// **以前の `/ros` に預ける形（FAPI2 CC のボタン）は消した**（fapi2 の登録は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497）。
+        /// 下の表は、その違い（預け先と認証）の記録として残す。
         ///
         /// | | /ros（独自。RFC 9101 5.2.1 の任意機能として維持） | /par（RFC 9126） |
         /// |---|---|---|
@@ -307,31 +272,6 @@ namespace MultiPurposeAuthSite.Controllers
         #endregion
 
         #region FAPI2
-
-        /// <summary>Test Authorization Code Flow (FAPI2)</summary>
-        /// <returns>ActionResult（Request Object を預けられなければ null。理由は ModelState）</returns>
-        private async Task<ActionResult> AuthorizationCodeFAPI2Async()
-        {
-            this.InitOAuth2Params();
-
-            // 追加のパラメタ（PKCE。#345）
-            this.SetFapi2Pkce();
-
-            // Assemble
-            string redirect = await this.AssembleFAPI2CCStarterAsync(
-                OAuth2AndOIDCConst.AuthorizationCodeResponseType);
-
-            if (string.IsNullOrEmpty(redirect))
-            {
-                // **預けられなかった**（#294。以前は Redirect(null) の例外で 500）。
-                ModelState.AddModelError("", "The request object could not be registered (/ros).");
-                return null;
-            }
-
-            this.SaveOAuth2Params();
-
-            return Redirect(redirect);
-        }
 
         /// <summary>Test Authorization Code Flow (FAPI2 CC, PAR)（#246）・(FAPI2 CC, PAR, MTLS)（#345）</summary>
         /// <returns>ActionResult</returns>

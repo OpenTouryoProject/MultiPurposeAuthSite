@@ -34,6 +34,7 @@
 //*  2026/09/29  玄人 幸道         FA-6.5（mTLS で refresh_token を使える）を追加（#245 の段階 1）
 //*  2026/11/04  玄人 幸道         クライアント名を改めた（TestClient1〜4・6。TestClient5 は種データの TestClient_36 へ移した）
 //*  2026/11/13  玄人 幸道         fapi2 の認可要求に S256 の PKCE を付け、交換に code_verifier を送る（fapi2 は PKCE 無しを断るようになった。#366）
+//*  2026/12/09  玄人 幸道         認可コードを PAR に（登録の Subject の証明書で認証して）預けてから取る（fapi2 は PAR が必須になった。#497）
 //**********************************************************************************
 
 using System;
@@ -132,12 +133,20 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
         private static async Task<JsonResponse> CodeWithCertificateAsync(
             IdPClient client, ClientRegistration reg, X509Certificate2 certificate)
         {
-            AuthZResponse authz = await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri,
-                extra: new Dictionary<string, string>()
-                {
-                    { "code_challenge", MtlsTests.PkceChallenge },
-                    { "code_challenge_method", "S256" }
-                });
+            //  **PAR に預けてから認可する**（fapi2 は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497）。
+            //    **PAR の口は、登録の Subject の証明書で認証する**。**交換で添える証明書（certificate）とは別に作る**
+            //    （FA-6.2 は、交換で証明書を添えない・違えることを測るため）。
+            AuthZResponse authz;
+
+            using (X509Certificate2 parCert = TestCertificate.ForTarget(client.Target, KnownClients.MtlsSubjectDn))
+            {
+                authz = await Flows.AuthorizeCodeViaParAsync(client, reg, certificate: parCert, redirectUri: reg.RedirectUri,
+                    extra: new Dictionary<string, string>()
+                    {
+                        { "code_challenge", MtlsTests.PkceChallenge },
+                        { "code_challenge_method", "S256" }
+                    });
+            }
 
             Assert.False(string.IsNullOrEmpty(authz.Code),
                 "前提: 認可コードが取得できること（error=" + (authz.Error ?? "なし") + "）");

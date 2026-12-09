@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/24  玄人 幸道         新規（#429）
+//*  2026/12/09  玄人 幸道         RT-429.1・.2 は、認可コードを PAR に預けてから取る（fapi2 は PAR が必須になった。#497）
 //**********************************************************************************
 
 using System;
@@ -101,7 +102,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1) PKCE（S256）で認可コードを得る");
 
-                AuthZResponse authz = await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri,
+                //  **PAR に預けてから認可する**（fapi2 は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497）。
+                AuthZResponse authz = await Flows.AuthorizeCodeViaParAsync(client, reg, "PS256", redirectUri: reg.RedirectUri,
                     extra: new Dictionary<string, string>()
                     {
                         { "code_challenge", Fapi2SenderConstraintTests.Challenge },
@@ -162,7 +164,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1) DPoP の証明を添えて認可コードを引き換え、refresh_token を得る");
 
-                AuthZResponse authz = await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri,
+                //  **PAR に預けてから認可する**（fapi2 は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497）。
+                AuthZResponse authz = await Flows.AuthorizeCodeViaParAsync(client, reg, "PS256", redirectUri: reg.RedirectUri,
                     extra: new Dictionary<string, string>()
                     {
                         { "code_challenge", Fapi2SenderConstraintTests.Challenge },

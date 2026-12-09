@@ -73,10 +73,12 @@
 //*  2026/12/04  玄人 幸道         TestClient_51（ACS URL を 2 件登録した SAML2 の SP）を追加（#463）
 //*  2026/12/06  玄人 幸道         http の redirect_uri を登録した TestClient_52・_53・_54 を追加（#478）
 //*  2026/12/08  玄人 幸道         TestClient4_8（client_secret_basic の fapi_ciba）を追加し、TestClient4_5・4_6 を private_key_jwt にした（#501）
+//*  2026/12/09  玄人 幸道         認可コードを PAR に預けてから取得する AuthorizeCodeViaParAsync を足した（fapi2 は PAR が必須になった。#497）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -902,6 +904,78 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             }
 
             return client.AuthorizeAndGrantAsync(q);
+        }
+
+        /// <summary>
+        /// 認可コードを、PAR（RFC 9126）に預けてから取得する（サインイン済みであること。#497）。
+        /// </summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="registration">クライアント</param>
+        /// <param name="assertionAlg">`private_key_jwt` で認証するなら、client_assertion の alg（`PS256`・`ES256`）。null なら付けない</param>
+        /// <param name="certificate">`tls_client_auth` で認証するなら、クライアント証明書。null なら添えない</param>
+        /// <param name="scope">スコープ</param>
+        /// <param name="state">state（null なら送らない）</param>
+        /// <param name="nonce">nonce（null なら送らない）</param>
+        /// <param name="redirectUri">redirect_uri（null なら送らない）</param>
+        /// <param name="extra">追加パラメタ</param>
+        /// <returns>AuthZResponse（PAR が断ったら、その error・error_description を入れたもの）</returns>
+        /// <remarks>
+        /// **fapi2 の登録は、PAR を使わない認可要求を断る**（FAPI 2.0 Security Profile §5.3.2.2 の 2・3。#497）。
+        /// **送るパラメタは `AuthorizeCodeAsync` と同じ**で、それを PAR のフォームにし、得た `request_uri` で認可エンドポイントを呼ぶ。
+        /// **`request_uri` は URL エンコードしない**（`RequestObjectBuilder.BuildAuthorizeUrlAsync` と同じ）。
+        /// </remarks>
+        public static async Task<AuthZResponse> AuthorizeCodeViaParAsync(
+            IdPClient client, ClientRegistration registration,
+            string assertionAlg = null, X509Certificate2 certificate = null,
+            string scope = "openid email", string state = "state1", string nonce = "nonce1",
+            string redirectUri = null, IDictionary<string, string> extra = null)
+        {
+            Dictionary<string, string> form = new Dictionary<string, string>()
+            {
+                { "response_type", "code" },
+                { "client_id", registration.ClientId },
+                { "scope", scope },
+                { "state", state },
+                { "nonce", nonce },
+                { "redirect_uri", redirectUri }
+            };
+
+            if (extra != null)
+            {
+                foreach (KeyValuePair<string, string> p in extra)
+                {
+                    form[p.Key] = p.Value;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(assertionAlg))
+            {
+                form["client_assertion_type"] = IdPClient.JwtBearerClientAssertionType;
+                form["client_assertion"] = client.ClientAssertion(registration.ClientId, assertionAlg);
+            }
+
+            JsonResponse pushed = (certificate != null)
+                ? await client.PostWithCertificateAsync("/par", form, certificate)
+                : await client.PostJsonAsync("/par", form);
+
+            string requestUri = pushed.IsJson ? pushed.String("request_uri") : null;
+
+            if (string.IsNullOrEmpty(requestUri))
+            {
+                return new AuthZResponse()
+                {
+                    StatusCode = pushed.StatusCode,
+                    Parameters = new Dictionary<string, string>()
+                    {
+                        { "error", pushed.Error ?? "par_failed" },
+                        { "error_description", "PAR : " + (pushed.ErrorDescription ?? pushed.ToString()) }
+                    },
+                    Body = pushed.ToString()
+                };
+            }
+
+            return await client.AuthorizeAndGrantAsync(client.Target.Url(
+                "/authorize?client_id=" + Uri.EscapeDataString(registration.ClientId) + "&request_uri=" + requestUri));
         }
 
         /// <summary>

@@ -43,6 +43,7 @@
 //*  2026/11/24  玄人 幸道         RT-294.51 は、fapi2 の登録でトークンを取るときに DPoP の証明を添える（fapi2 は送信者の拘束が必須になった。#429）
 //*  2026/12/08  玄人 幸道         CIBA のトークン要求に DPoP の証明を添えるようにした（fapi_ciba の登録は、送信者に縛れないトークン要求を断る。#502）
 //*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
+//*  2026/12/09  玄人 幸道         RT-294.51 は、認可コードを PAR に預けてから取る（fapi2 は PAR が必須になった。#497）
 //**********************************************************************************
 
 using System;
@@ -767,10 +768,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 //  **fapi2 の aud は issuer だけ**（#323）。
                 string issuer = await client.IssuerAsync();
 
-                r.Step("(1) PKCE（S256）で認可コードを取る");
+                r.Step("(1) PKCE（S256）で認可コードを取る（PAR に預ける。#497）");
 
-                AuthZResponse authz = await Flows.AuthorizeCodeAsync(
-                    client, reg, redirectUri: reg.RedirectUri, extra: CmnEndpointsReviewTests.Pkce());
+                //  **PAR に預けてから認可する**（fapi2 は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497）。
+                AuthZResponse authz = await Flows.AuthorizeCodeViaParAsync(
+                    client, reg, "PS256", redirectUri: reg.RedirectUri, extra: CmnEndpointsReviewTests.Pkce());
 
                 Assert.False(string.IsNullOrEmpty(authz.Code),
                     "前提: 認可コードが取得できること（" + authz.ToString() + "）");
@@ -792,8 +794,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(3) 違う code_verifier では、client_assertion が正しくても通らない");
 
-                AuthZResponse authz2 = await Flows.AuthorizeCodeAsync(
-                    client, reg, redirectUri: reg.RedirectUri, extra: CmnEndpointsReviewTests.Pkce());
+                AuthZResponse authz2 = await Flows.AuthorizeCodeViaParAsync(
+                    client, reg, "PS256", redirectUri: reg.RedirectUri, extra: CmnEndpointsReviewTests.Pkce());
 
                 Assert.False(string.IsNullOrEmpty(authz2.Code), "前提: 認可コードが取得できること");
 

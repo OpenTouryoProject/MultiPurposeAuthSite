@@ -42,6 +42,7 @@
 //*  2026/12/08  玄人 幸道         fapi1 の PKCE の引き換えに DPoP の証明を添えるようにした（fapi1 の登録は、送信者に縛れないトークン要求を断る。#499）
 //*  2026/12/08  玄人 幸道         FA-1.1 の fapi1 ＋ PKCE だけを、断る形に改めた。FA-1.2 のトークンは private_key_jwt の fapi1 の登録で取る（fapi1 は PKCE だけの引き換えを通さなくなった。#500）
 //*  2026/12/08  玄人 幸道         FA-4.1 の fapi_ciba は、秘密で認証する TestClient4_8 で測る（FAPI_CIBA_Client を private_key_jwt にした。#501）
+//*  2026/12/09  玄人 幸道         FA-2.1 は、認可要求を PAR に（private_key_jwt で認証して）預けてから、交換の段を測る（fapi2 は PAR が必須になった。#497）
 //**********************************************************************************
 
 using System;
@@ -101,16 +102,22 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
         /// <param name="reg">ClientRegistration</param>
         /// <param name="authzExtra">認可要求に足すパラメタ（無ければ null）</param>
         /// <param name="jarm">JARM（response_mode=jwt）で要求するか（fapi1 の登録。#381）</param>
+        /// <param name="parAssertionAlg">null でなければ、認可要求を PAR に（この alg の client_assertion で認証して）預ける（fapi2 の登録。#497）</param>
         /// <returns>JsonResponse（認可で失敗したら null）</returns>
         /// <remarks>
         /// **`authzExtra` に PKCE を渡しても、交換には `code_verifier` を送らない**（client_secret だけで交換する）。
         /// **fapi2 の登録は、PKCE 無しの認可要求を断る**ので（#366）、その登録で交換の段を測るときに使う。
         /// </remarks>
         private static async Task<JsonResponse> CodeWithSecretAsync(
-            IdPClient client, ClientRegistration reg, IDictionary<string, string> authzExtra = null, bool jarm = false)
+            IdPClient client, ClientRegistration reg, IDictionary<string, string> authzExtra = null, bool jarm = false,
+            string parAssertionAlg = null)
         {
-            AuthZResponse authz = (await Flows.AuthorizeCodeAsync(
-                client, reg, redirectUri: reg.RedirectUri, extra: jarm ? Flows.WithJarm(authzExtra) : authzExtra)).Unwrap();
+            IDictionary<string, string> extra = jarm ? Flows.WithJarm(authzExtra) : authzExtra;
+
+            //  **fapi2 の登録は、PAR を使わない認可要求を断る**（#497）。
+            AuthZResponse authz = (string.IsNullOrEmpty(parAssertionAlg)
+                ? await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri, extra: extra)
+                : await Flows.AuthorizeCodeViaParAsync(client, reg, parAssertionAlg, redirectUri: reg.RedirectUri, extra: extra)).Unwrap();
 
             if (string.IsNullOrEmpty(authz.Code))
             {
@@ -132,13 +139,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
         /// <param name="reg">ClientRegistration</param>
         /// <param name="jarm">JARM（response_mode=jwt）で要求するか（fapi1 の登録。#381）</param>
         /// <param name="dpop">引き換えに DPoP の証明を添えるか（fapi1 の登録は、送信者に縛れないトークン要求を断る。#499）</param>
+        /// <param name="parAssertionAlg">null でなければ、認可要求を PAR に（この alg の client_assertion で認証して）預ける（fapi2 の登録。#497）</param>
         /// <returns>JsonResponse（認可で失敗したら null）</returns>
         private static async Task<JsonResponse> CodeWithPkceAsync(
-            IdPClient client, ClientRegistration reg, bool jarm = false, bool dpop = false)
+            IdPClient client, ClientRegistration reg, bool jarm = false, bool dpop = false, string parAssertionAlg = null)
         {
-            AuthZResponse authz = (await Flows.AuthorizeCodeAsync(
-                client, reg, redirectUri: reg.RedirectUri,
-                extra: jarm ? Flows.WithJarm(ClientModeTests.Pkce()) : ClientModeTests.Pkce())).Unwrap();
+            IDictionary<string, string> extra = jarm ? Flows.WithJarm(ClientModeTests.Pkce()) : ClientModeTests.Pkce();
+
+            //  **fapi2 の登録は、PAR を使わない認可要求を断る**（#497）。
+            AuthZResponse authz = (string.IsNullOrEmpty(parAssertionAlg)
+                ? await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri, extra: extra)
+                : await Flows.AuthorizeCodeViaParAsync(client, reg, parAssertionAlg, redirectUri: reg.RedirectUri, extra: extra)).Unwrap();
 
             if (string.IsNullOrEmpty(authz.Code))
             {
@@ -562,8 +573,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
 
                 //  **認可要求には S256 の PKCE を付ける** — **fapi2 の登録は、PKCE 無しの認可要求を断る**
                 //    （FAPI 2.0 Security Profile §5.3.2.2。#366）。**ここで測るのは交換の段**である。
+                //  **認可要求は PAR に（private_key_jwt で認証して）預ける** — **fapi2 の登録は、PAR を使わない認可要求を断る**（#497）。
                 JsonResponse withSecret = await ClientModeTests.CodeWithSecretAsync(
-                    client, reg, ClientModeTests.Pkce());
+                    client, reg, ClientModeTests.Pkce(), parAssertionAlg: "PS256");
 
                 r.Verify("client_secret では通らない",
                     withSecret != null && string.IsNullOrEmpty(withSecret.AccessToken),
@@ -571,7 +583,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
 
                 r.Step("(2) PKCE(S256)（client_secret 無し）");
 
-                JsonResponse withPkce = await ClientModeTests.CodeWithPkceAsync(client, reg);
+                JsonResponse withPkce = await ClientModeTests.CodeWithPkceAsync(client, reg, parAssertionAlg: "PS256");
 
                 r.Verify("PKCE(S256) でも通らない",
                     withPkce != null && string.IsNullOrEmpty(withPkce.AccessToken),

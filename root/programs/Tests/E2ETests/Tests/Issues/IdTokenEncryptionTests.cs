@@ -31,6 +31,7 @@
 //*  2026/11/10  玄人 幸道         新規（#352）
 //*  2026/11/10  玄人 幸道         中の JWS の alg も確かめ、登録の alg で署名されることの RT-355.1 を追加（#355）
 //*  2026/11/24  玄人 幸道         RT-352.1・RT-355.1 は、fapi2 の登録でトークンを取るときに DPoP の証明を添える（fapi2 は送信者の拘束が必須になった。#429）
+//*  2026/12/09  玄人 幸道         RT-352.1 は自己テストの FAPI2 の PAR のボタンで、RT-355.1 は PAR に預けて code を得る（fapi2 は PAR が必須になった。#497）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -90,14 +91,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1) FAPI2 の自己テストで code を得て、client_assertion で交換する");
 
-                System.Net.Http.HttpResponseMessage starter = await client.StartSelfTestAsync(
-                    "AuthorizationCodeFAPI2", "fapi2");
-
-                string location = (starter.Headers.Location == null)
-                    ? null : starter.Headers.Location.OriginalString;
+                //  **PAR のボタンで預ける**（fapi2 は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497）。
+                string location = await client.StartFapi2ParSelfTestAsync();
 
                 Skip.If(string.IsNullOrEmpty(location),
-                    "FAPI2 の自己テストが動かない（起動 URL の食い違い。RT-197.1 を見ること）。");
+                    "FAPI2 の自己テスト（PAR）が動かない（RT-197.1 を見ること）。");
 
                 //  **自己テストの FAPI2 のボタンは PKCE（S256）を使う**（#345。RT-239.5 と同じ）。
                 string codeVerifier = client.SelfTestCodeVerifier();
@@ -178,8 +176,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1) PKCE（S256）で認可コードを取り、client_assertion で交換する");
 
-                AuthZResponse authz = await Flows.AuthorizeCodeAsync(
-                    client, reg, scope: "openid", redirectUri: reg.RedirectUri,
+                //  **PAR に預けてから認可する**（fapi2 は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497）。
+                AuthZResponse authz = await Flows.AuthorizeCodeViaParAsync(
+                    client, reg, "PS256", scope: "openid", redirectUri: reg.RedirectUri,
                     extra: new Dictionary<string, string>()
                     {
                         { "code_challenge", IdTokenEncryptionTests.Challenge },

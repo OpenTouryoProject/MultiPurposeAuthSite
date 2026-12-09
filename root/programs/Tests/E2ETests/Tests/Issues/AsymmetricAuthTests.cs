@@ -41,6 +41,7 @@
 //*  2026/11/17  玄人 幸道         client_assertion の aud を issuer にした（クライアント認証は issuer だけを受ける。RFC 10070 §4。#398）
 //*  2026/11/24  玄人 幸道         RT-239.5 は、fapi2 の登録でトークンを取るときに DPoP の証明を添える（fapi2 は送信者の拘束が必須になった。#429）
 //*  2026/12/09  玄人 幸道         RT-239.3 の観点とクラスのコメントの RFC 7662 §2.1 の引き方を直した（「何らかの認可」を求めるだけ。#505）
+//*  2026/12/09  玄人 幸道         RT-239.5 は、自己テストの FAPI2 の PAR のボタンで code を得る（fapi2 は PAR が必須になった。#497）
 //**********************************************************************************
 
 using System;
@@ -362,14 +363,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1) FAPI2 の自己テストで code を得て、client_assertion で交換する");
 
-                System.Net.Http.HttpResponseMessage starter = await client.StartSelfTestAsync(
-                    "AuthorizationCodeFAPI2", "fapi2");
-
-                string location = (starter.Headers.Location == null)
-                    ? null : starter.Headers.Location.OriginalString;
+                //  **PAR のボタンで預ける**（fapi2 は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497）。
+                string location = await client.StartFapi2ParSelfTestAsync();
 
                 Skip.If(string.IsNullOrEmpty(location),
-                    "FAPI2 の自己テストが動かない（起動 URL の食い違い。RT-197.1 を見ること）。");
+                    "FAPI2 の自己テスト（PAR）が動かない（RT-197.1 を見ること）。");
 
                 //  **自己テストの FAPI2 のボタンは PKCE（S256）を使う**（#345）。
                 //    code_challenge は Request Object に入っているので、**code_verifier も送る**（RFC 7636 §4.6）。

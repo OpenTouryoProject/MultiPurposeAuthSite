@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/23  玄人 幸道         新規（#423）
 //*  2026/11/24  玄人 幸道         部品（EndpointAsync・DPoPHeader・VerifyCnf）を RT-424 からも使えるようにし、VerifyCnf に jkt が無いことを見る形を足した（#424）
+//*  2026/12/09  玄人 幸道         RT-423.1 は、認可コードを PAR に（証明書で認証して）預けてから取る（fapi2 は PAR が必須になった。#497）
 //**********************************************************************************
 
 using System;
@@ -110,12 +111,19 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 string tokenEndpoint = await MtlsAuthDPoPBindingTests.EndpointAsync(client, "token_endpoint");
                 string userInfoEndpoint = await MtlsAuthDPoPBindingTests.EndpointAsync(client, "userinfo_endpoint");
 
-                AuthZResponse authz = await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri,
-                    extra: new Dictionary<string, string>()
-                    {
-                        { "code_challenge", MtlsAuthDPoPBindingTests.PkceChallenge },
-                        { "code_challenge_method", "S256" }
-                    });
+                //  **PAR に預けてから認可する**（fapi2 は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497）。
+                //    **PAR の口でも、証明書で認証する**（tls_client_auth の登録）。
+                AuthZResponse authz;
+
+                using (X509Certificate2 parCert = TestCertificate.ForTarget(client.Target, KnownClients.MtlsSubjectDn))
+                {
+                    authz = await Flows.AuthorizeCodeViaParAsync(client, reg, certificate: parCert, redirectUri: reg.RedirectUri,
+                        extra: new Dictionary<string, string>()
+                        {
+                            { "code_challenge", MtlsAuthDPoPBindingTests.PkceChallenge },
+                            { "code_challenge_method", "S256" }
+                        });
+                }
 
                 Assert.False(string.IsNullOrEmpty(authz.Code),
                     "前提: 認可コードが取得できること（error=" + (authz.Error ?? "なし") + "）");

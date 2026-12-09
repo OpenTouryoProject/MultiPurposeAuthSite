@@ -44,6 +44,7 @@
 //*  2026/12/06  玄人 幸道         error_description を地域化せずに引く（ErrorDescriptions.Of。RFC 6749 §5.2。#474）
 //*  2026/12/06  玄人 幸道         FAPI の登録と Implicit の応答で、http の redirect_uri を断る（FAPI 2.0 SP §5.3.2.2・FAPI 1.0 Baseline §5.2.2 の 20・OIDC Core 1.0 §3.2.2.1。#478）
 //*  2026/12/09  玄人 幸道         GetFlowOfResponseType を internal にした（PAR の口が使う。#503）
+//*  2026/12/09  玄人 幸道         fapi2 の登録は、登録の項目によらず、PAR を使わない認可要求を断る（FAPI 2.0 Security Profile §5.3.2.2 の 2・3。#497）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -415,9 +416,13 @@ namespace MultiPurposeAuthSite.TokenProviders
                 //   **エラーは `invalid_request`**（RFC 9126 §4・§2.3。RFC 9101 §10.5 はコードを決めていないので、揃えた）。
                 //   ※ redirect_uri を確かめた後に置く。エラーを RP へ返せるようにするため（#187）。
                 //   ※ **経路は、預けた中身にサーバが付けた印で見分ける**（`CmnRequestObjectEndpoint.ReadOrigin`）。
+                //   **fapi2 の登録は、登録の項目によらず PAR を必須にする**（FAPI 2.0 Security Profile §5.3.2.2 の 2・3「shall require PAR」「shall reject
+                //   authorization requests sent without PAR」。#497）。**以前は項目を立てたときだけで、/ros の request_uri や平文の要求も受けていた**
+                //   （#429 の送信者の拘束と同じ型。#496 の棚卸しで見つけた）。**断るのはこの認可エンドポイントだけ**で、/ros に預けること自体は断らない（#497 の決め）。
                 if (!pushed
                     && (Config.RequirePushedAuthorizationRequests
-                        || Helper.GetInstance().GetClientRequirePar(client_id)))
+                        || Helper.GetInstance().GetClientRequirePar(client_id)
+                        || Helper.GetInstance().GetClientMode(client_id) == OAuth2AndOIDCEnum.ClientMode.fapi2.ToStringByEmit()))
                 {
                     err = OAuth2AndOIDCConst.invalid_request;
                     errDescription = "This client must use the pushed authorization request (PAR).";

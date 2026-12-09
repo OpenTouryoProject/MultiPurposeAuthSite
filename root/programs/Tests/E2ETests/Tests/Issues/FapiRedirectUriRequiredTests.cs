@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/23  玄人 幸道         新規（#422）
+//*  2026/12/09  玄人 幸道         RT-422.3 の (1) は、fapi2 の PAR を使わない要求が、redirect_uri ではなく PAR の必須で断られることを確かめる（#497）
 //**********************************************************************************
 
 using System;
@@ -195,30 +196,31 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         #region RT-422.3
 
-        /// <summary>RT-422.3 fapi2 の PAR を使わない要求と、normal の登録は、従来どおり省ける</summary>
+        /// <summary>RT-422.3 fapi2 の PAR を使わない要求は、redirect_uri ではなく PAR の必須で断られ、normal の登録は従来どおり省ける</summary>
         /// <remarks>
-        /// **(1) は、PAR を必須にしていない fapi2 の登録（`FAPI2_Client`）の振る舞いを、変えていないことを確かめるもの**である。
-        /// **FAPI 2.0 Security Profile §5.3.2.2 の 3（PAR を使わない認可要求を断る）は、登録の `require_pushed_authorization_requests`
-        /// （またはサーバ全体の `RequirePushedAuthorizationRequests`）で強制する**（#346）。その登録では、PAR を使わない要求は
-        /// `redirect_uri` を見る前に断られる。**§5.3.2.2 の 6 が PAR の要求に限るので、ここでは redirect_uri を求めない**（#422 の別モデルのレビュー）。
+        /// **(1) は、fapi2 の PAR を使わない要求が、`redirect_uri` を省いたことでは断られないことを確かめるもの**である
+        /// （**§5.3.2.2 の 6 が redirect_uri を求めるのは PAR の要求だけ**。#422 の別モデルのレビュー）。
+        /// **#497 から、fapi2 の登録は、登録の項目によらず PAR を使わない認可要求を断る**（FAPI 2.0 Security Profile §5.3.2.2 の 3）。
+        /// **以前は `code` が返っていた**（PAR を必須にしていない `FAPI2_Client`）。**断る理由が PAR の必須であることを、`error_description` で確かめる。**
         /// </remarks>
         /// <param name="targetKey">core / netfx</param>
         /// <returns>Task</returns>
         [SkippableTheory]
         [MemberData(nameof(AllTargets))]
-        public async Task RT42203_fapi2のPARを使わない要求とnormalは従来どおり省ける(string targetKey)
+        public async Task RT42203_fapi2のPARを使わない要求はPARの必須で断りnormalは従来どおり省ける(string targetKey)
         {
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-422.3",
-                    "openid の無い要求で redirect_uri を省いても、fapi2 の PAR を使わない要求（クエリ）と normal の登録は、従来どおり断らない",
+                    "openid の無い要求で redirect_uri を省いたとき、fapi2 の PAR を使わない要求（クエリ）は redirect_uri ではなく PAR の必須で断られ、normal の登録は従来どおり断らない",
                     "**FAPI 2.0 Security Profile §5.3.2.2 の 6 が redirect_uri を求めるのは、PAR の要求だけ**（原典が経路を限るなら、その経路だけにする。#383 と同じ決め）。"
+                    + "**fapi2 の PAR を使わない要求は、§5.3.2.2 の 3 で断る**（#497）。"
                     + "**normal の登録は、RFC 6749 §3.1.2.3 のとおり、登録が 1 件なら省ける。**",
-                    "FAPI 2.0 Security Profile §5.3.2.2 / RFC 6749 §3.1.2.3 / #422");
+                    "FAPI 2.0 Security Profile §5.3.2.2 / RFC 6749 §3.1.2.3 / #422 / #497");
 
                 r.Target("GET /authorize（クエリ。openid の無い要求。redirect_uri 無し）");
 
-                r.Step("(1) fapi2 の登録（" + KnownClients.Fapi2Client + "。PAR を必須にしていない）。S256 の PKCE を付ける（#366）");
+                r.Step("(1) fapi2 の登録（" + KnownClients.Fapi2Client + "。登録の項目では PAR を必須にしていない）。S256 の PKCE を付ける（#366）");
 
                 ClientRegistration fapi2 = Flows.Registration(client, KnownClients.Fapi2Client);
 
@@ -230,11 +232,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         { "code_challenge_method", "S256" }
                     });
 
-                r.Verify("fapi2・クエリ : code が返る（断らない）",
-                    f2.Error == null && !string.IsNullOrEmpty(f2.Code),
-                    "code",
-                    !string.IsNullOrEmpty(f2.Code) ? "code"
-                        : "**error=" + (f2.Error ?? "なし") + "（" + (f2.ErrorDescription ?? "") + "）**");
+                r.Verify("fapi2・クエリ : redirect_uri ではなく、PAR の必須で断られる（invalid_request。#497）",
+                    f2.Error == "invalid_request" && (f2.ErrorDescription ?? "").Contains("pushed authorization request"),
+                    "invalid_request（This client must use the pushed authorization request (PAR).）",
+                    !string.IsNullOrEmpty(f2.Code) ? "**code が返った**"
+                        : "error=" + (f2.Error ?? "なし") + "（" + (f2.ErrorDescription ?? "") + "）");
 
                 r.Step("(2) normal の登録（" + KnownClients.TestClient + "）");
 

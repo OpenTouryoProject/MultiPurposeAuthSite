@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/08  玄人 幸道         新規（#345）
+//*  2026/12/09  玄人 幸道         /ros に預ける FAPI2 のボタンを消したので、RT-345.1 は PAR のボタンだけを、RT-345.2 は PAR のボタンで測る（fapi2 は PAR が必須になった。#497）
 //**********************************************************************************
 
 using System;
@@ -83,7 +84,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = this.Client(targetKey))
             {
                 TestReport r = this.Report("RT-345.1",
-                    "自己テストの FAPI2 のボタン（FAPI2 CC・FAPI2 CC, PAR）が、Request Object に code_challenge（S256）を入れ、code_verifier を送って引き換え、結果の画面まで進む",
+                    "自己テストの FAPI2 のボタン（FAPI2 CC, PAR）が、Request Object に code_challenge（S256）を入れ、code_verifier を送って引き換え、結果の画面まで進む",
                     "**FAPI 2.0 はクライアントに S256 の PKCE を求める。** PAR と Request Object を使うとき、"
                     + "**PKCE のパラメタは Request Object の中に入る。** "
                     + "**`code_challenge` を付けて認可を求めたコードは、トークン要求で `code_verifier` が要る**（無ければ引き換えられない）。",
@@ -91,46 +92,37 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 await client.SignInAsync();
 
-                r.Target("自己テスト（ClientType=fapi2）: AuthorizationCodeFAPI2 / AuthorizationCodeFAPI2_PAR");
+                r.Target("自己テスト（ClientType=fapi2）: AuthorizationCodeFAPI2_PAR");
 
-                foreach (string starter in new string[] { "AuthorizationCodeFAPI2", "AuthorizationCodeFAPI2_PAR" })
+                //  **`/ros` に預けるボタン（AuthorizationCodeFAPI2）は消した**（fapi2 は PAR を使わない認可要求を断る。#497）。
+                foreach (string starter in new string[] { "AuthorizationCodeFAPI2_PAR" })
                 {
                     r.Step("「" + starter + "」を押す");
 
                     HttpResponseMessage start = await client.StartSelfTestAsync(starter, "fapi2");
                     string authorizeUrl = null;
 
-                    if (starter.EndsWith("_PAR"))
-                    {
-                        //  **PAR は、預けた結果の画面を返す**（Request Object の中身が見える）。
-                        string pushed = await start.Content.ReadAsStringAsync();
-                        string decoded = WebUtility.HtmlDecode(pushed);
+                    //  **PAR は、預けた結果の画面を返す**（Request Object の中身が見える）。
+                    string pushed = await start.Content.ReadAsStringAsync();
+                    string decoded = WebUtility.HtmlDecode(pushed);
 
-                        bool isS256 = Regex.IsMatch(decoded, "\"code_challenge_method\"\\s*:\\s*\"S256\"");
+                    bool isS256 = Regex.IsMatch(decoded, "\"code_challenge_method\"\\s*:\\s*\"S256\"");
 
-                        r.Verify(starter + " : Request Object に code_challenge_method = S256 が入る", isS256,
-                            "S256", isS256 ? "S256" : (Regex.IsMatch(decoded, "\"code_challenge_method\"") ? "**S256 以外**" : "**入っていない**"));
+                    r.Verify(starter + " : Request Object に code_challenge_method = S256 が入る", isS256,
+                        "S256", isS256 ? "S256" : (Regex.IsMatch(decoded, "\"code_challenge_method\"") ? "**S256 以外**" : "**入っていない**"));
 
-                        bool hasChallenge = Regex.IsMatch(decoded, "\"code_challenge\"\\s*:\\s*\"[A-Za-z0-9_\\-]{43}\"");
+                    bool hasChallenge = Regex.IsMatch(decoded, "\"code_challenge\"\\s*:\\s*\"[A-Za-z0-9_\\-]{43}\"");
 
-                        r.Verify(starter + " : Request Object に code_challenge が入る", hasChallenge,
-                            "43 文字の値（S256 の BASE64URL）",
-                            hasChallenge ? "43 文字の値" : (Regex.IsMatch(decoded, "\"code_challenge\"") ? "**形が違う**" : "**入っていない**"));
+                    r.Verify(starter + " : Request Object に code_challenge が入る", hasChallenge,
+                        "43 文字の値（S256 の BASE64URL）",
+                        hasChallenge ? "43 文字の値" : (Regex.IsMatch(decoded, "\"code_challenge\"") ? "**形が違う**" : "**入っていない**"));
 
-                        Match link = Regex.Match(pushed, "href=\"(?<url>[^\"]*request_uri=[^\"]*)\"");
+                    Match link = Regex.Match(pushed, "href=\"(?<url>[^\"]*request_uri=[^\"]*)\"");
 
-                        Skip.If(!link.Success,
-                            "PAR に預けられません（RT-246.1 を見ること。HTTP " + (int)start.StatusCode + "）。");
+                    Skip.If(!link.Success,
+                        "PAR に預けられません（RT-246.1 を見ること。HTTP " + (int)start.StatusCode + "）。");
 
-                        authorizeUrl = WebUtility.HtmlDecode(link.Groups["url"].Value);
-                    }
-                    else
-                    {
-                        authorizeUrl = (start.Headers.Location == null) ? null : client.ToLocalUrl(start.Headers.Location.OriginalString);
-
-                        Skip.If(string.IsNullOrEmpty(authorizeUrl),
-                            "自己テストが認可リクエストへ飛びません（HTTP " + (int)start.StatusCode + "。RT-197.1 を見ること）。");
-                    }
+                    authorizeUrl = WebUtility.HtmlDecode(link.Groups["url"].Value);
 
                     string codeVerifier = client.SelfTestCodeVerifier();
 
@@ -195,15 +187,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 await client.SignInAsync();
 
-                r.Target("自己テスト（ClientType=fapi2）: AuthorizationCodeFAPI2 → 結果の画面のボタン");
+                r.Target("自己テスト（ClientType=fapi2）: AuthorizationCodeFAPI2_PAR → 結果の画面のボタン");
 
                 r.Step("(1) 自己テストを通し、結果の画面まで進む");
 
-                HttpResponseMessage start = await client.StartSelfTestAsync("AuthorizationCodeFAPI2", "fapi2");
-                string authorizeUrl = (start.Headers.Location == null) ? null : start.Headers.Location.OriginalString;
+                //  **PAR のボタンで預ける**（fapi2 は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497）。
+                string authorizeUrl = await client.StartFapi2ParSelfTestAsync();
 
                 Skip.If(string.IsNullOrEmpty(authorizeUrl),
-                    "自己テストが認可リクエストへ飛びません（HTTP " + (int)start.StatusCode + "。RT-197.1 を見ること）。");
+                    "自己テスト（PAR）が認可リクエストへ進めません（RT-197.1 を見ること）。");
 
                 AuthZResponse authz = await client.AuthorizeAndGrantAsync(client.ToLocalUrl(authorizeUrl));
                 Assert.False(string.IsNullOrEmpty(authz.Code), "前提: 認可コードが返ること（" + authz.ToString() + "）");

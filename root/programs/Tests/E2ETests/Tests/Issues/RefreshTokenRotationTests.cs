@@ -31,6 +31,7 @@
 //*  2026/11/13  玄人 幸道         新規（#367）
 //*  2026/11/15  玄人 幸道         client_assertion を PS256 で署名する（FAPI の登録は RS256 を断るようになった。#395）
 //*  2026/11/24  玄人 幸道         RT-367.1 の認可コードの引き換え は、fapi2 の登録でトークンを取るときに DPoP の証明を添える（fapi2 は送信者の拘束が必須になった。#429）
+//*  2026/12/09  玄人 幸道         RT-367.1 は、認可コードを PAR に預けてから取る（fapi2 は PAR が必須になった。#497）
 //**********************************************************************************
 
 using System;
@@ -199,7 +200,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1) PKCE（S256）と client_assertion で、認可コードを引き換える");
 
-                AuthZResponse authz = await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri,
+                //  **PAR に預けてから認可する**（fapi2 は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497）。
+                AuthZResponse authz = await Flows.AuthorizeCodeViaParAsync(client, reg, "PS256", redirectUri: reg.RedirectUri,
                     extra: new Dictionary<string, string>()
                     {
                         { "code_challenge", RefreshTokenRotationTests.Challenge },

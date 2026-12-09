@@ -66,6 +66,7 @@
 //*  2026/12/04  玄人 幸道         リダイレクトの応答にも形の規則を当てる（#469 の作業 5）
 //*  2026/12/08  玄人 幸道         DPoP に縛られた access_token で /userinfo を呼ぶ口（UserInfoWithDPoPAsync）を足した（#499）
 //*  2026/12/08  玄人 幸道         client_assertion で /ciba_authz を呼ぶ口（CibaAuthorizeWithClientAssertionAsync）と ClientAssertion を足した（#501）
+//*  2026/12/09  玄人 幸道         自己テストの FAPI2 の PAR のボタンから、認可へ進む URL を取り出す口（StartFapi2ParSelfTestAsync）を足した（#497）
 //**********************************************************************************
 
 using System;
@@ -1898,7 +1899,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// 24 通りのフローが submit.&lt;名前&gt; 1 つで起動できるので、
         /// FAPI2 の Request Object のように組み立てが複雑なフローは、これで駆動する。
         /// </summary>
-        /// <param name="submitButton">submit. を除いたボタン名（AuthorizationCodeFAPI2 など）</param>
+        /// <param name="submitButton">submit. を除いたボタン名（AuthorizationCodeFAPI2_PAR など）</param>
         /// <param name="clientType">normal / fapi1 / fapi2 / device / fapi_ciba（空はログイン ユーザ）</param>
         /// <param name="clarifyRedirectUri">認可リクエストに redirect_uri を明示するか</param>
         /// <param name="responseMode">response_mode（既定は空）</param>
@@ -1941,6 +1942,25 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             }
 
             return await this.PostFormAsync("/Home/Saml2OAuth2Starters", form);
+        }
+
+        /// <summary>
+        /// 自己テストの FAPI2 の PAR のボタン（`AuthorizationCodeFAPI2_PAR`）を押し、預けた結果の画面から、認可へ進む URL を取り出す（#497）。
+        /// </summary>
+        /// <returns>認可エンドポイントの URL（待ち受けている URL に直したもの。預けられなければ null）</returns>
+        /// <remarks>
+        /// **fapi2 の登録は、PAR を使わない認可要求を断る**（FAPI 2.0 Security Profile §5.3.2.2 の 2・3。#497）。
+        /// **以前の `/ros` に預けるボタン（`AuthorizationCodeFAPI2`）は消した**ので、fapi2 の自己テストはこれで駆動する。
+        /// **PAR のボタンは、直接リダイレクトせず、預けた結果の画面を返す**（request_uri を目視で確かめるため。#246）。
+        /// </remarks>
+        public async Task<string> StartFapi2ParSelfTestAsync()
+        {
+            HttpResponseMessage posted = await this.StartSelfTestAsync("AuthorizationCodeFAPI2_PAR", "fapi2");
+            string html = await posted.Content.ReadAsStringAsync();
+
+            Match link = Regex.Match(html, "href=\"(?<url>[^\"]*request_uri=[^\"]*)\"");
+
+            return link.Success ? this.ToLocalUrl(WebUtility.HtmlDecode(link.Groups["url"].Value)) : null;
         }
 
         #endregion
