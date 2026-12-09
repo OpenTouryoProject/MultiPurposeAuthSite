@@ -50,6 +50,7 @@
 //*  2026/11/29  玄人 幸道         ROPC で資格情報が通らないときの error を、access_denied から invalid_grant にした（RFC 6749 §5.2。#443）
 //*  2026/12/06  玄人 幸道         error_description を地域化せずに引く（ErrorDescriptions.Of。RFC 6749 §5.2。#474）
 //*  2026/12/08  玄人 幸道         PKCE だけの証明のコメントを、fapi1 を通さない表に合わせた（#500）
+//*  2026/12/09  玄人 幸道         秘密を持たないクライアント（方法が空か none で、資格情報を持たない）の refresh_token の更新を、client_id だけで受ける（RFC 6749 §6。RFC 9700 §4.14.2。#506）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -424,10 +425,28 @@ namespace MultiPurposeAuthSite.TokenProviders
                 ClientModePolicy.Proof proof = ClientModePolicy.Proof.None; // 何を証明したか（#224）
                 if (grant_type.ToLower() == OAuth2AndOIDCConst.RefreshTokenGrantType)
                 {
-                    // client_secret / mTLS / private_key_jwt（#239）
-                    authned = CmnEndpoints.ClientAuthentication(
-                        client_id, client_secret, clientAssertion,
-                        ref x509, out client_id, out proof);
+                    if (string.IsNullOrEmpty(client_secret) && string.IsNullOrEmpty(clientAssertion)
+                        && (x509 == null
+                            || Helper.GetInstance().GetTokenEndpointAuthMethod(client_id)
+                                != OAuth2AndOIDCEnum.AuthMethods.tls_client_auth.ToStringByEmit())
+                        && CmnEndpoints.IsPublicClientForRefresh(client_id))
+                    {
+                        // **公開クライアント : client_id だけで更新を受ける**（RFC 6749 §6。#506）。
+                        //   **以前は資格情報の認証を必須にしていた**ので、秘密を持たないクライアントに出した refresh_token が、
+                        //   更新で `invalid_client` になった（出す側と使う側の条件が合っていなかった）。
+                        //   **守りは、入れ替え（#188）と DPoP の鍵の縛り（#311）**（RFC 9700 §4.14.2。下の `CheckDPoPJktOfRefreshToken`）。
+                        //   **証明書は認証で確かめていないので、縛りに使わない**（クライアント認証が、証明書で認証しなかったときと同じ。#346）。
+                        authned = true;
+                        proof = ClientModePolicy.Proof.None;
+                        x509 = null;
+                    }
+                    else
+                    {
+                        // client_secret / mTLS / private_key_jwt（#239）
+                        authned = CmnEndpoints.ClientAuthentication(
+                            client_id, client_secret, clientAssertion,
+                            ref x509, out client_id, out proof);
+                    }
                 }
 
                 #endregion
@@ -447,7 +466,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                 //  **秘密を持つクライアント（資格情報で認証した要求）では見ない**（同 §5。#367） —
                 //    **クライアント認証で縛られている**ので、**別の鍵の証明で更新してよい**
                 //    （**以前に縛って出した refresh_token も、ここで縛りが外れる**。下の発行も縛らない）。
-                //    ※ **いまは refresh_token の経路が資格情報の認証を必須にしている**ので、ここを通るのは公開クライアントが更新できるようになったときである。
+                //    **公開クライアント（秘密を持たず、client_id だけで更新する。#506）の refresh_token は、ここで縛りを確かめる。**
                 if (authned && !CmnEndpoints.IsConfidentialProof(proof)
                     && !CmnEndpoints.CheckDPoPJktOfRefreshToken(refresh_token, jkt, err))
                 {

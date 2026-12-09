@@ -62,6 +62,7 @@
 //*  2026/12/07  玄人 幸道         client_assertion を 1 回だけ使わせる（iss と jti の組を exp まで記録する。jti の無いものは断る。OIDC Core 1.0 §9。#472）
 //*  2026/12/07  玄人 幸道         鍵の長さの判定（HasAcceptableKeyLength・MinRsaKeyBits・BitLength）を外し、Open棟梁 の JwsFactory.HasAcceptableKeyLength を使うようにした（数え方は同じ。OpenTouryo#749・#754。#491）
 //*  2026/12/09  玄人 幸道         /revoke・/introspect で、クライアント認証の証明を登録種別と突き合わせる CheckProofOnTokenManagement を足した（FAPI 1.0 Advanced §5.2.2 の 14。#504）
+//*  2026/12/09  玄人 幸道         秘密を持たないクライアントが client_id だけで refresh_token を使えるかを決める IsPublicClientForRefresh を足した（RFC 6749 §6。#506）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1136,6 +1137,34 @@ namespace MultiPurposeAuthSite.TokenProviders
 
             return string.IsNullOrEmpty(registered)
                 || registered == CmnEndpoints.TokenEndpointAuthMethodNone;
+        }
+
+        /// <summary>refresh_token を、クライアント認証なしに（client_id だけで）使ってよい公開クライアントか（#506）</summary>
+        /// <param name="client_id">client_id</param>
+        /// <returns>よければ true</returns>
+        /// <remarks>
+        /// **RFC 6749 §6 は、コンフィデンシャル クライアントか、資格情報を発行したクライアントにだけ、更新での認証を求める。**
+        /// **以前は refresh_token の経路が資格情報の認証を必須にしていた**ので、秘密を持たないクライアント（SPA・ネイティブ）は、
+        /// 受け取った refresh_token で更新できなかった（`invalid_client`。#506）。
+        ///
+        /// - **PKCE だけで引き換えてよい登録**（`MayUsePkceOnly`。方法が空か `none`）**で、資格情報を何も持たないものに限る**
+        ///   （`client_secret`・`jwk_rsa_publickey`・`jwk_ecdsa_publickey`・`jwks_uri` のどれも無い）。
+        ///   **秘密を持つクライアントは、方法が空でも、従来どおり認証が要る**（雛形の `Native_Application` など）
+        /// - **公開クライアントの refresh_token は、入れ替え（#188）と DPoP の鍵の縛り（#311）で守る**（RFC 9700 §4.14.2）。
+        ///   どちらも既にあり、`IsConfidentialProof` が偽の証明（`None`）で働く
+        /// - **使える登録種別は、`ClientModePolicy` の refresh_token の行で決まる**（`Proof.Any` は normal だけ）
+        /// </remarks>
+        private static bool IsPublicClientForRefresh(string client_id)
+        {
+            Helper helper = Helper.GetInstance();
+
+            return !string.IsNullOrEmpty(client_id)
+                && helper.HasClient(client_id)
+                && CmnEndpoints.MayUsePkceOnly(client_id)
+                && string.IsNullOrEmpty(helper.GetClientSecret(client_id))
+                && string.IsNullOrEmpty(helper.GetJwkRsaPublickey(client_id))
+                && string.IsNullOrEmpty(helper.GetJwkECDsaPublickey(client_id))
+                && string.IsNullOrEmpty(helper.GetJwksUri(client_id));
         }
 
         /// <summary>JWT Bearer グラントの assertion の aud が、この IdP を指しているか（#294・#398）</summary>
