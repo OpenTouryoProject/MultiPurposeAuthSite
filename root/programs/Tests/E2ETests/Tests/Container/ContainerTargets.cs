@@ -32,6 +32,7 @@
 //*  2026/10/13  玄人 幸道         2つ目の上流コンテナを足した（#292 の段階 1）
 //*  2026/10/31  玄人 幸道         store\ から Container\E2E\ へ移したのに合わせた（#318）
 //*  2026/11/07  玄人 幸道         コンテナの構成を、マウントする手元の appsettings.json から読む。スクリプト名を #340 の後のものにした（#340）
+//*  2026/12/08  玄人 幸道         MPAS でないサービス（Keycloak）の環境変数を読む ServiceEnv を足した（#470）
 //**********************************************************************************
 
 using System;
@@ -268,6 +269,19 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
                 new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
 
             return (names.Length == 0) ? null : names[0].Trim();
+        }
+
+        /// <summary>compose のサービスの環境変数を読む（MPAS でないコンテナ。#470）</summary>
+        /// <param name="service">サービス名（keycloak など）</param>
+        /// <returns>`KEY=VALUE` の列。起動していない・読めなければ null</returns>
+        /// <remarks>
+        /// **テストに秘密を書かない**（`14_TESTING.md` 9 節）ので、**稼働中のコンテナの環境変数から読む**（Keycloak の管理者のパスワードなど）。
+        /// </remarks>
+        internal static List<string> ServiceEnv(string service)
+        {
+            string containerName = ContainerTargets.FindContainerName(service);
+
+            return string.IsNullOrEmpty(containerName) ? null : ContainerTargets.ReadEnv(containerName);
         }
 
         /// <summary>コンテナの環境変数を読む</summary>

@@ -72,10 +72,14 @@
 //*  2026/12/04  玄人 幸道         TestClient4_7（tls_client_auth の fapi_ciba）を追加（#461）
 //*  2026/12/04  玄人 幸道         TestClient_51（ACS URL を 2 件登録した SAML2 の SP）を追加（#463）
 //*  2026/12/06  玄人 幸道         http の redirect_uri を登録した TestClient_52・_53・_54 を追加（#478）
+//*  2026/12/08  玄人 幸道         TestClient4_8（client_secret_basic の fapi_ciba）を追加し、TestClient4_5・4_6 を private_key_jwt にした（#501）
+//*  2026/12/09  玄人 幸道         認可コードを PAR に預けてから取得する AuthorizeCodeViaParAsync を足した（fapi2 は PAR が必須になった。#497）
+//*  2026/12/09  玄人 幸道         署名した Request Object を /ros に預けて認可コードを取る AuthorizeCodeViaRosAsync と、PAR に Request Object で預ける指定を足した（fapi1 は署名した Request Object が必須になった。#498）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -184,6 +188,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// **構成ファイルには無い。** 種データ（`TestClients`）で登録される。
         /// </remarks>
         public const string TestClient4_7 = "TestClient4_7";
+
+        /// <summary>
+        /// FAPI_CIBA_Client（fapi_ciba）を写し、**`token_endpoint_auth_method` を `client_secret_basic`** にしたクライアント（#501）。
+        /// </summary>
+        /// <remarks>
+        /// **fapi_ciba は MTLS か private_key_jwt に限る**ので、**秘密の認証を断ることを測る**（`RT-501.1`）。
+        /// **構成ファイルには無い。** 種データ（`TestClients`）で登録される。
+        /// </remarks>
+        public const string TestClient4_8 = "TestClient4_8";
 
         /// <summary>
         /// FAPI2_Client（fapi2）を写し、tls_client_auth_subject_dn をテスト専用の値（MtlsSubjectDn）にしたクライアント（#226）。
@@ -580,6 +593,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 { KnownClients.TestClient4_5, "e2e0tc45000000000000000000000000" },
                 { KnownClients.TestClient4_6, "e2e0tc46000000000000000000000000" },
                 { KnownClients.TestClient4_7, "e2e0tc47000000000000000000000000" },
+                { KnownClients.TestClient4_8, "e2e0tc48000000000000000000000000" },
                 { KnownClients.TestClient2_2, "e2e0tc22000000000000000000000000" },
                 { KnownClients.TestClient2_3, "e2e0tc23000000000000000000000000" },
                 { KnownClients.TestClient_8,  "e2e0tc08000000000000000000000000" },
@@ -894,6 +908,167 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         }
 
         /// <summary>
+        /// 認可コードを、PAR（RFC 9126）に預けてから取得する（サインイン済みであること。#497）。
+        /// </summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="registration">クライアント</param>
+        /// <param name="assertionAlg">`private_key_jwt` で認証するなら、client_assertion の alg（`PS256`・`ES256`）。null なら付けない</param>
+        /// <param name="certificate">`tls_client_auth` で認証するなら、クライアント証明書。null なら添えない</param>
+        /// <param name="scope">スコープ</param>
+        /// <param name="state">state（null なら送らない）</param>
+        /// <param name="nonce">nonce（null なら送らない）</param>
+        /// <param name="redirectUri">redirect_uri（null なら送らない）</param>
+        /// <param name="extra">追加パラメタ</param>
+        /// <param name="signedRequestObject">true なら、パラメタを Request Object（PS256）にして `request` で預ける（fapi1 の登録。#498）</param>
+        /// <returns>AuthZResponse（PAR が断ったら、その error・error_description を入れたもの）</returns>
+        /// <remarks>
+        /// **fapi2 の登録は、PAR を使わない認可要求を断る**（FAPI 2.0 Security Profile §5.3.2.2 の 2・3。#497）。
+        /// **送るパラメタは `AuthorizeCodeAsync` と同じ**で、それを PAR のフォームにし、得た `request_uri` で認可エンドポイントを呼ぶ。
+        /// **`request_uri` は URL エンコードしない**（`RequestObjectBuilder.BuildAuthorizeUrlAsync` と同じ）。
+        /// </remarks>
+        public static async Task<AuthZResponse> AuthorizeCodeViaParAsync(
+            IdPClient client, ClientRegistration registration,
+            string assertionAlg = null, X509Certificate2 certificate = null,
+            string scope = "openid email", string state = "state1", string nonce = "nonce1",
+            string redirectUri = null, IDictionary<string, string> extra = null, bool signedRequestObject = false)
+        {
+            Dictionary<string, string> form = new Dictionary<string, string>()
+            {
+                { "response_type", "code" },
+                { "client_id", registration.ClientId },
+                { "scope", scope },
+                { "state", state },
+                { "nonce", nonce },
+                { "redirect_uri", redirectUri }
+            };
+
+            if (extra != null)
+            {
+                foreach (KeyValuePair<string, string> p in extra)
+                {
+                    form[p.Key] = p.Value;
+                }
+            }
+
+            if (signedRequestObject)
+            {
+                //  **fapi1 の登録は、フォームだけの PAR を断る**（署名した Request Object が要る。FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+                //    **パラメタは Request Object の中だけに入れ、フォームには client_id とクライアント認証だけを残す**（RFC 9126 §3）。
+                form = new Dictionary<string, string>()
+                {
+                    { "client_id", registration.ClientId },
+                    { "request", await RequestObjectBuilder.CreateFapiAsync(client, registration.ClientId, Flows.ToObjects(form)) }
+                };
+            }
+
+            if (!string.IsNullOrEmpty(assertionAlg))
+            {
+                form["client_assertion_type"] = IdPClient.JwtBearerClientAssertionType;
+                form["client_assertion"] = client.ClientAssertion(registration.ClientId, assertionAlg);
+            }
+
+            JsonResponse pushed = (certificate != null)
+                ? await client.PostWithCertificateAsync("/par", form, certificate)
+                : await client.PostJsonAsync("/par", form);
+
+            string requestUri = pushed.IsJson ? pushed.String("request_uri") : null;
+
+            if (string.IsNullOrEmpty(requestUri))
+            {
+                return new AuthZResponse()
+                {
+                    StatusCode = pushed.StatusCode,
+                    Parameters = new Dictionary<string, string>()
+                    {
+                        { "error", pushed.Error ?? "par_failed" },
+                        { "error_description", "PAR : " + (pushed.ErrorDescription ?? pushed.ToString()) }
+                    },
+                    Body = pushed.ToString()
+                };
+            }
+
+            return await client.AuthorizeAndGrantAsync(client.Target.Url(
+                "/authorize?client_id=" + Uri.EscapeDataString(registration.ClientId) + "&request_uri=" + requestUri));
+        }
+
+        /// <summary>
+        /// 認可コードを、署名した Request Object（PS256）を `/ros` に預けてから取得する（サインイン済みであること。#498）。
+        /// </summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="registration">クライアント（`jwk_rsa_publickey` を登録したもの）</param>
+        /// <param name="scope">スコープ</param>
+        /// <param name="state">state（null なら入れない）</param>
+        /// <param name="nonce">nonce（null なら入れない）</param>
+        /// <param name="redirectUri">redirect_uri（null なら入れない）</param>
+        /// <param name="extra">追加パラメタ（値が null なら入れない）</param>
+        /// <returns>AuthZResponse（`/ros` が預からなければ、error=ros_failed を入れたもの）</returns>
+        /// <remarks>
+        /// **fapi1 の登録は、署名した Request Object を伴わない認可要求を断る**（FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+        /// **送るパラメタは `AuthorizeCodeAsync` と同じ**で、それを Request Object の中に入れる。認可要求の URL は client_id と request_uri だけ。
+        /// **PAR ではない**（`/ros` は独自の口。クライアント認証は無い）ので、PAR の要求だけに掛かる判定（fapi1 の S256 の PKCE など）は掛からない。
+        /// </remarks>
+        public static async Task<AuthZResponse> AuthorizeCodeViaRosAsync(
+            IdPClient client, ClientRegistration registration,
+            string scope = "openid email", string state = "state1", string nonce = "nonce1",
+            string redirectUri = null, IDictionary<string, string> extra = null)
+        {
+            Dictionary<string, string> q = new Dictionary<string, string>()
+            {
+                { "response_type", "code" },
+                { "client_id", registration.ClientId },
+                { "scope", scope },
+                { "state", state },
+                { "nonce", nonce },
+                { "redirect_uri", redirectUri }
+            };
+
+            if (extra != null)
+            {
+                foreach (KeyValuePair<string, string> p in extra)
+                {
+                    q[p.Key] = p.Value;
+                }
+            }
+
+            string requestUri = await RequestObjectBuilder.RegisterAsync(client,
+                await RequestObjectBuilder.CreateFapiAsync(client, registration.ClientId, Flows.ToObjects(q)));
+
+            if (string.IsNullOrEmpty(requestUri))
+            {
+                return new AuthZResponse()
+                {
+                    Parameters = new Dictionary<string, string>()
+                    {
+                        { "error", "ros_failed" },
+                        { "error_description", "/ros did not return request_uri" }
+                    }
+                };
+            }
+
+            //  **request_uri は URL エンコードしない**（`RequestObjectBuilder.BuildAuthorizeUrlAsync` と同じ）。
+            return await client.AuthorizeAndGrantAsync(client.Target.Url(
+                "/authorize?client_id=" + Uri.EscapeDataString(registration.ClientId) + "&request_uri=" + requestUri));
+        }
+
+        /// <summary>Request Object に入れるパラメタにする（値が null のものは入れない）</summary>
+        /// <param name="parameters">パラメタ</param>
+        /// <returns>Request Object の中身</returns>
+        private static Dictionary<string, object> ToObjects(IDictionary<string, string> parameters)
+        {
+            Dictionary<string, object> ret = new Dictionary<string, object>();
+
+            foreach (KeyValuePair<string, string> p in parameters)
+            {
+                if (p.Value != null)
+                {
+                    ret[p.Key] = p.Value;
+                }
+            }
+
+            return ret;
+        }
+
+        /// <summary>
         /// 認可コードをトークンに交換する。
         /// </summary>
         /// <param name="client">IdPClient</param>
@@ -1141,10 +1316,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             string overriddenRedirectUri = null;
 
             if (clientName == KnownClients.TestClient4_2 || clientName == KnownClients.TestClient4_3
-                || clientName == KnownClients.TestClient4_4 || clientName == KnownClients.TestClient4_7)
+                || clientName == KnownClients.TestClient4_4 || clientName == KnownClients.TestClient4_7
+                || clientName == KnownClients.TestClient4_8)
             {
                 // TestClient4_4 は **`private_key_jwt` で認証する**（#294）。client_secret は写す元のまま（使わない）。
                 // TestClient4_7 は **`tls_client_auth` で認証する**（#461）。同じく client_secret は使わない。
+                // TestClient4_8 は **写す元の秘密で（`client_secret_basic`）認証する**（#501。断られることを測る）。
                 sourceName = KnownClients.FapiCibaClient;
             }
             else if (clientName == KnownClients.TestClient2_2 || clientName == KnownClients.TestClient2_3
@@ -1219,7 +1396,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             else if (clientName == KnownClients.TestClient4_5 || clientName == KnownClients.TestClient4_6)
             {
                 // **TestClient4_6 は、鍵を `jwks_uri` だけで登録した**（#408）。
-                // **TestClient を写して fapi_ciba にした**（#395）。client_secret は写す元のまま（Basic で認証する）。
+                // **TestClient を写して fapi_ciba にした**（#395）。**`private_key_jwt` で認証する**（#501。以前は Basic）。
                 sourceName = KnownClients.TestClient;
             }
             else if (clientName == KnownClients.TestClient_24)

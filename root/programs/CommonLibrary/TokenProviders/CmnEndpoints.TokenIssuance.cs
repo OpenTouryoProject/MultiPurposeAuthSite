@@ -40,6 +40,7 @@
 //*  2026/11/13  玄人 幸道         登録された authorization_signed_response_alg も、扱える値かを確かめる（#370）
 //*  2026/11/23  玄人 幸道         証明書を必須にしていない登録で DPoP の証明が在れば、トークンを証明書に縛らず、DPoP の鍵だけに縛る（RFC 8705 §4・RFC 9449 §1。#423）
 //*  2026/11/24  玄人 幸道         fapi2 の登録は、登録の項目によらず、送信者に縛れないトークン要求を断る（FAPI 2.0 Security Profile §5.3.2.1 の 4。#429）
+//*  2026/12/08  玄人 幸道         fapi1・fapi_ciba の登録も、登録の項目によらず、送信者に縛れないトークン要求を断るようにした（#499・#502）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -448,9 +449,11 @@ namespace MultiPurposeAuthSite.TokenProviders
             //    **`private_key_jwt` の fapi2 の登録が DPoP を添えずに要求すると、縛りの無い Bearer のトークンが出た**（#424 の別モデルのレビューの指摘）。
             //    **その経路と証明が fapi2 に許されているときだけ見る**（許されない組み合わせ、たとえば client_secret の fapi2 は、
             //    従来どおり後の `CheckClientMode` が `unauthorized_client` で断る。`RT-424.3`）。**normal などの登録は変えない。**
+            //  **fapi1・fapi_ciba も同じ**（FAPI 1.0 Advanced §5.2.2 の 5。FAPI-CIBA §5.2.2 が取り込む。#499・#502）。
+            //    **#429 は FAPI 2.0 の規定として fapi2 だけに入れ、FAPI 1.0 の側に横展開していなかった**（#496 の棚卸しで見つけた）。
+            //    **縛り方は、fapi2 と同じく DPoP の鍵か証明書**（FAPI 1.0 は MTLS を扱うことを求め、DPoP には触れない。MTLS も扱っている）。
             if (string.IsNullOrEmpty(jkt) && x509 == null
-                && Helper.GetInstance().GetClientMode(client_id) == OAuth2AndOIDCEnum.ClientMode.fapi2.ToStringByEmit()
-                && ClientModePolicy.IsAllowed(OAuth2AndOIDCEnum.ClientMode.fapi2, flow, proof))
+                && CmnEndpoints.RequiresSenderConstraint(client_id, flow, proof))
             {
                 err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_request);
                 err.Add(OAuth2AndOIDCConst.error_description,
@@ -459,6 +462,40 @@ namespace MultiPurposeAuthSite.TokenProviders
             }
 
             return true;
+        }
+
+        /// <summary>登録の項目によらず、送信者に縛ったトークンだけを出す登録・経路か</summary>
+        /// <param name="client_id">client_id</param>
+        /// <param name="flow">経路</param>
+        /// <param name="proof">何を証明したか</param>
+        /// <returns>縛りを強制するなら true</returns>
+        /// <remarks>
+        /// **FAPI の登録種別（fapi1・fapi2・fapi_ciba）**で、**その経路と証明がその種別に許されているときだけ** true。
+        /// **許されない組み合わせは、後の `CheckClientMode` が `unauthorized_client` で断る**ので、ここでは見ない（`RT-424.3`）。
+        /// | 種別 | 根拠 |
+        /// |---|---|
+        /// | fapi2 | FAPI 2.0 Security Profile §5.3.2.1 の 4（#429） |
+        /// | fapi1 | FAPI 1.0 Advanced §5.2.2 の 5（#499） |
+        /// | fapi_ciba | FAPI-CIBA §5.2.2（FAPI 1.0 Advanced §5.2.2 を取り込む）（#502） |
+        /// </remarks>
+        private static bool RequiresSenderConstraint(string client_id,
+            ClientModePolicy.Flow flow, ClientModePolicy.Proof proof)
+        {
+            if (!ClientModePolicy.TryParse(
+                Helper.GetInstance().GetClientMode(client_id), out OAuth2AndOIDCEnum.ClientMode clientMode))
+            {
+                return false;
+            }
+
+            switch (clientMode)
+            {
+                case OAuth2AndOIDCEnum.ClientMode.fapi1:
+                case OAuth2AndOIDCEnum.ClientMode.fapi2:
+                case OAuth2AndOIDCEnum.ClientMode.fapi_ciba:
+                    return ClientModePolicy.IsAllowed(clientMode, flow, proof);
+                default:
+                    return false;
+            }
         }
 
         #endregion

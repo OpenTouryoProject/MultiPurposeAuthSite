@@ -34,6 +34,7 @@
 //*  2026/09/28  玄人 幸道         自己テストの CIBA ボタン（RT-246.2）を追加（#246 の 3-a）
 //*  2026/10/03  玄人 幸道         テスト利用者をターゲットごとに引く（#260）
 //*  2026/11/04  玄人 幸道         クライアント名を改めた（TestClient1〜4・6。TestClient5 は種データの TestClient_36 へ移した）
+//*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //**********************************************************************************
 
 using System;
@@ -120,10 +121,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(2) クライアント : request に署名付き JWT を入れて POST /ciba_authz");
 
-                JsonResponse start = await client.CibaAuthorizeWithBasicAuthAsync(new Dictionary<string, string>()
+                JsonResponse start = await client.CibaAuthorizeWithClientAssertionAsync(new Dictionary<string, string>()
                 {
                     { "request", await CibaRequestTests.CreateRequestAsync(client, reg, bindingMessage) }
-                }, reg.ClientId, reg.ClientSecret);
+                }, reg.ClientId);
 
                 string authReqId = start.String("auth_req_id");
 
@@ -200,11 +201,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(3) クライアント : request と request_uri の両方を入れて POST /ciba_authz");
 
-                JsonResponse start = await client.CibaAuthorizeWithBasicAuthAsync(new Dictionary<string, string>()
+                JsonResponse start = await client.CibaAuthorizeWithClientAssertionAsync(new Dictionary<string, string>()
                 {
                     { "request", await CibaRequestTests.CreateRequestAsync(client, reg, viaRequest) },
                     { "request_uri", requestUri }
-                }, reg.ClientId, reg.ClientSecret);
+                }, reg.ClientId);
 
                 string authReqId = start.String("auth_req_id");
 
@@ -259,10 +260,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(2) POST /ciba_authz");
 
-                JsonResponse start = await client.CibaAuthorizeWithBasicAuthAsync(new Dictionary<string, string>()
+                JsonResponse start = await client.CibaAuthorizeWithClientAssertionAsync(new Dictionary<string, string>()
                 {
                     { "request", string.Join(".", parts) }
-                }, reg.ClientId, reg.ClientSecret);
+                }, reg.ClientId);
 
                 string authReqId = start.String("auth_req_id");
 
@@ -301,10 +302,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1) POST /ciba_authz（scope だけを入れ、request も request_uri も入れない）");
 
-                JsonResponse start = await client.CibaAuthorizeWithBasicAuthAsync(new Dictionary<string, string>()
+                JsonResponse start = await client.CibaAuthorizeWithClientAssertionAsync(new Dictionary<string, string>()
                 {
                     { "scope", "openid" }
-                }, reg.ClientId, reg.ClientSecret);
+                }, reg.ClientId);
 
                 r.VerifyEqual("HTTP 400", "400", ((int)start.StatusCode).ToString());
 
@@ -355,10 +356,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         { "aud", otherAud }
                     });
 
-                JsonResponse start = await client.CibaAuthorizeWithBasicAuthAsync(new Dictionary<string, string>()
+                JsonResponse start = await client.CibaAuthorizeWithClientAssertionAsync(new Dictionary<string, string>()
                 {
                     { "request", jws }
-                }, reg.ClientId, reg.ClientSecret);
+                }, reg.ClientId);
 
                 string authReqId = start.String("auth_req_id");
 
@@ -406,10 +407,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         { RequestObjectBuilder.RemoveClaim, "aud" }
                     });
 
-                JsonResponse start = await client.CibaAuthorizeWithBasicAuthAsync(new Dictionary<string, string>()
+                JsonResponse start = await client.CibaAuthorizeWithClientAssertionAsync(new Dictionary<string, string>()
                 {
                     { "request", jws }
-                }, reg.ClientId, reg.ClientSecret);
+                }, reg.ClientId);
 
                 r.VerifyEqual("HTTP 400", "400", ((int)start.StatusCode).ToString());
 
@@ -449,20 +450,20 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 string jws = await RequestObjectBuilder.CreateCibaAsync(
                     client, reg.ClientId, new Dictionary<string, object>());
 
-                JsonResponse first = await client.CibaAuthorizeWithBasicAuthAsync(new Dictionary<string, string>()
+                JsonResponse first = await client.CibaAuthorizeWithClientAssertionAsync(new Dictionary<string, string>()
                 {
                     { "request", jws }
-                }, reg.ClientId, reg.ClientSecret);
+                }, reg.ClientId);
 
                 r.VerifyEqual("1 回目 : エラーは unknown_user_id（検証は通っている）",
                     "unknown_user_id", first.Error ?? "（無し）");
 
                 r.Step("(2) まったく同じ要求を、もう一度送る");
 
-                JsonResponse second = await client.CibaAuthorizeWithBasicAuthAsync(new Dictionary<string, string>()
+                JsonResponse second = await client.CibaAuthorizeWithClientAssertionAsync(new Dictionary<string, string>()
                 {
                     { "request", jws }
-                }, reg.ClientId, reg.ClientSecret);
+                }, reg.ClientId);
 
                 r.VerifyEqual("2 回目 : HTTP 400", "400", ((int)second.StatusCode).ToString());
 
@@ -515,10 +516,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         { "jti", longJti }
                     });
 
-                JsonResponse first = await client.CibaAuthorizeWithBasicAuthAsync(new Dictionary<string, string>()
+                JsonResponse first = await client.CibaAuthorizeWithClientAssertionAsync(new Dictionary<string, string>()
                 {
                     { "request", jws }
-                }, reg.ClientId, reg.ClientSecret);
+                }, reg.ClientId);
 
                 r.VerifyEqual("1 回目 : HTTP 400（500 にしない）",
                     "400", ((int)first.StatusCode).ToString());
@@ -528,10 +529,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(2) まったく同じ要求を、もう一度送る");
 
-                JsonResponse second = await client.CibaAuthorizeWithBasicAuthAsync(new Dictionary<string, string>()
+                JsonResponse second = await client.CibaAuthorizeWithClientAssertionAsync(new Dictionary<string, string>()
                 {
                     { "request", jws }
-                }, reg.ClientId, reg.ClientSecret);
+                }, reg.ClientId);
 
                 r.VerifyEqual("2 回目 : HTTP 400", "400", ((int)second.StatusCode).ToString());
 

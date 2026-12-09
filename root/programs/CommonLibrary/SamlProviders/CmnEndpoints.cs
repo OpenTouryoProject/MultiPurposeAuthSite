@@ -42,6 +42,7 @@
 //*  2026/11/20  玄人 幸道         部品が値を DOM の API で入れるようになったこと（OpenTouryo#700）を、#390 の確かめのコメントに書いた。振る舞いは変えていない（#412）
 //*  2026/11/30  玄人 幸道         応答を、要求の ProtocolBinding によらず HTTP-POST だけで返すようにした（SAML Profiles §4.1.2 の手順 5。#445）
 //*  2026/12/04  玄人 幸道         ACS URL の登録を n 件にし、要求の ACS URL が登録値のどれかと完全一致すればそこへ、無ければ先頭へ返すようにした（#463）
+//*  2026/12/09  玄人 幸道         NameIDPolicy の無い要求は unspecified として扱うことを、コメントに書いた（OpenTouryo#763。#510）
 //**********************************************************************************
 
 #if NETFX
@@ -256,6 +257,8 @@ namespace MultiPurposeAuthSite.SamlProviders
             }
 
             // NameIDPolicyFormat
+            //  **`NameIDPolicy` は任意の要素**（SAML Core 3.4.1）。**無ければ、部品は空文字を返し、下で `Unspecified` にする**（#510）。
+            //    **以前は、Open棟梁 の部品（`SAML2Bindings.VerifyByXPath`）が必須にしており、無い要求は検証で断られていた**（OpenTouryo#763 で任意になった。`RT-510.1`）。
             nameIdPolicy = SAML2Bindings.GetNameIDPolicyFormatInRequest(samlRequest, samlNsMgr);
             
             // 文字列から配列に変換

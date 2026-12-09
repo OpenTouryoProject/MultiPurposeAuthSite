@@ -35,6 +35,8 @@
 //*  2026/10/03  玄人 幸道         テスト利用者をターゲットごとに引く（#260）
 //*  2026/10/30  玄人 幸道         認証デバイスの口を叩くトークンを、認証デバイスのクライアントで取る（#294）
 //*  2026/11/04  玄人 幸道         クライアント名を改めた（TestClient1〜4・6。TestClient5 は種データの TestClient_36 へ移した）
+//*  2026/12/08  玄人 幸道         ポーリングに DPoP の証明を添えるようにした（fapi_ciba の登録は、送信者に縛れないトークン要求を断る。#502）
+//*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //**********************************************************************************
 
 using System;
@@ -141,10 +143,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Extended
             Assert.False(string.IsNullOrEmpty(requestUri), "前提: /ros が CIBA の要求を受け付けること");
 
             // CIBA Core 7.1 : この口はクライアント認証が要る（#234 の段階 3）。
-            return await client.CibaAuthorizeWithBasicAuthAsync(new Dictionary<string, string>()
+            //   **client_assertion（private_key_jwt）で認証する**（fapi_ciba の登録は、MTLS か private_key_jwt に限る。#501）。
+            return await client.CibaAuthorizeWithClientAssertionAsync(new Dictionary<string, string>()
             {
                 { "request_uri", requestUri }
-            }, reg.ClientId, reg.ClientSecret);
+            }, reg.ClientId);
         }
 
         /// <summary>クライアント : トークンを要求する（ポーリングの 1 回分）</summary>
@@ -152,14 +155,19 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Extended
         /// <param name="reg">CIBA のクライアント</param>
         /// <param name="authReqId">auth_req_id</param>
         /// <returns>JsonResponse</returns>
+        /// <remarks>
+        /// **DPoP の証明を添える**（fapi_ciba の登録は、DPoP の鍵にも証明書にも縛れないトークン要求を断る。
+        /// FAPI-CIBA §5.2.2 が取り込む FAPI 1.0 Advanced §5.2.2 の 5。#502）。**縛ること自体は `RT-502.1` が測る。**
+        /// </remarks>
         internal static Task<JsonResponse> PollAsync(IdPClient client, ClientRegistration reg, string authReqId)
         {
-            return client.TokenAsync(new Dictionary<string, string>()
+            //  **client_assertion（private_key_jwt）で認証する**（fapi_ciba の登録は、MTLS か private_key_jwt に限る。#501）。
+            return client.TokenWithDPoPAsync(new Dictionary<string, string>()
             {
                 { "grant_type", GrantType },
                 { "auth_req_id", authReqId },
-                { "client_id", reg.ClientId },
-                { "client_secret", reg.ClientSecret }
+                { "client_assertion_type", IdPClient.JwtBearerClientAssertionType },
+                { "client_assertion", client.ClientAssertion(reg.ClientId) }
             });
         }
 

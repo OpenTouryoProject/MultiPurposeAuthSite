@@ -151,7 +151,7 @@
 | PKCE は S256 だけ | `RequirePkceS256`（**Open棟梁 の側が読む**） | — |
 | PAR を必須に | `RequirePushedAuthorizationRequests`（Discovery にも出る） | `require_pushed_authorization_requests` |
 | 署名した Request Object を必須に | `RequireSignedRequestObject`（同上） | `require_signed_request_object` |
-| DPoP・MTLS で縛る | — | `dpop_bound_access_tokens`・`tls_client_certificate_bound_access_tokens`（**fapi2 の登録は項目によらず必須**。#429） |
+| DPoP・MTLS で縛る | — | `dpop_bound_access_tokens`・`tls_client_certificate_bound_access_tokens`（**fapi1・fapi2・fapi_ciba の登録は項目によらず必須**。#429・#499・#502） |
 | 審査した `software_statement` だけ登録させる | `RequireSoftwareStatement` | — |
 
 - **グラントを開ける設定（`Enable*GrantType`）で閉じたグラントは、Discovery に出ず、動的登録の `grant_types` でも受けない**（`CmnEndpoints.SupportedGrantTypes`）。構成ファイル・管理画面の登録との組み合わせは `ANALYSIS-IdP.testcase.md` で確かめる

@@ -61,6 +61,10 @@
 //*  2026/12/06  玄人 幸道         2048 ビットより短い RSA の鍵を、クライアントの JWT の検証に使わないようにした（HasAcceptableKeyLength。RFC 7518 §3.3・§3.5。#477）
 //*  2026/12/07  玄人 幸道         client_assertion を 1 回だけ使わせる（iss と jti の組を exp まで記録する。jti の無いものは断る。OIDC Core 1.0 §9。#472）
 //*  2026/12/07  玄人 幸道         鍵の長さの判定（HasAcceptableKeyLength・MinRsaKeyBits・BitLength）を外し、Open棟梁 の JwsFactory.HasAcceptableKeyLength を使うようにした（数え方は同じ。OpenTouryo#749・#754。#491）
+//*  2026/12/09  玄人 幸道         /revoke・/introspect で、クライアント認証の証明を登録種別と突き合わせる CheckProofOnTokenManagement を足した（FAPI 1.0 Advanced §5.2.2 の 14。#504）
+//*  2026/12/09  玄人 幸道         秘密を持たないクライアントが client_id だけで refresh_token を使えるかを決める IsPublicClientForRefresh を足した（RFC 6749 §6。#506）
+//*  2026/12/09  玄人 幸道         公開クライアントの要求かの判定（IsPublicClientRequest）を足した（refresh_token のグラントと /revoke が使う。#508）
+//*  2026/12/09  玄人 幸道         IsPublicClientRequest を PAR の口でも使うことを、コメントに書いた（#507）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1068,7 +1072,7 @@ namespace MultiPurposeAuthSite.TokenProviders
         ///
         /// **`none`（パブリック クライアント。RFC 7591 §2）も受ける**（#294）。
         /// **認証しないことの明示**で、**認可コードは PKCE だけで引き換える**（`MayUsePkceOnly`）。
-        /// **認証を要する口（revoke / introspect）の広告には出さない**（`AuthenticatingMethods`）。
+        /// **照会の口（introspect）の広告には出さない**（`AuthenticatingMethods`）。**失効の口（revoke）は、公開クライアントを `client_id` だけで受けるので出す**（#508）。
         /// </remarks>
         public static readonly string[] TokenEndpointAuthMethods = new string[]
         {
@@ -1083,7 +1087,7 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <remarks>**値の本体は `Const.TokenEndpointAuthMethodNone`**（`Helper` も使うため）。</remarks>
         public const string TokenEndpointAuthMethodNone = Const.TokenEndpointAuthMethodNone;
 
-        /// <summary>認証する方法だけ（`none` を除く。revoke / introspect の広告。#294）</summary>
+        /// <summary>認証する方法だけ（`none` を除く。introspect の広告。#294。revoke は #508 から `none` も受ける）</summary>
         public static string[] AuthenticatingMethods
         {
             get
@@ -1135,6 +1139,60 @@ namespace MultiPurposeAuthSite.TokenProviders
 
             return string.IsNullOrEmpty(registered)
                 || registered == CmnEndpoints.TokenEndpointAuthMethodNone;
+        }
+
+        /// <summary>refresh_token を、クライアント認証なしに（client_id だけで）使ってよい公開クライアントか（#506）</summary>
+        /// <param name="client_id">client_id</param>
+        /// <returns>よければ true</returns>
+        /// <remarks>
+        /// **RFC 6749 §6 は、コンフィデンシャル クライアントか、資格情報を発行したクライアントにだけ、更新での認証を求める。**
+        /// **以前は refresh_token の経路が資格情報の認証を必須にしていた**ので、秘密を持たないクライアント（SPA・ネイティブ）は、
+        /// 受け取った refresh_token で更新できなかった（`invalid_client`。#506）。
+        ///
+        /// - **PKCE だけで引き換えてよい登録**（`MayUsePkceOnly`。方法が空か `none`）**で、資格情報を何も持たないものに限る**
+        ///   （`client_secret`・`jwk_rsa_publickey`・`jwk_ecdsa_publickey`・`jwks_uri` のどれも無い）。
+        ///   **秘密を持つクライアントは、方法が空でも、従来どおり認証が要る**（雛形の `Native_Application` など）
+        /// - **公開クライアントの refresh_token は、入れ替え（#188）と DPoP の鍵の縛り（#311）で守る**（RFC 9700 §4.14.2）。
+        ///   どちらも既にあり、`IsConfidentialProof` が偽の証明（`None`）で働く
+        /// - **使える登録種別は、`ClientModePolicy` の refresh_token の行で決まる**（`Proof.Any` は normal だけ）。
+        ///   **FAPI の登録（fapi1・fapi2）を、この経路で通さないのは、表の並び（`PrivateKeyJwt`・`Mtls` の行だけが FAPI を通す）による。**
+        ///   **表に、FAPI を通す `Any`・`None` の行を足すと、資格情報を持たない FAPI の登録が、認証なしに更新できるようになる**
+        ///   （そうした登録は、認可コードを PKCE だけで引き換えられない（#500）ので、今は refresh_token を受け取れない）
+        /// </remarks>
+        private static bool IsPublicClientForRefresh(string client_id)
+        {
+            Helper helper = Helper.GetInstance();
+
+            return !string.IsNullOrEmpty(client_id)
+                && helper.HasClient(client_id)
+                && CmnEndpoints.MayUsePkceOnly(client_id)
+                && string.IsNullOrEmpty(helper.GetClientSecret(client_id))
+                && string.IsNullOrEmpty(helper.GetJwkRsaPublickey(client_id))
+                && string.IsNullOrEmpty(helper.GetJwkECDsaPublickey(client_id))
+                && string.IsNullOrEmpty(helper.GetJwksUri(client_id));
+        }
+
+        /// <summary>資格情報を何も添えない、公開クライアントの要求か（refresh_token のグラント・`/revoke`・PAR。#506・#508・#507）</summary>
+        /// <param name="client_id">client_id</param>
+        /// <param name="client_secret">client_secret</param>
+        /// <param name="clientAssertion">client_assertion</param>
+        /// <param name="x509">提示されたクライアント証明書</param>
+        /// <returns>そうなら true（クライアント認証なしに、client_id だけで受けてよい）</returns>
+        /// <remarks>
+        /// - **秘密・`client_assertion` が無く**、**`tls_client_auth` の登録の証明書でもなく**、`IsPublicClientForRefresh` に当たる
+        /// - **呼び出し元は、証明を `None` とし、提示された証明書を縛りに使わない**（認証で確かめていないため。#346）
+        /// - **`/revoke` も、公開クライアントは `client_id` で自分を示す**（RFC 7009 §2.1・§5。#508）。
+        ///   **`/introspect` には使わない**（資源サーバの口。RFC 7662 §2.1 は何らかの認可を求める）
+        /// - **PAR の口も、トークン エンドポイントと同じ規則で受ける**（RFC 9126 §2。#507）。**証明は、預ける要求の PKCE で決める**（`CmnRequestObjectEndpoint.PkceProofOf`）
+        /// </remarks>
+        public static bool IsPublicClientRequest(
+            string client_id, string client_secret, string clientAssertion, X509Certificate2 x509)
+        {
+            return string.IsNullOrEmpty(client_secret) && string.IsNullOrEmpty(clientAssertion)
+                && (x509 == null
+                    || Helper.GetInstance().GetTokenEndpointAuthMethod(client_id)
+                        != OAuth2AndOIDCEnum.AuthMethods.tls_client_auth.ToStringByEmit())
+                && CmnEndpoints.IsPublicClientForRefresh(client_id);
         }
 
         /// <summary>JWT Bearer グラントの assertion の aud が、この IdP を指しているか（#294・#398）</summary>
@@ -1486,6 +1544,42 @@ namespace MultiPurposeAuthSite.TokenProviders
 
             return !string.IsNullOrEmpty(actualAlg)
                 && registeredAlg == actualAlg;
+        }
+
+        #endregion
+
+        #region 経路の無い口の、登録種別と証明（#504）
+
+        /// <summary>経路（グラント）の無い口（`/revoke`・`/introspect`）で、クライアント認証の証明を登録種別と突き合わせる（#504）</summary>
+        /// <param name="client_id">認証したクライアント</param>
+        /// <param name="proof">クライアント認証で証明したこと</param>
+        /// <param name="err">断るときのエラー（`unauthorized_client`）を入れる辞書</param>
+        /// <returns>続けてよければ true</returns>
+        /// <remarks>
+        /// **FAPI 1.0 Advanced §5.2.2 の 14 は、機密クライアントの認証を MTLS か `private_key_jwt` に限る**（FAPI 2.0 も同じ）。
+        /// **口を名指ししていないので、MPAS はクライアントを認証するすべての口に当てる**（#504 の決め）。
+        /// **RFC 7009 §2.1 は、RFC 6749 §2.3 のクライアント認証（トークン エンドポイントと同じ）を求める。**
+        /// **RFC 7662 §2.1 は「何らかの認可（クライアント認証など）」を求めるだけ**で、方法は決めていない。MPAS は `/revoke` と同じクライアント認証にしている（#239）。
+        /// そのため、**トークン エンドポイントと同じ表（`ClientModePolicy`）の、どれかの経路で許す証明だけを通す**（`IsAllowedOnAnyFlow`。表の許す範囲の和集合）。
+        /// **以前は証明を捨てていた**ので、方法を明示していない fapi1・fapi2 の登録（と fapi_ciba の秘密の登録）が、秘密で取り消し・照会できた。
+        ///
+        /// - **エラーは `unauthorized_client`（400。RFC 6749 §5.2）**：トークン エンドポイント・`/par`（#503）・`/ciba_authz`（#501）とそろえる。
+        ///   RFC 7009 §2.2.1 は RFC 6749 §5.2 の形に従う。**RFC 7662 §2.3 の 401 は「資格情報が無効」なときで、ここは資格情報が正しい**（認証は通っている）ので当たらないと読む
+        /// - **既知でない登録種別（空・書き間違い）は断る**（`ClientModePolicy.TryParse`。トークン エンドポイントも断る）
+        /// </remarks>
+        public static bool CheckProofOnTokenManagement(
+            string client_id, ClientModePolicy.Proof proof, Dictionary<string, string> err)
+        {
+            if (ClientModePolicy.TryParse(
+                    Helper.GetInstance().GetClientMode(client_id), out OAuth2AndOIDCEnum.ClientMode clientMode)
+                && ClientModePolicy.IsAllowedOnAnyFlow(clientMode, proof))
+            {
+                return true;
+            }
+
+            err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.unauthorized_client);
+            err.Add(OAuth2AndOIDCConst.error_description, "This client authentication is not allowed for this client.");
+            return false;
         }
 
         #endregion

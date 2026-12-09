@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/17  玄人 幸道         新規（#398）
+//*  2026/12/08  玄人 幸道         CIBA のトークン要求に DPoP の証明を添えるようにした（fapi_ciba の登録は、送信者に縛れないトークン要求を断る。#502）
 //**********************************************************************************
 
 using System;
@@ -205,7 +206,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <returns>JsonResponse</returns>
         private static Task<JsonResponse> CibaTokenAsync(IdPClient client, ClientRegistration reg, string aud, string authReqId)
         {
-            return client.TokenAsync(new Dictionary<string, string>()
+            //  **DPoP の証明を添える**（fapi_ciba の登録は、送信者に縛れないトークン要求を断る。#502）。
+            return client.TokenWithDPoPAsync(new Dictionary<string, string>()
             {
                 { "grant_type", ClientAssertionIssuerOnlyTests.CibaGrantType },
                 { "auth_req_id", authReqId },

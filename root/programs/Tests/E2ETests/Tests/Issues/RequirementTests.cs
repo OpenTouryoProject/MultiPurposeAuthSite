@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/04  玄人 幸道         新規（#469 の作業 5）
 //*  2026/12/05  玄人 幸道         RT-469.2 の観点を、ヘッダを付けるのがグローバルなフィルタになったことに合わせた（#475）
+//*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //**********************************************************************************
 
 using System;
@@ -495,11 +496,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     { "x_e2e_unknown", "rt469" }
                 });
 
-                JsonResponse start = await client.CibaAuthorizeWithBasicAuthAsync(new Dictionary<string, string>()
+                JsonResponse start = await client.CibaAuthorizeWithClientAssertionAsync(new Dictionary<string, string>()
                 {
                     { "request", request },
                     { "x_e2e_unknown", "rt469" }
-                }, reg.ClientId, reg.ClientSecret);
+                }, reg.ClientId);
 
                 r.VerifyEqual("HTTP 200", "200", ((int)start.StatusCode).ToString());
 

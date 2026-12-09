@@ -40,6 +40,8 @@
 //*  2026/11/15  玄人 幸道         fapi2 の client_assertion を PS256 で署名し、RT-129.1 の広告に PS256 を足した（#395）
 //*  2026/11/17  玄人 幸道         client_assertion の aud を issuer にした（クライアント認証は issuer だけを受ける。RFC 10070 §4。#398）
 //*  2026/11/24  玄人 幸道         RT-239.5 は、fapi2 の登録でトークンを取るときに DPoP の証明を添える（fapi2 は送信者の拘束が必須になった。#429）
+//*  2026/12/09  玄人 幸道         RT-239.3 の観点とクラスのコメントの RFC 7662 §2.1 の引き方を直した（「何らかの認可」を求めるだけ。#505）
+//*  2026/12/09  玄人 幸道         RT-239.5 は、自己テストの FAPI2 の PAR のボタンで code を得る（fapi2 は PAR が必須になった。#497）
 //**********************************************************************************
 
 using System;
@@ -62,8 +64,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// `refresh_token` / ROPC / `client_credentials` の各グラントは**引数にアサーションを持たず**、
     /// `/revoke` と `/introspect` は **`client_assertion` を読んでさえいなかった。**
     ///
-    /// 仕様は「**トークン エンドポイントと同じクライアント認証**」を求めている
-    /// （RFC 6749 §6 / RFC 7009 §2.1 / RFC 7662 §2.1）。
+    /// 仕様は「**トークン エンドポイントと同じクライアント認証**」を求めている（RFC 6749 §6 / RFC 7009 §2.1）。
+    /// 照会は、RFC 7662 §2.1 が「何らかの認可」を求めるだけで、**MPAS が同じクライアント認証にしている**（#239。#505）。
     /// **FAPI 2.0 は、その方式を MTLS と `private_key_jwt` に限っている。**
     ///
     /// **主に測るのは `TestClient`（normal）。** 秘密と RSA 公開鍵の両方を登録しているので、
@@ -301,7 +303,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 TestReport r = this.Report("RT-239.3",
                     "トークンの問い合わせ（/introspect）を、private_key_jwt のクライアント認証で行える",
-                    "**RFC 7662 §2.1 は、この口に認証を求めている**（トークン エンドポイントと同じ方式）。"
+                    "**RFC 7662 §2.1 は、この口に何らかの認可を求めている**（方法は決めていない。MPAS はトークン エンドポイントと同じクライアント認証にしている。#505）。"
                     + "以前は `client_assertion` を読んでおらず、**秘密を持たないクライアントは問い合わせできなかった。**",
                     "RFC 7662 §2.1 / RFC 7523 §2.2 / #239");
 
@@ -361,14 +363,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1) FAPI2 の自己テストで code を得て、client_assertion で交換する");
 
-                System.Net.Http.HttpResponseMessage starter = await client.StartSelfTestAsync(
-                    "AuthorizationCodeFAPI2", "fapi2");
-
-                string location = (starter.Headers.Location == null)
-                    ? null : starter.Headers.Location.OriginalString;
+                //  **PAR のボタンで預ける**（fapi2 は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497）。
+                string location = await client.StartFapi2ParSelfTestAsync();
 
                 Skip.If(string.IsNullOrEmpty(location),
-                    "FAPI2 の自己テストが動かない（起動 URL の食い違い。RT-197.1 を見ること）。");
+                    "FAPI2 の自己テスト（PAR）が動かない（RT-197.1 を見ること）。");
 
                 //  **自己テストの FAPI2 のボタンは PKCE（S256）を使う**（#345）。
                 //    code_challenge は Request Object に入っているので、**code_verifier も送る**（RFC 7636 §4.6）。

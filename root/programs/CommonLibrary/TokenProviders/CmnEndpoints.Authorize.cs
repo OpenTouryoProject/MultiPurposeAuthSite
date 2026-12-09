@@ -43,6 +43,9 @@
 //*  2026/11/23  玄人 幸道         FAPI の登録では redirect_uri を省けなくした。fapi2 は PAR の要求、fapi1 はすべての要求（FAPI 2.0 Security Profile §5.3.2.2 の 6・FAPI 1.0 Baseline §5.2.2 の 9。#422）
 //*  2026/12/06  玄人 幸道         error_description を地域化せずに引く（ErrorDescriptions.Of。RFC 6749 §5.2。#474）
 //*  2026/12/06  玄人 幸道         FAPI の登録と Implicit の応答で、http の redirect_uri を断る（FAPI 2.0 SP §5.3.2.2・FAPI 1.0 Baseline §5.2.2 の 20・OIDC Core 1.0 §3.2.2.1。#478）
+//*  2026/12/09  玄人 幸道         GetFlowOfResponseType を internal にした（PAR の口が使う。#503）
+//*  2026/12/09  玄人 幸道         fapi2 の登録は、登録の項目によらず、PAR を使わない認可要求を断る（FAPI 2.0 Security Profile §5.3.2.2 の 2・3。#497）
+//*  2026/12/09  玄人 幸道         fapi1 の登録は、登録の項目によらず、署名した Request Object を伴わない認可要求を断る（FAPI 1.0 Advanced §5.2.2 の 1。#498）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -414,18 +417,28 @@ namespace MultiPurposeAuthSite.TokenProviders
                 //   **エラーは `invalid_request`**（RFC 9126 §4・§2.3。RFC 9101 §10.5 はコードを決めていないので、揃えた）。
                 //   ※ redirect_uri を確かめた後に置く。エラーを RP へ返せるようにするため（#187）。
                 //   ※ **経路は、預けた中身にサーバが付けた印で見分ける**（`CmnRequestObjectEndpoint.ReadOrigin`）。
+                //   **fapi2 の登録は、登録の項目によらず PAR を必須にする**（FAPI 2.0 Security Profile §5.3.2.2 の 2・3「shall require PAR」「shall reject
+                //   authorization requests sent without PAR」。#497）。**以前は項目を立てたときだけで、/ros の request_uri や平文の要求も受けていた**
+                //   （#429 の送信者の拘束と同じ型。#496 の棚卸しで見つけた）。**断るのはこの認可エンドポイントだけ**で、/ros に預けること自体は断らない（#497 の決め）。
                 if (!pushed
                     && (Config.RequirePushedAuthorizationRequests
-                        || Helper.GetInstance().GetClientRequirePar(client_id)))
+                        || Helper.GetInstance().GetClientRequirePar(client_id)
+                        || Helper.GetInstance().GetClientMode(client_id) == OAuth2AndOIDCEnum.ClientMode.fapi2.ToStringByEmit()))
                 {
                     err = OAuth2AndOIDCConst.invalid_request;
                     errDescription = "This client must use the pushed authorization request (PAR).";
                     return false;
                 }
 
+                //   **fapi1 の登録は、登録の項目によらず、署名した Request Object を必須にする**（FAPI 1.0 Advanced §5.2.2 の 1「shall require a JWS signed
+                //   JWT request object passed by value with the request parameter or by reference with the request_uri parameter」。#498）。
+                //   **以前は項目を立てたときだけで、平文の要求やフォームだけの PAR も受けていた**（#497 と同じ型。#496 の棚卸しで見つけた）。
+                //   **満たせる経路は /ros の request_uri と、PAR の request（JAR）**（値で渡す request は受けない。#446）。
+                //   **フォームだけの PAR は、/par の口で 400 になる**（この判定を pushed=true で通る。RFC 9126 §2.3）。
                 if (!signedRequestObject
                     && (Config.RequireSignedRequestObject
-                        || Helper.GetInstance().GetClientRequireSignedRequestObject(client_id)))
+                        || Helper.GetInstance().GetClientRequireSignedRequestObject(client_id)
+                        || Helper.GetInstance().GetClientMode(client_id) == OAuth2AndOIDCEnum.ClientMode.fapi1.ToStringByEmit()))
                 {
                     err = OAuth2AndOIDCConst.invalid_request;
                     errDescription = "This client must send the authorization request as a signed request object.";
@@ -771,8 +784,9 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <returns>経路</returns>
         /// <remarks>
         /// code だけなら認可コード、code を含まなければ Implicit、code と他を含めば Hybrid。
+        /// **PAR の口（`CmnRequestObjectEndpoint.PushedAuthorizationRequest`）も使う**（証明を登録種別と経路に突き合わせる。#503）。
         /// </remarks>
-        private static ClientModePolicy.Flow GetFlowOfResponseType(string response_type)
+        internal static ClientModePolicy.Flow GetFlowOfResponseType(string response_type)
         {
             string[] types = response_type.ToLower().Split(' ');
 

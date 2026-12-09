@@ -41,6 +41,10 @@
 //*  2026/11/17  玄人 幸道         RT-294.54 に、issuer を含む要素 2 つ以上の配列の aud を断ることを足し、根拠に RFC 10070 §4 を足した（#397）
 //*  2026/11/17  玄人 幸道         RT-294.54 を、トークン エンドポイントの URL を断る形に改めた。client_assertion の既定の aud を issuer にした（RFC 10070 §4。#398）
 //*  2026/11/24  玄人 幸道         RT-294.51 は、fapi2 の登録でトークンを取るときに DPoP の証明を添える（fapi2 は送信者の拘束が必須になった。#429）
+//*  2026/12/08  玄人 幸道         CIBA のトークン要求に DPoP の証明を添えるようにした（fapi_ciba の登録は、送信者に縛れないトークン要求を断る。#502）
+//*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
+//*  2026/12/09  玄人 幸道         RT-294.51 は、認可コードを PAR に預けてから取る（fapi2 は PAR が必須になった。#497）
+//*  2026/12/09  玄人 幸道         RT-294.49 で、revocation_endpoint_auth_methods_supported に none が在ることを確かめるようにした（#508）
 //**********************************************************************************
 
 using System;
@@ -329,9 +333,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 Assert.Equal(200, (int)answer.StatusCode);
 
-                r.Step("(4) クライアント : client_assertion で POST /token");
+                r.Step("(4) クライアント : client_assertion で POST /token（DPoP の証明を添える。fapi_ciba は送信者に縛れない要求を断る。#502）");
 
-                JsonResponse granted = await client.TokenAsync(new Dictionary<string, string>()
+                JsonResponse granted = await client.TokenWithDPoPAsync(new Dictionary<string, string>()
                 {
                     { "grant_type", CibaGrantType },
                     { "auth_req_id", authReqId },
@@ -373,12 +377,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Target("POST /token（grant_type=ciba、発行していない auth_req_id）");
 
-                JsonResponse res = await client.TokenAsync(new Dictionary<string, string>()
+                //  **DPoP の証明を添える**（fapi_ciba の登録は、送信者に縛れない要求を、auth_req_id を見る前に断る。#502）。
+                JsonResponse res = await client.TokenWithDPoPAsync(new Dictionary<string, string>()
                 {
                     { "grant_type", CibaGrantType },
                     { "auth_req_id", "e2e-" + Guid.NewGuid().ToString("N") },
-                    { "client_id", reg.ClientId },
-                    { "client_secret", reg.ClientSecret }
+                    { "client_assertion_type", IdPClient.JwtBearerClientAssertionType },
+                    { "client_assertion", client.ClientAssertion(reg.ClientId) }
                 });
 
                 r.VerifyEqual("HTTP 400", "400", ((int)res.StatusCode).ToString());
@@ -543,21 +548,21 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1) payload が配列の JWT");
 
-                JsonResponse array = await client.CibaAuthorizeWithBasicAuthAsync(
+                JsonResponse array = await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>()
                     {
                         { "request", CmnEndpointsReviewTests.UnsignedJwt("[1]") }
-                    }, reg.ClientId, reg.ClientSecret);
+                    }, reg.ClientId);
 
                 r.VerifyEqual("HTTP 400", "400", ((int)array.StatusCode).ToString());
 
                 r.Step("(2) iss がオブジェクトの JWT");
 
-                JsonResponse objectIss = await client.CibaAuthorizeWithBasicAuthAsync(
+                JsonResponse objectIss = await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>()
                     {
                         { "request", CmnEndpointsReviewTests.UnsignedJwt("{\"iss\":{\"a\":1}}") }
-                    }, reg.ClientId, reg.ClientSecret);
+                    }, reg.ClientId);
 
                 r.VerifyEqual("HTTP 400", "400", ((int)objectIss.StatusCode).ToString());
 
@@ -629,11 +634,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = this.Client(targetKey))
             {
                 TestReport r = this.Report("RT-294.49",
-                    "**revoke / introspect の認証方法は、トークン エンドポイントと同じ一覧を広告する**",
+                    "**revoke の認証方法は、トークン エンドポイントと同じ一覧（`none` を含む）を、introspect は `none` を除いた一覧を広告する**",
                     "**#239 から、revoke / introspect も private_key_jwt と mTLS で通る**のに、"
                     + "**広告は秘密の 2 つのままだった**（広告を見て方法を選ぶ RP は、使えないと判断する）。"
-                    + "**一覧は 1 か所（`TokenEndpointAuthMethods`）から作る。**",
-                    "RFC 8414 §2 / RFC 7009 §2.1 / RFC 7662 §2.1 / #294");
+                    + "**一覧は 1 か所（`TokenEndpointAuthMethods`）から作る。**"
+                    + "**revoke は、秘密を持たないクライアントを `client_id` だけで受ける**ので、`none` も広告する（#508。`RT-508.1`）。"
+                    + "**introspect は認証を要する**ので、`none` を除く。",
+                    "RFC 8414 §2 / RFC 7009 §2.1 / RFC 7662 §2.1 / #294 / #508");
 
                 r.Target("GET /.well-known/openid-configuration");
 
@@ -644,18 +651,18 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Verify("token_endpoint_auth_methods_supported に none（パブリック）が在る",
                     Array.IndexOf(token, "none") >= 0, "在る", string.Join(" ", token));
 
-                //  **revoke / introspect は認証を要する**ので、**none を除いた一覧**である（#294）。
+                //  **revoke は、秘密を持たないクライアントを client_id だけで受ける**ので、**トークン エンドポイントと同じ一覧**である（#508）。
+                string[] revocation = res.Strings("revocation_endpoint_auth_methods_supported") ?? new string[0];
+
+                r.VerifyEqual("revocation_endpoint_auth_methods_supported が token_endpoint_auth_methods_supported と同じ（none を含む）",
+                    string.Join(" ", token), string.Join(" ", revocation));
+
+                //  **introspect は認証を要する**ので、**none を除いた一覧**である（#294）。
                 string expected = string.Join(" ", Array.FindAll(token, x => x != "none"));
+                string[] introspection = res.Strings("introspection_endpoint_auth_methods_supported") ?? new string[0];
 
-                foreach (string name in new string[] {
-                    "revocation_endpoint_auth_methods_supported",
-                    "introspection_endpoint_auth_methods_supported" })
-                {
-                    string[] methods = res.Strings(name) ?? new string[0];
-
-                    r.VerifyEqual(name + " が token_endpoint_auth_methods_supported から none を除いたもの",
-                        expected, string.Join(" ", methods));
-                }
+                r.VerifyEqual("introspection_endpoint_auth_methods_supported が token_endpoint_auth_methods_supported から none を除いたもの",
+                    expected, string.Join(" ", introspection));
 
                 r.Verify("request_object_signing_alg_values_supported に RS256 が在る",
                     res.ArrayContains("request_object_signing_alg_values_supported", "RS256"),
@@ -764,10 +771,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 //  **fapi2 の aud は issuer だけ**（#323）。
                 string issuer = await client.IssuerAsync();
 
-                r.Step("(1) PKCE（S256）で認可コードを取る");
+                r.Step("(1) PKCE（S256）で認可コードを取る（PAR に預ける。#497）");
 
-                AuthZResponse authz = await Flows.AuthorizeCodeAsync(
-                    client, reg, redirectUri: reg.RedirectUri, extra: CmnEndpointsReviewTests.Pkce());
+                //  **PAR に預けてから認可する**（fapi2 は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497）。
+                AuthZResponse authz = await Flows.AuthorizeCodeViaParAsync(
+                    client, reg, "PS256", redirectUri: reg.RedirectUri, extra: CmnEndpointsReviewTests.Pkce());
 
                 Assert.False(string.IsNullOrEmpty(authz.Code),
                     "前提: 認可コードが取得できること（" + authz.ToString() + "）");
@@ -789,8 +797,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(3) 違う code_verifier では、client_assertion が正しくても通らない");
 
-                AuthZResponse authz2 = await Flows.AuthorizeCodeAsync(
-                    client, reg, redirectUri: reg.RedirectUri, extra: CmnEndpointsReviewTests.Pkce());
+                AuthZResponse authz2 = await Flows.AuthorizeCodeViaParAsync(
+                    client, reg, "PS256", redirectUri: reg.RedirectUri, extra: CmnEndpointsReviewTests.Pkce());
 
                 Assert.False(string.IsNullOrEmpty(authz2.Code), "前提: 認可コードが取得できること");
 
@@ -1093,9 +1101,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     { "login_hint", TestEnv.TestUserName(targetKey) }
                 });
 
-                JsonResponse start = await client.CibaAuthorizeWithBasicAuthAsync(
+                JsonResponse start = await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>() { { "request", request } },
-                    reg.ClientId, reg.ClientSecret);
+                    reg.ClientId);
 
                 string authReqId = start.String("auth_req_id");
 
@@ -1166,9 +1174,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         claims["client_notification_token"] = token;
                     }
 
-                    JsonResponse start = await client.CibaAuthorizeWithBasicAuthAsync(
+                    JsonResponse start = await client.CibaAuthorizeWithClientAssertionAsync(
                         new Dictionary<string, string>() { { "request", JwsSigner.SignES256(client, claims) } },
-                        reg.ClientId, reg.ClientSecret);
+                        reg.ClientId);
 
                     string authReqId = start.String("auth_req_id");
                     string label = (authReqIds.Count + 1) + " 件目（token " + (token == null ? "無し" : "同じ") + "）";

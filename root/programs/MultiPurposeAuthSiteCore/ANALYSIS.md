@@ -514,8 +514,8 @@ AccountController.Login/Register  →  CreateData()   （SemaphoreSlim で 1 本
 | Device（`…:oauth:grant-type:device_code`） | Test Device Authorization Grant → [Start polling.] | 承認は `/device_verify`（画面のリンク） |
 | `/revoke` / `/introspect` | 結果画面の [RevokeAccess] [IntrospectAccess] [RevokeRefresh] [IntrospectRefresh] | **登録の `token_endpoint_auth_method` で送る**（#345） |
 | `/userinfo` | 結果画面の [Get user claims]／`OAuth2ClientAuthenticationFlow.cshtml` | |
-| FAPI1（CC / CC+OIDC / PC+PKCE） | Test Authorization Code Flow (FAPI1 …) ×3 | **PC+PKCE は、S256 の値を `plain` と宣言していたため必ず失敗していた**（#245 の段階 2 で修正。`RT-245.6`） |
-| FAPI2（`/ros` 経由） | Test Authorization Code Flow (FAPI2 CC) | `/ros` は独自（RFC 9101 §5.2.1 の任意機能）。**PKCE（S256）を使う**（`code_challenge` は Request Object に入る。#345） |
+| FAPI1（CC / CC+OIDC / PC+PKCE） | Test Authorization Code Flow (FAPI1 …) ×3 | **PC+PKCE は、S256 の値を `plain` と宣言していたため必ず失敗していた**（#245 の段階 2 で修正。`RT-245.6`）。**#498 から、署名した Request Object（PS256）を `/ros` に預け、`client_id` と `request_uri` で送る**（fapi1 の登録は、署名した Request Object を伴わない認可要求を断る。FAPI 1.0 Advanced §5.2.2 の 1）。`code_challenge`・`response_mode`・`nonce`・`state` は Request Object の中に入る（`RT-341.*`） |
+| ~~FAPI2（`/ros` 経由）~~ | ~~Test Authorization Code Flow (FAPI2 CC)~~ | **消した（#497）。** fapi2 の登録は、PAR を使わない認可要求（`/ros` に預けた `request_uri` を含む）を断る（FAPI 2.0 Security Profile §5.3.2.2 の 3）。以前は `/ros`（独自。RFC 9101 §5.2.1 の任意機能）に、PKCE（S256）を入れた Request Object を預けていた（#345） |
 | **PAR（RFC 9126）** | Test Authorization Code Flow (FAPI2 CC, PAR) | **#246 で追加。** Open棟梁 のクライアントで `/par` に預ける。**PKCE（S256）を使う**（#345） |
 | **PAR ＋ MTLS（RFC 8705）** | Test Authorization Code Flow (FAPI2 CC, PAR, MTLS) | **#345 で追加。** `tls_client_auth` を明示した fapi2 の登録（`FAPI2_MTLS_Client`）を選び、PAR とトークン要求をクライアント証明書（`SpRp_ClientCertPfxFilePath`）で認証する。**証明書が無い・サイトが受けない配備では `invalid_client`**（**VS から起動した IIS Express は、既定でクライアント証明書を求めない**ので、そこでは測れない。理由はサーバの OPERATION のログに残る） |
 | **SAML2 の 4 バインディング** | Saml2 Redirect Redirect / Redirect Post / Post Post / **Post Redirect** | **4 つ目は #246 で追加**（要求は POST、応答は Redirect） |

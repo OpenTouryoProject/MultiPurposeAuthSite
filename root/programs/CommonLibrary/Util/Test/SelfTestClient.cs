@@ -45,6 +45,8 @@
 //*  2026/11/17  玄人 幸道         client_assertion の aud を、登録によらず issuer にした（RFC 10070 §4。#398）
 //*  2026/11/17  玄人 幸道         自己テストの SP 役は、Audience を自分の entityID と照合する（OpenTouryo#693 の版。#389）
 //*  2026/11/20  玄人 幸道         Request Object・client_assertion を、署名の alg を受ける版（OpenTouryo#709）で作り、PS256 への署名し直しをやめた（#412）
+//*  2026/12/08  玄人 幸道         EC の鍵だけを登録したクライアントの client_assertion を ES256 で作り、CIBA の開始・ポーリングを登録の方法で認証する（#501）
+//*  2026/12/09  玄人 幸道         /ros に預ける Request Object の scope を選べるようにした（FAPI1 のボタンが /ros を使う。#498）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -141,6 +143,17 @@ namespace MultiPurposeAuthSite.Util.Test
         /// </remarks>
         public static string CreateClientAssertion(string clientId, TimeSpan lifetime, string scopes)
         {
+            //  **RSA の鍵を登録せず、EC の鍵だけを登録したクライアント（`FAPI_CIBA_Client`）は、ES256 で署名する**（#501）。
+            //    **fapi_ciba の登録は、クライアント認証を MTLS か private_key_jwt に限る**（FAPI-CIBA §5.2.2 が取り込む FAPI 1.0 Advanced §5.2.2 の 14）。
+            //    **鍵は CIBA の認証要求に署名するものと同じ**（`CreateCibaRequestObject`）。
+            if (string.IsNullOrEmpty(Helper.GetInstance().GetJwkRsaPublickey(clientId))
+                && !string.IsNullOrEmpty(Helper.GetInstance().GetJwkECDsaPublickey(clientId)))
+            {
+                return JwtAssertion.CreateByECDsa(
+                    clientId, CmnServerParams.IssuerId, lifetime, scopes,
+                    CmnClientParams.EcdsaPfxFilePath, CmnClientParams.EcdsaPfxPassword);
+            }
+
             string alg = Helper.GetInstance().IsFapiClient(clientId) ? JwtConst.PS256 : JwtConst.RS256;
 
             return JwtAssertion.CreateByRsa(
@@ -490,9 +503,10 @@ namespace MultiPurposeAuthSite.Util.Test
 
             #region 認証要求を送る（CIBA Core 7.1.1 : request で直接。7.1 : クライアント認証つき）
 
+            //  **登録の方法で認証する**（fapi_ciba の登録は MTLS か private_key_jwt に限る。#501。以前は秘密を Basic で送っていた）。
             ret.AuthZResponse = await SelfTestWebApi.CibaAuthZRequestAsync(
                 new Uri(ret.Endpoint), ret.RequestObject,
-                clientId, Helper.GetInstance().GetClientSecret(clientId));
+                SelfTestClient.CredentialOf(clientId, OAuth2AndOIDCEnum.AuthMethods.client_secret_basic, ""));
 
             JObject authZ = SelfTestClient.TryReadJson(ret.AuthZResponse);
 
@@ -534,12 +548,14 @@ namespace MultiPurposeAuthSite.Util.Test
             Uri tokenEndpointUri = new Uri(
                 Config.OAuth2AuthorizationServerEndpointsRootURI + Config.OAuth2TokenEndpoint);
 
-            string clientSecret = Helper.GetInstance().GetClientSecret(clientId);
             string authReqId = ret.AuthReqId;
 
+            //  **クライアント認証は、ポーリングのたびに作り直す**（client_assertion の `jti` は 1 回だけ。#472・#501）。
             PollOutcome poll = await SelfTestClient.PollForTokenAsync(
                 () => SelfTestWebApi.GetAccessTokenByCibaAsync(
-                    tokenEndpointUri, clientId, clientSecret, authReqId),
+                    tokenEndpointUri,
+                    SelfTestClient.CredentialOf(clientId, OAuth2AndOIDCEnum.AuthMethods.client_secret_post, ""),
+                    authReqId),
                 interval, ret.WaitLimitSeconds);
 
             #endregion
@@ -885,12 +901,13 @@ namespace MultiPurposeAuthSite.Util.Test
         /// <param name="nonce">nonce</param>
         /// <param name="claims">claims</param>
         /// <param name="codeChallenge">code_challenge（S256。空なら入れない。#345）</param>
+        /// <param name="scopes">scope（null なら OIDC のスコープ。FAPI1 の OIDC でないボタンが変える。#498）</param>
         /// <returns>預けた結果</returns>
         /// <remarks>**クライアント認証は無い**（Request Object の署名だけを見る口）。</remarks>
         public static async Task<PushResult> RegisterRequestObjectAsync(
             string clientId, string responseType, string responseMode,
             string redirectUri, string state, string nonce, ClaimsInRO claims,
-            string codeChallenge)
+            string codeChallenge, string scopes = null)
         {
             //  **送り先は自分自身なので、サーバの値（`Config`）で組み立てる**（OpenTouryo#666。#339）。
             string endpoint = Config.OAuth2AuthorizationServerEndpointsRootURI
@@ -898,7 +915,7 @@ namespace MultiPurposeAuthSite.Util.Test
 
             PushResult ret = SelfTestClient.NewResult(endpoint, SelfTestClient.CreateRequestObject(
                 clientId, responseType, responseMode,
-                redirectUri, Const.OidcScopes, state, nonce, claims, codeChallenge));
+                redirectUri, scopes ?? Const.OidcScopes, state, nonce, claims, codeChallenge));
 
             if (string.IsNullOrEmpty(ret.RequestObject))
             {

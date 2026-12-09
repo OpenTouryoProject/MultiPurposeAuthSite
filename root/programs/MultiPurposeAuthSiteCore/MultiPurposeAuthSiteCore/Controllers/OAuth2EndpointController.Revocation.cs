@@ -33,6 +33,9 @@
 //*  2026/10/30  玄人 幸道         認証を先に行うようにした所の、if の無いブロックを外した（動作は同じ。#294）
 //*  2026/11/13  玄人 幸道         client_assertion を CmnEndpoints.GetClientAssertion で取り出す（client_assertion_type を必須にする。#368）
 //*  2026/11/20  玄人 幸道         client_assertion を Open棟梁 の OAuth2AndOIDCSpec.GetClientAssertion で取り出す（型の必須は上流で直った。OpenTouryo#688。#412）
+//*  2026/12/09  玄人 幸道         /revoke・/introspect で、クライアント認証の証明を登録種別と突き合わせ、許されなければ unauthorized_client で断る（FAPI 1.0 Advanced §5.2.2 の 14。#504）
+//*  2026/12/09  玄人 幸道         コメントの RFC 7662 §2.1 の引き方を直した（「何らかの認可」を求めるだけ。トークン エンドポイントと同じ認証は RFC 7009 §2.1。#505）
+//*  2026/12/09  玄人 幸道         /revoke で、秘密も鍵も持たないクライアントを client_id だけで受けるようにした（RFC 7009 §2.1・§5。#508）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -98,17 +101,43 @@ namespace MultiPurposeAuthSite.Controllers
                 }
 
                 // **client_secret / mTLS / private_key_jwt のどれでも受ける（#239）。**
-                //   RFC 7009 2.1 / RFC 7662 2.1 は「トークン エンドポイントと同じ
-                //   クライアント認証」を求めている。以前はアサーションを読んでいなかった。
+                //   RFC 7009 2.1 は「トークン エンドポイントと同じ（RFC 6749 2.3 の）クライアント認証」を
+                //   求める。RFC 7662 2.1 は「何らかの認可」を求めるだけで、MPAS は照会の口も同じ
+                //   クライアント認証にしている（#505）。以前はアサーションを読んでいなかった。
                 string clientAssertion = OAuth2AndOIDCSpec.GetClientAssertion(
                     formData[OAuth2AndOIDCConst.client_assertion],
                     formData[OAuth2AndOIDCConst.client_assertion_type],
                     formData[OAuth2AndOIDCConst.assertion]);
 
-                if (Token.CmnEndpoints.ClientAuthentication(
-                    client_id, client_secret, clientAssertion,
-                    ref x509, out client_id, out Token.ClientModePolicy.Proof _))
+                bool authned;
+                Token.ClientModePolicy.Proof proof;
+
+                if (Token.CmnEndpoints.IsPublicClientRequest(client_id, client_secret, clientAssertion, x509))
                 {
+                    //  **公開クライアント : client_id だけで、自分に出したトークンを失効できる**（RFC 7009 §2.1・§5。#508）。
+                    //    **以前はクライアント認証を必須にしていた**ので、秘密を持たないクライアント（SPA・ネイティブ）は、
+                    //    受け取ったトークンを失効できなかった（`invalid_client`）。**ほかのクライアントのトークンは、下の `RevokeToken` が断る。**
+                    //    **証明書は認証で確かめていないので、使わない**（refresh_token のグラントと同じ。#506）。
+                    authned = true;
+                    proof = Token.ClientModePolicy.Proof.None;
+                    x509 = null;
+                }
+                else
+                {
+                    authned = Token.CmnEndpoints.ClientAuthentication(
+                        client_id, client_secret, clientAssertion,
+                        ref x509, out client_id, out proof);
+                }
+
+                if (authned)
+                {
+                    //  **登録種別が、この証明を許すか**（FAPI の登録は MTLS か private_key_jwt に限る。FAPI 1.0 Advanced §5.2.2 の 14。#504）。
+                    //    **以前は証明を捨てていた**ので、方法を明示していない FAPI の登録が、秘密で取り消し・照会できた。
+                    if (!Token.CmnEndpoints.CheckProofOnTokenManagement(client_id, proof, err))
+                    {
+                        return this.OAuth2Error(err, Const.EndpointRevoke);
+                    }
+
                     // token は必須、token_type_hint は任意（RFC 7009 2.1 / RFC 7662 2.1）（#200）
                     if (string.IsNullOrEmpty(token))
                     {
@@ -199,8 +228,9 @@ namespace MultiPurposeAuthSite.Controllers
                 }
 
                 // **client_secret / mTLS / private_key_jwt のどれでも受ける（#239）。**
-                //   RFC 7009 2.1 / RFC 7662 2.1 は「トークン エンドポイントと同じ
-                //   クライアント認証」を求めている。以前はアサーションを読んでいなかった。
+                //   RFC 7009 2.1 は「トークン エンドポイントと同じ（RFC 6749 2.3 の）クライアント認証」を
+                //   求める。RFC 7662 2.1 は「何らかの認可」を求めるだけで、MPAS は照会の口も同じ
+                //   クライアント認証にしている（#505）。以前はアサーションを読んでいなかった。
                 string clientAssertion = OAuth2AndOIDCSpec.GetClientAssertion(
                     formData[OAuth2AndOIDCConst.client_assertion],
                     formData[OAuth2AndOIDCConst.client_assertion_type],
@@ -208,8 +238,15 @@ namespace MultiPurposeAuthSite.Controllers
 
                 if (Token.CmnEndpoints.ClientAuthentication(
                     client_id, client_secret, clientAssertion,
-                    ref x509, out client_id, out Token.ClientModePolicy.Proof _))
+                    ref x509, out client_id, out Token.ClientModePolicy.Proof proof))
                 {
+                    //  **登録種別が、この証明を許すか**（FAPI の登録は MTLS か private_key_jwt に限る。FAPI 1.0 Advanced §5.2.2 の 14。#504）。
+                    //    **以前は証明を捨てていた**ので、方法を明示していない FAPI の登録が、秘密で取り消し・照会できた。
+                    if (!Token.CmnEndpoints.CheckProofOnTokenManagement(client_id, proof, err))
+                    {
+                        return this.OAuth2Error(err, Const.EndpointIntrospect);
+                    }
+
                     // token は必須、token_type_hint は任意（RFC 7009 2.1 / RFC 7662 2.1）（#200）
                     if (string.IsNullOrEmpty(token))
                     {

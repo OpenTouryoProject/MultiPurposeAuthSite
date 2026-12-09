@@ -31,6 +31,7 @@
 //*  2026/11/13  玄人 幸道         新規（#366）
 //*  2026/11/13  玄人 幸道         fapi の登録の Request Object を PS256 で署名する（fapi の登録は RS256 を断るようになった。#370）
 //*  2026/11/15  玄人 幸道         client_assertion を PS256 で署名する（FAPI の登録は RS256 を断るようになった。#395）
+//*  2026/12/09  玄人 幸道         RT-366.3 は、fapi2 の PAR を使わない要求が、S256 を含めて PAR の必須で断られることを確かめる（#497）
 //**********************************************************************************
 
 using System;
@@ -57,7 +58,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// |---|---|
     /// | **`RT-366.1`** | **fapi2 の登録の PAR は、S256 だけを受け、plain・方式の省略・PKCE 無しを `invalid_request` で断る**。S256 で預けた `request_uri` は、認可の口でも断られない |
     /// | **`RT-366.2`** | **fapi2 でない登録は、従来どおり plain・PKCE 無しを受ける**（既定の `RequirePkceS256=false`） |
-    /// | **`RT-366.3`** | **PAR を使わない `/authorize`（クエリ）でも、fapi2 の登録の plain・省略・PKCE 無しを `invalid_request` で RP へ返す**。S256 なら code を出す |
+    /// | **`RT-366.3`** | **PAR を使わない `/authorize`（クエリ）では、fapi2 の登録は、S256 を含むどの形でも `invalid_request` で RP へ返す**（PAR の必須が先。#497。以前は S256 なら code を出していた） |
     ///
     /// **`RequirePkceS256=true` の配備で、認可要求の時点で plain を断ること**は、E2E では測っていない（既定の配備では false）。
     /// </remarks>
@@ -326,26 +327,27 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         #region RT-366.3
 
-        /// <summary>RT-366.3 /authorize のクエリでも、fapi2 の登録は S256 の PKCE だけを受ける</summary>
+        /// <summary>RT-366.3 PAR を使わない /authorize のクエリでは、fapi2 の登録は PKCE の形によらず断る（#497）</summary>
         /// <param name="targetKey">core / netfx</param>
         /// <returns>Task</returns>
         [SkippableTheory]
         [MemberData(nameof(AllTargets))]
-        public async Task RT36603_authorizeのクエリでもfapi2はS256だけを受ける(string targetKey)
+        public async Task RT36603_authorizeのクエリではfapi2はPKCEの形によらず断る(string targetKey)
         {
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-366.3",
-                    "PAR を使わない /authorize（クエリ）でも、fapi2 の登録の plain・code_challenge_method の省略・小文字の s256・PKCE 無しを invalid_request で断り、S256 なら code を出す",
-                    "**判定は PAR と同じ所（認可要求の検証）にある。** 認可の口では、**クエリの code_challenge_method を読む。**"
+                    "PAR を使わない /authorize（クエリ）では、fapi2 の登録は S256 を含むどの PKCE の形でも invalid_request で断られる（code を出さない）",
+                    "**#497 から、fapi2 の登録は、PAR を使わない認可要求を、PKCE の判定より前に断る**（FAPI 2.0 Security Profile §5.3.2.2 の 3）。"
+                    + "**以前はクエリの code_challenge_method を読み、S256 なら code を出していた。** **S256 の判定は PAR の口で測る**（`RT-366.1`・`.2`）。"
                     + "**エラーは RP へリダイレクトで返す**（redirect_uri を照合した後の判定のため。RFC 6749 §4.1.2.1）。",
-                    "FAPI 2.0 Security Profile §5.3.2.2 / RFC 7636 §4.2 / RFC 7636 §4.3 / RFC 7636 §4.4.1 / RFC 6749 §4.1.2.1 / #366");
+                    "FAPI 2.0 Security Profile §5.3.2.2 / RFC 7636 §4.2 / RFC 7636 §4.3 / RFC 7636 §4.4.1 / RFC 6749 §4.1.2.1 / #366 / #497");
 
                 ClientRegistration reg = Flows.Registration(client, KnownClients.Fapi2Client);
 
                 r.Target("GET /authorize（client_name=" + KnownClients.Fapi2Client + "。fapi2）");
 
-                r.Step("(1) S256（code を出す）");
+                r.Step("(1) S256（PAR を使わないので、これも断られる。#497）");
 
                 AuthZResponse s256 = await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri,
                     extra: new Dictionary<string, string>()
@@ -354,10 +356,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         { "code_challenge_method", "S256" }
                     });
 
-                r.Verify("S256 : code が返る", !string.IsNullOrEmpty(s256.Code),
-                    "code あり",
-                    string.IsNullOrEmpty(s256.Code)
-                        ? "**無し**（error=" + (s256.Error ?? "なし") + "）" : "あり（値は伏せる）");
+                r.Verify("S256 : code を出さない", string.IsNullOrEmpty(s256.Code),
+                    "出さない", string.IsNullOrEmpty(s256.Code) ? "出さなかった" : "**出した**");
+
+                r.Verify("S256 : PAR を使わないことで断る（invalid_request。#497）",
+                    s256.Error == "invalid_request" && (s256.ErrorDescription ?? "").Contains("pushed authorization request"),
+                    "invalid_request（This client must use the pushed authorization request (PAR).）",
+                    "error=" + (s256.Error ?? "なし") + "（" + (s256.ErrorDescription ?? "") + "）");
 
                 Dictionary<string, Dictionary<string, string>> cases = new Dictionary<string, Dictionary<string, string>>()
                 {
@@ -392,6 +397,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         "出さない", string.IsNullOrEmpty(res.Code) ? "出さなかった" : "**出した**");
 
                     r.VerifyEqual(c.Key + " : RP へ invalid_request を返す", "invalid_request", res.Error ?? "（無し）");
+
+                    //  **断る理由まで確かめる** — PAR の必須が PKCE の判定より前なので、ここでは PKCE の判定に届かない（#497。別モデルのレビュー）。
+                    //    **PKCE の判定は、PAR の口の RT-366.1 で測る**（同じ ValidateAuthZReqParam）。
+                    r.Verify(c.Key + " : 断る理由は PAR の必須（PKCE の判定には届かない。#497）",
+                        (res.ErrorDescription ?? "").Contains("pushed authorization request"),
+                        "This client must use the pushed authorization request (PAR).",
+                        res.ErrorDescription ?? "（無し）");
                 }
 
                 r.Done();

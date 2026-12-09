@@ -28,6 +28,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/02  玄人 幸道         新規（#324）
+//*  2026/12/09  玄人 幸道         RT-324.7 は、FAPI1 の入口が /ros の request_uri で送ることを確かめる（パラメタは Request Object の中に移った。#498）
 //**********************************************************************************
 
 using System;
@@ -393,10 +394,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = await this.AdminClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-324.7",
-                    "自己テストの FAPI1 の入口が、code と、OIDC なら nonce を付けて /authorize へ送る",
+                    "自己テストの FAPI1 の入口が、署名した Request Object を /ros に預け、その request_uri で /authorize へ送る",
                     "**これらの入口は、一度も通っていなかった**（`COVERAGE.md`）。"
-                    + "**`state` の接頭辞で、自己テストの戻り先がクライアントを見分ける。**",
-                    "OIDC Core 1.0 §3.1.2.1 / #324");
+                    + "**#498 から、認可要求は署名した Request Object の中にあり、URL には client_id と request_uri だけが載る**"
+                    + "（中身が通ることは `RT-341.*`）。",
+                    "FAPI 1.0 Advanced §5.2.2 / RFC 9101 §5 / #324 / #498");
 
                 r.Target("POST /Home/Saml2OAuth2Starters");
 
@@ -408,18 +410,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     r.Verify(starter + " : /authorize へ送る", location.Contains("/authorize"),
                         "/authorize", string.IsNullOrEmpty(location) ? "HTTP " + (int)res.StatusCode : location.Split('?')[0]);
 
-                    r.VerifyEqual(starter + " : response_type", "code",
-                        AdminCoverageTests.QueryValue(location, "response_type"));
-
-                    r.Verify(starter + " : state は fapi1 で始まる",
-                        AdminCoverageTests.QueryValue(location, "state").StartsWith("fapi1:"),
-                        "fapi1:", "fapi1 で" + (AdminCoverageTests.QueryValue(location, "state").StartsWith("fapi1:") ? "始まる" : "**始まらない**"));
+                    //  **#498 から、FAPI1 の入口は、認可要求を署名した Request Object にして /ros に預ける**
+                    //    （fapi1 の登録は、署名した Request Object を伴わない認可要求を断る。FAPI 1.0 Advanced §5.2.2 の 1）。
+                    //    **response_type・state・nonce は Request Object の中にあり、URL では見えない**（URL は client_id と request_uri だけ）。
+                    //    **Request Object の中身が結果の画面まで通ることは、`RT-341.1`・`.2` で確かめる。**
+                    r.Verify(starter + " : request_uri（/ros に預けた Request Object）で送る",
+                        !string.IsNullOrEmpty(AdminCoverageTests.QueryValue(location, "request_uri")),
+                        "request_uri あり", string.IsNullOrEmpty(AdminCoverageTests.QueryValue(location, "request_uri")) ? "**無い**" : "あり");
                 }
-
-                string oidc = (await AdminCoverageTests.StartAsync(client, "AuthorizationCodeFAPI1_OIDC")).Headers.Location.ToString();
-
-                r.Verify("OIDC : nonce が付く", !string.IsNullOrEmpty(AdminCoverageTests.QueryValue(oidc, "nonce")),
-                    "付く", string.IsNullOrEmpty(AdminCoverageTests.QueryValue(oidc, "nonce")) ? "**付かない**" : "付く");
             }
         }
 

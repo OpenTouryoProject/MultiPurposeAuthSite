@@ -348,6 +348,7 @@ docker compose up -d upstream
 | **44305** | **相手（RP）の `jwks_uri` を配るだけのコンテナ**（#309 の段階 1。**平文の http**） |
 | **44306** | **上流と別のサイトにした下流**（net10.0。**`127.0.0.1` で待ち受ける**。#465） |
 | **44307** | **上流と別のサイトにした下流**（net48。IIS Express を **`127.0.0.1` で待ち受けさせる**。#465） |
+| **44308** | **相互運用の相手の Keycloak**（#470。**他の実装の IdP を、ID 連携の上流・下流に入れる**。下の「相互運用の相手の Keycloak」） |
 
 > **ポートを分けても Cookie は分かれない。**
 > **Cookie のスコープにポートは入らない**（RFC 6265 §8.5）ので、
@@ -370,6 +371,40 @@ docker compose up -d upstream
 >
 > **`log4net` だけは中身（出力先）も Windows のパス**なので、
 > **差し替えた構成**（`container/Common/LogConf.xml`。publish の際に `app/` へ写す）をイメージに入れてある。
+
+#### 相互運用の相手の Keycloak も `container/E2E/` で立てる（`RT-470.*`。#470）
+
+**自前の上流・下流どうしでは、同じ仕様の読み違いを共有する**ので、**他の実装（Keycloak）を、ID 連携の上流・下流に入れて一巡を回す**
+（[`ANALYSIS-IdP.testcase.md`](programs/ANALYSIS-IdP/ANALYSIS-IdP.testcase.md) の「受けるべき要求を断る」）。
+**`2_DockerComposeUp.bat` が、ほかの IdP と一緒に起動する。** **起動していなければ `RT-470.*` は Skip になる。**
+
+| ID | 並び | 何を測るか |
+|---|---|---|
+| `RT-470.1` | ホストの MPAS（下流。両版） → **Keycloak（上流）** | **MPAS が、他の実装の応答（id_token・UserInfo・SAML2 の応答）を受けられるか**。別のサイト（`127.0.0.1` の下流。#465）からも |
+| `RT-470.2` | RP → **Keycloak（下流）** → 上流コンテナ（net10.0 版） | **他の実装が、MPAS の応答を受けられるか** |
+| `RT-470.3` | `RT-470.1` の OIDC で、**Keycloak の署名の鍵を入れ替えた後** | **MPAS が `jwks_uri` を読み直し、新しい `kid` の id_token を受けるか** |
+
+| | 値 | なぜ |
+|---|---|---|
+| 版 | **`quay.io/keycloak/keycloak:26.8.1`（固定）** | タグの付け替えで、こちらが何も変えなくても動くものが変わらないように（Open棟梁 の Samples4SpRp の `container/KCK` と同じ版） |
+| URL | **`https://localhost:44308`**（issuer は `/realms/mpas`） | **テストはコンテナの環境変数 `KC_HOSTNAME` から読む**（テストに URL を書かない） |
+| 設定 | **`container/E2E/keycloak/mpas-realm.json`**（起動のときに取り込む。`start-dev`） | **テスト専用。状態はコンテナの中だけ**（作り直すと、取り込み直す） |
+| レルムの鍵 | **`SHA256RSA_Client.pfx`**（`E2E_RESOURCE_DIR` からファイルだけを写す） | **上流の MPAS は、鍵を登録していない SP の要求を断る**（#400）ので、登録済みの鍵で要求に署名させる。**鍵の写しをリポジトリに置かない** |
+| 証明書 | **`cert/aspnetapp.pfx`**（上流と同じ。ホストの `dotnet dev-certs`） | **ホストの MPAS が `/token` を呼ぶとき、信頼される** |
+| メモリ | **`mem_limit: 1g`** | Java のヒープは、その 65% まで |
+
+- **Keycloak を下流にしたときの上流は、上流コンテナ（net10.0 版）だけ**（#470 で決めた）。**ホストの MPAS は localhost だけで待ち受ける**ので、コンテナの Keycloak から `/token`・`/jwkcerts` へ届かない
+- **ホストの MPAS への Keycloak の登録は、テストの中で管理画面（`/IdFederationAdmin`）から足し、終わったら消す**（構成ファイルを変えない）
+- **MPAS は SAML2 の AuthnRequest に ACS の URL を入れない**（IdP の側の登録に任せる）ので、**Keycloak の SAML2 のクライアントは、下流ごと（両版 × `localhost`・`127.0.0.1`）に分けてある**。**MPAS の SP の entityID は `http://` ＋ 上流に登録した `client_id`**（`IdFederationSaml2Request.IssuerOf`）
+- **Keycloak の利用者名は、上流の主体から作る**（`mpas-realm.json` の `identityProviderMappers`。OIDC は `mpas-oidc.<sub>`、SAML2 は `mpas-saml.<NameID>`）。**同じメアドの利用者を 2 つの IdP から作るので、メアドの重複を許してある**
+- **CI でも回す**（#470 で決めた）。**`mem` のジョブ（`e2e-windows (mem)`・`e2e-linux (mem)`）が、`container/E2E` のサービスを名指さずに起動する**ので、Keycloak も起動する。**ほかのストアのジョブでは Skip になる**。**Open棟梁 の版（`OTR_REF`）を上げると、相互運用で振る舞いの変化に気付ける**（Keycloak は待機中に約 540MiB、`RT-470.*` の 12 件は手元で約 8 分。2026/12/08）
+- **鍵の入れ替え（`RT-470.3`）は、Keycloak の管理の API で、今の鍵より優先度の高い鍵を足して測り、終わったら消す**（管理者のパスワードも、テストがコンテナの環境変数から読む）。**入れ替えの後は、65 秒待ってから送る**（下流が上流の鍵を取り直す下限は 1 分。Open棟梁 の `RemoteJwkSetStore.MinRefetchInterval`。OpenTouryo#718。`RT-363.1` と同じ）。**同じクラスのケースを順に流す**ので、入れ替えの間に、ほかのケースが古い鍵を前提にすることは無い
+
+> **Keycloak を相手にして見つかったもの**（#470）
+>
+> | 何が | 直し |
+> |---|---|
+> | **Open棟梁 の `OAuth2AndOIDCClient.GetAccessTokenByCodeAsync` の PKCE の版が、`client_secret` を送らない**。MPAS を下流にした OIDC の連携が、Keycloak に `invalid_client` で断られた。**MPAS 同士で気付けなかったのは、MPAS が、登録で認証の方法を明示していないクライアントに PKCE だけの認証を許すため**（C-40・#294） | OpenTouryo#758 |
 
 #### 接頭辞を付けた配備を測る（#282 / #283）
 
@@ -1595,6 +1630,25 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **Redirect Binding で返る応答** | 確認は応答を作る前（`VerifySamlRequest`・`CreateSamlResponse`）で、Binding によらない |
 | **鍵を登録した SP の、署名した要求の NCName でない `ID`** | 署名の有無によらず同じ確認で断る（ログは署名の失敗と別の行に残す） |
 
+##### SAML2 の IdP は、`NameIDPolicy` の無い要求を受ける（`RT-510.1`。#510）
+
+| | 測ること |
+|---|---|
+| **`RT-510.1`** | **`NameIDPolicy` の要素の無い AuthnRequest（`TestClient_21` の鍵で署名し、HTTP-Redirect Binding で送る要求。応答は POST）に、`Success` の応答を返し、NameID の Format が `unspecified` で、NameID と署名がある**。**署名の正規化の方式（`CanonicalizationMethod`）は観測**にする |
+
+- **SAML Core 3.4.1**（`NameIDPolicy` は任意の要素）。**以前は、Open棟梁 の部品（`SAML2Bindings.VerifyByXPath`）が必須にしており、IdP は要求を検証で断っていた**（**OpenTouryo#763 で任意になった**。OpenTouryo#765 で develop に入った）
+- **無ければ、部品（`GetNameIDPolicyFormatInRequest`）は空文字を返し、`SamlProviders.CmnEndpoints` は `unspecified` として扱う**（MPAS のコードは変えていない。部品の更新で振る舞いが変わった）
+- **OpenTouryo#763 は、署名の正規化も Inclusive から Exclusive C14N に変えた**（SAML Core 5.4.3 は Exclusive を SHOULD とする）。**検証は署名に書かれた方式に従う**ので、判定はせず観測にした。**SP の検証の互換は、通しの SAML 系**（自己テストの SP・ID 連携・Keycloak の `RT-470.*`）**で見ている**
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前（以前の部品）に `RT-510.1` が落ちること** | 新しい部品でしか回していない（以前の振る舞いは、部品のコードを読んで確かめた） |
+| **HTTP-POST Binding で送る `NameIDPolicy` の無い要求** | 要素の検証の部品は Binding によらず同じ（`VerifyByXPath`）。Redirect の 1 本だけにした |
+| **`Format` 属性の無い `NameIDPolicy`（`<samlp:NameIDPolicy />`）・`Format` が空の要求** | **#763 の前から受けていた**（要素の数だけを見ていた）。部品（`XmlLib.GetAttributeByXPath`）は、要素が無いときと同じく空を返し、`unspecified` になる（部品のコードを読んで確かめた。動かしてはいない） |
+| **署名を、MPAS とは別の実装（.NET の `SignedXml` など）で確かめること** | E2E は応答の署名を自前では検証していない（SP の役の部品と Keycloak が検証する） |
+
 ##### CIBA・Device のトークン要求は、`auth_req_id`・`device_code` を出したクライアントと照合する（`RT-387.*`。#387）
 
 | | 測ること |
@@ -1688,7 +1742,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 
 | | なぜ |
 |---|---|
-| **公開クライアントの `refresh_token` を DPoP の鍵に縛ること** | **公開クライアント（`none`）は、`refresh_token` の経路で認証できない**（クライアント認証を必須にしている）。発行のときに縛るが、更新で照合する場面が無い |
+| ~~**公開クライアントの `refresh_token` を DPoP の鍵に縛ること**~~ | **#506 で測れるようになった**（秘密を持たないクライアントが `client_id` だけで更新できる。`RT-506.2`） |
 | **fapi2 の登録で、利用者が消された・パスワードを変えたときに、入れ替えない refresh_token を失効させること** | 入れ替える登録と同じ `CheckUserOfRefreshToken` で断り、続けて失効させる。利用者を消す操作を fapi2 のテストに足していない |
 | **デバイスの経路で、秘密を持つクライアントの `refresh_token` を縛らないこと** | `DeviceAuthZClientAuthentication` の `confidential` を読むだけ。DPoP の証明を添えたデバイスの経路の組み合わせを足していない |
 
@@ -1848,7 +1902,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 |---|---|
 | **`RT-422.1`** | **fapi2 の登録の `/par` は、`openid` の有無によらず、`redirect_uri` の無い要求を `400` ＋ `invalid_request` で断る**（FAPI 2.0 Security Profile §5.3.2.2 の 6）。**付ければ `201`** |
 | **`RT-422.2`** | **fapi1 の登録は、経路（クエリ・PAR）によらず、`openid` の無い要求でも `redirect_uri` を求める**（FAPI 1.0 Baseline §5.2.2 の 9。Advanced §5.2.2 が引き継ぐ）。**クエリは、登録の 1 件へ `invalid_request` を返す**（JARM） |
-| **`RT-422.3`** | **fapi2 の PAR を使わない要求（クエリ）と、normal の登録は、従来どおり省ける**（原典が PAR の要求に限るため。#422 の決め。normal は RFC 6749 §3.1.2.3） |
+| **`RT-422.3`** | **fapi2 の PAR を使わない要求（クエリ）は、`redirect_uri` ではなく PAR の必須で断られる**（#497。§5.3.2.2 の 6 が `redirect_uri` を求めるのは PAR の要求だけ。#422 の決め）。**normal の登録は、従来どおり省ける**（RFC 6749 §3.1.2.3） |
 
 - **判定は `CmnEndpoints.ValidateAuthZReqParam`**（`CheckRedirectUri` が登録の 1 件で補った後に、**要求の `redirect_uri` が空か**を見る）。**断った理由が `redirect_uri` であることも確かめる**（`error_description`。PKCE・JARM で先に断られて「通った」ことにしない）
 - **`openid` の要求は、以前から OIDC Core 1.0 §3.1.2.1 で断っていた**。変わったのは `openid` の無い要求だけ
@@ -1863,7 +1917,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **fapi1 の登録の `/ros` に `redirect_uri` 無しで預けた要求** | `/authorize` で預けた中身を読み直し（`OverwriteByRequestObject`）、同じ `ValidateAuthZReqParam` で断る（クエリと同じ分岐） |
 | **fapi1 の `openid` の無い Implicit・Hybrid** | fapi1 の登録は JARM の `code` だけを受け（#381）、Hybrid を許さない（FA-1.4） |
 
-- **`RT-422.3` の (1) は、PAR を必須にしていない fapi2 の登録の振る舞いを変えていないことを確かめるもの**。FAPI 2.0 Security Profile §5.3.2.2 の 3（PAR を使わない要求を断る）は、登録の `require_pushed_authorization_requests`（サーバ全体なら `RequirePushedAuthorizationRequests`）で強制する（#346）
+- **`RT-422.3` の (1) は、PAR を使わない fapi2 の要求を、`redirect_uri` の判定ではなく PAR の必須で断ることを確かめるもの**（断る理由を `error_description` で見る）。**#497 までは、fapi2 の登録でも PAR の必須は登録の項目しだいで、この要求に code を出していた**（FAPI 2.0 Security Profile §5.3.2.2 の 3。`RT-497.1`）
 
 ##### mTLS で認証して DPoP で縛るトークンは、証明書に縛らない（`RT-423.*`。#423）
 
@@ -2013,6 +2067,207 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **ROPC** | fapi2 には許していない（`ClientModePolicy`）ので、この強制は掛からない |
 | **net48 版の mTLS** | 証明書の準備が要る（`-NetFxMtls`）。判定は `CommonLibrary` で共通 |
 
+##### fapi1・fapi_ciba の登録も、送信者に縛れないトークン要求を断る（`RT-499.*`・`RT-502.1`。#499・#502）
+
+| | 測ること |
+|---|---|
+| **`RT-499.1`** | **認可コード**：`private_key_jwt` の fapi1 の登録（`FAPI1_PrivateKeyJwt_Client`。縛りの項目は立てていない）が DPoP の証明を添えずに引き換えると `invalid_request`（理由は送信者の拘束）。**断られた code は使っておらず、DPoP の証明を添えれば引き換えられ、`token_type` は `DPoP`** |
+| **`RT-499.2`** | **refresh_token**：DPoP の証明が無ければ `invalid_request`、添えれば更新できる |
+| **`RT-502.1`** | **CIBA**：fapi_ciba の登録（`FAPI_CIBA_Client`）が、認証デバイスで許可された `auth_req_id` を DPoP の証明を添えずに引き換えると `invalid_request`。**断られた `auth_req_id` は使っておらず、添えれば引き換えられる**（認証デバイスが要るので、FCM の送り先が無ければ Skip） |
+
+- **FAPI 1.0 Advanced §5.2.2 の 5**（送信者に縛ったトークンだけを出す）。**FAPI-CIBA §5.2.2 がこれを取り込む。** **#429 は fapi2 だけに入れていた**（#496 の棚卸しで見つけた）
+- **判定は `CmnEndpoints.RequiresSenderConstraint`**（fapi1・fapi2・fapi_ciba で、**その経路と証明が許されているときだけ**。`CheckSenderConstraint` が使う）。**client_secret の fapi1 は従来どおり `unauthorized_client`**（`FA-1.1`・`FA-1.2`）。**縛り方は fapi2 と同じく DPoP の鍵か証明書**
+- **fapi1 の `RT-499.*` は、PKCE だけの引き換え（#500）と混ぜないため、クライアント認証の在る登録で測る**
+- **fapi1・fapi_ciba でトークンを取る既存のテスト**（`FA-1.1`・`FA-1.2`・`EX-8.*`・`RT-233.1`・`RT-294.43`・`.44`・`RT-305.2`・`RT-328.1`・`RT-332.4`・`RT-384.1`・`RT-387.1`・`RT-394.1`・`RT-398.2`）は、**DPoP の証明を添える**（確かめる値は変えていない）。**DPoP に縛ったトークンで `/userinfo` を呼ぶのは `IdPClient.UserInfoWithDPoPAsync`**
+- **同梱の自己テストの FAPI1 のボタン**（PKCE の有無の 2 つ）**と CIBA のポーリングも、DPoP の証明を添える**（`SelfTestWebApi`）。`RT-341.1`・`.2` が通ることで測る。**FAPI1 のボタンはアサーションだけを持つので `client_id` を送らない**（サーバは `iss` から引く）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **fapi1・fapi_ciba の `tls_client_auth`（証明書で縛って通る側）** | 証明書を残す判定（`x509`）は種別によらず共通で、fapi2 の `RT-424.2`・`FA-6.1` が測る。net48 版は `-NetFxMtls` のときだけ |
+| **fapi_ciba の `client_secret` の CIBA** | **#501 で、fapi_ciba の `client_secret` の認証そのものを断るようにした**（`RT-501.*`）。`RT-502.1` は `private_key_jwt` の登録（`FAPI_CIBA_Client`）で測る |
+| **縛り方を FAPI 1.0 の MTLS に限ること** | 限らない（DPoP も受ける。fapi2 とそろえた）。**FAPI 1.0 Advanced §5.2.2 の 6 は MTLS への対応を求め、DPoP には触れない**ので、DPoP で縛ったトークンを受けるかは資源の側の判断になる |
+
+##### fapi1・fapi_ciba の登録は、クライアント認証を MTLS か `private_key_jwt` に限る（`RT-500.1`・`RT-501.*`。#500・#501）
+
+| | 測ること |
+|---|---|
+| **`RT-500.1`** | **fapi1**：方法を明示していない fapi1 の登録（`FAPI1_Client`）が、PKCE（S256）だけ（クライアント認証なし）で認可コードを引き換えると `unauthorized_client`（理由は「この経路を使えない」。DPoP の証明は添える）。**対照として、normal の登録（`MVC_Sample`）は同じ形の引き換えで通る** |
+| **`RT-501.1`** | **fapi_ciba の `/ciba_authz`**：秘密（`client_secret_basic`）で認証する fapi_ciba の登録（種データの `TestClient4_8`）を `unauthorized_client` で断る（理由は「CIBA に許されない認証の方法」。`auth_req_id` を返さない）。**対照として、`private_key_jwt` の `FAPI_CIBA_Client` は同じ要求で先へ進む**（居ない利用者を指すので `unknown_user_id`。利用者に通知を送らない） |
+| **`RT-501.2`** | **fapi_ciba のトークン要求**：`TestClient4_8` が本文の `client_secret` で CIBA のトークンを要求すると `unauthorized_client`（DPoP の証明は添える）。**対照の `FAPI_CIBA_Client`（`client_assertion`）は、発行していない `auth_req_id` を引くところまで進む**（`invalid_grant`） |
+| **`RT-501.3`** | **fapi_ciba の mTLS**：`tls_client_auth` の fapi_ciba の登録（種データの `TestClient4_7`）が、証明書で CIBA のトークンを要求すると、登録種別の判定を越えて `auth_req_id` を引くところまで進む（`invalid_grant`）。証明書に縛れるので DPoP の証明は添えない。`MtlsClientAuthEndpointsTests` にある（mTLS の準備が要る。net48 版は `-NetFxMtls` のときだけ） |
+
+- **FAPI 1.0 Advanced §5.2.2 の 14**（クライアント認証は MTLS か `private_key_jwt`）**と 16**（パブリック クライアントを認めない）。**FAPI-CIBA §5.2.2 がこれを取り込む。** #496 の棚卸しで見つけた
+- **fapi1**：`ClientModePolicy` の「認可コード × PKCE（S256）だけ」の行から fapi1 を外した。**`FA-1.1` を、PKCE だけを断る形に改めた**。`FAPI1_Client` に PKCE だけでトークンを取らせていた `FA-1.2`・`RT-384.1`・`RT-394.1` は、`FAPI1_PrivateKeyJwt_Client` で `private_key_jwt` と PKCE で取る（`FA-1.2` の、秘密で更新する段は `invalid_client` になる。登録の認証の方法で先に断る。#307）
+- **fapi_ciba**：CIBA の行を `private_key_jwt`・mTLS の 2 行にし、**`/ciba_authz` も証明を突き合わせる**（`CmnCibaEndpoint.ReceiveCibaRequest`。利用者に通知を送る前）。**雛形の `FAPI_CIBA_Client` を `private_key_jwt`（EC の鍵。ES256）にした**ので、**CIBA の E2E は `client_assertion` で認証する**（`IdPClient.CibaAuthorizeWithClientAssertionAsync`・`IdPClient.ClientAssertion`。確かめる値は変えていない）
+  - **種データの `TestClient4_5`・`4_6` も `private_key_jwt` にした**（`RT-395.2`・`RT-408.2`）。`RT-408.2` は `client_assertion` も `jwks_uri` の鍵で検証するので、鍵を取り直すまでの `invalid_client` の間も待つ
+  - **`FA-4.1` の fapi_ciba は `TestClient4_8` で測る**（`FAPI_CIBA_Client` を秘密で送ると、登録種別の判定の前に `invalid_client` になる）
+  - **同梱の自己テストの CIBA のボタンも `private_key_jwt`（ES256）で送る**（`SelfTestClient.CreateClientAssertion` は、EC の鍵だけを登録したクライアントに ES256 で作る。ポーリングのたびに作り直す）。`RT-246.2` が `/ciba_authz` の認証を通ることで測る
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に `RT-500.1`・`RT-501.*` が落ちること** | 直した後のコードでしか回していない（断る理由の `error_description` は、直した後の分岐にしか無い） |
+| **fapi1 の「refresh_token × `client_secret`」の表の行**（`normal` だけを通す） | **`FA-1.2` が測っていた**が、#500 で `FAPI1_Client` がトークンを取れなくなったので、`private_key_jwt` の登録を秘密で送る形にした（`invalid_client`。登録の認証の方法で、表より先に断る）。**秘密で認証する fapi1 の登録は、認可コードも引き換えられないので、そもそも refresh_token を持てない**（表の行に届く要求を作れない） |
+| **fapi_ciba の `self_signed_tls_client_auth`** | 登録の認証の方法（`AllowsAuthMethod`）が `tls_client_auth` だけを受ける（#501 より前から。この Issue の外） |
+| **自己テストの CIBA のポーリング（`private_key_jwt` で引き換える側）** | 認証デバイスの承認が要る。`RT-246.2` は端末を登録しないので、`/ciba_authz`（`access_denied`）で止まる |
+
+##### `/par` の口も、クライアント認証の証明を登録種別と経路に突き合わせる（`RT-503.1`。#503）
+
+| | 測ること |
+|---|---|
+| **`RT-503.1`** | **方法を明示していない fapi1 の登録（`FAPI1_Client`）が `client_secret`（Basic）で、`client_secret_post` の fapi2 の登録（種データの `TestClient_47`。#424）が本文の `client_secret` で `/par` に預けると、どちらも `unauthorized_client`（400。理由は「この経路に許されない認証の方法」。`request_uri` を返さない）。**対照として、`private_key_jwt` の fapi1 の登録（`FAPI1_PrivateKeyJwt_Client`。PS256 の `client_assertion`）と、`client_secret` の normal の登録（`TestClient`）は、同じ形の要求（`code`・JARM・S256 の PKCE・`nonce`）を預けられる（201） |
+
+- **FAPI 1.0 Advanced §5.2.2 の 14 と、RFC 9126 §2・§2.1 の手順 1**（PAR の口は、トークン エンドポイントと同じ方法・規則のクライアント認証）。#501 の派生で見つけた（`/par` は証明を捨てていた）
+- **判定は、預ける要求の確かめの後**（経路は `response_type` で決まる）。**許されない認証で送った要求の不備（`nonce`・`redirect_uri` の欠け）は、先に `invalid_request` で返る**（`FAPI1_Client` を秘密で送る `RT-382.1`・`RT-422.*` は、この順で測っている）
+- **`FAPI1_Client` を秘密で `/par` に送っていた `RT-381.1`・`RT-383.1` は、`FAPI1_PrivateKeyJwt_Client` で `client_assertion`（PS256）を送る形にした**（確かめる値は変えていない）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に `RT-503.1` が落ちること** | 直した後のコードでしか回していない（断る理由の `error_description` は、直した後の分岐にしか無い） |
+| **秘密を持つ device の登録の `/par`** | 種データの `Device_Client` は秘密を持たず、`/par` の認証を通らない（`invalid_client`）。秘密を持つ device の登録は、この変更で `unauthorized_client` になる |
+| **許す側の mTLS の fapi1 の `/par`** | 種データに `tls_client_auth` の fapi1 の登録が無い。**fapi2 の mTLS（`RT-461.1`。`TestClient2_2`）と、fapi2 の `private_key_jwt`（`RT-366.1` などの `FAPI2_Client`）の `/par` は、既存のテストが通しで測っている**（この判定を越えて 201） |
+| **Hybrid・Implicit の `response_type` の `/par`** | FAPI の登録は使えない経路で、`ValidateAuthZReqParam` が先に断る。normal は表の `Any` の行で、変化が無い |
+| **`/revoke`・`/introspect` の証明** | #504 で突き合わせた（`RT-504.*`） |
+
+##### `/revoke`・`/introspect` も、クライアント認証の証明を登録種別と突き合わせる（`RT-504.1`・`.2`。#504）
+
+| | 測ること |
+|---|---|
+| **`RT-504.1`** | **`/introspect`**：fapi1（`FAPI1_Client`。方法を明示しない。Basic）・fapi2（`TestClient_47`。`client_secret_post`）・fapi_ciba（`TestClient4_8`。`client_secret_basic`）の登録が秘密で照会すると、どれも `unauthorized_client`（400。理由は「このクライアントに許されない認証の方法」）。**対照として、`private_key_jwt` の fapi2 の登録（`FAPI2_Client`。PS256 の `client_assertion`）・fapi_ciba の登録（`FAPI_CIBA_Client`。EC の鍵。ES256）と、`client_secret` の normal の登録（`TestClient`）は、200 と `active=false`（発行していない値。JSON の真偽値） |
+| **`RT-504.2`** | **`/revoke`**：同じ 3 つの登録を、同じく `unauthorized_client` で断る。**対照の 3 つは、発行していない値でも 200**（RFC 7009 §2.2） |
+
+- **FAPI 1.0 Advanced §5.2.2 の 14**（機密クライアントの認証の方法。口を名指ししないので、クライアントを認証するすべての口に当てる。#504 の決め）と、**RFC 7009 §2.1**（トークン エンドポイントと同じ RFC 6749 §2.3 の認証）・**RFC 7662 §2.1**（何らかの認可。MPAS は同じクライアント認証にしている。#239）。#503 の派生で見つけた（両版の `OAuth2EndpointController.Revocation.cs` が証明を捨てていた）
+- **経路の無い口なので、`ClientModePolicy` のどれかの経路で許す証明だけを通す**（`IsAllowedOnAnyFlow`。表の許す範囲の和集合）。**エラーは `unauthorized_client`（400。RFC 6749 §5.2）**（トークン エンドポイント・`/par`・`/ciba_authz` とそろえる。**RFC 7662 §2.3 の 401 は資格情報が無効なときで、ここは資格情報が正しい**）
+- **送るトークンは、発行していない値**にする（断る理由を、認証の証明に絞るため。判定はトークンを探すより前）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に `RT-504.*` が落ちること** | 直した後のコードでしか回していない（断る理由の `error_description` は、直した後の分岐にしか無い） |
+| **既知でない登録種別（空・書き間違い）の `/revoke`・`/introspect`** | 種データに無い。今は `unauthorized_client` で断る（トークン エンドポイントと同じ。以前は通していた） |
+| **mTLS の FAPI の登録の `/revoke`・`/introspect`（許す側）** | 種データの mTLS の登録で `/revoke`・`/introspect` を測るのは、normal の `TestClient_42`（`RT-461.3`・`.4`）だけ。判定は同じ表の行（認可コード・CIBA の mTLS の行） |
+| **公開クライアント（証明なし）** | クライアント認証を通らない（`invalid_client`）ので、この判定に届かない |
+| **表に、FAPI の種別を通す `Any` の行が無いこと** | 測る単体テストは無い（`IsAllowedOnAnyFlow` の remarks に、`Any` の行に FAPI の種別を入れると、この 2 つの口も緩むと書いた） |
+| **秘密を持つ device の登録** | 種データの `Device_Client` は秘密を持たない。表の Device の行が証明を問わないので、通る（変化は無い） |
+
+##### fapi2 の登録は、PAR を使わない認可要求を断る（`RT-497.1`。#497）
+
+| | 測ること |
+|---|---|
+| **`RT-497.1`** | **fapi2 の登録（`FAPI2_Client`。`require_pushed_authorization_requests` を立てていない）**の (1) 平文のクエリの認可要求（S256 の PKCE・`redirect_uri` 付き）と、(2) 同じ中身の Request Object（PS256）を `/ros` に預けた `request_uri` の認可要求を、どちらも `invalid_request`（理由は PAR の必須）で RP へ返し、code を出さない。**`/ros` は預かる**（`request_uri` を返す）。**対照として**、(3) 同じ登録が PAR で預ければ code を得る（自己テストの PAR のボタン）、(4) normal の登録（`TestClient`）は平文のクエリで code を得る |
+
+- **FAPI 2.0 Security Profile §5.3.2.2 の 2・3**（PAR を必須にし、PAR を使わない認可要求を断る）。**以前は登録の項目を立てたときだけ断っていた**（#429 と同じ型。#496 の棚卸しで見つけた）
+- **エラーは、項目を立てたときと同じ `invalid_request`**（RFC 9126 §4）。判定は `ValidateAuthZReqParam` の PAR の必須の分岐で、`redirect_uri`・送信者の拘束・PKCE の判定より前
+- **fapi2 の登録で PAR を使わずに code を取っていた既存のテストは、PAR に移した**（`Flows.AuthorizeCodeViaParAsync`。`private_key_jwt` なら `client_assertion`、`tls_client_auth` なら証明書で `/par` に認証する。自己テストのボタンからは `IdPClient.StartFapi2ParSelfTestAsync`）。測る中身は変えていない（`RT-197.*`・`RT-238.4`・`RT-239.5`・`RT-294.51`・`RT-345.*`・`RT-352.1`・`RT-355.1`・`RT-367.1`・`RT-423.1`・`RT-429.1`・`.2`・`RT-471.1`・`FA-2.1`・`FA-6.*`）
+- **`RT-366.3` は、クエリの PKCE を測らなくなった**（S256 を含めて PAR の必須で断られる。**断る理由が PAR の必須であることまで確かめる**。別モデルのレビュー）。**fapi2 の PKCE は PAR の口の `RT-366.1` で測る**
+- **`RT-478.1` の観測**（ループバックの http のときの応答）は、`code_challenge is required.` から PAR の必須の説明に変わった（`redirect_uri` の確かめを通ることは変わらない）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に `RT-497.1` が落ちること** | 直した後のコードでしか回していない（`FAPI2_Client` は項目を立てていないので、直す前は (1)・(2) で code が出ていたはず。回して確かめてはいない。#496 の棚卸しはコードを読んで見つけた） |
+| **mTLS（`tls_client_auth`）の fapi2 の登録の、PAR を使わない要求** | 判定は登録種別だけを見るので、認証の方法で変わらない。`RT-497.1` は `private_key_jwt` の `FAPI2_Client` で測る |
+| **サーバ全体の `RequirePushedAuthorizationRequests`** | 従来どおり（`RT-346.2` の登録の項目と OR で効く） |
+| **自己テストの「FAPI2 CC」のボタンが無いこと（画面）** | 画面の要素は測っていない。ボタンを送る口（`submit.AuthorizationCodeFAPI2`）の分岐も消した |
+
+##### fapi1 の登録は、署名した Request Object を伴わない認可要求を断る（`RT-498.1`。#498）
+
+| | 測ること |
+|---|---|
+| **`RT-498.1`** | **fapi1 の登録（`FAPI1_Client`。`require_signed_request_object` を立てていない）**の (1) 平文のクエリの認可要求（`nonce`・JARM・S256 の PKCE・`redirect_uri` 付き）を `invalid_request`（理由は署名した Request Object の必須）で RP へ返し、code を出さない。(2) 同じ中身をフォームのパラメタだけで PAR に預けると（`FAPI1_PrivateKeyJwt_Client`。`private_key_jwt`）、400 ＋ `invalid_request`（理由も同じ）で、`request_uri` を返さない。**対照として**、(3) 同じ中身の Request Object（PS256）を `/ros` に預けた `request_uri` なら code を得る、(4) PAR の `request`（JAR）なら 201 で預かる、(5) normal の登録（`TestClient`）は平文のクエリで code を得る |
+
+- **FAPI 1.0 Advanced §5.2.2 の 1**（JWS で署名した Request Object を必須にする）。**以前は登録の項目を立てたときだけ断っていた**（#497 と同じ型。#496 の棚卸しで見つけた）
+- **エラーは、項目を立てたときと同じ `invalid_request`**（PAR の口では RFC 9126 §2.3）。判定は `ValidateAuthZReqParam` の署名した Request Object の必須の分岐で、`redirect_uri`・送信者の拘束・PKCE・JARM・`nonce` の判定より前
+- **fapi1 の登録で平文のクエリかフォームだけの PAR を使っていた既存のテストは、`/ros` か PAR の `request` に移した**（`Flows.AuthorizeCodeViaRosAsync`、`Flows.AuthorizeCodeViaParAsync` の `signedRequestObject`、各テストの PAR の補助）。測る中身は変えていない（`RT-381.1`・`RT-382.1`・`RT-383.*`・`RT-384.1`・`RT-394.1`・`RT-422.2`・`RT-499.*`・`RT-500.1`・`RT-503.1`・`FA-1.1`〜`1.3`）。**JARM・`nonce`・`redirect_uri`・PKCE で断ることを測るテストは、Request Object の中にその不備を入れて送り、断る理由まで確かめる**（署名の必須で先に断られて「通った」ことにしない。`RT-383.1` は理由の確かめを足した）
+- **自己テストの FAPI1 の 3 つのボタンは、`/ros` に預けて送る**ので、URL のパラメタを見ていた `RT-245.6`・`RT-324.7`・`RT-341.2` は、`request_uri` の確かめに替えた（Request Object の中の値は、`RT-341.*` がボタンを結果の画面まで通して見る）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に `RT-498.1` が落ちること** | 直した後のコードでしか回していない（`FAPI1_Client` は項目を立てていないので、直す前は (1) で code が出ていたはず。#496 の棚卸しはコードを読んで見つけた） |
+| **値で渡す `request` の fapi1 の要求** | この実装は値で渡す `request` を受けない（`request_not_supported`。#446） |
+| **mTLS（`tls_client_auth`）の fapi1 の登録** | 判定は登録種別だけを見るので、認証の方法で変わらない |
+| **サーバ全体の `RequireSignedRequestObject`** | 従来どおり（`RT-346.3` の登録の項目と OR で効く） |
+| **PAR の `request` で預けた fapi1 の要求を `/authorize` で読む経路（`RT-498.1` の (4) は 201 まで）** | `RT-383.1` の (1') が、同じ形（PAR の `request`。`private_key_jwt`）の `request_uri` で `/authorize` へ進み、断られない（同意の画面か code）ことを測る |
+| **自己テストの FAPI1 のボタンで、画面の `prompt`・`max_age` が効かないこと** | 測っていない（Request Object の中の値だけを使う。`max_age` は `SelfTestClient.CreateRequestObject` が 600 に決める。PAR のボタンと同じ） |
+| **fapi1 の Hybrid・Implicit の平文の要求** | 署名の必須より前に、`ClientModePolicy.MayUse` が `unauthorized_client` で断る（`FA-1.4`） |
+
+##### 秘密を持たないクライアントは、client_id だけで refresh_token を使える（`RT-506.*`。#506）
+
+| | 測ること |
+|---|---|
+| **`RT-506.1`** | **秘密も鍵も持たないクライアント（`AuthenticationDevice_Web`。normal）**が PKCE で引き換えて受け取った `refresh_token` で、`client_id` だけ（秘密も証明も無し）で更新でき（200）、`refresh_token` が入れ替わる。**使用済みのものを再び出すと `invalid_grant`、入れ替えた後のものも一族ごと失効する**（#188） |
+| **`RT-506.2`** | **DPoP の証明（EC）を添えて受け取った公開クライアントの `refresh_token` は、その鍵に縛られる**（RFC 9449 §5）。証明なし・別の鍵（RSA）の証明は `invalid_grant`、**断られた後も同じ値で、同じ鍵の証明なら更新でき**、入れ替えた後も縛りが続く（証明なしは `invalid_grant`） |
+| **`RT-506.3`** | **秘密を持つクライアント（`TestClient`。方法は空）は、秘密なしでは `invalid_client`（401）**で、秘密を付ければ通る（対照）。**公開クライアントの `refresh_token` を、ほかの公開クライアント（`AuthenticationDevice`）の `client_id` で出すと `invalid_grant`** で、持ち主の分は消費されない |
+
+- **RFC 6749 §6**（コンフィデンシャル クライアントか資格情報を発行したクライアントにだけ、更新での認証を求める）と **RFC 9700 §4.14.2**（公開クライアントの `refresh_token` は、送信者に縛るか入れ替える）。**以前は資格情報の認証を必須にしていた**ので、出した `refresh_token` が更新で `invalid_client` になった（OpenTouryo#762 の SPA の E2E で見つかった）
+- **判定は `CmnEndpoints.IsPublicClientForRefresh`**：PKCE だけで引き換えてよい登録（方法が空か `none`）で、`client_secret`・`jwk_rsa_publickey`・`jwk_ecdsa_publickey`・`jwks_uri` のどれも無いもの。`GrantRefreshTokenCredentials` で、秘密・`client_assertion`・（`tls_client_auth` の登録の）証明書が無いときだけ通す。証明は `None`（`ClientModePolicy` の表で normal だけ）
+- **`invalid_client` は 401 で返す**（RFC 6749 §5.2。トークン エンドポイントの従来の振る舞い）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に `RT-506.1` が落ちること** | 直した後のコードでしか回していない（Issue の再現は、OpenTouryo の SPA の E2E と、`invalid_client`・`Invalid credential.` の応答） |
+| **方法を `none` と明示した公開クライアント** | 種データに無い（判定は空と同じく通す） |
+| **鍵だけを登録した（秘密の無い）クライアントが、秘密なしで更新すること** | 判定は鍵が在れば公開と見ない（認証が要る）。種データの組み合わせを足していない |
+| **公開クライアントが証明書を提示した更新** | 証明書は縛りに使わない（`x509` を捨てる）。TLS でクライアント証明書を出す公開クライアントの組み合わせを足していない |
+| **資格情報を持たない FAPI の登録（fapi1・fapi2）が、`client_id` だけで更新すること** | 種データに無い。`IsPublicClientForRefresh` は真になりうるが、`ClientModePolicy` の refresh_token の行は、FAPI を `PrivateKeyJwt`・`Mtls` でしか通さないので、`unauthorized_client` で断る（コードを辿って確かめた。別モデルのレビュー）。そうした登録は、認可コードを PKCE だけで引き換えられない（#500）ので、refresh_token を受け取れない |
+| **デバイスの経路で出した、normal の公開クライアントの `refresh_token`** | 発行の条件が認可コードと同じなので、同じ判定で受ける。デバイスの経路から更新までを通すテストを足していない |
+
+##### 秘密を持たないクライアントは、client_id だけで /revoke を使える（`RT-508.*`。#508）
+
+| | 測ること |
+|---|---|
+| **`RT-508.1`** | **秘密も鍵も持たないクライアント（`AuthenticationDevice_Web`。normal）**が、`client_id` だけ（秘密も証明も無し）で、自分に出した access_token と refresh_token を `/revoke` で失効でき（200）、失効させた access_token は `/userinfo` で受けられず、refresh_token は更新で `invalid_grant` になる |
+| **`RT-508.2`** | **ほかの公開クライアント（`AuthenticationDevice`）の `client_id` では失効できず（`invalid_grant`）、持ち主は同じ refresh_token で更新できる。`/introspect` は `client_id` だけでは `invalid_client`（401）。秘密を持つクライアント（`TestClient`）は、秘密なしでは `invalid_client`（401）** |
+| `RT-294.49` | Discovery の `revocation_endpoint_auth_methods_supported` が、トークン エンドポイントと同じ一覧（`none` を含む）。`introspection_endpoint_auth_methods_supported` は `none` を除いたまま |
+
+- **RFC 7009 §5**（公開クライアントの要求は `client_id` を含み、失効するトークンはそのクライアントのものでなければならない）と **§2.1**（RFC 6749 §2.3 の認証情報を含める）。**以前は `/revoke` がクライアント認証を必須にしていた**ので、秘密を持たない SPA・ネイティブ アプリは、ログアウトのときに refresh_token を失効させられなかった（`invalid_client`）。**#506 の別モデルのレビューで見つかった**
+- **判定は `CmnEndpoints.IsPublicClientRequest`**（refresh_token のグラントと共有）。証明は `None` で、`CheckProofOnTokenManagement`（#504）が通すのは normal だけ。提示された証明書は使わない
+- **refresh_token を失効させると、同じ認可から出た access_token も失効する**（RFC 7009 §2.1 の SHOULD。従来の振る舞い）ので、`RT-508.1` は access_token を先に測る
+- **`/introspect` は開かない**（資源サーバの口。RFC 7662 §2.1）
+
+##### 秘密を持たないクライアントは、client_id だけで PAR を使える（`RT-507.*`。#507）
+
+| | 測ること |
+|---|---|
+| **`RT-507.1`** | **秘密も鍵も持たないクライアント（`AuthenticationDevice_Web`。normal、`Device_Client`。device）**が、`client_id` だけ（秘密も証明も無し）で PKCE（S256）付きの要求を `/par` に預け、その `request_uri` で認可コードを取り、`code_verifier` で引き換えられる（200・access_token） |
+| **`RT-507.2`** | **秘密を持たないクライアントでも、PKCE の無い要求は預からない（400・`unauthorized_client`）。秘密を持つクライアント（`TestClient`）は、秘密なしでは預けられない（401・`invalid_client`）** |
+
+- **RFC 9126 §2**（PAR の口のクライアント認証は、トークン エンドポイントと同じ規則（RFC 6749 §2.3）に従う）。**トークン エンドポイントは、資格情報を持たないクライアントの認可コードを PKCE だけで引き換える**ので、PAR の口も認証を求めない。**以前は `invalid_client`（401）で断っていた**（OpenTouryo#762 の、部品を使わない CLI（Duende.IdentityModel.OidcClient）の E2E で見つかった）
+- **判定は `CmnEndpoints.IsPublicClientRequest`**（refresh_token のグラント・`/revoke` と共有。#506・#508）。**提示された証明書は使わない**
+- **証明は、預ける要求の PKCE**（`CmnRequestObjectEndpoint.PkceProofOf`。`code_challenge_method` が無ければ plain。RFC 7636 §4.3）。**#503 の「登録種別と証明」で、トークン エンドポイントと同じ表に突き合わせる**（認可コードの経路で、normal は S256・plain、device は S256。**Implicit・Hybrid の行は証明を問わない**ので、PKCE が無くても預かる。認可エンドポイントと同じ）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に `RT-507.1` が落ちること** | 直した後のコードでしか回していない（Issue の現象は、コードを読んで確かめた） |
+| **plain の PKCE で預けること・device の登録の plain（表に無いので `unauthorized_client`）** | S256 だけを測った。表の行は、トークン エンドポイントの `RT-220.2`・`FA-3.1` が守る |
+| **資格情報を持たない FAPI の登録が、`client_id` だけで預けること** | 種データに無い。**断る応答が `invalid_client`（401）から `unauthorized_client`（400）に変わる見込み**（公開クライアントの経路に入ってから、表が PKCE の証明を FAPI に許さないため）。断ること自体は変わらない |
+| **公開クライアントが、署名した Request Object（`request`）で預けること・`DPoP` で縛ること** | 秘密を持たないクライアントは鍵を登録していない。DPoP の縛りは、クライアント認証によらず同じ処理（`BindDPoPProof`）を通る |
+| **公開クライアントの Implicit・Hybrid の要求を、PKCE 無しで預けること** | 認可エンドポイントと同じく通る（表の `Any` の行）。測っていない |
+| **公開クライアントが証明書を提示した要求・`client_secret` を付けた要求・空の秘密の Basic ヘッダ（net48）** | 証明書は使わない（`x509` を捨てる。`tls_client_auth` の登録なら公開扱いにしない）。秘密を付ければ公開扱いにせず、従来のクライアント認証で `invalid_client`。組み合わせを足していない |
+| **OpenTouryo の `SpRp_CLI2`（Duende.IdentityModel.OidcClient）を相手にすること** | Open棟梁 の側の E2E（`CliLoginE2E.ps1`）で測る。こちらは同じ形の要求を E2E で送った |
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に `RT-508.1` が落ちること** | 直した後のコードでしか回していない（Issue の現象は、コードを読んで確かめた） |
+| **資格情報を持たない FAPI の登録が、`client_id` だけで失効すること** | 種データに無い。`CheckProofOnTokenManagement` は `ClientModePolicy` のどれかの経路で `None` を許す登録種別だけを通す（そうした登録は、そもそもトークンを受け取れない。#500・#506）。**断り方は、以前の `invalid_client`（401）から `unauthorized_client` に変わる見込み**（公開クライアントの経路に入ってから、証明で断るため。コードを辿った。別モデルのレビュー） |
+| **公開クライアントが証明書を提示した失効** | 証明書は使わない（`x509` を捨てる）。組み合わせを足していない |
+| **トークンの値を知るだけの第三者が、公開クライアントの `client_id` で失効させること** | **`client_id` は秘密ではないので、トークンの値を知る者は失効させられる。** RFC 7009 §5 が受け入れている形（失効できるだけで、トークンを使えるわけではない）。測るのは「ほかのクライアントの `client_id` では失効できない」（`RT-508.2`）まで |
+
 ##### 承認の画面に、クライアントのロゴ・ポリシー・利用規約を出す（`RT-427.*`。#427）
 
 | | 測ること |
@@ -2134,7 +2389,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 >
 > **#367 で、`RT-311.11` を「秘密を持つクライアントの `refresh_token` は縛らない」期待に改めた**ので、
 > **上の 2 行（`refresh_token` の縛り）は、いまの `RT-311.11` には当たらない**（実測は #311 の時点のもの）。
-> **公開クライアントの `refresh_token` は、いまも縛る**が、**公開クライアントは `refresh_token` の経路で認証できない**ので、E2E では測れない（下の #367）。
+> **公開クライアントの `refresh_token` は、いまも縛る。** **#506 で公開クライアントが更新できるようになったので、`RT-506.2` で測る。**
 
 ###### 測っていないこと
 
@@ -4378,6 +4633,7 @@ Open棟梁 の `GetConfigParameter` は、`appSettings` の `FxContainerization`
 > **実測（Open棟梁 #603 / #604 の取り込み。2026/10/12）** : **複製だけを更新して回すと 20 件が落ちた** — **`SigAlg` の扱い**（`SA-1.1` / `SA-1.3` / `RT-246.4` / `RT-246.7` / `SA-6.*`）と、**自己テストの `aud` の確認**（`RT-246.1` / `RT-246.6` / `RT-232.9`）である。
 > **どちらも「確認するようになった」ことによる失敗**であり、緩む方向ではない。
 | **`CN-n.n`** | **下流コンテナ ＋ 上流コンテナ** | **両方 `mem` 固定**（切り替えない） |
+| **`RT-470.n`**（相互運用） | **ホストの core / netfx ＋ Keycloak**（`RT-470.2` は **Keycloak ＋ 上流コンテナ**だけ） | **下流 = `-UserStoreType` / Keycloak・上流 = コンテナの中**（`RT-470.2` はストアによらない） |
 | **`UI-n.n`** | **ホストの core だけ**（net48 版には WebAuthn の口が無い。#137） | `-UserStoreType` |
 
 **役割分担で言うと、こうなる。**
@@ -5088,7 +5344,7 @@ The ID federation did not complete. (the error view was returned)
 | `RT-294.46` | **scope を省いた**トークン要求（client_credentials / password / JWT Bearer）でもトークンが取れる | **500**（null の `Split`） |
 | `RT-294.47` | **CIBA の壊れた request**（payload が配列・`iss` がオブジェクト）は 400 | **500** |
 | `RT-294.48` | **他のクライアントが出した refresh_token** は、消費せずに断る（**持ち主はその後も更新できる**） | **消費してから断っていた**（持ち主が次に使うと、一族ごと失効した） |
-| `RT-294.49` | Discovery の **revoke / introspect の認証方法**が、トークン エンドポイントの一覧から `none` を除いたもの | **秘密の 2 つしか広告していなかった** |
+| `RT-294.49` | Discovery の **revoke の認証方法**がトークン エンドポイントと同じ一覧（`none` を含む。#508）、**introspect の認証方法**が、そこから `none` を除いたもの | **秘密の 2 つしか広告していなかった**。**#508 で、revoke は公開クライアントを `client_id` だけで受けるので `none` も広告する** |
 | `RT-294.50` | **client_credentials のトークンは、クライアントと同じ名前の利用者が居ても、その利用者に結び付かない**（`sub` はクライアント名。`/userinfo` は利用者のメアドを返さない） | **同じ名前の利用者の `sub` になった**（S3） |
 | `RT-294.51` | **fapi2 のクライアントが、PKCE と private_key_jwt を併用して認可コードを引き換えられる**（違う `code_verifier` では通らない） | **`code_verifier` が在ると `client_assertion` を無視した**（fapi2 は通らなかった） |
 | `RT-294.52` | **方法を明示したクライアントは PKCE だけでは引き換えられず、`none` のクライアントは PKCE だけで引き換えられる**（秘密では通らない） | **登録に関わらず PKCE だけで引き換えられた**（C-40） |

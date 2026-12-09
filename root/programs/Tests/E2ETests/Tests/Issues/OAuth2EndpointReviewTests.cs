@@ -34,6 +34,7 @@
 //*  2026/11/04  玄人 幸道         RT-294.73：Android / iOS 版（AuthenticationDevice）のトークンも受けることを確かめる
 //*  2026/11/04  玄人 幸道         クライアント名を改めた（TestClient1〜4・6。TestClient5 は種データの TestClient_36 へ移した）
 //*  2026/11/17  玄人 幸道         client_assertion の aud を issuer にした（クライアント認証は issuer だけを受ける。RFC 10070 §4。#398）
+//*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //**********************************************************************************
 
 using System;
@@ -335,10 +336,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
             Assert.False(string.IsNullOrEmpty(requestUri), "前提: /ros が CIBA の要求を受け付けること");
 
-            return await client.CibaAuthorizeWithBasicAuthAsync(new Dictionary<string, string>()
+            return await client.CibaAuthorizeWithClientAssertionAsync(new Dictionary<string, string>()
             {
                 { "request_uri", requestUri }
-            }, reg.ClientId, reg.ClientSecret);
+            }, reg.ClientId);
         }
 
         #endregion

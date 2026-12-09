@@ -29,8 +29,11 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/04  玄人 幸道         新規（#461）
+//*  2026/12/08  玄人 幸道         RT-501.3（fapi_ciba の CIBA のトークン要求を tls_client_auth で認証する）を足した（#501）
+//*  2026/12/09  玄人 幸道         クラスのコメントの RFC 7662 §2.1 の引き方を直した（「何らかの認可」を求めるだけ。#505）
 //**********************************************************************************
 
+using System;
 using System.Collections.Generic;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading.Tasks;
@@ -49,7 +52,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// <remarks>
     /// **RFC 8705 §2 の mTLS のクライアント認証は、トークン エンドポイントに限らない**
     /// （クライアント認証を行う口すべてに使える。PAR は RFC 9126 §2、CIBA は CIBA Core 1.0 §7.1、
-    /// 照会は RFC 7662 §2.1、失効は RFC 7009 §2.1 が、トークン エンドポイントと同じクライアント認証を求める）。
+    /// 失効は RFC 7009 §2.1 が、トークン エンドポイントと同じクライアント認証を求める。照会は RFC 7662 §2.1 が「何らかの認可」を求め、
+    /// MPAS がトークン エンドポイントと同じクライアント認証にしている。#239・#505）。
     /// **以前は、証明書で認証することを `/token`・`/device_authz` でしか測っていなかった。**
     ///
     /// | | 口 | 登録 |
@@ -192,6 +196,49 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 }
 
                 r.VerifyEqual("error は invalid_client（CIBA Core 1.0 §13）", "invalid_client", other.Error ?? "（無い）");
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-501.3 fapi_ciba の CIBA のトークン要求は、tls_client_auth で認証できる</summary>
+        /// <param name="targetKey">core（-NetFxMtls のときは netfx も）</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(MtlsTests.MtlsTargets), MemberType = typeof(MtlsTests))]
+        public async Task RT50103_fapi_cibaのCIBAのトークン要求はtls_client_authで認証できる(string targetKey)
+        {
+            using (IdPClient client = this.Client(targetKey))
+            {
+                MtlsTests.SkipIfNoMtls(client.Target);
+                ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient4_7);
+
+                TestReport r = this.Report("RT-501.3",
+                    "fapi_ciba の `tls_client_auth` の登録は、CIBA のトークン要求を証明書で認証し、`auth_req_id` を引くところまで進む（`unauthorized_client` にならない）",
+                    "**fapi_ciba の登録は、クライアント認証を MTLS か `private_key_jwt` に限る**（FAPI-CIBA §5.2.2 が取り込む FAPI 1.0 Advanced §5.2.2 の 14）。"
+                    + "**#501 で CIBA の行を `private_key_jwt`・mTLS の 2 行に分けた**ので、mTLS の行もトークン要求で測る（`/ciba_authz` は `RT-461.2`）。"
+                    + "**証明書に縛れるので、DPoP の証明は添えない**（#502）。発行していない `auth_req_id` を引くので、利用者に通知しない。",
+                    "FAPI-CIBA §5.2.2 / FAPI 1.0 Advanced §5.2.2 / RFC 8705 §2.1 / #501");
+
+                r.Target("POST /token（grant_type=ciba。発行していない auth_req_id。client_name=" + KnownClients.TestClient4_7
+                    + "。fapi_ciba・tls_client_auth）");
+
+                r.Step("(1) Subject が一致する証明書を添えて、POST /token");
+
+                JsonResponse res;
+
+                using (X509Certificate2 cert = TestCertificate.ForTarget(client.Target, KnownClients.MtlsSubjectDn))
+                {
+                    res = await client.PostWithCertificateAsync("/token", new Dictionary<string, string>()
+                    {
+                        { "grant_type", "urn:openid:params:grant-type:ciba" },
+                        { "auth_req_id", "rt501-" + Guid.NewGuid().ToString("N") },
+                        { "client_id", reg.ClientId }
+                    }, cert);
+                }
+
+                r.VerifyEqual("認証と登録種別の判定を越え、発行していない auth_req_id なので invalid_grant（CIBA Core 1.0 §11）",
+                    "invalid_grant", res.Error ?? "（無い）");
 
                 r.Done();
             }

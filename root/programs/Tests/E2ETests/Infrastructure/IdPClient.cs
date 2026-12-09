@@ -64,6 +64,9 @@
 //*  2026/11/27  玄人 幸道         画面の言語を日本語にする（Accept-Language: ja-JP。英語の OS の GitHub Actions のランナーでも、画面の文言で見分けるテストが通るように。#348）
 //*  2026/12/04  玄人 幸道         すべての JSON の応答に、口ごとの形の規則（ResponseShape）を当てる（#469）
 //*  2026/12/04  玄人 幸道         リダイレクトの応答にも形の規則を当てる（#469 の作業 5）
+//*  2026/12/08  玄人 幸道         DPoP に縛られた access_token で /userinfo を呼ぶ口（UserInfoWithDPoPAsync）を足した（#499）
+//*  2026/12/08  玄人 幸道         client_assertion で /ciba_authz を呼ぶ口（CibaAuthorizeWithClientAssertionAsync）と ClientAssertion を足した（#501）
+//*  2026/12/09  玄人 幸道         自己テストの FAPI2 の PAR のボタンから、認可へ進む URL を取り出す口（StartFapi2ParSelfTestAsync）を足した（#497）
 //**********************************************************************************
 
 using System;
@@ -1345,6 +1348,53 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             return await ToJsonResponseAsync(res);
         }
 
+        /// <summary>DPoP に縛られた access_token で、UserInfo エンドポイントを呼ぶ（任意のヘッダを足せる。#499）</summary>
+        /// <param name="accessToken">access_token（`cnf.jkt` が、この IdPClient の DPoP の鍵のもの）</param>
+        /// <param name="headers">足すヘッダ（無ければ null）</param>
+        /// <returns>JsonResponse</returns>
+        /// <remarks>
+        /// **`Authorization: DPoP …` と、同じ鍵で署名した証明（`ath` 付き）を送る**（RFC 9449 §7.1）。
+        /// **`TokenWithDPoPAsync` で取ったトークンを、縛ること自体を測るのではないテストが使うとき**の口。
+        /// **`htu` は Discovery が広告する `userinfo_endpoint`**（`TokenWithDPoPAsync` と同じ）。
+        /// </remarks>
+        public async Task<JsonResponse> UserInfoWithDPoPAsync(string accessToken, IDictionary<string, string> headers)
+        {
+            JsonResponse discovery = await this.GetJsonAsync("/.well-known/openid-configuration");
+            string userInfoEndpoint = discovery.String("userinfo_endpoint");
+
+            string ath;
+
+            using (System.Security.Cryptography.SHA256 sha256 = System.Security.Cryptography.SHA256.Create())
+            {
+                ath = Base64Url.Encode(sha256.ComputeHash(Encoding.ASCII.GetBytes(accessToken)));
+            }
+
+            string proof = JwsSigner.SignDPoP(this, new Dictionary<string, object>()
+            {
+                { "jti", Guid.NewGuid().ToString("N") },
+                { "htm", "GET" },
+                { "htu", userInfoEndpoint },
+                { "iat", DateTimeOffset.UtcNow.ToUnixTimeSeconds() },
+                { "ath", ath }
+            });
+
+            HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Get, this.Absolute(this.ToLocalUrl(userInfoEndpoint)));
+
+            req.Headers.TryAddWithoutValidation("Authorization", "DPoP " + accessToken);
+            req.Headers.TryAddWithoutValidation("DPoP", proof);
+
+            if (headers != null)
+            {
+                foreach (KeyValuePair<string, string> header in headers)
+                {
+                    req.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                }
+            }
+
+            HttpResponseMessage res = await this._http.SendAsync(req);
+            return await ToJsonResponseAsync(res);
+        }
+
         /// <summary>Introspectionエンドポイントを呼ぶ</summary>
         /// <param name="form">フォーム</param>
         /// <returns>JsonResponse</returns>
@@ -1533,6 +1583,58 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             IDictionary<string, string> form, string clientId, string clientSecret)
         {
             return this.PostJsonWithBasicAuthAsync("/ciba_authz", form, clientId, clientSecret);
+        }
+
+        /// <summary>
+        /// CIBA の認証リクエストを、client_assertion（private_key_jwt）で送る（POST /ciba_authz）。
+        /// </summary>
+        /// <param name="form">フォーム（request または request_uri）</param>
+        /// <param name="clientId">client_id（アサーションの iss・sub）</param>
+        /// <param name="alg">`ES256`（既定。EC の鍵）・`PS256`（RSA の鍵）</param>
+        /// <returns>JsonResponse</returns>
+        /// <remarks>
+        /// **fapi_ciba の登録は、クライアント認証を MTLS か private_key_jwt に限る**（FAPI-CIBA §5.2.2 が取り込む FAPI 1.0 Advanced §5.2.2 の 14。#501）。
+        /// 秘密で送る <see cref="CibaAuthorizeWithBasicAuthAsync"/> は、**断られることを確かめる**ために残してある。
+        /// </remarks>
+        public Task<JsonResponse> CibaAuthorizeWithClientAssertionAsync(
+            IDictionary<string, string> form, string clientId, string alg = "ES256")
+        {
+            Dictionary<string, string> withAssertion = new Dictionary<string, string>(form)
+            {
+                { "client_assertion_type", IdPClient.JwtBearerClientAssertionType },
+                { "client_assertion", this.ClientAssertion(clientId, alg) }
+            };
+
+            return this.PostJsonAsync("/ciba_authz", withAssertion);
+        }
+
+        /// <summary>client_assertion_type（RFC 7523 §2.2）</summary>
+        public const string JwtBearerClientAssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
+
+        /// <summary>
+        /// client_assertion を作る（`aud` は issuer。`jti` は呼ぶたびに作る）。
+        /// </summary>
+        /// <param name="clientId">client_id（iss・sub）</param>
+        /// <param name="alg">`ES256`（既定。EC の鍵）・`PS256`（RSA の鍵）。FAPI の登録は RS256 を断る（#395）</param>
+        /// <returns>client_assertion</returns>
+        /// <remarks>
+        /// **`aud` は issuer**（RFC 10070 §4。CIBA の口も issuer を受ける。CIBA Core 1.0 §7.1）。
+        /// </remarks>
+        public string ClientAssertion(string clientId, string alg = "ES256")
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            Dictionary<string, object> payload = new Dictionary<string, object>()
+            {
+                { "iss", clientId },
+                { "sub", clientId },
+                { "aud", this.Issuer() },
+                { "jti", Guid.NewGuid().ToString("N") },
+                { "iat", now },
+                { "exp", now + 300 }
+            };
+
+            return alg == "PS256" ? JwsSigner.SignPS256(this, payload) : JwsSigner.SignES256(this, payload);
         }
 
         #endregion
@@ -1797,7 +1899,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// 24 通りのフローが submit.&lt;名前&gt; 1 つで起動できるので、
         /// FAPI2 の Request Object のように組み立てが複雑なフローは、これで駆動する。
         /// </summary>
-        /// <param name="submitButton">submit. を除いたボタン名（AuthorizationCodeFAPI2 など）</param>
+        /// <param name="submitButton">submit. を除いたボタン名（AuthorizationCodeFAPI2_PAR など）</param>
         /// <param name="clientType">normal / fapi1 / fapi2 / device / fapi_ciba（空はログイン ユーザ）</param>
         /// <param name="clarifyRedirectUri">認可リクエストに redirect_uri を明示するか</param>
         /// <param name="responseMode">response_mode（既定は空）</param>
@@ -1840,6 +1942,25 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             }
 
             return await this.PostFormAsync("/Home/Saml2OAuth2Starters", form);
+        }
+
+        /// <summary>
+        /// 自己テストの FAPI2 の PAR のボタン（`AuthorizationCodeFAPI2_PAR`）を押し、預けた結果の画面から、認可へ進む URL を取り出す（#497）。
+        /// </summary>
+        /// <returns>認可エンドポイントの URL（待ち受けている URL に直したもの。預けられなければ null）</returns>
+        /// <remarks>
+        /// **fapi2 の登録は、PAR を使わない認可要求を断る**（FAPI 2.0 Security Profile §5.3.2.2 の 2・3。#497）。
+        /// **以前の `/ros` に預けるボタン（`AuthorizationCodeFAPI2`）は消した**ので、fapi2 の自己テストはこれで駆動する。
+        /// **PAR のボタンは、直接リダイレクトせず、預けた結果の画面を返す**（request_uri を目視で確かめるため。#246）。
+        /// </remarks>
+        public async Task<string> StartFapi2ParSelfTestAsync()
+        {
+            HttpResponseMessage posted = await this.StartSelfTestAsync("AuthorizationCodeFAPI2_PAR", "fapi2");
+            string html = await posted.Content.ReadAsStringAsync();
+
+            Match link = Regex.Match(html, "href=\"(?<url>[^\"]*request_uri=[^\"]*)\"");
+
+            return link.Success ? this.ToLocalUrl(WebUtility.HtmlDecode(link.Groups["url"].Value)) : null;
         }
 
         #endregion

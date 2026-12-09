@@ -34,6 +34,7 @@
 //*  2026/09/24  玄人 幸道         RT-188.4（request_uri は使い切り）を追加（#188 の段階 2）
 //*  2026/10/19  玄人 幸道         RT-197.2 の誤りを invalid_client に改めた（#307 の段階 3）
 //*  2026/11/04  玄人 幸道         クライアント名を改めた（TestClient1〜4・6。TestClient5 は種データの TestClient_36 へ移した）
+//*  2026/12/09  玄人 幸道         RT-197.1・.2 は、自己テストの FAPI2 の PAR のボタンで測る（/ros に預けるボタンを消した。fapi2 は PAR が必須になった。#497）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -80,34 +81,30 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-197.1",
-                    "FAPI2 の自己テストが、PAR 登録から request_uri の認可リクエストまで到達する",
+                    "FAPI2 の自己テストが、PAR に預けてから request_uri の認可リクエストまで到達する",
                     "**以降のテストの前提。** アプリ同梱の自己テストが、"
-                    + "Request Object を作って PAR（`/ros`）へ登録し、"
+                    + "Request Object を作って PAR（RFC 9126）に預け、"
                     + "`request_uri` 付きの認可リクエストを組み立てられること。"
+                    + "**fapi2 の登録は PAR を使わない認可要求を断る**ので、`/ros`（独自）に預けるボタンは消した（#497）。"
                     + "ここで止まる場合、原因は経路の不備ではなく"
                     + "**起動 URL の食い違い**であることが多い。",
-                    "RFC 9101（JAR）/ RFC 9126（PAR。ただしこの実装の `/ros` は独自仕様）");
+                    "RFC 9101 §5 / RFC 9126 §2・§4 / FAPI 2.0 Security Profile §5.3.2.2 / #497");
 
                 r.Target("client_name=" + KnownClients.Fapi2Client + "（client_mode=fapi2）");
-                r.Step("POST /Home/Saml2OAuth2Starters に submit.AuthorizationCodeFAPI2 を送る");
+                r.Step("POST /Home/Saml2OAuth2Starters に submit.AuthorizationCodeFAPI2_PAR を送り、預けた結果の画面から、認可へ進む URL を取り出す");
 
-                HttpResponseMessage starter = await client.StartSelfTestAsync(
-                    "AuthorizationCodeFAPI2", "fapi2");
+                string location = await client.StartFapi2ParSelfTestAsync();
 
-                string location = (starter.Headers.Location == null)
-                    ? null : starter.Headers.Location.OriginalString;
-
-                r.Verify("リダイレクトする", !string.IsNullOrEmpty(location),
-                    "Location ヘッダあり",
+                r.Verify("認可へ進む URL が出る", !string.IsNullOrEmpty(location),
+                    "URL あり",
                     string.IsNullOrEmpty(location)
-                        ? "HTTP " + (int)starter.StatusCode + " / Location なし"
-                          + "（PAR への登録に失敗した可能性）"
-                        : "HTTP " + (int)starter.StatusCode);
+                        ? "**URL なし**（PAR に預けられなかった可能性。RT-246.1 を見ること）"
+                        : "URL あり");
 
-                r.Verify("リダイレクト先に request_uri が付く",
-                    location.Contains("request_uri="),
+                r.Verify("その URL に request_uri が付く",
+                    !string.IsNullOrEmpty(location) && location.Contains("request_uri="),
                     "request_uri= を含む",
-                    "Location = " + location);
+                    "URL = " + (location ?? "（無い）"));
 
                 r.Done();
             }
@@ -134,7 +131,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 ClientRegistration reg = Flows.Registration(client, KnownClients.Fapi2Client);
 
                 r.Target("client_name=" + KnownClients.Fapi2Client);
-                r.Step("(1) FAPI2 の自己テストで request_uri 経路の code を得る");
+                r.Step("(1) FAPI2 の自己テスト（PAR）で request_uri 経路の code を得る");
                 r.Step("(2) client_secret を添えてトークンに交換する");
 
                 AuthZResponse authz = await this.RunFAPI2SelfTestAsync(client);
@@ -497,24 +494,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         }
 
         /// <summary>
-        /// アプリ同梱の FAPI2 自己テストを起動し、request_uri の認可リクエストを送る。
+        /// アプリ同梱の FAPI2 自己テストを、PAR のボタンで起動し、request_uri の認可リクエストを送る。
         /// </summary>
         /// <param name="client">IdPClient</param>
         /// <returns>AuthZResponse</returns>
+        /// <remarks>**fapi2 の登録は PAR を使わない認可要求を断る**ので、`/ros` に預けるボタンは消した（#497）。</remarks>
         private async Task<AuthZResponse> RunFAPI2SelfTestAsync(IdPClient client)
         {
-            HttpResponseMessage starter = await client.StartSelfTestAsync(
-                "AuthorizationCodeFAPI2", "fapi2");
+            string authorizeUrl = await client.StartFapi2ParSelfTestAsync();
 
-            string location = (starter.Headers.Location == null)
-                ? null : starter.Headers.Location.OriginalString;
-
-            Assert.False(string.IsNullOrEmpty(location),
-                "FAPI2 スターターがリダイレクトしませんでした。");
-
-            // スターターは構成ファイルのエンドポイントURLを返すので、
-            // 実際に待ち受けているURLへ読み替える。
-            string authorizeUrl = client.ToLocalUrl(location);
+            Assert.False(string.IsNullOrEmpty(authorizeUrl),
+                "FAPI2 スターター（PAR）が認可へ進む URL を返しませんでした。");
 
             // Request Object に prompt=none が入っていないので、同意画面が出る。
             AuthZResponse authz = await client.AuthorizeAndGrantAsync(authorizeUrl);

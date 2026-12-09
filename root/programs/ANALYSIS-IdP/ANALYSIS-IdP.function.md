@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.function.md — 機能ごとの、標準の仕様からのズレ
 
-対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2026-11-30（#399 で作成）
+対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2026-12-08（#496 で FAPI の残っている不適合を足した）
 
 **機能（OAuth 2.0 / 2.1・OIDC・FAPI・SAML2・ID 連携）ごとに、標準の仕様からどこがズレているかを書く。**
 対応している範囲の一覧ではなく、**RP・SP・運用者が「仕様どおり」と思って当たると困る所**を集める。
@@ -112,6 +112,13 @@
 | 地域のプロファイル（Open Banking・CDR・Brazil など） | 各エコシステムの追加の規定 | 対象にしていない | 未対応 | 同上 |
 | FAPI 2.0 の送信者の拘束 | FAPI 2.0 Security Profile §5.3.2.1 の 4 | **fapi2 の登録では、登録の項目によらず DPoP か MTLS を必須にする** | — | #429 |
 | `refresh_token` の入れ替え | FAPI 2.0 は入れ替えないことを求める。RFC 9449 §5 は公開クライアントの `refresh_token` を DPoP の鍵に縛る | 種別に応じて入れ替え・縛りを分ける | — | #367 |
+| 公開クライアントの `refresh_token` の更新 | RFC 6749 §6 は、コンフィデンシャル クライアントか資格情報を発行したクライアントにだけ、更新での認証を求める。RFC 9700 §4.14.2 は、公開クライアントの `refresh_token` を送信者に縛るか入れ替えることを求める | **秘密も鍵も持たない（方法が空か `none` の）クライアントは、`client_id` だけで更新を受ける**。入れ替え（#188）と DPoP の鍵の縛り（#311）で守る。**以前は資格情報の認証を必須にしていた**ので、出した `refresh_token` が更新で `invalid_client` になった | **直した**（`RT-506.*`） | #506 |
+| 公開クライアントの失効（`/revoke`） | RFC 7009 §5 は、公開クライアントの失効の要求が `client_id` を含み、失効するトークンがそのクライアントのものであることを求める（§2.1 は RFC 6749 §2.3 の認証情報を含めることを求める） | **秘密も鍵も持たないクライアントは、`client_id` だけで、自分に出したトークンを失効できる**（`IsPublicClientRequest`）。**以前はクライアント認証を必須にしていた**ので、`invalid_client` だった。Discovery の `revocation_endpoint_auth_methods_supported` に `none` を出す。`/introspect` は開かない | **直した**（`RT-508.*`・`RT-294.49`） | #508 |
+| 公開クライアントの PAR（`/par`） | RFC 9126 §2 は、PAR の口のクライアント認証を、トークン エンドポイントと同じ規則（RFC 6749 §2.3）に従わせる | **秘密も鍵も持たないクライアントは、`client_id` だけで要求を預けられる**（`IsPublicClientRequest`）。**証明は預ける要求の PKCE で、トークン エンドポイントと同じ表（`ClientModePolicy`）に突き合わせる**（認可コードの経路で PKCE が無ければ `unauthorized_client`。Implicit・Hybrid は問わない）。**以前は `invalid_client` だった** | **直した**（`RT-507.*`） | #507 |
+| FAPI 2.0 の PAR の必須 | FAPI 2.0 Security Profile §5.3.2.2 の 2・3 | **fapi2 の登録は、登録の項目（`require_pushed_authorization_requests`）によらず、PAR を使わない認可要求（平文のクエリ・`/ros` に預けた `request_uri`）を、認可エンドポイントで `invalid_request` で断る**（`/ros` に預けること自体は断らない） | **直した（#497）** | 以前は登録の項目を立てたときだけ断っていた（#496 の棚卸し。`ANALYSIS-IdP.profile.md`）。**自己テストの「Test Authorization Code Flow (FAPI2 CC)」（`/ros` に預ける）のボタンは消した**。`RT-497.1` |
+| FAPI 1.0 Advanced の署名した Request Object の必須 | FAPI 1.0 Advanced §5.2.2 の 1 | **fapi1 の登録は、登録の項目（`require_signed_request_object`）によらず、署名した Request Object を伴わない認可要求（平文のクエリ・フォームだけの PAR）を `invalid_request` で断る**（満たす経路は `/ros` の `request_uri` と PAR の `request`） | **直した**（`RT-498.1`） | #498（同上） |
+| FAPI 1.0 Advanced の送信者の拘束 | FAPI 1.0 Advanced §5.2.2 の 5（FAPI-CIBA §5.2.2 が取り込む） | **fapi1・fapi_ciba の登録も、fapi2 と同じく、登録の項目によらず DPoP か MTLS を必須にする** | **直した（#499・#502）** | 以前は登録の項目を立てたときだけ縛っていた（#496 の棚卸し。`ANALYSIS-IdP.profile.md`）。`RT-499.1`・`.2`・`RT-502.1` |
+| FAPI 1.0 Advanced のクライアント認証 | FAPI 1.0 Advanced §5.2.2 の 14・16（MTLS か `private_key_jwt`。パブリック クライアントを認めない。FAPI-CIBA §5.2.2 が取り込む） | **fapi1 は PKCE だけ（クライアント認証なし）の引き換えを断り、fapi_ciba は `/ciba_authz` とトークンの要求で `private_key_jwt`・mTLS だけを受ける。fapi1・fapi2 の `/par` も `private_key_jwt`・mTLS だけを受ける。`/revoke`・`/introspect` も、FAPI の登録には `private_key_jwt`・mTLS だけを受ける** | **直した（#500・#501・#503・#504）** | 以前は fapi1 が PKCE だけの引き換えを通し、fapi_ciba が `client_secret` の認証を通していた（#496 の棚卸し。`ANALYSIS-IdP.profile.md`）。**`/par` は証明を捨て、fapi1・fapi2 の `client_secret` の認証で要求を預けていた**（#501 の派生。#503）。**`/revoke`・`/introspect` も証明を捨てていた**（#503 の派生。#504）。`RT-500.1`・`RT-501.1`・`.2`・`RT-503.1`・`RT-504.1`・`.2` |
 
 ---
 

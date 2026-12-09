@@ -38,6 +38,7 @@
 //*  2026/10/30  玄人 幸道         認証デバイスの口を叩くトークンを、認証デバイスのクライアントで取る（#294）
 //*  2026/11/04  玄人 幸道         クライアント名を改めた（TestClient1〜4・6。TestClient5 は種データの TestClient_36 へ移した）
 //*  2026/11/06  玄人 幸道         RT-196.17 の nbf・exp の誤りを、/ros を通さず request で送る（/ros が預かる前に断るようになった。#336）
+//*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -911,17 +912,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Target(client.Target.DisplayName);
                 r.Step("(1) request_uri を付けずに POST /ciba_authz を送る");
 
-                JsonResponse none = await client.CibaAuthorizeWithBasicAuthAsync(
-                    new Dictionary<string, string>(), reg.ClientId, reg.ClientSecret);
+                JsonResponse none = await client.CibaAuthorizeWithClientAssertionAsync(
+                    new Dictionary<string, string>(), reg.ClientId);
 
                 VerifyError(r, "request_uri なし", none, 400, "invalid_request");
 
                 r.Step("(2) 登録されていない request_uri を送る");
 
-                JsonResponse unknown = await client.CibaAuthorizeWithBasicAuthAsync(new Dictionary<string, string>()
+                JsonResponse unknown = await client.CibaAuthorizeWithClientAssertionAsync(new Dictionary<string, string>()
                 {
                     { "request_uri", RequestObjectBuilder.RequestUriPrefix + "00000000000000000000000000000000" }
-                }, reg.ClientId, reg.ClientSecret);
+                }, reg.ClientId);
 
                 VerifyError(r, "存在しない request_uri", unknown, 400, "invalid_request");
 
@@ -954,9 +955,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 string noOpenid = await RegisterCibaRequestAsync(client, reg,
                     new Dictionary<string, object>() { { "scope", "profile" } });
 
-                VerifyError(r, "openid なし", await client.CibaAuthorizeWithBasicAuthAsync(
+                VerifyError(r, "openid なし", await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>() { { "request_uri", noOpenid } },
-                    reg.ClientId, reg.ClientSecret), 400, "invalid_scope");
+                    reg.ClientId), 400, "invalid_scope");
 
                 //  **(2)・(3) は /ros に預けず、request で送る**（#336）。
                 //    **/ros が、時刻の誤った要求を預かる前に断るようになった**（Open棟梁 の `VerifyCiba`。OpenTouryo#653）ので、
@@ -966,18 +967,18 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 string notYet = await RequestObjectBuilder.CreateCibaAsync(client, reg.ClientId,
                     new Dictionary<string, object>() { { "nbf", now + 600 } });
 
-                VerifyError(r, "nbf が未来", await client.CibaAuthorizeWithBasicAuthAsync(
+                VerifyError(r, "nbf が未来", await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>() { { "request", notYet } },
-                    reg.ClientId, reg.ClientSecret), 400, "invalid_request");
+                    reg.ClientId), 400, "invalid_request");
 
                 r.Step("(3) exp が過去の要求（期限切れ。request で送る）");
 
                 string expired = await RequestObjectBuilder.CreateCibaAsync(client, reg.ClientId,
                     new Dictionary<string, object>() { { "exp", now - 600 } });
 
-                VerifyError(r, "exp が過去", await client.CibaAuthorizeWithBasicAuthAsync(
+                VerifyError(r, "exp が過去", await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>() { { "request", expired } },
-                    reg.ClientId, reg.ClientSecret), 400, "invalid_request");
+                    reg.ClientId), 400, "invalid_request");
 
                 r.Done();
             }
@@ -1006,9 +1007,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 string requestUri = await RegisterCibaRequestAsync(client, reg,
                     new Dictionary<string, object>() { { "login_hint", "unknown-user@example.invalid" } });
 
-                VerifyError(r, "ユーザ不明", await client.CibaAuthorizeWithBasicAuthAsync(
+                VerifyError(r, "ユーザ不明", await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>() { { "request_uri", requestUri } },
-                    reg.ClientId, reg.ClientSecret), 400, "unknown_user_id");
+                    reg.ClientId), 400, "unknown_user_id");
 
                 r.Note("成功経路（見つかったユーザへのプッシュ通知）は FCM に送るので、E2E では測らない。");
 
@@ -1135,9 +1136,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 string requestUri = await RegisterCibaRequestAsync(client, reg,
                     new Dictionary<string, object>() { { "login_hint", NoDeviceUser } });
 
-                VerifyError(r, "端末未登録", await client.CibaAuthorizeWithBasicAuthAsync(
+                VerifyError(r, "端末未登録", await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>() { { "request_uri", requestUri } },
-                    reg.ClientId, reg.ClientSecret), 400, "access_denied");
+                    reg.ClientId), 400, "access_denied");
 
                 r.Note("送信そのものの失敗（server_error）は、E2E では測れない。"
                     + "test.ps1 -Launch は送信箱を使い、FcmService は宛先を検証せずファイルに書くため。");

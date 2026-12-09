@@ -44,6 +44,7 @@
 //*  2026/11/20  玄人 幸道         RT-405.1（リダイレクトを返す jwks_uri は、追わずに断る）を足した（#405）
 //*  2026/11/20  玄人 幸道         RT-375.1 の観点の文面に、jwks_uri が専用の HttpClient（同じ上限）で取りに行くようになったことを書いた（#405）
 //*  2026/11/30  玄人 幸道         RT-399.1（動的登録の request_uris は、管理画面で保存しても残る）を足した（#399）
+//*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //**********************************************************************************
 
 using System;
@@ -1241,15 +1242,16 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                     while (true)
                     {
-                        res = await client.CibaAuthorizeWithBasicAuthAsync(
+                        res = await client.CibaAuthorizeWithClientAssertionAsync(
                             new Dictionary<string, string>()
                             {
                                 { "request", await RequestObjectBuilder.CreateCibaAsync(client, reg.ClientId,
                                     new Dictionary<string, object>(), kid) }
                             },
-                            reg.ClientId, reg.ClientSecret);
+                            reg.ClientId);
 
-                        if (res.Error != "invalid_request" || sw.Elapsed > TimeSpan.FromSeconds(75))
+                        //  **client_assertion も `jwks_uri` の鍵で検証する**（#501）ので、鍵を読めていない間は `invalid_client` にもなる。
+                        if ((res.Error != "invalid_request" && res.Error != "invalid_client") || sw.Elapsed > TimeSpan.FromSeconds(75))
                         {
                             break;
                         }
@@ -1263,25 +1265,25 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                     //  **候補を順に試しても、クライアントの鍵でないものは通さない**（別モデルのレビューの指摘）。
                     //    **写し元（TestClient）の列の RSA の鍵は、`jwks_uri` に置き換えたときに消している**（`TestClients` の jwks_uri の差し替え）。
-                    JsonResponse notInJwks = await client.CibaAuthorizeWithBasicAuthAsync(
+                    JsonResponse notInJwks = await client.CibaAuthorizeWithClientAssertionAsync(
                         new Dictionary<string, string>()
                         {
                             { "request", await RequestObjectBuilder.CreateCibaAsync(client, reg.ClientId,
                                 new Dictionary<string, object>(), null, "PS256") }
                         },
-                        reg.ClientId, reg.ClientSecret);
+                        reg.ClientId);
 
                     r.VerifyEqual("jwks_uri に無い鍵 : invalid_request で断る", "invalid_request", notInJwks.Error ?? "（無い）");
 
                     r.Step("(3) jwks_uri の鍵と同じ種類（ES256・同じ kid）でも、署名が合わないものは断る");
 
-                    JsonResponse tampered = await client.CibaAuthorizeWithBasicAuthAsync(
+                    JsonResponse tampered = await client.CibaAuthorizeWithClientAssertionAsync(
                         new Dictionary<string, string>()
                         {
                             { "request", JwksUriTests.TamperSignature(await RequestObjectBuilder.CreateCibaAsync(client, reg.ClientId,
                                 new Dictionary<string, object>(), kid)) }
                         },
-                        reg.ClientId, reg.ClientSecret);
+                        reg.ClientId);
 
                     r.VerifyEqual("署名が合わない : invalid_request で断る", "invalid_request", tampered.Error ?? "（無い）");
                 }

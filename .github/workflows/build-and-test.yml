@@ -346,7 +346,7 @@ jobs:
           $dir = (wsl -d Ubuntu-24.04 -u root -- wslpath -a ((Join-Path $env:GITHUB_WORKSPACE 'container/E2E') -replace '\\','/')).Trim()
           wsl -d Ubuntu-24.04 -u root -- bash -c "cd '$dir' && E2E_RESOURCE_DIR=/mnt/c/root/files/resource docker compose up -d --build"
           if ($LASTEXITCODE -ne 0) { throw "docker compose up failed ($LASTEXITCODE)" }
-          foreach ($url in 'https://localhost:44301/.well-known/openid-configuration', 'https://localhost:44303/.well-known/openid-configuration', 'https://localhost:44304/.well-known/openid-configuration')
+          foreach ($url in 'https://localhost:44301/.well-known/openid-configuration', 'https://localhost:44303/.well-known/openid-configuration', 'https://localhost:44304/.well-known/openid-configuration', 'https://localhost:44308/realms/mpas/.well-known/openid-configuration')
           {
               $ok = $false
               for ($i = 0; $i -lt 36; $i++)
@@ -562,7 +562,7 @@ jobs:
           ./1_PublishIdP.ps1
           docker compose up -d --build
           if ($LASTEXITCODE -ne 0) { throw "docker compose up failed ($LASTEXITCODE)" }
-          foreach ($url in 'https://localhost:44301/.well-known/openid-configuration', 'https://localhost:44303/.well-known/openid-configuration', 'https://localhost:44304/.well-known/openid-configuration')
+          foreach ($url in 'https://localhost:44301/.well-known/openid-configuration', 'https://localhost:44303/.well-known/openid-configuration', 'https://localhost:44304/.well-known/openid-configuration', 'https://localhost:44308/realms/mpas/.well-known/openid-configuration')
           {
               $ok = $false
               for ($i = 0; $i -lt 36; $i++)

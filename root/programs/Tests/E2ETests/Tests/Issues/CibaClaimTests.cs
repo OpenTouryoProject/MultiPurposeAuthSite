@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/06  玄人 幸道         新規（#337）
 //*  2026/11/06  玄人 幸道         RT-337.2（任意のクレームも、オブジェクト・配列なら断る）を足した（#337）
+//*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -100,27 +101,27 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 //  **文字列のまま読めれば、利用者を引きに行き unknown_user_id になる。**
                 //    日付に変えて読めなくなると、手前で invalid_request になる。
-                VerifyError(r, "日付の形の login_hint", await client.CibaAuthorizeWithBasicAuthAsync(
+                VerifyError(r, "日付の形の login_hint", await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>()
                     {
                         { "request", await RequestObjectBuilder.CreateCibaAsync(client, reg.ClientId,
                             new Dictionary<string, object>() { { "login_hint", "2026-11-06T00:00:00Z" } }) }
                     },
-                    reg.ClientId, reg.ClientSecret), 400, "unknown_user_id");
+                    reg.ClientId), 400, "unknown_user_id");
 
                 r.Step("(2) login_hint が null");
 
-                VerifyError(r, "null の login_hint", await client.CibaAuthorizeWithBasicAuthAsync(
+                VerifyError(r, "null の login_hint", await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>()
                     {
                         { "request", await RequestObjectBuilder.CreateCibaAsync(client, reg.ClientId,
                             new Dictionary<string, object>() { { "login_hint", null } }) }
                     },
-                    reg.ClientId, reg.ClientSecret), 400, "invalid_request");
+                    reg.ClientId), 400, "invalid_request");
 
                 r.Step("(3) login_hint がオブジェクト");
 
-                VerifyError(r, "オブジェクトの login_hint", await client.CibaAuthorizeWithBasicAuthAsync(
+                VerifyError(r, "オブジェクトの login_hint", await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>()
                     {
                         { "request", await RequestObjectBuilder.CreateCibaAsync(client, reg.ClientId,
@@ -129,7 +130,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                                 { "login_hint", new Dictionary<string, object>() { { "sub", "x" } } }
                             }) }
                     },
-                    reg.ClientId, reg.ClientSecret), 400, "invalid_request");
+                    reg.ClientId), 400, "invalid_request");
 
                 r.Done();
             }
@@ -162,13 +163,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 //    **読めない任意のクレームを受けてしまうと、同じく unknown_user_id になる**ので、invalid_request との違いで見分けられる。
                 r.Step("(1) 対照：任意のクレームが正しい要求");
 
-                VerifyError(r, "正しい要求", await client.CibaAuthorizeWithBasicAuthAsync(
+                VerifyError(r, "正しい要求", await client.CibaAuthorizeWithClientAssertionAsync(
                     new Dictionary<string, string>()
                     {
                         { "request", await RequestObjectBuilder.CreateCibaAsync(client, reg.ClientId,
                             new Dictionary<string, object>()) }
                     },
-                    reg.ClientId, reg.ClientSecret), 400, "unknown_user_id");
+                    reg.ClientId), 400, "unknown_user_id");
 
                 foreach (string claim in new string[]
                 {
@@ -177,7 +178,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 {
                     r.Step("(2) " + claim + " がオブジェクト・配列");
 
-                    VerifyError(r, claim + " がオブジェクト", await client.CibaAuthorizeWithBasicAuthAsync(
+                    VerifyError(r, claim + " がオブジェクト", await client.CibaAuthorizeWithClientAssertionAsync(
                         new Dictionary<string, string>()
                         {
                             { "request", await RequestObjectBuilder.CreateCibaAsync(client, reg.ClientId,
@@ -186,9 +187,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                                     { claim, new Dictionary<string, object>() { { "x", "y" } } }
                                 }) }
                         },
-                        reg.ClientId, reg.ClientSecret), 400, "invalid_request");
+                        reg.ClientId), 400, "invalid_request");
 
-                    VerifyError(r, claim + " が配列", await client.CibaAuthorizeWithBasicAuthAsync(
+                    VerifyError(r, claim + " が配列", await client.CibaAuthorizeWithClientAssertionAsync(
                         new Dictionary<string, string>()
                         {
                             { "request", await RequestObjectBuilder.CreateCibaAsync(client, reg.ClientId,
@@ -197,7 +198,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                                     { claim, new string[] { "x" } }
                                 }) }
                         },
-                        reg.ClientId, reg.ClientSecret), 400, "invalid_request");
+                        reg.ClientId), 400, "invalid_request");
                 }
 
                 r.Done();

@@ -35,10 +35,14 @@
 //*  2026/11/09  玄人 幸道         認可コード × private_key_jwt の行から device を外した（#346。#224 で水準の比較から移しただけの行で、意図が無かった）
 //*  2026/11/24  玄人 幸道         client_credentials を、非対称の証明（private_key_jwt・mTLS）なら fapi2 にも開いた（#424）
 //*  2026/11/24  玄人 幸道         client_credentials の行のコメントを、fapi2 は送信者の拘束を項目によらず強制する形に直した（#429）
+//*  2026/12/08  玄人 幸道         認可コード × PKCE だけの行から fapi1 を外した（FAPI 1.0 Advanced §5.2.2 の 14・16。#500）
+//*  2026/12/08  玄人 幸道         CIBA の行を private_key_jwt・mTLS に限った（FAPI-CIBA §5.2.2。#501）
+//*  2026/12/09  玄人 幸道         どれかの経路でその証明を許すかの判定（IsAllowedOnAnyFlow）を足した（/revoke・/introspect が使う。#504）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
 
+using System;
 using System.Linq;
 
 using Touryo.Infrastructure.Framework.Authentication;
@@ -168,7 +172,10 @@ namespace MultiPurposeAuthSite.TokenProviders
             new Rule(Flow.AuthorizationCode,     Proof.ClientSecret,        Normal),                  // FA-1.1
             new Rule(Flow.AuthorizationCode,     Proof.ClientSecretAndPkce, Normal),                  // FA-1.3
             new Rule(Flow.AuthorizationCode,     Proof.PkcePlain,           Normal),                  // RT-220.2
-            new Rule(Flow.AuthorizationCode,     Proof.PkceS256,            Normal, Fapi1, Device),   // FA-1.1 / FA-3.1
+            //   **PKCE だけ（クライアント認証なし）の行から fapi1 を外した（#500）。**
+            //   FAPI 1.0 Advanced §5.2.2 の 16 はパブリック クライアントを認めず、14 はクライアント認証を MTLS か private_key_jwt に限る。
+            //   #224 で「水準の大小」の比較を表に移したときに引き継いだ行で、意図の記録が無かった。
+            new Rule(Flow.AuthorizationCode,     Proof.PkceS256,            Normal, Device),          // FA-3.1 / RT-500.1
 
             // **fapi2 を足した（#238）。** FAPI 2.0 はクライアント認証を
             //   MTLS か private_key_jwt に限っており、**fapi2 は client_secret を通さない**ので、
@@ -216,7 +223,11 @@ namespace MultiPurposeAuthSite.TokenProviders
             new Rule(Flow.JwtBearer,             Proof.Any,                 Normal),                  // EX-7
 
             // バックチャネル
-            new Rule(Flow.Ciba,                  Proof.Any,                 FapiCiba),                // EX-8 / FA-5.1
+            //   **fapi_ciba は、クライアント認証を MTLS か private_key_jwt に限る（#501）。**
+            //   FAPI-CIBA §5.2.2 は FAPI 1.0 Advanced §5.2.2 を取り込み、その 14 が方法を限る。以前は Proof.Any で、client_secret も通していた。
+            //   /ciba_authz でも、同じ表で証明を確かめる（`CmnCibaEndpoint.ReceiveCibaRequest`）。
+            new Rule(Flow.Ciba,                  Proof.PrivateKeyJwt,       FapiCiba),                // EX-8 / RT-501.1
+            new Rule(Flow.Ciba,                  Proof.Mtls,                FapiCiba),                // RT-461.2（tls_client_auth の fapi_ciba）
             new Rule(Flow.DeviceAuthZ,           Proof.Any,                 Normal, Device)           // FA-4.1
         };
 
@@ -235,6 +246,29 @@ namespace MultiPurposeAuthSite.TokenProviders
                 x => x.Flow == flow && (x.Proof == Proof.Any || x.Proof == proof));
 
             return rule != null && rule.Allowed.Contains(clientMode);
+        }
+
+        /// <summary>この登録種別が、どれかの経路で、この証明を許すか（#504）</summary>
+        /// <param name="clientMode">登録種別</param>
+        /// <param name="proof">その要求で証明したこと</param>
+        /// <returns>どれかの経路で `IsAllowed` が通すなら true</returns>
+        /// <remarks>
+        /// **経路（グラント）の無い口**（`/revoke`・`/introspect`）**で、クライアント認証の証明を登録種別と突き合わせるために使う**（#504）。
+        /// **表の行の許す範囲の和集合**である — **トークンを取れる証明なら、取り消し・照会もできる。**
+        /// **緩い方に効くのは、証明を問わない（`Proof.Any`）行**である（normal の Implicit・Hybrid など、device のデバイス フロー）。
+        /// **FAPI の種別（fapi1・fapi2・fapi_ciba）を `Proof.Any` の行に入れると、この 2 つの口でも秘密の認証が通るようになる。**
+        /// </remarks>
+        public static bool IsAllowedOnAnyFlow(OAuth2AndOIDCEnum.ClientMode clientMode, Proof proof)
+        {
+            foreach (Flow flow in Enum.GetValues(typeof(Flow)))
+            {
+                if (ClientModePolicy.IsAllowed(clientMode, flow, proof))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>この登録種別が、この経路を（何かの証明で）使えるか</summary>

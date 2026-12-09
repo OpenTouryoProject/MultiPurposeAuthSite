@@ -24,6 +24,8 @@
 //*  2026/11/07  玄人 幸道         FAPI1・FAPI2 の自己テストは、private_key_jwt を明示した登録を優先して選ぶ（#341）
 //*  2026/11/08  玄人 幸道         FAPI2 の MTLS のボタンを足した（tls_client_auth を明示した fapi2 の登録だけを選ぶ。#345）
 //*  2026/11/30  玄人 幸道         自己テストの SAML2 から、応答を Redirect で受ける 2 つのボタンを外した（#445）
+//*  2026/12/09  玄人 幸道         /ros に預ける FAPI2 のボタン（FAPI2 CC）を消した（fapi2 の登録は、PAR を使わない認可要求を断る。#497）
+//*  2026/12/09  玄人 幸道         FAPI1 のボタンは、署名した Request Object を /ros に預けて送る（#498）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -297,25 +299,15 @@ namespace MultiPurposeAuthSite.Controllers
                         #region F-API系
                         if (!string.IsNullOrEmpty(Request.Form.Get("submit.AuthorizationCodeFAPI1")))
                         {
-                            return this.AuthorizationCodeFAPI1();
+                            return await this.AuthorizationCodeFAPI1Async() ?? this.View(model); // 預けられなければ出し直す（#498）
                         }
                         else if (!string.IsNullOrEmpty(Request.Form.Get("submit.AuthorizationCodeFAPI1_OIDC")))
                         {
-                            return this.AuthorizationCodeFAPI1_OIDC();
+                            return await this.AuthorizationCodeFAPI1_OIDCAsync() ?? this.View(model); // 預けられなければ出し直す（#498）
                         }
                         else if (!string.IsNullOrEmpty(Request.Form.Get("submit.AuthorizationCodeFAPI1_PKCE")))
                         {
-                            return this.AuthorizationCodeFAPI1_PKCE();
-                        }
-                        else if (!string.IsNullOrEmpty(Request.Form.Get("submit.AuthorizationCodeFAPI2")))
-                        {
-                            // **預けられなければ null**（理由は ModelState。下で再表示する。#294）
-                            ActionResult fapi2 = await this.AuthorizationCodeFAPI2Async();
-
-                            if (fapi2 != null)
-                            {
-                                return fapi2;
-                            }
+                            return await this.AuthorizationCodeFAPI1_PKCEAsync() ?? this.View(model); // 預けられなければ出し直す（#498）
                         }
                         else if (!string.IsNullOrEmpty(Request.Form.Get("submit.AuthorizationCodeFAPI2_PAR"))
                             || !string.IsNullOrEmpty(Request.Form.Get("submit.AuthorizationCodeFAPI2_PAR_MTLS")))

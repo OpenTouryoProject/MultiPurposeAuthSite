@@ -2983,22 +2983,22 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - 成功（200 と OK）は EX-8 で見る。なお auth_req_id が自分宛ての要求でない場合も、ここと同じ 400 ＋ NG で返る（EX-8.4）。
 
-## RT-197.1 FAPI2 の自己テストが、PAR 登録から request_uri の認可リクエストまで到達する
+## RT-197.1 FAPI2 の自己テストが、PAR に預けてから request_uri の認可リクエストまで到達する
 
 | | |
 |---|---|
-| 観点 | **以降のテストの前提。** アプリ同梱の自己テストが、Request Object を作って PAR（`/ros`）へ登録し、`request_uri` 付きの認可リクエストを組み立てられること。ここで止まる場合、原因は経路の不備ではなく**起動 URL の食い違い**であることが多い。 |
-| 根拠 | RFC 9101（JAR）/ RFC 9126（PAR。ただしこの実装の `/ros` は独自仕様） |
+| 観点 | **以降のテストの前提。** アプリ同梱の自己テストが、Request Object を作って PAR（RFC 9126）に預け、`request_uri` 付きの認可リクエストを組み立てられること。**fapi2 の登録は PAR を使わない認可要求を断る**ので、`/ros`（独自）に預けるボタンは消した（#497）。ここで止まる場合、原因は経路の不備ではなく**起動 URL の食い違い**であることが多い。 |
+| 根拠 | RFC 9101 §5 / RFC 9126 §2・§4 / FAPI 2.0 Security Profile §5.3.2.2 / #497 |
 | テスト | `RT197_01_FAPI2の自己テストがrequest_uriを組み立てる` |
 
 **手順**
 
-1. POST /Home/Saml2OAuth2Starters に submit.AuthorizationCodeFAPI2 を送る
+1. POST /Home/Saml2OAuth2Starters に submit.AuthorizationCodeFAPI2_PAR を送り、預けた結果の画面から、認可へ進む URL を取り出す
 
 **検証（合否を判定する）**
 
-- リダイレクトする
-- リダイレクト先に request_uri が付く
+- 認可へ進む URL が出る
+- その URL に request_uri が付く
 
 ## RT-197.2 FAPI2 クライアントは、client_secret だけのトークン要求を受け付けない
 
@@ -3010,7 +3010,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. FAPI2 の自己テストで request_uri 経路の code を得る
+1. FAPI2 の自己テスト（PAR）で request_uri 経路の code を得る
 1. client_secret を添えてトークンに交換する
 
 **検証（合否を判定する）**
@@ -4307,7 +4307,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. FAPI2 の自己テストで、request_uri 経路の code を得る
+1. FAPI2 の自己テスト（PAR）で、request_uri 経路の code を得る
 1. client_assertion を添えて、code をトークンに交換する（code_verifier も送る。#345）
 
 **検証（合否を判定する）**
@@ -4369,7 +4369,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 | | |
 |---|---|
-| 観点 | **RFC 7662 §2.1 は、この口に認証を求めている**（トークン エンドポイントと同じ方式）。以前は `client_assertion` を読んでおらず、**秘密を持たないクライアントは問い合わせできなかった。** |
+| 観点 | **RFC 7662 §2.1 は、この口に何らかの認可を求めている**（方法は決めていない。MPAS はトークン エンドポイントと同じクライアント認証にしている。#505）。以前は `client_assertion` を読んでおらず、**秘密を持たないクライアントは問い合わせできなかった。** |
 | 根拠 | RFC 7662 §2.1 / RFC 7523 §2.2 / #239 |
 | テスト | `RT23903_introspectをprivate_key_jwtで呼べる` |
 
@@ -4668,9 +4668,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **検証（合否を判定する）**
 
-- 認可エンドポイントへ送る
-- code_challenge_method は S256
-- code_challenge は S256 の長さ（43 文字の BASE64URL）
+- 認可エンドポイントへ、request_uri（/ros に預けた Request Object）で送る
 
 **観測（判定しない）**
 
@@ -4678,7 +4676,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- **値そのものは照合できない**（`code_verifier` はサイトのセッションにある）。**宣言と長さが噛み合っていることまでを見る。**実際に交換できるかは、同意まで通す目視の経路で確かめる。
+- **宣言（S256）と値が噛み合っていることは、`RT-341.2` で、`code_verifier` を送った引き換えが通ることで確かめる**（plain と宣言していれば、challenge == verifier の比較になり通らない）。**以前は URL の `code_challenge_method` と `code_challenge` の長さを見ていた**（#498 で Request Object の中に移った）。
 
 ## RT-246.1 自己テストの PAR ボタンが、Open棟梁 のクライアントで /par に預け、その request_uri で認可できる
 
@@ -7036,7 +7034,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 1. 利用者 : 認証デバイスを登録する
 1. クライアント : client_assertion で POST /ciba_authz
 1. 利用者 : 認証デバイスで許可する
-1. クライアント : client_assertion で POST /token
+1. クライアント : client_assertion で POST /token（DPoP の証明を添える。fapi_ciba は送信者に縛れない要求を断る。#502）
 
 **検証（合否を判定する）**
 
@@ -7142,18 +7140,18 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - error が invalid_grant
 - access_token が返る
 
-## RT-294.49 **revoke / introspect の認証方法は、トークン エンドポイントと同じ一覧を広告する**
+## RT-294.49 **revoke の認証方法は、トークン エンドポイントと同じ一覧（`none` を含む）を、introspect は `none` を除いた一覧を広告する**
 
 | | |
 |---|---|
-| 観点 | **#239 から、revoke / introspect も private_key_jwt と mTLS で通る**のに、**広告は秘密の 2 つのままだった**（広告を見て方法を選ぶ RP は、使えないと判断する）。**一覧は 1 か所（`TokenEndpointAuthMethods`）から作る。** |
-| 根拠 | RFC 8414 §2 / RFC 7009 §2.1 / RFC 7662 §2.1 / #294 |
+| 観点 | **#239 から、revoke / introspect も private_key_jwt と mTLS で通る**のに、**広告は秘密の 2 つのままだった**（広告を見て方法を選ぶ RP は、使えないと判断する）。**一覧は 1 か所（`TokenEndpointAuthMethods`）から作る。****revoke は、秘密を持たないクライアントを `client_id` だけで受ける**ので、`none` も広告する（#508。`RT-508.1`）。**introspect は認証を要する**ので、`none` を除く。 |
+| 根拠 | RFC 8414 §2 / RFC 7009 §2.1 / RFC 7662 §2.1 / #294 / #508 |
 | テスト | `RT29449_Discoveryが受け付ける認証方法を広告する` |
 
 **検証（合否を判定する）**
 
 - token_endpoint_auth_methods_supported に none（パブリック）が在る
-- revocation_endpoint_auth_methods_supported が token_endpoint_auth_methods_supported から none を除いたもの
+- revocation_endpoint_auth_methods_supported が token_endpoint_auth_methods_supported と同じ（none を含む）
 - introspection_endpoint_auth_methods_supported が token_endpoint_auth_methods_supported から none を除いたもの
 - request_object_signing_alg_values_supported に RS256 が在る
 
@@ -7186,7 +7184,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. PKCE（S256）で認可コードを取る
+1. PKCE（S256）で認可コードを取る（PAR に預ける。#497）
 1. code_verifier と client_assertion を送って交換する
 1. 違う code_verifier では、client_assertion が正しくても通らない
 
@@ -10431,23 +10429,20 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - JWTBearerTokenFlow : HTTP 200
 - JWTBearerTokenFlow : JWT の access_token が出る
 
-## RT-324.7 自己テストの FAPI1 の入口が、code と、OIDC なら nonce を付けて /authorize へ送る
+## RT-324.7 自己テストの FAPI1 の入口が、署名した Request Object を /ros に預け、その request_uri で /authorize へ送る
 
 | | |
 |---|---|
-| 観点 | **これらの入口は、一度も通っていなかった**（`COVERAGE.md`）。**`state` の接頭辞で、自己テストの戻り先がクライアントを見分ける。** |
-| 根拠 | OIDC Core 1.0 §3.1.2.1 / #324 |
+| 観点 | **これらの入口は、一度も通っていなかった**（`COVERAGE.md`）。**#498 から、認可要求は署名した Request Object の中にあり、URL には client_id と request_uri だけが載る**（中身が通ることは `RT-341.*`）。 |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / RFC 9101 §5 / #324 / #498 |
 | テスト | `RT32407_自己テストのFAPI1の入口がパラメタを組み立てる` |
 
 **検証（合否を判定する）**
 
 - AuthorizationCodeFAPI1 : /authorize へ送る
-- AuthorizationCodeFAPI1 : response_type
-- AuthorizationCodeFAPI1 : state は fapi1 で始まる
+- AuthorizationCodeFAPI1 : request_uri（/ros に預けた Request Object）で送る
 - AuthorizationCodeFAPI1_OIDC : /authorize へ送る
-- AuthorizationCodeFAPI1_OIDC : response_type
-- AuthorizationCodeFAPI1_OIDC : state は fapi1 で始まる
-- OIDC : nonce が付く
+- AuthorizationCodeFAPI1_OIDC : request_uri（/ros に預けた Request Object）で送る
 
 ## RT-328.1 poll の CIBA は、client_notification_token が無くても同じでも、要求を別々に保存する
 
@@ -10944,14 +10939,13 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **検証（合否を判定する）**
 
 - client_id は FAPI1_PrivateKeyJwt_Client
-- code_challenge_method は S256
-- code_challenge が付く
-- response_mode は jwt（JARM）
+- request_uri（/ros に預けた署名した Request Object）で送る
+- 応答は JARM（response に JWT。Request Object の response_mode=jwt）
 - 結果の画面が返る（エラー画面にならない）
 - access_token が出る（トークン要求が通った）
 - id_token が出る
 
-## RT-345.1 自己テストの FAPI2 のボタン（FAPI2 CC・FAPI2 CC, PAR）が、Request Object に code_challenge（S256）を入れ、code_verifier を送って引き換え、結果の画面まで進む
+## RT-345.1 自己テストの FAPI2 のボタン（FAPI2 CC, PAR）が、Request Object に code_challenge（S256）を入れ、code_verifier を送って引き換え、結果の画面まで進む
 
 | | |
 |---|---|
@@ -10961,18 +10955,11 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. 「AuthorizationCodeFAPI2」を押す
-1. 認可して、戻りの画面を開く（トークン要求は private_key_jwt ＋ code_verifier）
 1. 「AuthorizationCodeFAPI2_PAR」を押す
 1. 認可して、戻りの画面を開く（トークン要求は private_key_jwt ＋ code_verifier）
 
 **検証（合否を判定する）**
 
-- AuthorizationCodeFAPI2 : 自己テストが code_verifier を用意する（43 文字以上）
-- AuthorizationCodeFAPI2 : 結果の画面が返る（エラー画面にならない）
-- AuthorizationCodeFAPI2 : access_token が出る（code_verifier を送って引き換えられた）
-- AuthorizationCodeFAPI2 : id_token が出る
-- AuthorizationCodeFAPI2 : 画面のクライアント認証の欄が、private_key_jwt と code_verifier を示す
 - AuthorizationCodeFAPI2_PAR : Request Object に code_challenge_method = S256 が入る
 - AuthorizationCodeFAPI2_PAR : Request Object に code_challenge が入る
 - AuthorizationCodeFAPI2_PAR : 自己テストが code_verifier を用意する（43 文字以上）
@@ -12134,17 +12121,17 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - plain : HTTP 201
 - PKCE 無し : HTTP 201
 
-## RT-366.3 PAR を使わない /authorize（クエリ）でも、fapi2 の登録の plain・code_challenge_method の省略・小文字の s256・PKCE 無しを invalid_request で断り、S256 なら code を出す
+## RT-366.3 PAR を使わない /authorize（クエリ）では、fapi2 の登録は S256 を含むどの PKCE の形でも invalid_request で断られる（code を出さない）
 
 | | |
 |---|---|
-| 観点 | **判定は PAR と同じ所（認可要求の検証）にある。** 認可の口では、**クエリの code_challenge_method を読む。****エラーは RP へリダイレクトで返す**（redirect_uri を照合した後の判定のため。RFC 6749 §4.1.2.1）。 |
-| 根拠 | FAPI 2.0 Security Profile §5.3.2.2 / RFC 7636 §4.2 / RFC 7636 §4.3 / RFC 7636 §4.4.1 / RFC 6749 §4.1.2.1 / #366 |
-| テスト | `RT36603_authorizeのクエリでもfapi2はS256だけを受ける` |
+| 観点 | **#497 から、fapi2 の登録は、PAR を使わない認可要求を、PKCE の判定より前に断る**（FAPI 2.0 Security Profile §5.3.2.2 の 3）。**以前はクエリの code_challenge_method を読み、S256 なら code を出していた。** **S256 の判定は PAR の口で測る**（`RT-366.1`・`.2`）。**エラーは RP へリダイレクトで返す**（redirect_uri を照合した後の判定のため。RFC 6749 §4.1.2.1）。 |
+| 根拠 | FAPI 2.0 Security Profile §5.3.2.2 / RFC 7636 §4.2 / RFC 7636 §4.3 / RFC 7636 §4.4.1 / RFC 6749 §4.1.2.1 / #366 / #497 |
+| テスト | `RT36603_authorizeのクエリではfapi2はPKCEの形によらず断る` |
 
 **手順**
 
-1. S256（code を出す）
+1. S256（PAR を使わないので、これも断られる。#497）
 1. plain
 1. code_challenge_method の省略
 1. 小文字の s256
@@ -12152,15 +12139,20 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **検証（合否を判定する）**
 
-- S256 : code が返る
+- S256 : code を出さない
+- S256 : PAR を使わないことで断る（invalid_request。#497）
 - plain : code を出さない
 - plain : RP へ invalid_request を返す
+- plain : 断る理由は PAR の必須（PKCE の判定には届かない。#497）
 - code_challenge_method の省略 : code を出さない
 - code_challenge_method の省略 : RP へ invalid_request を返す
+- code_challenge_method の省略 : 断る理由は PAR の必須（PKCE の判定には届かない。#497）
 - 小文字の s256 : code を出さない
 - 小文字の s256 : RP へ invalid_request を返す
+- 小文字の s256 : 断る理由は PAR の必須（PKCE の判定には届かない。#497）
 - PKCE 無し : code を出さない
 - PKCE 無し : RP へ invalid_request を返す
+- PKCE 無し : 断る理由は PAR の必須（PKCE の判定には届かない。#497）
 
 ## RT-367.1 fapi2 の登録は、更新で新しい refresh_token を返さず、同じ refresh_token で（DPoP の鍵を作り直しても）何度でも更新できる
 
@@ -12700,7 +12692,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - フォームの request_uri : HTTP 400
 - フォームの request_uri : invalid_request
 
-## RT-381.1 fapi1 の登録は、JARM でない認可要求（response_mode 無し・query）を invalid_request で断り（クエリ・PAR とも）、JARM の要求には code を返す。fapi1 でない登録は従来どおり
+## RT-381.1 fapi1 の登録は、JARM でない認可要求（response_mode 無し・query）を invalid_request で断り（/ros・PAR とも）、JARM の要求には code を返す。fapi1 でない登録は従来どおり
 
 | | |
 |---|---|
@@ -12710,10 +12702,10 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. fapi1・response_mode 無し（クエリ）は、invalid_request を RP へ返す
-1. fapi1・response_mode=query は、invalid_request を RP へ返す
-1. fapi1・JARM（jwt・query.jwt・fragment.jwt・大文字の JWT）は、code を返す
-1. fapi1・response_mode 無し（PAR）は、400 ＋ invalid_request。jwt なら 201
+1. fapi1・response_mode 無し（/ros の Request Object）は、invalid_request を RP へ返す
+1. fapi1・response_mode=query（/ros の Request Object）は、invalid_request を RP へ返す
+1. fapi1・JARM（jwt・query.jwt・fragment.jwt・大文字の JWT。/ros の Request Object）は、code を返す
+1. fapi1・response_mode 無し（PAR の request）は、400 ＋ invalid_request。jwt なら 201
 1. 対照：fapi1 でない登録・response_mode 無しは、従来どおり code をクエリで返す
 
 **検証（合否を判定する）**
@@ -12751,9 +12743,9 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. fapi1・openid・nonce 無し（クエリ）は、invalid_request を RP へ返す
-1. 対照：fapi1・openid・nonce 在り（クエリ）は、code を返す
-1. fapi1・openid・nonce 無し（PAR）は、400 ＋ invalid_request
+1. fapi1・openid・nonce 無し（/ros の Request Object）は、invalid_request を RP へ返す
+1. 対照：fapi1・openid・nonce 在り（/ros の Request Object）は、code を返す
+1. fapi1・openid・nonce 無し（PAR の request）は、400 ＋ invalid_request
 1. fapi1・openid を含まない要求は、nonce 無しでも nonce では断らない
 1. fapi1 でない登録・openid・nonce 無しは、従来どおり code を返す（OIDC Core では任意）
 
@@ -12791,15 +12783,18 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 認可の口で断られない（同意画面か code）
 - plain : HTTP 400
 - plain : invalid_request
+- plain : 断る理由は PKCE（code_challenge）
 - plain : request_uri を返さない
 - code_challenge_method の省略 : HTTP 400
 - code_challenge_method の省略 : invalid_request
+- code_challenge_method の省略 : 断る理由は PKCE（code_challenge）
 - code_challenge_method の省略 : request_uri を返さない
 - PKCE 無し : HTTP 400
 - PKCE 無し : invalid_request
+- PKCE 無し : 断る理由は PKCE（code_challenge）
 - PKCE 無し : request_uri を返さない
 
-## RT-383.2 PAR を使わない fapi1 の登録の要求（/authorize のクエリ）は、従来どおり PKCE 無しでも断らない
+## RT-383.2 PAR を使わない fapi1 の登録の要求（/ros に預けた署名した Request Object）は、従来どおり PKCE 無しでも断らない
 
 | | |
 |---|---|
@@ -12809,7 +12804,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. PKCE を付けずに、クエリで認可要求を送る
+1. PKCE を付けずに、/ros に預けた Request Object で認可要求を送る
 
 **検証（合否を判定する）**
 
@@ -13157,7 +13152,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. fapi1 : 認可コード（PKCE）を引き換える
+1. fapi1 : 認可コード（PKCE・private_key_jwt）を引き換える
 1. fapi1 : JARM（response_mode=query.jwt）
 1. 対照 : FAPI でない登録（normal）は RS256 のまま
 
@@ -13765,19 +13760,19 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - openid・redirect_uri 無し : 理由が redirect_uri（error_description）
 - openid・redirect_uri 無し : request_uri を返さない
 
-## RT-422.2 fapi1 の登録は、openid の無い要求でも、クエリ・PAR のどちらでも redirect_uri を求める（省くと invalid_request）
+## RT-422.2 fapi1 の登録は、openid の無い要求でも、/ros・PAR のどちらでも redirect_uri を求める（省くと invalid_request）
 
 | | |
 |---|---|
-| 観点 | **FAPI 1.0 Baseline は、認可サーバに「認可要求に redirect_uri を求める」ことを求め、経路を限らない**（Advanced §5.2.2 が引き継ぐ）。**クエリでは、エラーを登録の redirect_uri へ返す**（登録が 1 件なので、返し先は決まる。RFC 6749 §4.1.2.1）。**PAR では、400 で断り、request_uri を返さない。** |
+| 観点 | **FAPI 1.0 Baseline は、認可サーバに「認可要求に redirect_uri を求める」ことを求め、経路を限らない**（Advanced §5.2.2 が引き継ぐ）。**認可エンドポイント（/ros に預けた Request Object。fapi1 は署名した Request Object を伴わない要求を断る。#498）では、エラーを登録の redirect_uri へ返す**（登録が 1 件なので、返し先は決まる。RFC 6749 §4.1.2.1）。**PAR では、400 で断り、request_uri を返さない。** |
 | 根拠 | FAPI 1.0 Baseline §5.2.2 / FAPI 1.0 Advanced §5.2.2 / RFC 6749 §4.1.2.1 / #422 |
 | テスト | `RT42202_fapi1の登録は経路によらずredirect_uriを求める` |
 
 **手順**
 
-1. クエリ：openid の無い要求に、redirect_uri を付ける（断らない）
-1. クエリ：openid の無い要求から、redirect_uri を省く
-1. PAR：openid の無い要求から、redirect_uri を省く（S256 の PKCE と JARM は付ける。#383・#381）
+1. /ros の Request Object：openid の無い要求に、redirect_uri を付ける（断らない）
+1. /ros の Request Object：openid の無い要求から、redirect_uri を省く
+1. PAR の request：openid の無い要求から、redirect_uri を省く（S256 の PKCE と JARM は付ける。#383・#381）
 
 **検証（合否を判定する）**
 
@@ -13790,22 +13785,22 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - PAR・redirect_uri 無し : 理由が redirect_uri（error_description）
 - PAR・redirect_uri 無し : request_uri を返さない
 
-## RT-422.3 openid の無い要求で redirect_uri を省いても、fapi2 の PAR を使わない要求（クエリ）と normal の登録は、従来どおり断らない
+## RT-422.3 openid の無い要求で redirect_uri を省いたとき、fapi2 の PAR を使わない要求（クエリ）は redirect_uri ではなく PAR の必須で断られ、normal の登録は従来どおり断らない
 
 | | |
 |---|---|
-| 観点 | **FAPI 2.0 Security Profile §5.3.2.2 の 6 が redirect_uri を求めるのは、PAR の要求だけ**（原典が経路を限るなら、その経路だけにする。#383 と同じ決め）。**normal の登録は、RFC 6749 §3.1.2.3 のとおり、登録が 1 件なら省ける。** |
-| 根拠 | FAPI 2.0 Security Profile §5.3.2.2 / RFC 6749 §3.1.2.3 / #422 |
-| テスト | `RT42203_fapi2のPARを使わない要求とnormalは従来どおり省ける` |
+| 観点 | **FAPI 2.0 Security Profile §5.3.2.2 の 6 が redirect_uri を求めるのは、PAR の要求だけ**（原典が経路を限るなら、その経路だけにする。#383 と同じ決め）。**fapi2 の PAR を使わない要求は、§5.3.2.2 の 3 で断る**（#497）。**normal の登録は、RFC 6749 §3.1.2.3 のとおり、登録が 1 件なら省ける。** |
+| 根拠 | FAPI 2.0 Security Profile §5.3.2.2 / RFC 6749 §3.1.2.3 / #422 / #497 |
+| テスト | `RT42203_fapi2のPARを使わない要求はPARの必須で断りnormalは従来どおり省ける` |
 
 **手順**
 
-1. fapi2 の登録（FAPI2_Client。PAR を必須にしていない）。S256 の PKCE を付ける（#366）
+1. fapi2 の登録（FAPI2_Client。登録の項目では PAR を必須にしていない）。S256 の PKCE を付ける（#366）
 1. normal の登録（TestClient）
 
 **検証（合否を判定する）**
 
-- fapi2・クエリ : code が返る（断らない）
+- fapi2・クエリ : redirect_uri ではなく、PAR の必須で断られる（invalid_request。#497）
 - normal : code が返る（断らない）
 
 ## RT-423.1 `tls_client_auth` で認証し、DPoP の証明を添えて認可コードを交換したトークンは、DPoP の鍵だけに縛られ（`cnf.x5t#S256` が無い）、証明書を提示せずに DPoP だけで `/userinfo` を使える
@@ -15310,6 +15305,86 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - HTTP 201
 - request_uri が返る
 
+## RT-470.1 MPAS（下流）が、他の実装（Keycloak）の上流の応答（OIDC）を受けてサインインする（同じサイト）
+
+| | |
+|---|---|
+| 観点 | **MPAS が RP・SP の役で、自前でない OP・IdP の応答**（id_token・UserInfo・SAML2 の応答）**を受けられるか。****自前の上流どうしでは、同じ仕様の読み違いを共有する** |
+| 根拠 | OIDC Core 1.0 §3.1.2.5・§3.1.3.7 / #470 |
+| テスト | `RT470_1_MPASの下流がKeycloakの上流の応答を受けてサインインする` |
+
+**手順**
+
+1. 下流の管理画面（/IdFederationAdmin）で、Keycloak を上流に足す（oidc）
+1. 下流のサインインの画面で、Keycloak の上流のボタンを押し、Keycloak でサインインする
+
+**検証（合否を判定する）**
+
+- 前提：Keycloak のサインインの画面へ送られた
+- Keycloak から下流の戻り口へ戻る
+- 前提：下流と Keycloak のサイトの関係が、ケースのとおり（別のサイト・同じサイト）
+- 下流にサインインできた（保護された画面が開く）
+- 下流の管理の画面に、Keycloak の利用者（e2e_kc_user / e2e_kc_user@example.com）が出る
+
+**観測（判定しない）**
+
+- 使っているブラウザ
+- 戻りの POST の Origin
+
+## RT-470.2 他の実装（Keycloak）の下流が、MPAS の上流の応答（OIDC）を受けて、RP へ認可コードを返す
+
+| | |
+|---|---|
+| 観点 | **MPAS が OP・IdP の役で出す応答**（id_token・UserInfo・SAML2 の応答と、その署名）**を、自前でない RP・SP が受けられるか** |
+| 根拠 | OIDC Core 1.0 §3.1.2.5・§3.1.3.7・§5.3.2 / #470 |
+| テスト | `RT470_2_Keycloakの下流がMPASの上流の応答を受けてRPへ返す(protocol: "oidc")` |
+
+**手順**
+
+1. RP から Keycloak の認可エンドポイントへ送る（kc_idp_hint で上流の MPAS を指す）。MPAS のサインインの画面へ送られる
+1. 上流の MPAS でサインインし、Keycloak へ戻る（同意の画面が出れば許可する）。Keycloak が RP へ認可コードを返す
+1. RP が Keycloak で code をトークンに引き換え、id_token を読む
+
+**検証（合否を判定する）**
+
+- 前提：上流の MPAS のサインインの画面へ送られた
+- RP の redirect_uri へ code が返る
+- 返った state が、要求の state
+- Keycloak が id_token を返す
+- id_token の nonce が、要求の nonce
+- Keycloak の利用者が、上流の MPAS の主体（sub）から作られた
+- id_token の email が、上流の MPAS の利用者のメアド（UserInfo から読んだ）
+
+**観測（判定しない）**
+
+- 使っているブラウザ
+
+## RT-470.3 上流（Keycloak）が署名の鍵を入れ替えた後も、MPAS（下流）が新しい鍵で署名した id_token を受ける
+
+| | |
+|---|---|
+| 観点 | **上流が鍵を入れ替えたら、下流は `jwks_uri` を読み直して新しい `kid` の鍵を引くか。****入れ替えの前に一度連携し、前の鍵を読んだ状態から測る** |
+| 根拠 | OIDC Core 1.0 §10.1.1 / #470 |
+| テスト | `RT470_3_Keycloakの上流が鍵を入れ替えてもMPASの下流が受ける` |
+
+**手順**
+
+1. 下流の管理画面で、Keycloak を上流に足す（oidc）
+1. 入れ替えの前： 下流のサインインの画面で、Keycloak の上流のボタンを押し、Keycloak でサインインする
+1. Keycloak の管理の API で、今の鍵より優先度の高い鍵を足す（以後の署名は新しい鍵になる）
+1. 取り直しの下限（1 分）が過ぎるまで待つ
+1. 入れ替えの後： 下流のサインインの画面で、Keycloak の上流のボタンを押し、Keycloak でサインインする
+
+**検証（合否を判定する）**
+
+- 前提：入れ替えの前に、Keycloak の上流でサインインできた（下流が前の鍵を読んだ）
+- 前提：Keycloak の署名の鍵（RS256 の kid）が変わった
+- 入れ替えの後も、新しい鍵で署名した id_token を受けてサインインする
+
+**補足**
+
+- **下流が上流の鍵を取り直すかどうかは、Open棟梁 の `RemoteJwkSetStore` が、前に取った時刻から 1 分の下限で決める**（`MinRefetchInterval`。`kid` を偽った id_token で、外から何度も取得を起こせないように。OpenTouryo#718）。**(2) で鍵を取ってから 1 分経たないうちは、知らない `kid` でも取り直さない**ので、待たずに送ると断られる（`RT-363.1`（`JwksUriTests`）と、適合性テストの `oidcc-refresh-token-rp-key-rotation` も、入れ替えの後に待つ）。
+
 ## RT-471.1 **fapi2 の登録の認可コードは、60 秒を過ぎたら `invalid_grant` で断る（同じ形の要求を、待たずに送れば引き換えられる）。normal の登録の認可コードは、同じ時間の後も引き換えられる。引き換えたコードを 60 秒の後に再び送っても、1 回目に出したトークンを失効させる**
 
 | | |
@@ -15828,21 +15903,511 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - **判定は Open棟梁 の `DPoPProof.Verify`**（OpenTouryo#749）。**PAR の口（`CmnDPoP.PreVerify`）も同じ判定を通る**ので、ここでは `/token` だけを測る。
 - **断る理由は、Open棟梁 の説明の文面（"RSA key" と "2048" を含む）で見分けている**（割り切り）。`DPoPProof.Verify` は、ほかの理由でも同じ `invalid_dpop_proof` を返すので、見分けないと、ほかの理由で断られて通ってしまう。**部品が文面を変えたら、ここを直す。**
 
-# FA. FAPI（クライアント登録ごとに通る経路）
-
-## FA-1.1 client_mode=fapi1 のクライアントは、PKCE(S256) の認可コードだけが通る
+## RT-497.1 **fapi2 の登録は、登録の項目で PAR を必須にしていなくても、平文のクエリの認可要求と `/ros` に預けた `request_uri` の認可要求を `invalid_request` で断る。同じ登録が PAR で預ければ認可コードを得られ、normal の登録は平文のクエリで通る**
 
 | | |
 |---|---|
-| 観点 | **登録が上位のクライアントほど、通る経路が狭い。**CheckClientMode は ClientModePolicy の表（経路 × 何を証明したか）で判定する。認可コードを client_secret で取る行は normal だけを通すので、fapi1 の登録は通らない。**PKCE の S256 で取る行は fapi1 も通すので、そこだけが通る。** |
-| 根拠 | FAPI 1.0 Advanced / #222 |
-| テスト | `FA0101_fapi1はPKCEの経路だけを通す` |
+| 観点 | **FAPI 2.0 Security Profile §5.3.2.2 の 2・3 は、PAR を必須にし、PAR を使わない認可要求を断る（shall）。****以前は登録の `require_pushed_authorization_requests` を立てたときだけ断っていた**（#429 と同じ型）。**エラーは、項目を立てたときと同じ `invalid_request`**（RFC 9126 §4・§2.3）。 |
+| 根拠 | FAPI 2.0 Security Profile §5.3.2.2 / RFC 9126 §4・§2.3 / #497 |
+| テスト | `RT49701_fapi2はPARを使わない認可要求を断る` |
+
+**手順**
+
+1. fapi2 : 平文のクエリの認可要求（code・openid・nonce・S256 の PKCE・redirect_uri）を送る
+1. fapi2 : 同じ中身の Request Object（PS256）を /ros に預け、その request_uri で認可要求を送る
+1. 対照 : 同じ登録が PAR で預ければ、認可コードを得る（自己テストの PAR のボタン）
+1. 対照 : normal の登録は、従来どおり平文のクエリで認可コードを得る
+
+**検証（合否を判定する）**
+
+- 平文のクエリ : invalid_request
+- 平文のクエリ : 断る理由は、PAR を使っていないこと（error_description）
+- 平文のクエリ : code を出さない
+- /ros は預かる（断るのは認可エンドポイントだけ。#497 の決め）
+- /ros の request_uri : invalid_request
+- /ros の request_uri : 断る理由は、PAR を使っていないこと（error_description）
+- PAR : 認可コードを得る
+- normal : 認可コードを得る
+
+## RT-498.1 **fapi1 の登録は、登録の項目で署名した Request Object を必須にしていなくても、平文のクエリの認可要求を `invalid_request` で RP へ返し、フォームだけの PAR を 400 ＋ `invalid_request` で断る。同じ中身を署名した Request Object（`/ros` の `request_uri`・PAR の `request`）で送れば通り、normal の登録は平文のクエリで通る**
+
+| | |
+|---|---|
+| 観点 | **FAPI 1.0 Advanced §5.2.2 の 1 は、JWS で署名した Request Object を必須にする（shall）。****以前は登録の `require_signed_request_object` を立てたときだけ断っていた**（#497 と同じ型）。**エラーは、項目を立てたときと同じ `invalid_request`**（PAR の口では RFC 9126 §2.3）。 |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / RFC 9126 §2.3 / #498 |
+| テスト | `RT49801_fapi1は署名したRequestObjectを伴わない認可要求を断る` |
+
+**手順**
+
+1. fapi1 : 平文のクエリの認可要求（code・openid・nonce・JARM・S256 の PKCE・redirect_uri）を送る
+1. fapi1 : 同じ中身を、フォームのパラメタだけで PAR に預ける（private_key_jwt で認証する）
+1. 対照 : 同じ中身を、署名した Request Object（PS256）にして /ros に預け、その request_uri で送ると、認可コードを得る
+1. 対照 : 同じ中身を、PAR の request（PS256 の Request Object）で預けると、預けられる
+1. 対照 : normal の登録は、従来どおり平文のクエリで認可コードを得る
+
+**検証（合否を判定する）**
+
+- 平文のクエリ : code を出さない
+- 平文のクエリ : RP へ invalid_request を返す
+- 平文のクエリ : 断る理由は、署名した Request Object が無いこと（error_description）
+- フォームだけの PAR : HTTP 400
+- フォームだけの PAR : invalid_request
+- フォームだけの PAR : 断る理由は、署名した Request Object が無いこと（error_description）
+- フォームだけの PAR : request_uri を返さない
+- /ros の request_uri : 認可コードを得る
+- PAR の request : HTTP 201
+- normal : 認可コードを得る
+
+## RT-499.1 **fapi1 の登録の認可コードの引き換えは、DPoP の証明も証明書も無ければ `invalid_request` で断る。断られた code は使っておらず、DPoP の証明を添えれば引き換えられる**
+
+| | |
+|---|---|
+| 観点 | **FAPI 1.0 Advanced は、送信者に縛ったトークンだけを出すことを求める**（§5.2.2 の 5）。**以前は、縛りの登録の項目を立てていない fapi1 の登録に、Bearer のトークンを出していた**（#429 は fapi2 だけだった）。**断るのは code を使う前**（断られた後に、同じ code でやり直せる。`RT-429.1` と同じ）。 |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / #499 |
+| テスト | `RT49901_fapi1の認可コードは縛りが無ければ断る` |
+
+**手順**
+
+1. PKCE（S256）・JARM で認可コードを得る
+1. DPoP の証明を添えずに引き換える
+1. 同じ code を、DPoP の証明を添えて引き換える（client_assertion は作り直す）
+
+**検証（合否を判定する）**
+
+- invalid_request
+- 断る理由は、送信者の拘束が無いこと（error_description）
+- トークンを出さない
+- HTTP 200（断られた code は使っていない）
+- token_type が DPoP
+
+## RT-499.2 **fapi1 の登録の refresh_token の更新は、DPoP の証明も証明書も無ければ `invalid_request` で断り、DPoP の証明を添えれば更新できる**
+
+| | |
+|---|---|
+| 観点 | **更新で出す access_token も、送信者に縛ったものだけにする**（FAPI 1.0 Advanced §5.2.2 の 5）。**引き換えだけを縛っても、更新で Bearer のトークンが出れば同じこと**（`RT-429.2` と同じ）。 |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / #499 |
+| テスト | `RT49902_fapi1のrefresh_tokenは縛りが無ければ断る` |
+
+**手順**
+
+1. DPoP の証明を添えて、認可コードを引き換える（refresh_token を得る）
+1. DPoP の証明を添えずに更新する
+1. DPoP の証明を添えて更新する
+
+**検証（合否を判定する）**
+
+- invalid_request
+- 断る理由は、送信者の拘束が無いこと（error_description）
+- トークンを出さない
+- HTTP 200
+- token_type が DPoP
+
+## RT-500.1 **fapi1 の登録は、クライアント認証の無い（PKCE の S256 だけの）認可コードの引き換えを `unauthorized_client` で断る。normal の登録は同じ引き換えで通る**
+
+| | |
+|---|---|
+| 観点 | **FAPI 1.0 Advanced はパブリック クライアントを認めず（§5.2.2 の 16）、クライアント認証を MTLS か private_key_jwt に限る（同 14）。****以前は PKCE の S256 だけの行が fapi1 も通していた**（#224 で引き継いだ行）。 |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / #500 |
+| テスト | `RT50001_fapi1のPKCEだけの引き換えは断る` |
+
+**手順**
+
+1. fapi1 : PKCE（S256）・JARM で認可コードを得て、client_id と code_verifier だけで引き換える（DPoP の証明は添える）
+1. 対照 : normal の登録は、同じ形の引き換えで通る
+
+**検証（合否を判定する）**
+
+- unauthorized_client
+- 断る理由は、この登録に許されない経路であること（error_description）
+- トークンを出さない
+- normal : HTTP 200
+
+## RT-501.1 **fapi_ciba の登録は、`/ciba_authz` で秘密（client_secret_basic）の認証を `unauthorized_client` で断る。`private_key_jwt` の登録は同じ要求で先へ進む**
+
+| | |
+|---|---|
+| 観点 | **FAPI-CIBA §5.2.2 が取り込む FAPI 1.0 Advanced §5.2.2 の 14 は、クライアント認証を MTLS か private_key_jwt に限る。****利用者に通知を送る前（開始）に断る。** **以前は `/ciba_authz` が証明を見ておらず、秘密で通っていた。** |
+| 根拠 | FAPI-CIBA §5.2.2 / FAPI 1.0 Advanced §5.2.2 / CIBA Core 1.0 §13 / #501 |
+| テスト | `RT50101_fapi_cibaのciba_authzは秘密の認証を断る` |
+
+**手順**
+
+1. 秘密（Basic）で認証して送る
+1. 対照 : private_key_jwt の登録は、client_assertion で同じ要求を送ると先へ進む
+
+**検証（合否を判定する）**
+
+- HTTP 400
+- unauthorized_client
+- 断る理由は、この登録に許されない認証の方法であること（error_description）
+- auth_req_id を返さない
+- 居ない利用者なので unknown_user_id（認証と登録種別の判定は越えた）
+
+## RT-501.2 **fapi_ciba の登録は、CIBA のトークン要求で秘密（client_secret）の認証を `unauthorized_client` で断る。`private_key_jwt` の登録は同じ要求で `auth_req_id` を引くところまで進む**
+
+| | |
+|---|---|
+| 観点 | **FAPI-CIBA §5.2.2 が取り込む FAPI 1.0 Advanced §5.2.2 の 14 は、クライアント認証を MTLS か private_key_jwt に限る。****以前は CIBA の行が証明を問わず（Any）、秘密でトークンを取れた。** |
+| 根拠 | FAPI-CIBA §5.2.2 / FAPI 1.0 Advanced §5.2.2 / RFC 6749 §5.2 / #501 |
+| テスト | `RT50102_fapi_cibaのCIBAのトークン要求は秘密の認証を断る` |
+
+**手順**
+
+1. 秘密（本文の client_secret）で認証して送る
+1. 対照 : private_key_jwt の登録は、client_assertion で送ると auth_req_id を引くところまで進む
+
+**検証（合否を判定する）**
+
+- HTTP 400
+- unauthorized_client
+- 断る理由は、この登録に許されない経路であること（error_description）
+- 発行していない auth_req_id なので invalid_grant（認証と登録種別の判定は越えた）
+
+## RT-501.3 fapi_ciba の `tls_client_auth` の登録は、CIBA のトークン要求を証明書で認証し、`auth_req_id` を引くところまで進む（`unauthorized_client` にならない）
+
+| | |
+|---|---|
+| 観点 | **fapi_ciba の登録は、クライアント認証を MTLS か `private_key_jwt` に限る**（FAPI-CIBA §5.2.2 が取り込む FAPI 1.0 Advanced §5.2.2 の 14）。**#501 で CIBA の行を `private_key_jwt`・mTLS の 2 行に分けた**ので、mTLS の行もトークン要求で測る（`/ciba_authz` は `RT-461.2`）。**証明書に縛れるので、DPoP の証明は添えない**（#502）。発行していない `auth_req_id` を引くので、利用者に通知しない。 |
+| 根拠 | FAPI-CIBA §5.2.2 / FAPI 1.0 Advanced §5.2.2 / RFC 8705 §2.1 / #501 |
+| テスト | `RT50103_fapi_cibaのCIBAのトークン要求はtls_client_authで認証できる` |
+
+**手順**
+
+1. Subject が一致する証明書を添えて、POST /token
+
+**検証（合否を判定する）**
+
+- 認証と登録種別の判定を越え、発行していない auth_req_id なので invalid_grant（CIBA Core 1.0 §11）
+
+## RT-502.1 **fapi_ciba の登録の CIBA のトークン要求は、DPoP の証明も証明書も無ければ `invalid_request` で断る。断られた auth_req_id は使っておらず、DPoP の証明を添えれば引き換えられる**
+
+| | |
+|---|---|
+| 観点 | **FAPI-CIBA は、FAPI 1.0 Advanced の認可サーバの規定を取り込み、送信者に縛ったトークンだけを出すことを求める**（§5.2.2。FAPI 1.0 Advanced §5.2.2 の 5）。**以前は、縛りの登録の項目を立てていない fapi_ciba の登録に、Bearer のトークンを出していた**（#429 は fapi2 だけだった）。 |
+| 根拠 | FAPI-CIBA §5.2.2 / FAPI 1.0 Advanced §5.2.2 / #502 |
+| テスト | `RT50201_fapi_cibaのトークン要求は縛りが無ければ断る` |
+
+**手順**
+
+1. 認証デバイスを登録し、CIBA の要求を送り、認証デバイスで許可する
+1. DPoP の証明を添えずに、トークンを要求する
+1. 同じ auth_req_id で、DPoP の証明を添えて要求する
+
+**検証（合否を判定する）**
+
+- 端末の登録 : HTTP 200
+- 端末の登録 : 本文は OK
+- プッシュ通知が送られる（auth_req_id を載せて）
+- 宛先は、登録した端末
+- invalid_request
+- 断る理由は、送信者の拘束が無いこと（error_description）
+- トークンを出さない
+- HTTP 200（断られた auth_req_id は使っていない）
+- token_type が DPoP
+
+## RT-503.1 **PAR の口は、fapi1・fapi2 の登録の `client_secret` の認証を `unauthorized_client` で断り、`request_uri` を返さない。`private_key_jwt` の fapi1 と、`client_secret` の normal の登録は、同じ形の要求を預けられる**
+
+| | |
+|---|---|
+| 観点 | **FAPI 1.0 Advanced §5.2.2 の 14 は、クライアント認証を MTLS か private_key_jwt に限る。****RFC 9126 §2・§2.1 は、PAR の口でトークン エンドポイントと同じ方法・規則のクライアント認証を求める**ので、同じ表（`ClientModePolicy`）で判定する。**以前は PAR の口が証明を捨てていた。** |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / RFC 9126 §2・§2.1・§2.3 / #503 |
+| テスト | `RT50301_PARの口はFAPIの登録の秘密の認証を断る` |
+
+**手順**
+
+1. fapi1 : client_secret（Basic）で認証して預ける
+1. (1') fapi2 : client_secret（本文。client_secret_post の登録）で認証して預ける
+1. 対照 : private_key_jwt の fapi1 の登録は、client_assertion（PS256）で同じ形の要求を預けられる
+1. 対照 : normal の登録は、従来どおり client_secret（Basic）で預けられる
+
+**検証（合否を判定する）**
+
+- HTTP 400
+- unauthorized_client
+- 断る理由は、この経路に許されない認証の方法であること（error_description）
+- request_uri を返さない
+- fapi2 : HTTP 400
+- fapi2 : unauthorized_client
+- fapi2 : 断る理由は、この経路に許されない認証の方法であること（error_description）
+- fapi1（private_key_jwt） : HTTP 201
+- normal（client_secret） : HTTP 201
+
+## RT-504.1 **/introspect は、fapi1・fapi2・fapi_ciba の登録の `client_secret` の認証を `unauthorized_client`（400）で断る。`private_key_jwt` の fapi2・fapi_ciba と、`client_secret` の normal の登録は、従来どおり照会できる（発行していない値なので active=false）**
+
+| | |
+|---|---|
+| 観点 | **FAPI 1.0 Advanced §5.2.2 の 14 は、機密クライアントの認証を MTLS か private_key_jwt に限る**（口を名指ししないので、MPAS はクライアントを認証するすべての口に当てる。#504 の決め）。**RFC 7662 §2.1 は「何らかの認可」を求め、MPAS はトークン エンドポイントと同じクライアント認証にしている**（#239）ので、同じ表（`ClientModePolicy`）のどれかの経路で許す証明だけを通す。**資格情報は正しいので、RFC 7662 §2.3 の 401（資格情報が無効）ではなく、RFC 6749 §5.2 の unauthorized_client（400）で断る。****以前は証明を捨てていた。** |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / RFC 7662 §2.1・§2.2・§2.3 / RFC 6749 §5.2 / #504 |
+| テスト | `RT50401_introspectはFAPIの登録の秘密の認証を断る` |
+
+**手順**
+
+1. fapi1 : client_secret（Basic）で認証する
+1. fapi2 : client_secret（本文。client_secret_post の登録）で認証する
+1. fapi_ciba : client_secret（Basic。client_secret_basic の登録）で認証する
+1. 対照 : private_key_jwt の fapi2 の登録は、client_assertion（PS256）で通る
+1. 対照 : private_key_jwt の fapi_ciba の登録は、client_assertion（ES256。EC の鍵）で通る
+1. 対照 : normal の登録は、従来どおり client_secret（Basic）で通る
+
+**検証（合否を判定する）**
+
+- fapi1 : HTTP 400
+- fapi1 : unauthorized_client
+- fapi1 : 断る理由は、このクライアントに許されない認証の方法であること（error_description）
+- fapi2（client_secret_post） : HTTP 400
+- fapi2（client_secret_post） : unauthorized_client
+- fapi2（client_secret_post） : 断る理由は、このクライアントに許されない認証の方法であること（error_description）
+- fapi_ciba（client_secret_basic） : HTTP 400
+- fapi_ciba（client_secret_basic） : unauthorized_client
+- fapi_ciba（client_secret_basic） : 断る理由は、このクライアントに許されない認証の方法であること（error_description）
+- fapi2（private_key_jwt） : HTTP 200
+- fapi2（private_key_jwt） : active=false（発行していない値。JSON の真偽値）
+- fapi_ciba（private_key_jwt） : HTTP 200
+- fapi_ciba（private_key_jwt） : active=false（発行していない値。JSON の真偽値）
+- normal（client_secret） : HTTP 200
+- normal（client_secret） : active=false（発行していない値。JSON の真偽値）
+
+## RT-504.2 **/revoke は、fapi1・fapi2・fapi_ciba の登録の `client_secret` の認証を `unauthorized_client`（400）で断る。`private_key_jwt` の fapi2・fapi_ciba と、`client_secret` の normal の登録は、従来どおり取り消せる（発行していない値でも 200）**
+
+| | |
+|---|---|
+| 観点 | **FAPI 1.0 Advanced §5.2.2 の 14 は、機密クライアントの認証を MTLS か private_key_jwt に限る**（口を名指ししないので、MPAS はクライアントを認証するすべての口に当てる。#504 の決め）。**RFC 7009 §2.1 は、トークン エンドポイントと同じ（RFC 6749 §2.3 の）クライアント認証を求める**ので、同じ表（`ClientModePolicy`）のどれかの経路で許す証明だけを通す。**エラーは RFC 6749 §5.2 に従う**（RFC 7009 §2.2.1）。**以前は証明を捨てていた。** |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / RFC 7009 §2.1・§2.2・§2.2.1 / RFC 6749 §5.2 / #504 |
+| テスト | `RT50402_revokeはFAPIの登録の秘密の認証を断る` |
+
+**手順**
+
+1. fapi1 : client_secret（Basic）で認証する
+1. fapi2 : client_secret（本文。client_secret_post の登録）で認証する
+1. fapi_ciba : client_secret（Basic。client_secret_basic の登録）で認証する
+1. 対照 : private_key_jwt の fapi2 の登録は、client_assertion（PS256）で通る
+1. 対照 : private_key_jwt の fapi_ciba の登録は、client_assertion（ES256。EC の鍵）で通る
+1. 対照 : normal の登録は、従来どおり client_secret（Basic）で通る
+
+**検証（合否を判定する）**
+
+- fapi1 : HTTP 400
+- fapi1 : unauthorized_client
+- fapi1 : 断る理由は、このクライアントに許されない認証の方法であること（error_description）
+- fapi2（client_secret_post） : HTTP 400
+- fapi2（client_secret_post） : unauthorized_client
+- fapi2（client_secret_post） : 断る理由は、このクライアントに許されない認証の方法であること（error_description）
+- fapi_ciba（client_secret_basic） : HTTP 400
+- fapi_ciba（client_secret_basic） : unauthorized_client
+- fapi_ciba（client_secret_basic） : 断る理由は、このクライアントに許されない認証の方法であること（error_description）
+- fapi2（private_key_jwt） : HTTP 200
+- fapi2（private_key_jwt） : エラーを返さない
+- fapi_ciba（private_key_jwt） : HTTP 200
+- fapi_ciba（private_key_jwt） : エラーを返さない
+- normal（client_secret） : HTTP 200
+- normal（client_secret） : エラーを返さない
+
+## RT-506.1 **秘密を持たないクライアント（PKCE で引き換えた）は、`client_id` だけで refresh_token を使って更新できる。refresh_token は入れ替わり、使用済みのものを再び出すと、一族ごと失効する**
+
+| | |
+|---|---|
+| 観点 | **RFC 6749 §6 は、コンフィデンシャル クライアントか、資格情報を発行したクライアントにだけ、更新での認証を求める。****RFC 9700 §4.14.2 は、公開クライアントの refresh_token を、送信者に縛るか入れ替えることを求める。****以前は `invalid_client`（`Invalid credential.`）で断っていた**（#506）。 |
+| 根拠 | RFC 6749 §6 / RFC 9700 §4.14.2 / #506 |
+| テスト | `RT50601_秘密を持たないクライアントはclient_idだけで更新できる` |
+
+**手順**
+
+1. PKCE（S256）で認可コードを引き換え、refresh_token を受け取る
+1. client_id だけ（秘密も証明も無し）で更新する
+1. 使用済みの（入れ替える前の）refresh_token を、もう一度出す
+1. 再利用に気付いたので、入れ替えた後の refresh_token も使えない（一族ごと失効。#188）
+
+**検証（合否を判定する）**
+
+- 引き換え : HTTP 200
+- 更新 : HTTP 200
+- 更新 : access_token が出る
+- 更新 : refresh_token は入れ替わる（新しい値が返る）
+- 再利用 : HTTP 400
+- 再利用 : invalid_grant
+- 一族 : invalid_grant
+
+## RT-506.2 **秘密を持たないクライアントが DPoP の証明を添えて受け取った refresh_token は、その鍵に縛られる。証明なし・別の鍵の証明の更新は `invalid_grant` で断り、同じ鍵の証明なら更新でき、入れ替えた後も縛りは続く**
+
+| | |
+|---|---|
+| 観点 | **RFC 9449 §5 は、公開クライアントの refresh_token を、DPoP の鍵に縛ることを求める**（秘密を持つクライアントは縛らない。`RT-311.11`）。**以前は公開クライアントが更新できなかった**ので、この縛りを E2E で測れなかった（#506）。**断るのは消費する前**なので、断られた後も同じ refresh_token でやり直せる。 |
+| 根拠 | RFC 9449 §5 / RFC 9700 §4.14.2 / #506 |
+| テスト | `RT50602_秘密を持たないクライアントのrefresh_tokenはDPoPの鍵に縛られる` |
+
+**手順**
+
+1. EC の鍵の DPoP の証明を添えて、PKCE で認可コードを引き換える
+1. 証明なしで更新する
+1. 別の鍵（RSA）の証明で更新する
+1. 同じ鍵（EC）の証明で更新する（断られた後も、同じ refresh_token でやり直せる）
+1. 入れ替えた refresh_token を、証明なしで出す（縛りは引き継がれる。#311 の段階 4）
+
+**検証（合否を判定する）**
+
+- 引き換え : token_type が DPoP
+- 証明なし : HTTP 400
+- 証明なし : invalid_grant
+- 別の鍵 : HTTP 400
+- 別の鍵 : invalid_grant
+- 同じ鍵 : HTTP 200
+- 同じ鍵 : token_type が DPoP
+- 入れ替えた後・証明なし : invalid_grant
+
+## RT-506.3 **秘密を持つクライアントは、client_id だけでは更新できない（`invalid_client`）。秘密を持たないクライアントも、ほかのクライアントに出した refresh_token は使えず（`invalid_grant`）、持ち主の refresh_token は消費されない**
+
+| | |
+|---|---|
+| 観点 | **RFC 6749 §6 は、コンフィデンシャル クライアントと、資格情報を発行したクライアントには、更新での認証を求める**（`client_secret` を持つ `TestClient` は、登録の認証方法が空でも、これに当たる）。**refresh_token は、出したクライアントにだけ使わせる**（RFC 6749 §6「bound to the client」。#294）。 |
+| 根拠 | RFC 6749 §6 / RFC 6749 §5.2 / RFC 6749 §10.4 / #506 |
+| テスト | `RT50603_秘密を持つクライアントは従来どおり認証が要る` |
+
+**手順**
+
+1. 秘密を持つクライアントの refresh_token を、client_secret を付けずに出す
+1. 対照：同じ refresh_token を、client_secret を付けて出す（従来どおり通る）
+1. 秘密を持たないクライアントの refresh_token を、ほかの秘密を持たないクライアントの client_id で出す
+1. 持ち主が、同じ refresh_token で更新する（ほかのクライアントが出しても消費されない）
+
+**検証（合否を判定する）**
+
+- 秘密を持つクライアント・秘密なし : HTTP 401
+- 秘密を持つクライアント・秘密なし : invalid_client
+- 秘密を持つクライアント・秘密あり : HTTP 200
+- ほかのクライアント : HTTP 400
+- ほかのクライアント : invalid_grant
+- 持ち主 : HTTP 200
+
+## RT-507.1 **秘密を持たないクライアント（normal・device）は、`client_id` だけ（秘密も証明も無し）で、PKCE（S256）付きの要求を PAR に預けられ、その `request_uri` で認可コードを取り、`code_verifier` で引き換えられる**
+
+| | |
+|---|---|
+| 観点 | **RFC 9126 §2 は、PAR の口のクライアント認証を、トークン エンドポイントと同じ規則（RFC 6749 §2.3）に従わせる。****トークン エンドポイントは、資格情報を持たないクライアントの認可コードを PKCE だけで引き換える。****以前は `invalid_client`（`Invalid credential.`）で断っていた**（#507）。 |
+| 根拠 | RFC 9126 §2 / RFC 6749 §2.3 / RFC 7636 §4.3 / #507 |
+| テスト | `RT50701_秘密を持たないクライアントはclient_idだけでPARに預けられる` |
+
+**手順**
+
+1. AuthenticationDevice_Web で、PKCE（S256）付きの要求を PAR に預け、認可コードを引き換える
+1. Device_Client で、PKCE（S256）付きの要求を PAR に預け、認可コードを引き換える
+
+**検証（合否を判定する）**
+
+- AuthenticationDevice_Web : 認可コードが返る（PAR が預かった）
+- AuthenticationDevice_Web : 引き換え : HTTP 200
+- AuthenticationDevice_Web : access_token が返る
+- Device_Client : 認可コードが返る（PAR が預かった）
+- Device_Client : 引き換え : HTTP 200
+- Device_Client : access_token が返る
+
+## RT-507.2 **秘密を持たないクライアントでも、PKCE の無い要求は PAR が預からない（`unauthorized_client`）。秘密を持つクライアントは、秘密なしでは預けられない（`invalid_client`）**
+
+| | |
+|---|---|
+| 観点 | **秘密を持たないクライアントの証明は、預ける要求の PKCE で、トークン エンドポイントと同じ表（`ClientModePolicy`）に突き合わせる**（#507。#503 の判定）。**PKCE が無ければ、引き換えのときに証明が無い**ので、表のどの行にも当たらない（RFC 6749 §5.2 の `unauthorized_client`。RFC 9126 §2.3 はトークン エンドポイントのエラーに従う）。**秘密を持つクライアントは、RFC 6749 §2.3 の認証ができるので、従来どおり求める**（RFC 9126 §2）。 |
+| 根拠 | RFC 9126 §2 / RFC 9126 §2.3 / RFC 6749 §5.2 / #503 / #507 |
+| テスト | `RT50702_PKCEの無い要求と秘密を持つクライアントの秘密なしは断る` |
+
+**手順**
+
+1. 秘密を持たないクライアントが、PKCE の無い要求を預ける
+1. 秘密を持つクライアントが、秘密を付けずに（PKCE 付きで）預ける
+
+**検証（合否を判定する）**
+
+- PKCE なし : HTTP 400
+- PKCE なし : unauthorized_client
+- 秘密なし : HTTP 401
+- 秘密なし : invalid_client
+
+## RT-508.1 **秘密を持たないクライアントは、`client_id` だけ（秘密も証明も無し）で、自分に出した refresh_token と access_token を `/revoke` で失効でき、失効したものは使えなくなる**
+
+| | |
+|---|---|
+| 観点 | **RFC 7009 §2.1 は、トークン エンドポイントと同じクライアント認証を求める。公開クライアントは資格情報を持たないので、`client_id` で自分を示す**（§5 は公開クライアントの失効を想定している）。**以前は `invalid_client`（`Invalid credential.`）で断っていた**（#508）。 |
+| 根拠 | RFC 7009 §2.1 / RFC 7009 §5 / #508 |
+| テスト | `RT50801_秘密を持たないクライアントはclient_idだけで失効できる` |
+
+**手順**
+
+1. PKCE（S256）で認可コードを引き換え、access_token と refresh_token を受け取る
+1. client_id だけで access_token を失効させ、/userinfo に出す（refresh_token を先に失効させると、同じ認可から出た access_token も失効するので、先に測る。RFC 7009 §2.1）
+1. client_id だけで refresh_token を失効させる
+1. 失効させた refresh_token で更新する
+
+**検証（合否を判定する）**
+
+- 引き換え : HTTP 200
+- access_token の失効 : HTTP 200
+- 失効させた後の /userinfo : 受けない
+- refresh_token の失効 : HTTP 200
+- 失効させた後の更新 : invalid_grant
+
+## RT-508.2 **秘密を持たないクライアントも、ほかのクライアントに出したトークンは失効できない（`invalid_grant`。持ち主のトークンは使える）。`/introspect` は `client_id` だけでは受けない（`invalid_client`）。秘密を持つクライアントは、秘密なしでは失効できない（`invalid_client`）**
+
+| | |
+|---|---|
+| 観点 | **RFC 7009 §2.1 は、トークンが要求したクライアントに出したものかを確かめることを求める**（#196）。**`/introspect` は資源サーバの口で、RFC 7662 §2.1 は何らかの認可を求める**（#508 は開かない）。**秘密を持つクライアントは、RFC 6749 §2.3 の認証ができるので、従来どおり求める**（RFC 7009 §2.1）。 |
+| 根拠 | RFC 7009 §2.1 / RFC 7662 §2.1 / RFC 6749 §5.2 / #508 |
+| テスト | `RT50802_ほかのクライアントのトークンは失効できず照会は開かない` |
+
+**手順**
+
+1. 秘密を持たないクライアントの refresh_token を受け取る
+1. ほかの秘密を持たないクライアントの client_id で、その refresh_token を失効させる
+1. 持ち主が、同じ refresh_token で更新する（失効していない）
+1. 秘密を持たないクライアントの client_id だけで /introspect に出す
+1. 秘密を持つクライアントが、秘密を付けずに自分の refresh_token を失効させる
+
+**検証（合否を判定する）**
+
+- ほかのクライアント : HTTP 400
+- ほかのクライアント : invalid_grant
+- 持ち主の更新 : HTTP 200
+- /introspect : HTTP 401
+- /introspect : invalid_client
+- 秘密を持つクライアント・秘密なし : HTTP 401
+- 秘密を持つクライアント・秘密なし : invalid_client
+
+## RT-510.1 NameIDPolicy の無い AuthnRequest に、unspecified の NameID で応答する
+
+| | |
+|---|---|
+| 観点 | **`NameIDPolicy` は AuthnRequest の任意の要素**（SAML Core 3.4.1 の [Optional]）。**以前は、Open棟梁 の部品（`SAML2Bindings.VerifyByXPath`）が必須にしており、IdP は要求を検証で断っていた**（OpenTouryo#763 で任意になった）。**無ければ、部品は空文字を返し、`CmnEndpoints` は `unspecified` として扱う**（#510）。 |
+| 根拠 | SAML Core 3.4.1 / OpenTouryo#763 / #510 |
+| テスト | `RT51001_NameIDPolicyの無い要求はunspecifiedで応答する` |
+
+**検証（合否を判定する）**
+
+- HTTP 200（自動送信フォーム）
+- SAMLResponse がある
+- StatusCode
+- InResponseTo（送った要求の ID）
+- NameID の Format は unspecified
+- NameID がある
+- 応答に署名がある
+
+**観測（判定しない）**
+
+- 署名の正規化の方式（CanonicalizationMethod）
+  - OpenTouryo#763 から Exclusive C14N（http://www.w3.org/2001/10/xml-exc-c14n#）
+
+# FA. FAPI（クライアント登録ごとに通る経路）
+
+## FA-1.1 client_mode=fapi1 のクライアントは、client_secret でも、PKCE(S256) だけ（クライアント認証なし）でも認可コードを引き換えられず、private_key_jwt なら引き換えられる
+
+| | |
+|---|---|
+| 観点 | **登録が上位のクライアントほど、通る経路が狭い。**CheckClientMode は ClientModePolicy の表（経路 × 何を証明したか）で判定する。**FAPI 1.0 Advanced は、クライアント認証を MTLS か private_key_jwt に限り（§5.2.2 の 14）、パブリック クライアントを認めない（同 16）。****以前は PKCE の S256 だけの行が fapi1 も通していた**（#500）。 |
+| 根拠 | FAPI 1.0 Advanced §5.2.2 / #222 / #500 |
+| テスト | `FA0101_fapi1はクライアント認証の無い引き換えとclient_secretを通さない` |
 
 **手順**
 
 1. 対照 : normal 登録のクライアントは、client_secret で通る
 1. fapi1 ＋ client_secret（PKCE 無し）
-1. fapi1 ＋ PKCE(S256)（client_secret 無し）
+1. fapi1 ＋ PKCE(S256) だけ（クライアント認証なし。DPoP の証明は添える。断る理由を送信者の拘束と分けるため）
+1. (3') 対照 : private_key_jwt の fapi1 の登録（FAPI1_PrivateKeyJwt_Client）は、PKCE と private_key_jwt で通る
 1. fapi1 ＋ ROPC / client_credentials
 
 **検証（合否を判定する）**
@@ -15850,7 +16415,9 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 対照（normal）は通る
 - client_secret だけでは通らない
 - エラーは unauthorized_client
-- PKCE(S256) なら通る
+- PKCE(S256) だけでは通らない
+- PKCE(S256) だけのエラーは unauthorized_client
+- private_key_jwt なら通る
 - ROPC は通らない
 - client_credentials は通らない
 
@@ -15869,7 +16436,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 対照 : normal 登録では、refresh_token で更新できる
-1. fapi1 で PKCE(S256) のトークンを取る
+1. fapi1 で private_key_jwt と PKCE(S256) のトークンを取る（DPoP の証明を添える。#499・#500）
 1. client_secret で更新しようとする（fapi1 には認めない証明）
 
 **検証（合否を判定する）**
@@ -15877,17 +16444,18 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 対照（normal）は更新できる
 - refresh_token が発行される（#239 の段階 3 で開いた）
 - client_secret では更新できない
-- エラーは unauthorized_client
+- エラーは invalid_client（private_key_jwt の登録を、秘密では認証しない）
 
 **補足**
 
+- **fapi1 の登録は、秘密で認証してもトークンを取れない**（#500）ので、**更新に使う refresh_token は `private_key_jwt` の登録が持つ。** その登録を秘密で認証すると、表（refresh_token × client_secret は normal だけ）より先に、登録の認証の方法で `invalid_client` になる（#307）。以前は、秘密も持つ fapi1 の登録（FAPI1_Client）が PKCE だけでトークンを取れたので、表の `unauthorized_client` を測れていた。
 - **(1) の対照で、サーバ全体では refresh_token が有効**であることが分かる。fapi1 が更新できないのは**証明の種類**によるもので、登録種別そのものではない（`private_key_jwt` / mTLS なら通る。`RT-239.5` が fapi2 で測っている）。
 
 ## FA-1.3 fapi1 のクライアントが client_secret と PKCE(S256) を両方送ると、拒否される
 
 | | |
 |---|---|
-| 観点 | **表の「認可コード × client_secret と PKCE の併用」の行は、normal だけを通す。**fapi1 を通すのは、client_secret を送らない「PKCE の S256」の行だけ（併用の経路では PKCE は検証だけ行い、判定には使わない。#220）。FAPI 1.0 Advanced は client_secret を認めていないので、拒否は設計どおり（#224）。 |
+| 観点 | **表の「認可コード × client_secret と PKCE の併用」の行は、normal だけを通す。****fapi1 を通すのは、private_key_jwt・mTLS の行だけ**（併用の経路では PKCE は検証だけ行い、判定には使わない。#220。PKCE だけの行も fapi1 を通さない。#500）。FAPI 1.0 Advanced は client_secret を認めていないので、拒否は設計どおり（#224）。 |
 | 根拠 | FAPI 1.0 Advanced §5.2.2 / RFC 7636 / #224 |
 | テスト | `FA0103_fapi1はclient_secretとPKCEの併用を通さない` |
 
@@ -15902,7 +16470,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- **設計どおり**（#224 の段階 2 で、拒否のままとすることにした）。FAPI 1.0 Advanced は client_secret によるクライアント認証を認めていない（private_key_jwt か mTLS）。同じクライアントが client_secret を送らなければ通る（FA-1.1）のは、PKCE の S256 の行による。
+- **設計どおり**（#224 の段階 2 で、拒否のままとすることにした）。FAPI 1.0 Advanced は client_secret によるクライアント認証を認めていない（private_key_jwt か mTLS）。**client_secret を送らず PKCE だけで送っても通らない**（FA-1.1。FAPI 1.0 Advanced §5.2.2 の 16。#500）。
 
 ## FA-1.4 fapi1 のクライアントは、Hybrid フロー（code id_token）で code も id_token も受け取らず、unauthorized_client が RP へ返る
 
@@ -16012,13 +16580,13 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - Device_Client は device_code を得る
 - MVC_Sample は device_code を得る
 - FAPI1_Client は unauthorized_client（400）
-- FAPI_CIBA_Client は unauthorized_client（400）
+- TestClient4_8 は unauthorized_client（400）
 - FAPI2_Client は invalid_client（401）
 
 **補足**
 
 - **client_secret は正しいものを送っている。** 拒否の理由は認証の失敗ではなく、**登録種別がこのグラントを許さないこと**（だから invalid_client ではなく unauthorized_client）。
-- **`FAPI1_Client` / `FAPI_CIBA_Client` は方法を明示していない**ので、**`client_secret` で認証が通り、登録種別の判定まで進む**（`unauthorized_client`）。**どちらの道でも、このグラントは使えない。**
+- **`FAPI1_Client` は方法を明示しておらず、`TestClient4_8` は `client_secret_basic` を登録している**ので、**`client_secret` で認証が通り、登録種別の判定まで進む**（`unauthorized_client`）。**どちらの道でも、このグラントは使えない。**
 - **トークン発行（/token）側でも同じ判定をしている**が、開始で弾かれるため到達できず、この E2E では単独で測っていない。
 
 ## FA-5.1 CIBA を normal 登録のクライアントで使うと、開始（/ciba_authz）で unauthorized_client になる

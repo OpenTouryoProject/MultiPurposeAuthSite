@@ -539,12 +539,12 @@ CreateJwkSetJson.exe
 | `client_name` | 用途 |
 |---|---|
 | `TestClient` | 自己テスト用（`redirect_uri` は `test_self_code` / `test_self_token`） |
-| `FAPI1_Client` | FAPI1（`client_mode` = `fapi1`。旧 `TestClient1`）。**`token_endpoint_auth_method` を明示していない**（E2E が `client_secret` で使う。#341） |
+| `FAPI1_Client` | FAPI1（`client_mode` = `fapi1`。旧 `TestClient1`）。**`token_endpoint_auth_method` を明示していない**（E2E が `client_secret` で使う。#341）。**明示していないので、トークンは取れない**（fapi1 は `client_secret` も PKCE だけの引き換えも断る。#500） |
 | `FAPI1_PrivateKeyJwt_Client` | **FAPI1 の自己テストが使う**（`client_mode` = `fapi1`、**`token_endpoint_auth_method` = `private_key_jwt`**。#341） |
 | `FAPI2_Client` | FAPI2（`client_mode` = `fapi2`。Request Object を使う。旧 `TestClient2`）。**`token_endpoint_auth_method` = `private_key_jwt`**（自己テストの FAPI2 のボタンが使う） |
 | `FAPI2_MTLS_Client` | **自己テストの MTLS のボタンが使う**（`client_mode` = `fapi2`、**`token_endpoint_auth_method` = `tls_client_auth`**。秘密を持たない。#345）。**Subject は `SpRp_ClientCertPfxFilePath` の証明書に合わせる**（`CN=MPAS Test Client`）。**サイトがクライアント証明書を求めていないと使えない**（VS から起動した IIS Express は既定で求めない。E2E の `-Launch` の net10.0 版で測る） |
 | `Device_Client` | Device Authorization Grant（`client_mode` = `device`）。**`client_secret` を持たない**（パブリック クライアント。旧 `TestClient3`） |
-| `FAPI_CIBA_Client` | CIBA（`client_mode` = `fapi_ciba`。旧 `TestClient4`） |
+| `FAPI_CIBA_Client` | CIBA（`client_mode` = `fapi_ciba`。旧 `TestClient4`）。**`token_endpoint_auth_method` = `private_key_jwt`**（EC の鍵。ES256。fapi_ciba は MTLS か `private_key_jwt` に限る。#501）。自己テストの CIBA のボタンが使う |
 | `RequirePKCE_Client` | **クライアント単位で PKCE を必須**（`require_pkce`。#221。旧 `TestClient6`） |
 | `MVC_Sample` ほか | 絶対 URL の `redirect_uri` を持つサンプル |
 
@@ -1275,6 +1275,15 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN FrontChannelLogoutUri varchar(512) NULL;
 | DPoP・クライアント証明書（`token` を含む `response_type`。Implicit・Hybrid） | **認可エンドポイント**（エラーは RP へ返る。PAR の口でも同じ） | `unauthorized_client`（RFC 6749 §4.2.2.1。**そこで出す access_token は縛れない**ので、この経路を許さない） |
 
 - **fapi2 の登録（`client_mode=fapi2`）は、この 2 つの項目によらず、送信者の拘束を必須にする**（#429。FAPI 2.0 Security Profile §5.3.2.1 の 4）。**DPoP の証明も、証明書（`tls_client_auth` で認証したもの）も無いトークン要求を、`invalid_request` で断る**（全グラント。**code などを消費する前**）。**client_secret の fapi2 のように、そもそも許されない組み合わせは、従来どおり `unauthorized_client`**。**ほかの登録種別は、従来どおり項目を立てたときだけ** — **#424 までは fapi2 も項目しだいで、項目を立てていない `private_key_jwt` の fapi2 に、縛りの無い Bearer のトークンを出していた**
+- **fapi1・fapi_ciba の登録（`client_mode=fapi1`・`fapi_ciba`）も、fapi2 と同じく必須にした**（#499・#502。FAPI 1.0 Advanced §5.2.2 の 5。FAPI-CIBA §5.2.2 が取り込む）。**認可コード・refresh_token・CIBA のトークン要求に、DPoP の証明か証明書が要る。** **以前は項目を立てたときだけ縛っていた**ので、**項目を立てずに Bearer のトークンを取っていた fapi1・fapi_ciba の RP は、DPoP の証明を添えるか、`tls_client_auth` で認証する必要がある**（normal・device の登録は変わらない）
+- **fapi1・fapi_ciba の登録は、クライアント認証を MTLS か `private_key_jwt` に限る**（#500・#501。FAPI 1.0 Advanced §5.2.2 の 14・16。FAPI-CIBA §5.2.2 が取り込む）。**fapi1 は PKCE だけ（クライアント認証なし）の認可コードの引き換えを、fapi_ciba は `/ciba_authz`・CIBA のトークン要求の `client_secret` の認証を、`unauthorized_client` で断る。** **以前は通していた**ので、**そうしていた RP は、`token_endpoint_auth_method` を `private_key_jwt`（鍵を登録する）か `tls_client_auth` にする必要がある**（方法を明示していない登録は `client_secret` でしか認証できない。#307）。normal・device の登録は変わらない（PKCE だけの引き換えは、normal・device に残る）
+- **`/par` の口も、fapi1・fapi2 の登録のクライアント認証を MTLS か `private_key_jwt` に限る**（#503。FAPI 1.0 Advanced §5.2.2 の 14・RFC 9126 §2）。**以前は `/par` が `client_secret` の認証で要求を預けていた**（トークン エンドポイントは断るので、トークンは出なかった）。**`token_endpoint_auth_method` を明示せずに秘密で `/par` を使っていた FAPI の RP は、`unauthorized_client` になる**ので、`private_key_jwt` か `tls_client_auth` にする。**秘密を持つ `device` の登録も、`/par` を使えなくなる**（`device` は PKCE だけの引き換えに限る）
+- **`/revoke`・`/introspect` も、fapi1・fapi2・fapi_ciba の登録のクライアント認証を MTLS か `private_key_jwt` に限る**（#504。FAPI 1.0 Advanced §5.2.2 の 14。RFC 7009 §2.1 はトークン エンドポイントと同じ認証を求め、RFC 7662 §2.1 の「何らかの認可」も MPAS は同じクライアント認証にしている）。**以前は秘密でも取り消し・照会できた。** **`token_endpoint_auth_method` を明示せずに秘密で `/revoke`・`/introspect` を呼んでいた FAPI の RP（ログアウトのときの取り消しなど）は、`unauthorized_client` になる**ので、`private_key_jwt` か `tls_client_auth` にする。**`client_mode` を書き間違えた（既知でない）登録も、この 2 つの口で断られる**（トークン エンドポイントは以前から断る）
+- **fapi2 の登録（`client_mode=fapi2`）は、`require_pushed_authorization_requests` によらず、PAR を必須にする**（#497。FAPI 2.0 Security Profile §5.3.2.2 の 2・3）。**PAR を使わない認可要求（平文のクエリ・`/ros` に預けた `request_uri`）を、認可エンドポイントで `invalid_request` で断る**（エラーは RP へ返る）。**以前は項目を立てたときだけ断っていた**ので、**項目を立てずに、クエリか `/ros` で認可要求を送っていた fapi2 の RP は、`/par` に預ける必要がある**。**同梱の自己テストの「Test Authorization Code Flow (FAPI2 CC)」（`/ros` に預ける）のボタンは消した**（「FAPI2 CC, PAR」・「FAPI2 CC, PAR, MTLS」を使う）。normal・fapi1・device の登録は変わらない
+- **fapi1 の登録（`client_mode=fapi1`）は、`require_signed_request_object` によらず、署名した Request Object を必須にする**（#498。FAPI 1.0 Advanced §5.2.2 の 1）。**平文のクエリの認可要求は、認可エンドポイントで `invalid_request` で断り**（エラーは RP へ返る）、**フォームのパラメタだけの PAR は 400 ＋ `invalid_request` で断る。** **以前は項目を立てたときだけ断っていた**ので、**項目を立てずに、クエリかフォームだけの PAR で認可要求を送っていた fapi1 の RP は、署名した Request Object（PS256・ES256）を PAR の `request` で送るか、`/ros` に預けた `request_uri` で送る必要がある**（登録に公開鍵（`jwk_rsa_publickey`・`jwks_uri` など）が要る）。**同梱の自己テストの FAPI1 の 3 つのボタンは、署名した Request Object を `/ros` に預けて送るようにした**（PKCE の有無などボタンの違いは変えない。**ただし、画面の `prompt`・`max_age` は効かず、Request Object に `max_age=600` が入る**。FAPI 1.0 Advanced §5.2.2 の 10 で Request Object の中の値だけを使うため。PAR のボタンと同じ）。normal・fapi2・device の登録は変わらない
+- **秘密も鍵も持たないクライアント（登録の `token_endpoint_auth_method` が空か `none` で、`client_secret`・`jwk_rsa_publickey`・`jwk_ecdsa_publickey`・`jwks_uri` のどれも無いもの。SPA・ネイティブ アプリ）は、`refresh_token` のグラントを `client_id` だけで使えるようになった**（#506。RFC 6749 §6）。**以前は、PKCE で引き換えて受け取った `refresh_token` が、更新で `invalid_client` になった。** **守りは、入れ替え（使用済みを再び出すと一族ごと失効する）と、DPoP の証明を添えたときの鍵の縛り**（RFC 9700 §4.14.2）。**秘密を持つクライアントは、方法が空でも従来どおり認証が要る。** **公開クライアントに `refresh_token` を使わせたくない配備は、そのクライアントの登録の `grant_types` から `refresh_token` を外す**（発行もしなくなる）
+- **秘密も鍵も持たないクライアントは、`/revoke` も `client_id` だけで使えるようになった**（#508。RFC 7009 §5）。**自分に出したトークンだけを失効でき**、ほかのクライアントのトークンは従来どおり `invalid_grant` で断る。**以前は `invalid_client` で、ログアウトのときに refresh_token を失効させられなかった。** **Discovery の `revocation_endpoint_auth_methods_supported` に `none` が出る**（`introspection_endpoint_auth_methods_supported` は出さない。`/introspect` は従来どおり認証が要る）
+- **秘密も鍵も持たないクライアントは、PAR（`/par`）も `client_id` だけで使えるようになった**（#507。RFC 9126 §2）。**認可コードの経路では、預ける要求に PKCE（S256。normal の登録は plain も。`RequirePkceS256` の配備は S256 だけ）が要り、無ければ `unauthorized_client` で断る**（トークン エンドポイントで引き換えられないため。Implicit・Hybrid は、認可エンドポイントと同じく PKCE を問わない）。**以前は `invalid_client`（401）で、Discovery の PAR の口を既定で使うライブラリ（Duende.IdentityModel.OidcClient など）が、秘密を持たないクライアントでサインインできなかった。** 秘密を持つクライアントは、従来どおり認証が要る
 - **PAR を必須にすると、`/ros`（独自の口）で預けた `request_uri` も断られる**（PAR ではないため）。
   経路は、預けた中身にサーバが付ける印で見分ける（クライアントが同じ名前を入れても上書きする）
 - **この実装は `request` パラメタを受けない**（`request_parameter_supported` は false）。
@@ -3182,7 +3191,8 @@ SessionStoreType が SqlServer なので、SessionStoreConnectionString が必�
 **預けられる要求は 1 つ**（同じブラウザで、サインインの前に別の POST の要求が届くと、後の要求で上書きされる）。**http では Cookie が保持されないので、未サインインの POST の要求は続かない**（5 節「https で動かすこと」）。**net10.0 を複数台で動かすなら、DataProtection の鍵を共有する**（#251。net48 は `machineKey` をそろえる）。
 
 > `saml_name_id_format` という登録項目が雛形に書かれているが、**実装は読んでいない。**
-> **`NameID` の形は、要求の `NameIDPolicy` だけで決まる。**
+> **`NameID` の形は、要求の `NameIDPolicy` だけで決まる。** **`NameIDPolicy` の無い要求は `unspecified` として扱う**（SAML Core 3.4.1 の任意の要素。**以前は、Open棟梁 の部品が必須にしており、断っていた**。OpenTouryo#763。#510）。
+> **IdP の役の SAML2 の応答・アサーションの署名は、Exclusive C14N で正規化する**（OpenTouryo#763 から。以前は Inclusive C14N）。SP の検証は署名に書かれた方式に従うので、ふつうは影響しない。
 
 #### ID 連携の 4 つの脚（#286 / #289 / #290 / #291）
 

@@ -29,6 +29,8 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/23  玄人 幸道         新規（#422）
+//*  2026/12/09  玄人 幸道         RT-422.3 の (1) は、fapi2 の PAR を使わない要求が、redirect_uri ではなく PAR の必須で断られることを確かめる（#497）
+//*  2026/12/09  玄人 幸道         RT-422.2 は、fapi1 の要求を /ros の Request Object と PAR の request で送る（fapi1 は署名した Request Object が必須になった。#498）
 //**********************************************************************************
 
 using System;
@@ -136,20 +138,21 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-422.2",
-                    "fapi1 の登録は、openid の無い要求でも、クエリ・PAR のどちらでも redirect_uri を求める（省くと invalid_request）",
+                    "fapi1 の登録は、openid の無い要求でも、/ros・PAR のどちらでも redirect_uri を求める（省くと invalid_request）",
                     "**FAPI 1.0 Baseline は、認可サーバに「認可要求に redirect_uri を求める」ことを求め、経路を限らない**（Advanced §5.2.2 が引き継ぐ）。"
-                    + "**クエリでは、エラーを登録の redirect_uri へ返す**（登録が 1 件なので、返し先は決まる。RFC 6749 §4.1.2.1）。"
+                    + "**認可エンドポイント（/ros に預けた Request Object。fapi1 は署名した Request Object を伴わない要求を断る。#498）では、エラーを登録の redirect_uri へ返す**（登録が 1 件なので、返し先は決まる。RFC 6749 §4.1.2.1）。"
                     + "**PAR では、400 で断り、request_uri を返さない。**",
                     "FAPI 1.0 Baseline §5.2.2 / FAPI 1.0 Advanced §5.2.2 / RFC 6749 §4.1.2.1 / #422");
 
                 ClientRegistration reg = Flows.Registration(client, KnownClients.Fapi1Client);
 
-                r.Target("GET /authorize・POST /par（client_name=" + KnownClients.Fapi1Client + "。fapi1。client_secret_basic。redirect_uri の登録は 1 件）");
+                r.Target("POST /ros ＋ GET /authorize・POST /par（client_name=" + KnownClients.Fapi1Client + "。fapi1。client_secret_basic。redirect_uri の登録は 1 件）");
 
-                r.Step("(1) クエリ：openid の無い要求に、redirect_uri を付ける（断らない）");
+                r.Step("(1) /ros の Request Object：openid の無い要求に、redirect_uri を付ける（断らない）");
 
                 //  **fapi1 は JARM の要求だけを受ける**（#381）。
-                AuthZResponse with = (await Flows.AuthorizeCodeAsync(
+                //  **fapi1 の登録は、署名した Request Object を伴わない認可要求を断る**ので、/ros に預けてから認可する（FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+                AuthZResponse with = (await Flows.AuthorizeCodeViaRosAsync(
                     client, reg, scope: FapiRedirectUriRequiredTests.PlainScope, nonce: null,
                     redirectUri: reg.RedirectUri, extra: Flows.WithJarm())).Unwrap();
 
@@ -159,9 +162,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     !string.IsNullOrEmpty(with.Code) ? "code"
                         : "**error=" + (with.Error ?? "なし") + "（" + (with.ErrorDescription ?? "") + "）**");
 
-                r.Step("(2) クエリ：openid の無い要求から、redirect_uri を省く");
+                r.Step("(2) /ros の Request Object：openid の無い要求から、redirect_uri を省く");
 
-                AuthZResponse without = (await Flows.AuthorizeCodeAsync(
+                AuthZResponse without = (await Flows.AuthorizeCodeViaRosAsync(
                     client, reg, scope: FapiRedirectUriRequiredTests.PlainScope, nonce: null,
                     redirectUri: null, extra: Flows.WithJarm())).Unwrap();
 
@@ -171,11 +174,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.VerifyEqual("redirect_uri 無し : RP へ invalid_request を返す", "invalid_request", without.Error ?? "（無し）");
                 FapiRedirectUriRequiredTests.VerifyReason(r, "redirect_uri 無し", without.ErrorDescription);
 
-                r.Step("(3) PAR：openid の無い要求から、redirect_uri を省く（S256 の PKCE と JARM は付ける。#383・#381）");
+                r.Step("(3) PAR の request：openid の無い要求から、redirect_uri を省く（S256 の PKCE と JARM は付ける。#383・#381）");
 
                 string endpoint = await FapiRedirectUriRequiredTests.ParEndpointAsync(client);
 
-                JsonResponse par = await client.PostJsonWithBasicAuthAsync(endpoint, new Dictionary<string, string>()
+                //  **パラメタは Request Object（PS256）の request で送る**（fapi1 の登録は、フォームだけの PAR を断る。FAPI 1.0 Advanced §5.2.2 の 1。#498）。
+                //    **認証は従来どおり Basic**（要求の確かめ（redirect_uri）は、クライアント認証の証明の判定（#503）より前）。
+                string request = await RequestObjectBuilder.CreateFapiAsync(client, reg.ClientId, new Dictionary<string, object>()
                 {
                     { "response_type", "code" },
                     { "scope", FapiRedirectUriRequiredTests.PlainScope },
@@ -183,6 +188,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     { "response_mode", "jwt" },
                     { "code_challenge", FapiRedirectUriRequiredTests.Challenge },
                     { "code_challenge_method", "S256" }
+                });
+
+                JsonResponse par = await client.PostJsonWithBasicAuthAsync(endpoint, new Dictionary<string, string>()
+                {
+                    { "request", request }
                 }, reg.ClientId, reg.ClientSecret);
 
                 FapiRedirectUriRequiredTests.VerifyRejected(r, "PAR・redirect_uri 無し", par);
@@ -195,30 +205,31 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         #region RT-422.3
 
-        /// <summary>RT-422.3 fapi2 の PAR を使わない要求と、normal の登録は、従来どおり省ける</summary>
+        /// <summary>RT-422.3 fapi2 の PAR を使わない要求は、redirect_uri ではなく PAR の必須で断られ、normal の登録は従来どおり省ける</summary>
         /// <remarks>
-        /// **(1) は、PAR を必須にしていない fapi2 の登録（`FAPI2_Client`）の振る舞いを、変えていないことを確かめるもの**である。
-        /// **FAPI 2.0 Security Profile §5.3.2.2 の 3（PAR を使わない認可要求を断る）は、登録の `require_pushed_authorization_requests`
-        /// （またはサーバ全体の `RequirePushedAuthorizationRequests`）で強制する**（#346）。その登録では、PAR を使わない要求は
-        /// `redirect_uri` を見る前に断られる。**§5.3.2.2 の 6 が PAR の要求に限るので、ここでは redirect_uri を求めない**（#422 の別モデルのレビュー）。
+        /// **(1) は、fapi2 の PAR を使わない要求が、`redirect_uri` を省いたことでは断られないことを確かめるもの**である
+        /// （**§5.3.2.2 の 6 が redirect_uri を求めるのは PAR の要求だけ**。#422 の別モデルのレビュー）。
+        /// **#497 から、fapi2 の登録は、登録の項目によらず PAR を使わない認可要求を断る**（FAPI 2.0 Security Profile §5.3.2.2 の 3）。
+        /// **以前は `code` が返っていた**（PAR を必須にしていない `FAPI2_Client`）。**断る理由が PAR の必須であることを、`error_description` で確かめる。**
         /// </remarks>
         /// <param name="targetKey">core / netfx</param>
         /// <returns>Task</returns>
         [SkippableTheory]
         [MemberData(nameof(AllTargets))]
-        public async Task RT42203_fapi2のPARを使わない要求とnormalは従来どおり省ける(string targetKey)
+        public async Task RT42203_fapi2のPARを使わない要求はPARの必須で断りnormalは従来どおり省ける(string targetKey)
         {
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-422.3",
-                    "openid の無い要求で redirect_uri を省いても、fapi2 の PAR を使わない要求（クエリ）と normal の登録は、従来どおり断らない",
+                    "openid の無い要求で redirect_uri を省いたとき、fapi2 の PAR を使わない要求（クエリ）は redirect_uri ではなく PAR の必須で断られ、normal の登録は従来どおり断らない",
                     "**FAPI 2.0 Security Profile §5.3.2.2 の 6 が redirect_uri を求めるのは、PAR の要求だけ**（原典が経路を限るなら、その経路だけにする。#383 と同じ決め）。"
+                    + "**fapi2 の PAR を使わない要求は、§5.3.2.2 の 3 で断る**（#497）。"
                     + "**normal の登録は、RFC 6749 §3.1.2.3 のとおり、登録が 1 件なら省ける。**",
-                    "FAPI 2.0 Security Profile §5.3.2.2 / RFC 6749 §3.1.2.3 / #422");
+                    "FAPI 2.0 Security Profile §5.3.2.2 / RFC 6749 §3.1.2.3 / #422 / #497");
 
                 r.Target("GET /authorize（クエリ。openid の無い要求。redirect_uri 無し）");
 
-                r.Step("(1) fapi2 の登録（" + KnownClients.Fapi2Client + "。PAR を必須にしていない）。S256 の PKCE を付ける（#366）");
+                r.Step("(1) fapi2 の登録（" + KnownClients.Fapi2Client + "。登録の項目では PAR を必須にしていない）。S256 の PKCE を付ける（#366）");
 
                 ClientRegistration fapi2 = Flows.Registration(client, KnownClients.Fapi2Client);
 
@@ -230,11 +241,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         { "code_challenge_method", "S256" }
                     });
 
-                r.Verify("fapi2・クエリ : code が返る（断らない）",
-                    f2.Error == null && !string.IsNullOrEmpty(f2.Code),
-                    "code",
-                    !string.IsNullOrEmpty(f2.Code) ? "code"
-                        : "**error=" + (f2.Error ?? "なし") + "（" + (f2.ErrorDescription ?? "") + "）**");
+                r.Verify("fapi2・クエリ : redirect_uri ではなく、PAR の必須で断られる（invalid_request。#497）",
+                    f2.Error == "invalid_request" && (f2.ErrorDescription ?? "").Contains("pushed authorization request"),
+                    "invalid_request（This client must use the pushed authorization request (PAR).）",
+                    !string.IsNullOrEmpty(f2.Code) ? "**code が返った**"
+                        : "error=" + (f2.Error ?? "なし") + "（" + (f2.ErrorDescription ?? "") + "）");
 
                 r.Step("(2) normal の登録（" + KnownClients.TestClient + "）");
 

@@ -54,6 +54,8 @@
 //*  2026/12/06  玄人 幸道         Request Object の検証鍵を、クライアント認証と同じ VerifyingJwsOf で選び、2048 ビットより短い RSA の鍵を使わないようにした（#477）
 //*  2026/12/07  玄人 幸道         PAR で、DPoP の証明（形と nonce）をクライアント認証の前に下見する（client_assertion を使い切る前に use_dpop_nonce で断る。#472）
 //*  2026/12/07  玄人 幸道         鍵の長さの判定の置き場所（Open棟梁 の JwsFactory.HasAcceptableKeyLength）をコメントに書き直した（振る舞いは変えていない。#491）
+//*  2026/12/09  玄人 幸道         PAR で、クライアント認証の証明を登録種別と経路（ClientModePolicy）に突き合わせ、許されなければ unauthorized_client で断る（FAPI 1.0 Advanced §5.2.2 の 14。#503）
+//*  2026/12/09  玄人 幸道         秘密を持たないクライアントの PAR を client_id だけで受け、預ける要求の PKCE を証明として登録種別と突き合わせる（RFC 9126 §2。#507）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -566,6 +568,25 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
         #region PushedAuthorizationRequest（PAR）
 
+        /// <summary>秘密を持たないクライアントの PAR の証明を、預ける要求の PKCE から決める（#507）</summary>
+        /// <param name="codeChallenge">code_challenge</param>
+        /// <param name="codeChallengeMethod">code_challenge_method</param>
+        /// <returns>`PkceS256`・`PkcePlain`。PKCE が無ければ `None`</returns>
+        /// <remarks>
+        /// **`code_challenge_method` が無ければ plain**（RFC 7636 §4.3）。**S256・plain 以外の値は、前の `ValidateAuthZReqParam` が断っている。**
+        /// </remarks>
+        private static ClientModePolicy.Proof PkceProofOf(string codeChallenge, string codeChallengeMethod)
+        {
+            if (string.IsNullOrEmpty(codeChallenge))
+            {
+                return ClientModePolicy.Proof.None;
+            }
+
+            return (codeChallengeMethod == OAuth2AndOIDCConst.PKCE_S256)
+                ? ClientModePolicy.Proof.PkceS256
+                : ClientModePolicy.Proof.PkcePlain;
+        }
+
         /// <summary>
         /// PAR（RFC 9126）: 認可要求を先に預かり、request_uri を払い出す（#229）
         /// </summary>
@@ -621,19 +642,36 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
             bool authned = false;
 
-            if (!string.IsNullOrEmpty(assertion))
+            //  **何で認証したか（証明）を控える**（#503）。**登録種別が、その証明を許すかを、下の「登録種別と証明」で見る。**
+            ClientModePolicy.Proof proof = ClientModePolicy.Proof.None;
+
+            //  **秘密を持たないクライアント（SPA・ネイティブ アプリ）は、`client_id` だけで受ける**（#507）。
+            //    **RFC 9126 §2 は、PAR の口のクライアント認証を、トークン エンドポイントと同じ規則（RFC 6749 §2.3）に従わせる。**
+            //    **トークン エンドポイントは、資格情報を持たないクライアントの認可コードを PKCE だけで引き換える**ので、ここも認証を求めない。
+            //    **以前は `invalid_client`（401）で断っていた**ので、Discovery の PAR の口を既定で使うライブラリ（Duende.IdentityModel.OidcClient など）が、
+            //    秘密を持たないクライアントでサインインできなかった。
+            //    **判定は refresh_token のグラント・`/revoke` と同じ `IsPublicClientRequest`**（#506・#508）。**提示された証明書は使わない**（認証で確かめていない。#346）。
+            //    **証明は、預ける要求の PKCE で決め、下の「登録種別と証明」でトークン エンドポイントと同じ表に突き合わせる**（`PkceProofOf`）。
+            bool publicClient = CmnEndpoints.IsPublicClientRequest(client_id, client_secret, assertion, x509);
+
+            if (publicClient)
+            {
+                authned = true;
+                x509 = null;
+            }
+            else if (!string.IsNullOrEmpty(assertion))
             {
                 // private_key_jwt
                 //  **aud は issuer だけ**（RFC 10070 §5 が、RFC 9126 §2 の PAR の口の URL・トークン エンドポイントの URL を外した。#398）。
                 //    **以前は、この口の URL も受けていた**（#371）。
                 authned = CmnEndpoints.ClientAuthentication(
-                    assertion, out client_id, ref x509, out ClientModePolicy.Proof _);
+                    assertion, out client_id, ref x509, out proof);
             }
             else
             {
                 // client_secret（basic / post）または mTLS
                 authned = CmnEndpoints.ClientAuthentication(
-                    client_id, client_secret, ref x509, out ClientModePolicy.Proof _);
+                    client_id, client_secret, ref x509, out proof);
             }
 
             if (!authned)
@@ -858,6 +896,42 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             }
 
             payload[OAuth2AndOIDCConst.response_type] = parResponseType;
+
+            #endregion
+
+            #region 登録種別と証明（#503）
+
+            //  **登録種別が、この経路（response_type）で、このクライアント認証の証明を許すか**（`ClientModePolicy`。トークン エンドポイントと同じ表）。
+            //    **FAPI の登録は、クライアント認証を MTLS か private_key_jwt に限る**（FAPI 1.0 Advanced §5.2.2 の 14。FAPI 2.0 も同じ）。
+            //    **以前は証明を捨てていた**ので、方法を明示していない fapi1・fapi2 の登録が、`client_secret` で要求を預けられた
+            //    （トークン エンドポイントは同じ認証を断るので、トークンは出なかった）。
+            //    **PAR の口に当てる根拠は RFC 9126 §2・§2.1 の手順 1**（トークン エンドポイントと同じ方法・規則でクライアントを認証する）。
+            //    **その経路を使えない登録種別は、上の `ValidateAuthZReqParam` が断っている**（`MayUse`）。ここは使える種別の、証明だけを見る。
+            //    **経路は預ける要求の `response_type` で決まるので、要求の確かめ（Request Object・`ValidateAuthZReqParam`）の後に置く。**
+            //    そのため、許されない認証で送った要求の不備（`nonce`・`redirect_uri` の欠け）は、先に `invalid_request` で返る。
+            //    **送られた `client_assertion` は、クライアント認証で使い切った後**（#472。許されない認証の方法は、送り直しで通るものではない）。
+            //    エラーは RFC 6749 §5.2 の `unauthorized_client`（RFC 9126 §2.3 は、トークン エンドポイントのエラーの応答に従う）。
+            //  **秘密を持たないクライアントの証明は、預ける要求の PKCE**（#507）。**トークン エンドポイントで引き換えるときと同じ証明**になる。
+            //    **認可コードの経路では、PKCE の無い要求は、証明が `None` のまま表に当たらず、`unauthorized_client` で断る**（引き換えられない code を預けない）。
+            //    **Implicit・Hybrid の行は証明を問わない（`Any`。normal）**ので、認可エンドポイントと同じく、PKCE が無くても預かる。
+            if (publicClient)
+            {
+                proof = CmnRequestObjectEndpoint.PkceProofOf(
+                    (string)payload[OAuth2AndOIDCConst.code_challenge],
+                    (string)payload[OAuth2AndOIDCConst.code_challenge_method]);
+            }
+
+            ClientModePolicy.Flow parFlow = CmnEndpoints.GetFlowOfResponseType(parResponseType);
+            string parClientMode = Helper.GetInstance().GetClientMode(client_id);
+
+            if (ClientModePolicy.MayUse(parClientMode, parFlow)
+                && ClientModePolicy.TryParse(parClientMode, out OAuth2AndOIDCEnum.ClientMode parMode)
+                && !ClientModePolicy.IsAllowed(parMode, parFlow, proof))
+            {
+                err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.unauthorized_client);
+                err.Add(OAuth2AndOIDCConst.error_description, "This client authentication is not allowed for this flow.");
+                return false;
+            }
 
             #endregion
 

@@ -62,6 +62,7 @@
 //*  2026/12/04  玄人 幸道         tls_client_auth で認証する fapi_ciba の TestClient4_7 を追加（#461）
 //*  2026/12/04  玄人 幸道         ACS URL を 2 件登録した SAML2 の SP（TestClient_51）を追加（#463）
 //*  2026/12/06  玄人 幸道         http の redirect_uri を登録した TestClient_52（fapi2）・_53（fapi1）・_54（normal）を追加（#478）
+//*  2026/12/08  玄人 幸道         TestClient4_5・4_6 を private_key_jwt にし、秘密で認証する fapi_ciba の TestClient4_8 を追加（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //**********************************************************************************
 
 using System;
@@ -175,9 +176,14 @@ namespace MultiPurposeAuthSite.Util.Test
                 // **RSA の公開鍵を持つ fapi_ciba のクライアント**（#395）。
                 //   **CIBA の署名した要求を PS256 で受けることを測る**（`RT-395.2`）。
                 //   **`FAPI_CIBA_Client` は ECDSA の公開鍵しか持たない**ので、**RSA と ECDSA の両方を持つ `TestClient` を写す。**
-                //   **秘密で認証する**（`/ciba_authz` は Basic。写し元の秘密）。
+                //   **`private_key_jwt` で認証する**（fapi_ciba は MTLS か private_key_jwt に限る。#501。以前は秘密（Basic）だった）。
+                //   アサーションは ES256（写し元の ECDSA の公開鍵は FAPI_CIBA_Client と同じ）。
                 ClientName = "TestClient4_5", ClientId = "e2e0tc45000000000000000000000000",
-                ClientMode = "fapi_ciba", SourceName = "TestClient"
+                ClientMode = "fapi_ciba", SourceName = "TestClient",
+                Overrides = new Dictionary<string, string>()
+                {
+                    { OAuth2AndOIDCConst.token_endpoint_auth_method, "private_key_jwt" }
+                }
             },
             new Entry()
             {
@@ -185,12 +191,13 @@ namespace MultiPurposeAuthSite.Util.Test
                 //   **CIBA の署名した要求を、`jwks_uri` の鍵で検証することを測る**（`RT-408.2`）。
                 //   **動的登録は normal の登録種別にしかならない**ので、種データにした。
                 //   **`jwks_uri` は E2E の静的配信のコンテナ**（鍵はテストが置く）。**列の鍵は持たない**（`jwks` とは排他）。
-                //   **`/ciba_authz` は秘密（Basic）で認証する**（写し元の秘密）。
+                //   **`/ciba_authz` は `private_key_jwt` で認証する**（アサーションも `jwks_uri` の鍵で検証する。#501。以前は秘密（Basic）だった）。
                 ClientName = "TestClient4_6", ClientId = "e2e0tc46000000000000000000000000",
                 ClientMode = "fapi_ciba", SourceName = "TestClient",
                 Overrides = new Dictionary<string, string>()
                 {
-                    { OAuth2AndOIDCConst.jwks_uri, "http://localhost:44305/rt408_2_ciba.json" }
+                    { OAuth2AndOIDCConst.jwks_uri, "http://localhost:44305/rt408_2_ciba.json" },
+                    { OAuth2AndOIDCConst.token_endpoint_auth_method, "private_key_jwt" }
                 }
             },
             new Entry()
@@ -205,6 +212,18 @@ namespace MultiPurposeAuthSite.Util.Test
                 {
                     { OAuth2AndOIDCConst.tls_client_auth_subject_dn, "CN=mpas-e2e-mtls-client" },
                     { OAuth2AndOIDCConst.token_endpoint_auth_method, "tls_client_auth" }
+                }
+            },
+            new Entry()
+            {
+                // **秘密（`client_secret_basic`）で認証する fapi_ciba のクライアント**（#501。`RT-501.1`）。
+                //   **fapi_ciba は MTLS か private_key_jwt に限る**ので、**秘密の認証を断ることを測る**（FAPI-CIBA §5.2.2）。
+                //   写し元の `FAPI_CIBA_Client` は `private_key_jwt` なので、方法だけ秘密に替える（秘密は写し元のもの）。
+                ClientName = "TestClient4_8", ClientId = "e2e0tc48000000000000000000000000",
+                ClientMode = "fapi_ciba", SourceName = "FAPI_CIBA_Client",
+                Overrides = new Dictionary<string, string>()
+                {
+                    { OAuth2AndOIDCConst.token_endpoint_auth_method, "client_secret_basic" }
                 }
             },
             new Entry()

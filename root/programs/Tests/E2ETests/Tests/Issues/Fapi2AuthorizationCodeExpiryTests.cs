@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/07  玄人 幸道         新規（#471）
+//*  2026/12/09  玄人 幸道         fapi2 の認可コードを、PAR に預けてから取る（fapi2 は PAR が必須になった。#497）
 //**********************************************************************************
 
 using System;
@@ -211,7 +212,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <returns>認可コード</returns>
         private static async Task<string> AuthorizeFapi2Async(IdPClient client, ClientRegistration reg)
         {
-            AuthZResponse authz = await Flows.AuthorizeCodeAsync(client, reg, redirectUri: reg.RedirectUri,
+            //  **PAR に預けてから認可する**（fapi2 は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497）。
+            AuthZResponse authz = await Flows.AuthorizeCodeViaParAsync(client, reg, "PS256", redirectUri: reg.RedirectUri,
                 extra: new Dictionary<string, string>()
                 {
                     { "code_challenge", Fapi2AuthorizationCodeExpiryTests.Challenge },
