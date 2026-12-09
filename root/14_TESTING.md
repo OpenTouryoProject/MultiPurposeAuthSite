@@ -1883,7 +1883,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 |---|---|
 | **`RT-422.1`** | **fapi2 の登録の `/par` は、`openid` の有無によらず、`redirect_uri` の無い要求を `400` ＋ `invalid_request` で断る**（FAPI 2.0 Security Profile §5.3.2.2 の 6）。**付ければ `201`** |
 | **`RT-422.2`** | **fapi1 の登録は、経路（クエリ・PAR）によらず、`openid` の無い要求でも `redirect_uri` を求める**（FAPI 1.0 Baseline §5.2.2 の 9。Advanced §5.2.2 が引き継ぐ）。**クエリは、登録の 1 件へ `invalid_request` を返す**（JARM） |
-| **`RT-422.3`** | **fapi2 の PAR を使わない要求（クエリ）と、normal の登録は、従来どおり省ける**（原典が PAR の要求に限るため。#422 の決め。normal は RFC 6749 §3.1.2.3） |
+| **`RT-422.3`** | **fapi2 の PAR を使わない要求（クエリ）は、`redirect_uri` ではなく PAR の必須で断られる**（#497。§5.3.2.2 の 6 が `redirect_uri` を求めるのは PAR の要求だけ。#422 の決め）。**normal の登録は、従来どおり省ける**（RFC 6749 §3.1.2.3） |
 
 - **判定は `CmnEndpoints.ValidateAuthZReqParam`**（`CheckRedirectUri` が登録の 1 件で補った後に、**要求の `redirect_uri` が空か**を見る）。**断った理由が `redirect_uri` であることも確かめる**（`error_description`。PKCE・JARM で先に断られて「通った」ことにしない）
 - **`openid` の要求は、以前から OIDC Core 1.0 §3.1.2.1 で断っていた**。変わったのは `openid` の無い要求だけ
@@ -1898,7 +1898,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **fapi1 の登録の `/ros` に `redirect_uri` 無しで預けた要求** | `/authorize` で預けた中身を読み直し（`OverwriteByRequestObject`）、同じ `ValidateAuthZReqParam` で断る（クエリと同じ分岐） |
 | **fapi1 の `openid` の無い Implicit・Hybrid** | fapi1 の登録は JARM の `code` だけを受け（#381）、Hybrid を許さない（FA-1.4） |
 
-- **`RT-422.3` の (1) は、PAR を必須にしていない fapi2 の登録の振る舞いを変えていないことを確かめるもの**。FAPI 2.0 Security Profile §5.3.2.2 の 3（PAR を使わない要求を断る）は、登録の `require_pushed_authorization_requests`（サーバ全体なら `RequirePushedAuthorizationRequests`）で強制する（#346）
+- **`RT-422.3` の (1) は、PAR を使わない fapi2 の要求を、`redirect_uri` の判定ではなく PAR の必須で断ることを確かめるもの**（断る理由を `error_description` で見る）。**#497 までは、fapi2 の登録でも PAR の必須は登録の項目しだいで、この要求に code を出していた**（FAPI 2.0 Security Profile §5.3.2.2 の 3。`RT-497.1`）
 
 ##### mTLS で認証して DPoP で縛るトークンは、証明書に縛らない（`RT-423.*`。#423）
 
@@ -2136,6 +2136,27 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **公開クライアント（証明なし）** | クライアント認証を通らない（`invalid_client`）ので、この判定に届かない |
 | **表に、FAPI の種別を通す `Any` の行が無いこと** | 測る単体テストは無い（`IsAllowedOnAnyFlow` の remarks に、`Any` の行に FAPI の種別を入れると、この 2 つの口も緩むと書いた） |
 | **秘密を持つ device の登録** | 種データの `Device_Client` は秘密を持たない。表の Device の行が証明を問わないので、通る（変化は無い） |
+
+##### fapi2 の登録は、PAR を使わない認可要求を断る（`RT-497.1`。#497）
+
+| | 測ること |
+|---|---|
+| **`RT-497.1`** | **fapi2 の登録（`FAPI2_Client`。`require_pushed_authorization_requests` を立てていない）**の (1) 平文のクエリの認可要求（S256 の PKCE・`redirect_uri` 付き）と、(2) 同じ中身の Request Object（PS256）を `/ros` に預けた `request_uri` の認可要求を、どちらも `invalid_request`（理由は PAR の必須）で RP へ返し、code を出さない。**`/ros` は預かる**（`request_uri` を返す）。**対照として**、(3) 同じ登録が PAR で預ければ code を得る（自己テストの PAR のボタン）、(4) normal の登録（`TestClient`）は平文のクエリで code を得る |
+
+- **FAPI 2.0 Security Profile §5.3.2.2 の 2・3**（PAR を必須にし、PAR を使わない認可要求を断る）。**以前は登録の項目を立てたときだけ断っていた**（#429 と同じ型。#496 の棚卸しで見つけた）
+- **エラーは、項目を立てたときと同じ `invalid_request`**（RFC 9126 §4）。判定は `ValidateAuthZReqParam` の PAR の必須の分岐で、`redirect_uri`・送信者の拘束・PKCE の判定より前
+- **fapi2 の登録で PAR を使わずに code を取っていた既存のテストは、PAR に移した**（`Flows.AuthorizeCodeViaParAsync`。`private_key_jwt` なら `client_assertion`、`tls_client_auth` なら証明書で `/par` に認証する。自己テストのボタンからは `IdPClient.StartFapi2ParSelfTestAsync`）。測る中身は変えていない（`RT-197.*`・`RT-238.4`・`RT-239.5`・`RT-294.51`・`RT-345.*`・`RT-352.1`・`RT-355.1`・`RT-367.1`・`RT-423.1`・`RT-429.1`・`.2`・`RT-471.1`・`FA-2.1`・`FA-6.*`）
+- **`RT-366.3` は、クエリの PKCE を測らなくなった**（S256 を含めて PAR の必須で断られる。**断る理由が PAR の必須であることまで確かめる**。別モデルのレビュー）。**fapi2 の PKCE は PAR の口の `RT-366.1` で測る**
+- **`RT-478.1` の観測**（ループバックの http のときの応答）は、`code_challenge is required.` から PAR の必須の説明に変わった（`redirect_uri` の確かめを通ることは変わらない）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に `RT-497.1` が落ちること** | 直した後のコードでしか回していない（`FAPI2_Client` は項目を立てていないので、直す前は (1)・(2) で code が出ていたはず。回して確かめてはいない。#496 の棚卸しはコードを読んで見つけた） |
+| **mTLS（`tls_client_auth`）の fapi2 の登録の、PAR を使わない要求** | 判定は登録種別だけを見るので、認証の方法で変わらない。`RT-497.1` は `private_key_jwt` の `FAPI2_Client` で測る |
+| **サーバ全体の `RequirePushedAuthorizationRequests`** | 従来どおり（`RT-346.2` の登録の項目と OR で効く） |
+| **自己テストの「FAPI2 CC」のボタンが無いこと（画面）** | 画面の要素は測っていない。ボタンを送る口（`submit.AuthorizationCodeFAPI2`）の分岐も消した |
 
 ##### 承認の画面に、クライアントのロゴ・ポリシー・利用規約を出す（`RT-427.*`。#427）
 

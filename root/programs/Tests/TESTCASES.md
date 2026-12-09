@@ -2983,22 +2983,22 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - 成功（200 と OK）は EX-8 で見る。なお auth_req_id が自分宛ての要求でない場合も、ここと同じ 400 ＋ NG で返る（EX-8.4）。
 
-## RT-197.1 FAPI2 の自己テストが、PAR 登録から request_uri の認可リクエストまで到達する
+## RT-197.1 FAPI2 の自己テストが、PAR に預けてから request_uri の認可リクエストまで到達する
 
 | | |
 |---|---|
-| 観点 | **以降のテストの前提。** アプリ同梱の自己テストが、Request Object を作って PAR（`/ros`）へ登録し、`request_uri` 付きの認可リクエストを組み立てられること。ここで止まる場合、原因は経路の不備ではなく**起動 URL の食い違い**であることが多い。 |
-| 根拠 | RFC 9101（JAR）/ RFC 9126（PAR。ただしこの実装の `/ros` は独自仕様） |
+| 観点 | **以降のテストの前提。** アプリ同梱の自己テストが、Request Object を作って PAR（RFC 9126）に預け、`request_uri` 付きの認可リクエストを組み立てられること。**fapi2 の登録は PAR を使わない認可要求を断る**ので、`/ros`（独自）に預けるボタンは消した（#497）。ここで止まる場合、原因は経路の不備ではなく**起動 URL の食い違い**であることが多い。 |
+| 根拠 | RFC 9101 §5 / RFC 9126 §2・§4 / FAPI 2.0 Security Profile §5.3.2.2 / #497 |
 | テスト | `RT197_01_FAPI2の自己テストがrequest_uriを組み立てる` |
 
 **手順**
 
-1. POST /Home/Saml2OAuth2Starters に submit.AuthorizationCodeFAPI2 を送る
+1. POST /Home/Saml2OAuth2Starters に submit.AuthorizationCodeFAPI2_PAR を送り、預けた結果の画面から、認可へ進む URL を取り出す
 
 **検証（合否を判定する）**
 
-- リダイレクトする
-- リダイレクト先に request_uri が付く
+- 認可へ進む URL が出る
+- その URL に request_uri が付く
 
 ## RT-197.2 FAPI2 クライアントは、client_secret だけのトークン要求を受け付けない
 
@@ -3010,7 +3010,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. FAPI2 の自己テストで request_uri 経路の code を得る
+1. FAPI2 の自己テスト（PAR）で request_uri 経路の code を得る
 1. client_secret を添えてトークンに交換する
 
 **検証（合否を判定する）**
@@ -4307,7 +4307,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. FAPI2 の自己テストで、request_uri 経路の code を得る
+1. FAPI2 の自己テスト（PAR）で、request_uri 経路の code を得る
 1. client_assertion を添えて、code をトークンに交換する（code_verifier も送る。#345）
 
 **検証（合否を判定する）**
@@ -7186,7 +7186,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. PKCE（S256）で認可コードを取る
+1. PKCE（S256）で認可コードを取る（PAR に預ける。#497）
 1. code_verifier と client_assertion を送って交換する
 1. 違う code_verifier では、client_assertion が正しくても通らない
 
@@ -10951,7 +10951,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - access_token が出る（トークン要求が通った）
 - id_token が出る
 
-## RT-345.1 自己テストの FAPI2 のボタン（FAPI2 CC・FAPI2 CC, PAR）が、Request Object に code_challenge（S256）を入れ、code_verifier を送って引き換え、結果の画面まで進む
+## RT-345.1 自己テストの FAPI2 のボタン（FAPI2 CC, PAR）が、Request Object に code_challenge（S256）を入れ、code_verifier を送って引き換え、結果の画面まで進む
 
 | | |
 |---|---|
@@ -10961,18 +10961,11 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. 「AuthorizationCodeFAPI2」を押す
-1. 認可して、戻りの画面を開く（トークン要求は private_key_jwt ＋ code_verifier）
 1. 「AuthorizationCodeFAPI2_PAR」を押す
 1. 認可して、戻りの画面を開く（トークン要求は private_key_jwt ＋ code_verifier）
 
 **検証（合否を判定する）**
 
-- AuthorizationCodeFAPI2 : 自己テストが code_verifier を用意する（43 文字以上）
-- AuthorizationCodeFAPI2 : 結果の画面が返る（エラー画面にならない）
-- AuthorizationCodeFAPI2 : access_token が出る（code_verifier を送って引き換えられた）
-- AuthorizationCodeFAPI2 : id_token が出る
-- AuthorizationCodeFAPI2 : 画面のクライアント認証の欄が、private_key_jwt と code_verifier を示す
 - AuthorizationCodeFAPI2_PAR : Request Object に code_challenge_method = S256 が入る
 - AuthorizationCodeFAPI2_PAR : Request Object に code_challenge が入る
 - AuthorizationCodeFAPI2_PAR : 自己テストが code_verifier を用意する（43 文字以上）
@@ -12134,17 +12127,17 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - plain : HTTP 201
 - PKCE 無し : HTTP 201
 
-## RT-366.3 PAR を使わない /authorize（クエリ）でも、fapi2 の登録の plain・code_challenge_method の省略・小文字の s256・PKCE 無しを invalid_request で断り、S256 なら code を出す
+## RT-366.3 PAR を使わない /authorize（クエリ）では、fapi2 の登録は S256 を含むどの PKCE の形でも invalid_request で断られる（code を出さない）
 
 | | |
 |---|---|
-| 観点 | **判定は PAR と同じ所（認可要求の検証）にある。** 認可の口では、**クエリの code_challenge_method を読む。****エラーは RP へリダイレクトで返す**（redirect_uri を照合した後の判定のため。RFC 6749 §4.1.2.1）。 |
-| 根拠 | FAPI 2.0 Security Profile §5.3.2.2 / RFC 7636 §4.2 / RFC 7636 §4.3 / RFC 7636 §4.4.1 / RFC 6749 §4.1.2.1 / #366 |
-| テスト | `RT36603_authorizeのクエリでもfapi2はS256だけを受ける` |
+| 観点 | **#497 から、fapi2 の登録は、PAR を使わない認可要求を、PKCE の判定より前に断る**（FAPI 2.0 Security Profile §5.3.2.2 の 3）。**以前はクエリの code_challenge_method を読み、S256 なら code を出していた。** **S256 の判定は PAR の口で測る**（`RT-366.1`・`.2`）。**エラーは RP へリダイレクトで返す**（redirect_uri を照合した後の判定のため。RFC 6749 §4.1.2.1）。 |
+| 根拠 | FAPI 2.0 Security Profile §5.3.2.2 / RFC 7636 §4.2 / RFC 7636 §4.3 / RFC 7636 §4.4.1 / RFC 6749 §4.1.2.1 / #366 / #497 |
+| テスト | `RT36603_authorizeのクエリではfapi2はPKCEの形によらず断る` |
 
 **手順**
 
-1. S256（code を出す）
+1. S256（PAR を使わないので、これも断られる。#497）
 1. plain
 1. code_challenge_method の省略
 1. 小文字の s256
@@ -12152,7 +12145,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **検証（合否を判定する）**
 
-- S256 : code が返る
+- S256 : code を出さない
+- S256 : PAR を使わないことで断る（invalid_request。#497）
 - plain : code を出さない
 - plain : RP へ invalid_request を返す
 - code_challenge_method の省略 : code を出さない
@@ -13790,22 +13784,22 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - PAR・redirect_uri 無し : 理由が redirect_uri（error_description）
 - PAR・redirect_uri 無し : request_uri を返さない
 
-## RT-422.3 openid の無い要求で redirect_uri を省いても、fapi2 の PAR を使わない要求（クエリ）と normal の登録は、従来どおり断らない
+## RT-422.3 openid の無い要求で redirect_uri を省いたとき、fapi2 の PAR を使わない要求（クエリ）は redirect_uri ではなく PAR の必須で断られ、normal の登録は従来どおり断らない
 
 | | |
 |---|---|
-| 観点 | **FAPI 2.0 Security Profile §5.3.2.2 の 6 が redirect_uri を求めるのは、PAR の要求だけ**（原典が経路を限るなら、その経路だけにする。#383 と同じ決め）。**normal の登録は、RFC 6749 §3.1.2.3 のとおり、登録が 1 件なら省ける。** |
-| 根拠 | FAPI 2.0 Security Profile §5.3.2.2 / RFC 6749 §3.1.2.3 / #422 |
-| テスト | `RT42203_fapi2のPARを使わない要求とnormalは従来どおり省ける` |
+| 観点 | **FAPI 2.0 Security Profile §5.3.2.2 の 6 が redirect_uri を求めるのは、PAR の要求だけ**（原典が経路を限るなら、その経路だけにする。#383 と同じ決め）。**fapi2 の PAR を使わない要求は、§5.3.2.2 の 3 で断る**（#497）。**normal の登録は、RFC 6749 §3.1.2.3 のとおり、登録が 1 件なら省ける。** |
+| 根拠 | FAPI 2.0 Security Profile §5.3.2.2 / RFC 6749 §3.1.2.3 / #422 / #497 |
+| テスト | `RT42203_fapi2のPARを使わない要求はPARの必須で断りnormalは従来どおり省ける` |
 
 **手順**
 
-1. fapi2 の登録（FAPI2_Client。PAR を必須にしていない）。S256 の PKCE を付ける（#366）
+1. fapi2 の登録（FAPI2_Client。登録の項目では PAR を必須にしていない）。S256 の PKCE を付ける（#366）
 1. normal の登録（TestClient）
 
 **検証（合否を判定する）**
 
-- fapi2・クエリ : code が返る（断らない）
+- fapi2・クエリ : redirect_uri ではなく、PAR の必須で断られる（invalid_request。#497）
 - normal : code が返る（断らない）
 
 ## RT-423.1 `tls_client_auth` で認証し、DPoP の証明を添えて認可コードを交換したトークンは、DPoP の鍵だけに縛られ（`cnf.x5t#S256` が無い）、証明書を提示せずに DPoP だけで `/userinfo` を使える
@@ -15907,6 +15901,32 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - **判定は Open棟梁 の `DPoPProof.Verify`**（OpenTouryo#749）。**PAR の口（`CmnDPoP.PreVerify`）も同じ判定を通る**ので、ここでは `/token` だけを測る。
 - **断る理由は、Open棟梁 の説明の文面（"RSA key" と "2048" を含む）で見分けている**（割り切り）。`DPoPProof.Verify` は、ほかの理由でも同じ `invalid_dpop_proof` を返すので、見分けないと、ほかの理由で断られて通ってしまう。**部品が文面を変えたら、ここを直す。**
+
+## RT-497.1 **fapi2 の登録は、登録の項目で PAR を必須にしていなくても、平文のクエリの認可要求と `/ros` に預けた `request_uri` の認可要求を `invalid_request` で断る。同じ登録が PAR で預ければ認可コードを得られ、normal の登録は平文のクエリで通る**
+
+| | |
+|---|---|
+| 観点 | **FAPI 2.0 Security Profile §5.3.2.2 の 2・3 は、PAR を必須にし、PAR を使わない認可要求を断る（shall）。****以前は登録の `require_pushed_authorization_requests` を立てたときだけ断っていた**（#429 と同じ型）。**エラーは、項目を立てたときと同じ `invalid_request`**（RFC 9126 §4・§2.3）。 |
+| 根拠 | FAPI 2.0 Security Profile §5.3.2.2 / RFC 9126 §4・§2.3 / #497 |
+| テスト | `RT49701_fapi2はPARを使わない認可要求を断る` |
+
+**手順**
+
+1. fapi2 : 平文のクエリの認可要求（code・openid・nonce・S256 の PKCE・redirect_uri）を送る
+1. fapi2 : 同じ中身の Request Object（PS256）を /ros に預け、その request_uri で認可要求を送る
+1. 対照 : 同じ登録が PAR で預ければ、認可コードを得る（自己テストの PAR のボタン）
+1. 対照 : normal の登録は、従来どおり平文のクエリで認可コードを得る
+
+**検証（合否を判定する）**
+
+- 平文のクエリ : invalid_request
+- 平文のクエリ : 断る理由は、PAR を使っていないこと（error_description）
+- 平文のクエリ : code を出さない
+- /ros は預かる（断るのは認可エンドポイントだけ。#497 の決め）
+- /ros の request_uri : invalid_request
+- /ros の request_uri : 断る理由は、PAR を使っていないこと（error_description）
+- PAR : 認可コードを得る
+- normal : 認可コードを得る
 
 ## RT-499.1 **fapi1 の登録の認可コードの引き換えは、DPoP の証明も証明書も無ければ `invalid_request` で断る。断られた code は使っておらず、DPoP の証明を添えれば引き換えられる**
 

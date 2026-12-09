@@ -397,6 +397,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         "出さない", string.IsNullOrEmpty(res.Code) ? "出さなかった" : "**出した**");
 
                     r.VerifyEqual(c.Key + " : RP へ invalid_request を返す", "invalid_request", res.Error ?? "（無し）");
+
+                    //  **断る理由まで確かめる** — PAR の必須が PKCE の判定より前なので、ここでは PKCE の判定に届かない（#497。別モデルのレビュー）。
+                    //    **PKCE の判定は、PAR の口の RT-366.1 で測る**（同じ ValidateAuthZReqParam）。
+                    r.Verify(c.Key + " : 断る理由は PAR の必須（PKCE の判定には届かない。#497）",
+                        (res.ErrorDescription ?? "").Contains("pushed authorization request"),
+                        "This client must use the pushed authorization request (PAR).",
+                        res.ErrorDescription ?? "（無し）");
                 }
 
                 r.Done();

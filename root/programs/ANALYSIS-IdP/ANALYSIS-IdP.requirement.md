@@ -74,9 +74,9 @@ MPAS では `client_mode=fapi2` の登録に当たる。
 |---|---|---|---|---|
 | REQ-FAPI2-SP-5.3.2.2-1 | `response_type` を `code` に限る | ensure-response-type-code-idtoken-fails・ensure-response-type-token-fails | — | 測る（適合性テスト。**`RT-346.9` は送信者の拘束の登録の項目を測るテストで、fapi2 の限定は測っていない**。#496） |
 | REQ-FAPI2-SP-5.3.2.2-2 | クライアント認証付きの PAR（RFC 9126）を扱う | happy-flow | `RT-229.1`・`RT-246.1` | 測る |
-| REQ-FAPI2-SP-5.3.2.2-3 | PAR を使わない認可要求を断る | ensure-unsigned-authorization-request-without-using-par-fails | `RT-346.2` | 不適合（登録の `require_pushed_authorization_requests` を立てたときだけ断る。fapi2 の登録だけでは断らない。#497） |
+| REQ-FAPI2-SP-5.3.2.2-3 | PAR を使わない認可要求を断る | ensure-unsigned-authorization-request-without-using-par-fails | `RT-497.1`・`RT-346.2` | 測る（fapi2 の登録は、登録の `require_pushed_authorization_requests` によらず断る。**以前は項目を立てたときだけ断っていた**。#497 で直した） |
 | REQ-FAPI2-SP-5.3.2.2-4 | クライアント認証の無い PAR を断る | — | `RT-229.2` | 測る |
-| REQ-FAPI2-SP-5.3.2.2-5 | PKCE を必須にし、方式は S256 に限る | par-plain-pkce-rejected・par-ensure-pkce-required・ensure-pkce-code-verifier-required | `RT-366.1`・`RT-366.3` | 測る |
+| REQ-FAPI2-SP-5.3.2.2-5 | PKCE を必須にし、方式は S256 に限る | par-plain-pkce-rejected・par-ensure-pkce-required・ensure-pkce-code-verifier-required | `RT-366.1` | 測る（PAR の口。**PAR を使わない fapi2 の要求は、PKCE の判定より前に PAR の必須で断る**ので、`RT-366.3` はクエリの PKCE を測らなくなった。#497） |
 | REQ-FAPI2-SP-5.3.2.2-6 | PAR の要求に `redirect_uri` を求める | ensure-redirect-uri-in-authorization-request・ensure-request-object-without-redirect-uri-fails | `RT-422.1` | 測る |
 | REQ-FAPI2-SP-5.3.2.2-7 | 認可応答に `iss`（RFC 9207）を返す | happy-flow | `RT-231.1`〜`.6` | 測る |
 | REQ-FAPI2-SP-5.3.2.2-8 | 認可応答を暗号化しない接続で送らない。`http` の `redirect_uri` を許さない（ネイティブ クライアントを除く） | — | `RT-478.1`・`RT-478.2` | 測る（#478 で直した。登録はスキームを絞らず（ネイティブのため）、認可のときに、fapi2 はループバックでない http を、fapi1 は https でないものを断る。以前は完全一致だけを見ていた） |
@@ -361,15 +361,15 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 
 ---
 
-## 5. 集計（2026-12-07）
+## 5. 集計（2026-12-09）
 
 | 仕様 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| FAPI 2.0 Security Profile | 46 | 29 | 5 | 0 | 0 | 1 | 11 |
+| FAPI 2.0 Security Profile | 46 | 30 | 5 | 0 | 0 | 0 | 11 |
 | FAPI 2.0 Message Signing | 7 | 5 | 1 | 0 | 0 | 0 | 1 |
 | CIBA Core 1.0 | 36 | 25 | 0 | 0 | 0 | 0 | 11 |
 | OpenID Connect Core 1.0 | 132 | 89 | 14 | 0 | 0 | 1 | 28 |
 
 - **次は PAR（RFC 9126）・DPoP（RFC 9449）・JARM・RFC 9700・FAPI-CIBA**（#469 の後）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile は #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）
+- 不適合：OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）

@@ -185,6 +185,7 @@
 | FAPI 1.0 Advanced の Hybrid | `FA-1.4` | 在る |
 | FAPI-CIBA の poll | `EX-8`・`FA-5.1` | 在る |
 | FAPI 2.0 の送信者の拘束 | `RT-429.*` | 在る |
+| FAPI 2.0 の PAR の必須 | `RT-497.1`（fapi2 は項目によらず）・`RT-346.2`（登録の項目） | 在る。**#497 で足した** |
 | FAPI 1.0 Advanced・FAPI-CIBA の送信者の拘束 | `RT-499.*`（fapi1）・`RT-502.1`（fapi_ciba） | 在る。**#499・#502 で足した** |
 | FAPI 1.0 Advanced・FAPI-CIBA のクライアント認証（MTLS か `private_key_jwt`） | `RT-500.1`（fapi1 の PKCE だけ）・`RT-501.*`（fapi_ciba の `client_secret`）・`RT-503.1`（fapi1 の `/par` の `client_secret`）・`RT-504.*`（`/introspect`・`/revoke` の `client_secret`）・`FA-1.1` | 在る。**#500・#501・#503・#504 で足した** |
 | `refresh_token` の入れ替え・縛り | `RT-311.11`・`RT-367.1` | 在る |
