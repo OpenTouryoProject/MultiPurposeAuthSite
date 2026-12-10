@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/21  玄人 幸道         新規（#413）
 //*  2026/11/21  玄人 幸道         RT-413.2 の拒否の後の返り方を検証に上げ、RT-420.1〜.3 を足した（#420）
+//*  2026/12/10  玄人 幸道         部品を internal にした（#520 の RT-520.1 が使う）
 //**********************************************************************************
 
 using System;
@@ -365,7 +366,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="state">state</param>
         /// <param name="prompt">prompt</param>
         /// <returns>request_uri</returns>
-        private static async Task<string> PushAsync(IdPClient client, ClientRegistration reg, string state, string prompt = "consent")
+        internal static async Task<string> PushAsync(IdPClient client, ClientRegistration reg, string state, string prompt = "consent")
         {
             JsonResponse discovery = await client.GetJsonAsync("/.well-known/openid-configuration");
             string endpoint = discovery.String("pushed_authorization_request_endpoint");
@@ -399,7 +400,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="reg">クライアント</param>
         /// <param name="requestUri">request_uri</param>
         /// <returns>AuthZResponse</returns>
-        private static Task<AuthZResponse> AuthorizeAsync(IdPClient client, ClientRegistration reg, string requestUri)
+        internal static Task<AuthZResponse> AuthorizeAsync(IdPClient client, ClientRegistration reg, string requestUri)
         {
             return client.AuthorizeAsync(new Dictionary<string, string>()
             {

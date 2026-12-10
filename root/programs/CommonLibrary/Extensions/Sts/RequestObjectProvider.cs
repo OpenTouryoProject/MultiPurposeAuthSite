@@ -35,6 +35,7 @@
 //*  2026/12/10  玄人 幸道         預ける口（/par・/ros）の件数の上限を足した（DepositRetryAfterSeconds。#511）
 //*  2026/12/10  玄人 幸道         預ける要求 1 件の大きさの上限を足し、Oracle では値を NCLOB として渡すようにした（IsWithinMaxLength・OracleNClob。#513）
 //*  2026/12/10  玄人 幸道         OracleNClob を Data に移した（認可コード・refresh_token の保管でも使う。#514）
+//*  2026/12/10  玄人 幸道         Delete が、消せたかを返すようにした（使い切りの判定に使う。#520）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -475,13 +476,20 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
         /// <summary>Delete</summary>
         /// <param name="urn">string</param>
-        public static void Delete(string urn)
+        /// <returns>**この呼び出しで消せたか**（無い・ほかの要求が先に消したなら false）</returns>
+        /// <remarks>
+        /// **使い切りの判定に使う**（#520）。**同時に来た要求のうち、消せた 1 つだけが進む**（#332 と同じ形）。
+        /// **読んでから消すのでは、同時に読めた要求がどれも進んでしまう。**
+        /// </remarks>
+        public static bool Delete(string urn)
         {
+            int deleted = 0;
+
             switch (Config.UserStoreType)
             {
                 case EnumUserStoreType.Memory:
                     RequestObjectBean requestObject = null;
-                    RequestObjectProvider.RequestObjects.TryRemove(urn, out requestObject);
+                    deleted = RequestObjectProvider.RequestObjects.TryRemove(urn, out requestObject) ? 1 : 0;
 
                     break;
 
@@ -497,21 +505,21 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                         {
                             case EnumUserStoreType.SqlServer:
 
-                                cnn.Execute(
+                                deleted = cnn.Execute(
                                     "DELETE FROM [RequestObject] WHERE [Urn] = @Urn", new { Urn = urn });
 
                                 break;
 
                             case EnumUserStoreType.ODPManagedDriver:
 
-                                cnn.Execute(
+                                deleted = cnn.Execute(
                                     "DELETE FROM \"RequestObject\" WHERE \"Urn\" = :Urn", new { Urn = urn });
 
                                 break;
 
                             case EnumUserStoreType.PostgreSQL:
 
-                                cnn.Execute(
+                                deleted = cnn.Execute(
                                     "DELETE FROM \"requestobject\" WHERE \"urn\" = @Urn", new { Urn = urn });
 
                                 break;
@@ -520,6 +528,8 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
                     break;
             }
+
+            return 0 < deleted;
         }
 
         #endregion

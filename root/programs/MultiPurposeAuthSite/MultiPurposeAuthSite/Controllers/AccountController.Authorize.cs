@@ -42,6 +42,7 @@
 //*  2026/12/05  玄人 幸道         id_token_hint を確かめるようにした（自分が出した ID トークンか、今の利用者か。Request Object の値も読む。OIDC Core 1.0 §3.1.2.1・§3.1.2.2。#476）
 //*  2026/12/06  玄人 幸道         エラー画面の説明は、要求の言語で出す（error_description は地域化しない。#474）
 //*  2026/12/07  玄人 幸道         認可エンドポイントのコードであることを、コードの生成に渡す（fapi2 の寿命を 60 秒以下にする。#471）
+//*  2026/12/10  玄人 幸道         預けた request_uri を使い切れなかった要求（同時に来た 2 つ目以降）は、認可コード・トークンを返さずエラー画面にした（#520）
 //**********************************************************************************
 
 /*
@@ -1069,6 +1070,15 @@ namespace MultiPurposeAuthSite.Controllers
                 code = Token.CmnEndpoints.CreateAuthNRes4HybridFlow(
                     identity, query, response_type, client_id, state, scopes, claims, nonce,
                     out access_token, out id_token);
+            }
+
+            if (code == null && access_token == null && id_token == null
+                && !string.IsNullOrEmpty(query[OAuth2AndOIDCConst.request_uri]))
+            {
+                //  **預けた request_uri を、ほかの要求が先に使い切った**（同じ request_uri の要求が同時に来た。#520）。
+                //    **使い切った request_uri と同じく、RP へは返さずエラー画面にする**（RFC 9126 §4・§7.3。`RT-188.4` と同じ扱い）。
+                return this.AuthorizeErrorResponse(client_id, response_type, response_mode, "",
+                    AccountController.InvalidRequestUri, "The request_uri is unknown, expired, or already used.", state);
             }
 
             return this.RedirectAuthorizationResponse(

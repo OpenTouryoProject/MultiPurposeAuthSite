@@ -36,6 +36,7 @@
 //*  2026/11/11  玄人 幸道         at_hash は access token を返すときだけ付け、response_type=id_token ではクレームを id_token に入れるようにした（#360）
 //*  2026/11/21  玄人 幸道         ConsumeRequestObject を、redirect_uri へエラーを返すコントローラから呼べるようにした（#420）
 //*  2026/12/07  玄人 幸道         認可エンドポイントで出すコードかを、コードの生成に渡すようにした（fapi2 の寿命の上限。#471）
+//*  2026/12/10  玄人 幸道         預けた request_uri を使い切れなかった要求（同時に来た 2 つ目以降）には、認可コード・トークンを返さないようにした（#520）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -70,6 +71,7 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// 認可応答を作り終えた Request Object を消す（ワンタイム化）（#188 の段階 2）
         /// </summary>
         /// <param name="queryString">認可リクエストのクエリ文字列（request_uri が在れば消す）</param>
+        /// <returns>**この要求が使い切れたか**（request_uri が無ければ true。ほかの要求が先に消していたら false。#520）</returns>
         /// <remarks>
         /// **1 回の認可の中では、同じ request_uri を何度も読む。**
         /// 同意画面（Controller）、コードの生成（AuthorizationCodeProvider）と続くため、
@@ -83,22 +85,26 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// （コントローラの `AuthorizeErrorResponse` から呼ぶ。#420）。**RP へ結果を返した時点で、その認可は終わっている**
         /// （RFC 9126 §4・§7.3 の使い切り、FAPI 2.0 Security Profile §5.3.2.2 NOTE 3 の「認可の時点で効かせる」）。
         /// **エラー画面で止めるとき（RP へ何も返さないとき）と、サインインの画面へ送るときは消さない**（利用者が開き直せるように）。
+        ///
+        /// **消せなかったら false を返す**（ほかの要求が先に使い切った。#520）。**false なら、呼び出し元は認可コード・トークンを返さない。**
         /// </remarks>
-        public static void ConsumeRequestObject(NameValueCollection queryString)
+        public static bool ConsumeRequestObject(NameValueCollection queryString)
         {
             if (queryString == null)
             {
-                return;
+                return true;
             }
 
             string request_uri = queryString[OAuth2AndOIDCConst.request_uri];
 
             if (string.IsNullOrEmpty(request_uri))
             {
-                return;
+                return true;
             }
 
-            RequestObjectProvider.Delete(
+            //  **消せた 1 つだけが、認可応答を返してよい**（#520。RFC 9126 §4・§7.3）。
+            //    **同じ request_uri の要求が同時に来ると、どれも読めてしまう**（1 回の認可の中で何度も読むので、先に消せない）。
+            return RequestObjectProvider.Delete(
                 request_uri.Replace(OAuth2AndOIDCConst.UrnRequestUriBase, ""));
         }
 
@@ -130,15 +136,20 @@ namespace MultiPurposeAuthSite.TokenProviders
             // Codeの生成
             string code = AuthorizationCodeProvider.Create(identity, queryString, client_id, viaAuthorizationEndpoint);
 
+            // 使い終わった Request Object を消す（ワンタイム化。#188 の段階 2）
+            //   **消せなければ、コードを返さない**（ほかの要求が先に使い切った。#520）。
+            //   **作ったコードは誰にも渡らない**ので、期限で消えるに任せる。
+            if (!CmnEndpoints.ConsumeRequestObject(queryString))
+            {
+                return null;
+            }
+
             // オペレーション・トレース・ログ出力
             string name = Helper.GetInstance().GetClientName(client_id);
             Logging.MyOperationTrace(string.Format(
                 "{0}({1}) passed the authorization endpoint of Authorization Code by {2}({3}).",
                 client_id, name,                                                        // Client Account
                 Helper.GetInstance().GetClientIdByUserName(identity.Name), identity.Name)); // User Account
-
-            // 使い終わった Request Object を消す（ワンタイム化。#188 の段階 2）
-            CmnEndpoints.ConsumeRequestObject(queryString);
 
             return code;
         }
@@ -249,15 +260,21 @@ namespace MultiPurposeAuthSite.TokenProviders
                     }
                 }
 
+                // 使い終わった Request Object を消す（ワンタイム化。#188 の段階 2）
+                //   **消せなければ、トークンを返さない**（ほかの要求が先に使い切った。#520）。
+                if (!CmnEndpoints.ConsumeRequestObject(queryString))
+                {
+                    access_token = null;
+                    id_token = null;
+                    return;
+                }
+
                 // オペレーション・トレース・ログ出力
                 string name = Helper.GetInstance().GetClientName(client_id);
                 Logging.MyOperationTrace(string.Format(
                     "{0}({1}) passed the authorization endpoint of Implicit by {2}({3}).",
                     client_id, name,                                                        // Client Account
                     Helper.GetInstance().GetClientIdByUserName(identity.Name), identity.Name)); // User Account
-
-                // 使い終わった Request Object を消す（ワンタイム化。#188 の段階 2）
-                CmnEndpoints.ConsumeRequestObject(queryString);
 
                 #endregion
             }
@@ -367,15 +384,21 @@ namespace MultiPurposeAuthSite.TokenProviders
                 }
             }
 
+            // 使い終わった Request Object を消す（ワンタイム化。#188 の段階 2）
+            //   **消せなければ、コード・トークンを返さない**（ほかの要求が先に使い切った。#520）。
+            if (!CmnEndpoints.ConsumeRequestObject(queryString))
+            {
+                access_token = null;
+                id_token = null;
+                return null;
+            }
+
             // オペレーション・トレース・ログ出力
             string name = Helper.GetInstance().GetClientName(client_id);
             Logging.MyOperationTrace(string.Format(
                 "{0}({1}) passed the authorization endpoint of Hybrid by {2}({3}).",
                 client_id, name,                                         // Client Account
                 PPIDExtension.GetUserNameFromSub(client_id, sub), sub)); // User Account (PPID化により...)
-
-            // 使い終わった Request Object を消す（ワンタイム化。#188 の段階 2）
-            CmnEndpoints.ConsumeRequestObject(queryString);
 
             #endregion
 
