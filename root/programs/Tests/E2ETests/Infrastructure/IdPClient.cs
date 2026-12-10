@@ -359,13 +359,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <param name="pathOrUrl">パス（/始まり）または絶対URL</param>
         /// <param name="content">本文（null なら付けない）</param>
         /// <param name="authorization">Authorization ヘッダの値（null なら付けない。**検証を通さずに足す**。出力しないこと）</param>
+        /// <param name="headers">足すヘッダ（null なら足さない。**検証を通さずに足す**。`DPoP` の証明など）</param>
         /// <returns>応答</returns>
         /// <remarks>
         /// **同じ名前のフォームの値を 2 回送る・崩れた Authorization ヘッダを送る**ために在る。
         /// ほかの口は、辞書を受けるので同じ名前を並べられず、ヘッダも決まった形で組み立てる。
         /// </remarks>
         public Task<HttpResponseMessage> SendRawAsync(
-            HttpMethod method, string pathOrUrl, HttpContent content, string authorization)
+            HttpMethod method, string pathOrUrl, HttpContent content, string authorization,
+            IDictionary<string, string> headers = null)
         {
             HttpRequestMessage req = new HttpRequestMessage(method, this.Absolute(pathOrUrl));
             req.Content = content;
@@ -373,6 +375,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             if (authorization != null)
             {
                 req.Headers.TryAddWithoutValidation("Authorization", authorization);
+            }
+
+            if (headers != null)
+            {
+                foreach (KeyValuePair<string, string> h in headers)
+                {
+                    req.Headers.TryAddWithoutValidation(h.Key, h.Value);
+                }
             }
 
             return this._http.SendAsync(req);

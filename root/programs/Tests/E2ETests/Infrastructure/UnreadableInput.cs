@@ -124,6 +124,47 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         }
 
         /// <summary>
+        /// 画面を返す口（`/authorize`・`/end_session` など）へ送って、判定する。
+        /// </summary>
+        /// <param name="label">送った値の名前</param>
+        /// <param name="request">要求</param>
+        /// <returns>応答</returns>
+        /// <remarks>
+        /// **画面を返す口は、正当な断りでもリダイレクトする**（RP へのエラー・サインインの画面）。
+        /// そのため、**例外のエラー画面（`/Error/Index`。Open棟梁 の `FxErrorScreenPath`）へのリダイレクト**だけを落とす。
+        /// **正当な断りのエラー画面は、リダイレクトせずに直に返す**（`View("Error")`）。
+        /// </remarks>
+        public async Task<AuthZResponse> SendScreenAsync(string label, Task<HttpResponseMessage> request)
+        {
+            AuthZResponse res = await IdPClient.ToAuthZResponseAsync(await request);
+            this.AddScreen(label, res);
+            return res;
+        }
+
+        /// <summary>
+        /// 画面を返す口の応答を、判定に加える。
+        /// </summary>
+        /// <param name="label">送った値の名前</param>
+        /// <param name="res">応答</param>
+        public void AddScreen(string label, AuthZResponse res)
+        {
+            int code = (int)res.StatusCode;
+            bool toErrorScreen = !string.IsNullOrEmpty(res.Location)
+                && res.Location.IndexOf("/Error/Index", StringComparison.OrdinalIgnoreCase) >= 0;
+
+            this._statuses.Add(label + "=" + code + (toErrorScreen ? "（/Error/Index）" : ""));
+
+            if (code >= 500)
+            {
+                this._broken.Add(label + "（" + code + "）");
+            }
+            else if (toErrorScreen)
+            {
+                this._broken.Add(label + "（" + code + "：例外のエラー画面へのリダイレクト）");
+            }
+        }
+
+        /// <summary>
         /// 判定をまとめて報告する。
         /// </summary>
         /// <param name="what">何を確かめたか</param>
