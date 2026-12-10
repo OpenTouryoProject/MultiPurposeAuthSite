@@ -41,6 +41,7 @@
 //*  2026/11/23  玄人 幸道         証明書を必須にしていない登録で DPoP の証明が在れば、トークンを証明書に縛らず、DPoP の鍵だけに縛る（RFC 8705 §4・RFC 9449 §1。#423）
 //*  2026/11/24  玄人 幸道         fapi2 の登録は、登録の項目によらず、送信者に縛れないトークン要求を断る（FAPI 2.0 Security Profile §5.3.2.1 の 4。#429）
 //*  2026/12/08  玄人 幸道         fapi1・fapi_ciba の登録も、登録の項目によらず、送信者に縛れないトークン要求を断るようにした（#499・#502）
+//*  2026/12/10  玄人 幸道         id_token を暗号化する RSA の鍵が 2048 ビットより短ければ、その登録の要求を unauthorized_client で断るようにした（#482）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -206,6 +207,34 @@ namespace MultiPurposeAuthSite.TokenProviders
 
         #endregion
 
+        #region IsAcceptableEncryptionKey
+
+        /// <summary>id_token の暗号化に使ってよい鍵か（#482）</summary>
+        /// <param name="jwkString">登録の JWK（JSON）</param>
+        /// <returns>**RSA で 2048 ビットより短ければ false**。読めない JSON は true（以前どおりの扱いに任せる）</returns>
+        /// <remarks>
+        /// **RFC 7518 §4.2・§4.3 は、RSA-OAEP に 2048 ビット以上の鍵を求める**（MUST）。
+        /// **判定は Open棟梁 の `JwsFactory.HasAcceptableKeyLength`**（署名の検証の鍵と同じ。#477・#491）。
+        /// **外から来る値で例外にしない**（#294）。
+        /// </remarks>
+        internal static bool IsAcceptableEncryptionKey(string jwkString)
+        {
+            JObject jwk;
+
+            try
+            {
+                jwk = JToken.Parse(jwkString) as JObject;
+            }
+            catch (JsonException)
+            {
+                return true;
+            }
+
+            return jwk == null || JwsFactory.HasAcceptableKeyLength(jwk);
+        }
+
+        #endregion
+
         #region CheckClientMode
 
         /// <summary>CheckClientMode</summary>
@@ -315,6 +344,21 @@ namespace MultiPurposeAuthSite.TokenProviders
 
             if (ClientModePolicy.IsAllowed(clientMode, flow, proof))
             {
+                //  **id_token を暗号化する RSA の鍵が 2048 ビットより短ければ、その登録の要求を断る**（#482）。
+                //    **RFC 7518 §4.2・§4.3 は、RSA-OAEP に 2048 ビット以上の鍵を求める**（MUST）。
+                //    **判定は、署名の検証の鍵（#477）と同じ Open棟梁 の部品**（`JwsFactory.HasAcceptableKeyLength`）。
+                //    **暗号化せずに返すことはしない**（暗号化を求める登録に、平文の id_token を返さない。#482 の決め）。
+                //    **`openid` を含まない要求も断る**（登録の誤りなので、早く気付かせる。#482 の決め）。
+                //    **鍵が無い・壊れているときは、以前どおり**（空なら JWS で返す。#294）。
+                if (!string.IsNullOrEmpty(jwkString) && !CmnEndpoints.IsAcceptableEncryptionKey(jwkString))
+                {
+                    jwkString = "";
+                    err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.unauthorized_client);
+                    err.Add(OAuth2AndOIDCConst.error_description,
+                        "The RSA key registered for encrypting the ID token is shorter than 2048 bits.");
+                    return false;
+                }
+
                 return true;
             }
 
