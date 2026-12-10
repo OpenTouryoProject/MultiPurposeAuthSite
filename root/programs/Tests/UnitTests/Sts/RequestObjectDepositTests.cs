@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/10  玄人 幸道         新規作成（#511）
+//*  2026/12/10  玄人 幸道         預ける要求 1 件の大きさの上限（IsWithinMaxLength・RequestObjectMaxLength）を足した（#513）
 //**********************************************************************************
 
 using System;
@@ -157,6 +158,28 @@ namespace MultiPurposeAuthSite.Tests.Unit.Sts
 
             TestConfig.Set(new Dictionary<string, string>() { { "RequestObjectMaxCount", "0" } });
             Assert.Equal(0, MultiPurposeAuthSite.Co.Config.RequestObjectMaxCount);
+        }
+
+        /// <summary>預ける要求 1 件の大きさの上限の境目と既定値（#513）</summary>
+        [Fact]
+        [Basis("設計：RequestObjectProvider.IsWithinMaxLength の XML コメント / Config.RequestObjectMaxLength の XML コメント（既定 65536 文字、0 以下は上限なし） / #513")]
+        public void 一件の大きさの上限の境目と既定()
+        {
+            TestConfig.Set(new Dictionary<string, string>() { { "UserStoreType", "mem" } });
+            Assert.Equal(65536, MultiPurposeAuthSite.Co.Config.RequestObjectMaxLength);
+            Assert.True(RequestObjectProvider.IsWithinMaxLength(new string('a', 65536)));
+            Assert.False(RequestObjectProvider.IsWithinMaxLength(new string('a', 65537)));
+
+            TestConfig.Set(new Dictionary<string, string>() { { "UserStoreType", "mem" }, { "RequestObjectMaxLength", "10" } });
+            Assert.True(RequestObjectProvider.IsWithinMaxLength(new string('a', 10)));
+            Assert.False(RequestObjectProvider.IsWithinMaxLength(new string('a', 11)));
+            Assert.True(RequestObjectProvider.IsWithinMaxLength(null));
+
+            TestConfig.Set(new Dictionary<string, string>() { { "UserStoreType", "mem" }, { "RequestObjectMaxLength", "0" } });
+            Assert.True(RequestObjectProvider.IsWithinMaxLength(new string('a', 100000)));
+
+            TestConfig.Set(new Dictionary<string, string>() { { "UserStoreType", "mem" }, { "RequestObjectMaxLength", "abc" } });
+            Assert.Equal(65536, MultiPurposeAuthSite.Co.Config.RequestObjectMaxLength);
         }
 
         /// <summary>/ros は、/par と同じく口ごとのレート制限の対象</summary>

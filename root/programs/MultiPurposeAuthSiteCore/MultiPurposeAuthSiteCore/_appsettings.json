@@ -270,6 +270,7 @@
     "OidcIdTokenExpireTimeSpanFromMinutes": "30",
     "RequestObjectExpireTimeSpanFromSeconds": "300",
     "RequestObjectMaxCount": "10000",
+    "RequestObjectMaxLength": "65536",
     "OAuth2AuthorizationCodeExpireTimeSpanFromSeconds": "600",
     "OAuth2AccessTokenExpireTimeSpanFromMinutes": "360",
     "OAuth2RefreshTokenExpireTimeSpanFromDays": "14",

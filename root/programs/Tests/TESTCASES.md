@@ -16392,6 +16392,48 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 署名の正規化の方式（CanonicalizationMethod）
   - OpenTouryo#763 から Exclusive C14N（http://www.w3.org/2001/10/xml-exc-c14n#）
 
+## RT-513.1 **預ける値が 4000 文字を超える要求（`state` が 4500 文字）も、PAR と `/ros` が預かり、その `request_uri` で認可コードと同じ `state` が返る**
+
+| | |
+|---|---|
+| 観点 | **ストアの方言によらず、同じ要求を同じに扱う。** **以前は Oracle・PostgreSQL のストアだけ、預ける値が 2000 文字を超えると 500 になっていた**（`RequestObject.Value` の列の幅。#513）。**上限（`RequestObjectMaxLength`。既定 65536 文字）の内なら預かる。** |
+| 根拠 | RFC 9126 §2.2 / RFC 9101 §5.2 / #513 |
+| テスト | `RT51301_長い要求もPARとrosが預かる` |
+
+**手順**
+
+1. PAR に預け、request_uri で認可コードを取る
+1. /ros に署名した Request Object を預け、request_uri で認可コードを取る
+
+**検証（合否を判定する）**
+
+- PAR : 認可コードが返る（預かった）
+- PAR : 同じ state が返る
+- /ros : request_uri が返る（預かった）
+- /ros : 認可コードが返る
+- /ros : 同じ state が返る
+
+## RT-513.2 **預ける値が上限（`RequestObjectMaxLength`。既定 65536 文字）を超える要求（`state` が 70000 文字）は、PAR が `413`（`invalid_request`）、`/ros` が `invalid_request_object`（400）で断る（500 にしない）**
+
+| | |
+|---|---|
+| 観点 | **1 件の大きさの上限を、ストアの方言によらず設定で決める**（#513。以前は Oracle・PostgreSQL だけ 500、SQL Server・`mem` は上限なしで預かっていた）。**RFC 9126 §2.3 は、AS が許す大きさを超えた PAR の要求に 413 を挙げる**（本文はトークン エンドポイントと同じ形の `error`）。**`/ros` は PAR ではない独自の口なので、ほかの断りと同じ 400。** |
+| 根拠 | RFC 9126 §2.3 / RFC 6749 §5.2 / #513 |
+| テスト | `RT51302_上限を超える要求はPARとrosが断る` |
+
+**手順**
+
+1. PAR に預ける
+1. /ros に預ける
+
+**検証（合否を判定する）**
+
+- PAR : HTTP 413（Payload Too Large）
+- PAR : invalid_request
+- PAR : 断る理由が大きさ
+- /ros : HTTP 400
+- /ros : invalid_request_object
+
 # FA. FAPI（クライアント登録ごとに通る経路）
 
 ## FA-1.1 client_mode=fapi1 のクライアントは、client_secret でも、PKCE(S256) だけ（クライアント認証なし）でも認可コードを引き換えられず、private_key_jwt なら引き換えられる

@@ -33,6 +33,7 @@
 //*  2026/09/24  玄人 幸道         有効期限を検証する（期限切れは無いものとして扱う）（#188）
 //*  2026/11/03  玄人 幸道         列の幅を超える値は、引かずに「無い」とする（Oracle で 500 になっていた。#331）
 //*  2026/12/10  玄人 幸道         預ける口（/par・/ros）の件数の上限を足した（DepositRetryAfterSeconds。#511）
+//*  2026/12/10  玄人 幸道         預ける要求 1 件の大きさの上限を足し、Oracle では値を NCLOB として渡すようにした（IsWithinMaxLength・OracleNClob。#513）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -44,6 +45,7 @@ using System.Collections.Generic;
 using System.Collections.Concurrent;
 
 using Dapper;
+using Oracle.ManagedDataAccess.Client;
 
 namespace MultiPurposeAuthSite.Extensions.Sts
 {
@@ -148,6 +150,20 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
             return RequestObjectProvider.RetryAfterFor(
                 RequestObjectProvider.CountLiveDeposits(), max, Config.RequestObjectExpireTimeSpanFromSeconds);
+        }
+
+        /// <summary>預ける要求 1 件の大きさが、上限の内か（#513）</summary>
+        /// <param name="value">保管に入れる値（預ける要求の JSON）</param>
+        /// <returns>上限の内なら true</returns>
+        /// <remarks>
+        /// **上限は `Config.RequestObjectMaxLength`（文字数。0 以下は上限なし）**。**呼ぶ側は、預けずに断る**
+        /// （PAR は `413`（本文は `invalid_request`。RFC 9126 §2.3）、`/ros`・外部の `request_uri` は `invalid_request_object`）。
+        /// **ストアの方言によらず、同じ要求を同じに扱うため**に、列の幅（Oracle・PostgreSQL は #513 で広げた）ではなく、ここで決める。
+        /// </remarks>
+        public static bool IsWithinMaxLength(string value)
+        {
+            int max = Config.RequestObjectMaxLength;
+            return max <= 0 || value == null || value.Length <= max;
         }
 
         /// <summary>期限の内の、預けた要求の数</summary>
@@ -343,11 +359,13 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
                             case EnumUserStoreType.ODPManagedDriver:
 
+                                //  **値は NCLOB として渡す**（#513）。**ODP.NET は、型を指定しない 4000 文字を超える文字列のパラメタを例外で断る**
+                                //    （Dapper は型を指定しない。`CmnStore.IsSearchable` の remarks）。
                                 cnn.Execute(
                                     "INSERT INTO \"RequestObject\"" +
                                     " (\"Urn\", \"Value\", \"CreatedDate\")" +
                                     " VALUES (:Urn, :Value, :CreatedDate)",
-                                    new { Urn = urn, Value = value, CreatedDate = DateTime.Now });
+                                    new { Urn = urn, Value = new OracleNClob(value), CreatedDate = DateTime.Now });
 
                                 break;
 
@@ -364,6 +382,38 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                     }
 
                     break;
+            }
+        }
+
+        #endregion
+
+        #region Oracle の NCLOB のパラメタ
+
+        /// <summary>Oracle に、文字列を NCLOB として渡す Dapper のパラメタ（#513）</summary>
+        /// <remarks>
+        /// **Dapper は文字列のパラメタの型を指定しない**ので、ODP.NET は 4000 文字を超える値を例外で断る。
+        /// **型（`OracleDbType.NClob`）を指定すれば、列（NCLOB）の大きさまで入る。**
+        /// </remarks>
+        private sealed class OracleNClob : SqlMapper.ICustomQueryParameter
+        {
+            /// <summary>値</summary>
+            private readonly string Value;
+
+            /// <summary>constructor</summary>
+            /// <param name="value">値</param>
+            public OracleNClob(string value)
+            {
+                this.Value = value;
+            }
+
+            /// <summary>パラメタを足す</summary>
+            /// <param name="command">IDbCommand</param>
+            /// <param name="name">パラメタの名前</param>
+            public void AddParameter(IDbCommand command, string name)
+            {
+                OracleParameter parameter = new OracleParameter(name, OracleDbType.NClob);
+                parameter.Value = (object)this.Value ?? DBNull.Value;
+                command.Parameters.Add(parameter);
             }
         }
 

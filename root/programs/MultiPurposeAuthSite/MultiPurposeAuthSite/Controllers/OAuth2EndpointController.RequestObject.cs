@@ -38,6 +38,7 @@
 //*  2026/11/13  玄人 幸道         client_assertion を CmnEndpoints.GetClientAssertion で取り出す（client_assertion_type を必須にする。#368）
 //*  2026/11/20  玄人 幸道         client_assertion を Open棟梁 の OAuth2AndOIDCSpec.GetClientAssertion で取り出す（型の必須は上流で直った。OpenTouryo#688。#412）
 //*  2026/12/10  玄人 幸道         預ける要求の数が上限（RequestObjectMaxCount）に当たっていたら、503 ＋ Retry-After を返す（#511）
+//*  2026/12/10  玄人 幸道         PAR が大きさの上限で断ったときは 413 を返すようにした（RFC 9126 §2.3。#513）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -146,6 +147,13 @@ namespace MultiPurposeAuthSite.Controllers
                 // RFC 9126 §2.2 : 成功は 201
                 return this.Content(HttpStatusCode.Created,
                     ret, new System.Net.Http.Formatting.JsonMediaTypeFormatter());
+            }
+
+            //  **大きさの上限で断ったときは 413**（RFC 9126 §2.3。#513）。本文は従来どおり JSON の error。
+            if (CmnRequestObjectEndpoint.IsTooLarge(err))
+            {
+                this.TraceErrorResponse(413, err);
+                return this.ResponseMessage(this.Request.CreateResponse((HttpStatusCode)413, err));
             }
 
             return this.OAuth2Error(err, Const.EndpointPar);

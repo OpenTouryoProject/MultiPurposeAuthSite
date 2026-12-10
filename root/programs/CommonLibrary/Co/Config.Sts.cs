@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/23  玄人 幸道         新規（Config.cs から partial に分割。#294）
 //*  2026/12/10  玄人 幸道         RequestObjectMaxCount を足した（預ける口の件数の上限。#511）
+//*  2026/12/10  玄人 幸道         RequestObjectMaxLength を足した（預ける要求 1 件の大きさの上限。#513）
 //**********************************************************************************
 
 using System;
@@ -164,6 +165,36 @@ namespace MultiPurposeAuthSite.Co
 
                 int max = 0;
                 return int.TryParse(value, out max) ? max : 10000;
+            }
+        }
+
+        /// <summary>
+        /// 預ける口（PAR・`/ros`・外部の `request_uri`）で、預ける要求 1 件の大きさの上限（文字数。#513）
+        /// </summary>
+        /// <remarks>
+        /// **数えるのは、保管に入れる値（預ける要求の JSON）の文字数**。**超えたら預けずに断る**（`RequestObjectProvider.IsWithinMaxLength`）。
+        /// **ストアの方言によらず、同じ要求を同じに扱うため**（以前は Oracle・PostgreSQL だけ、列の幅の 2000 文字を超えると 500 になっていた）。
+        ///
+        /// | 値 | |
+        /// |---|---|
+        /// | **未設定** | **65536 文字** |
+        /// | 正の数 | その文字数 |
+        /// | **0（か負の数）** | **上限なし**（HTTP の要求の上限まで受ける） |
+        /// | 数でない値 | 65536 文字 |
+        /// </remarks>
+        public static int RequestObjectMaxLength
+        {
+            get
+            {
+                string value = GetConfigParameter.GetConfigValue("RequestObjectMaxLength");
+
+                if (string.IsNullOrEmpty(value))
+                {
+                    return 65536;
+                }
+
+                int max = 0;
+                return int.TryParse(value, out max) ? max : 65536;
             }
         }
 

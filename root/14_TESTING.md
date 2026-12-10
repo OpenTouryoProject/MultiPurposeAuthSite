@@ -2295,6 +2295,26 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`/ros` の送信元ごとのレート制限が `429` を返すこと** | `RT-305.6` と同じく、既定の通しでは送信元ごとの上限を 0 にしている |
 | **SQL Server の作成時刻（`smalldatetime`。分の精度）で、期限の境目の行を数えるか** | 分の精度で丸められるので、期限の境目の数え方は 1 分ほどずれうる（上限は目安） |
 
+##### 預ける要求の大きさ（`RT-513.*`。#513）
+
+| | 測ること |
+|---|---|
+| **`RT-513.1`** | **預ける値が 4000 文字を超える要求（`state` が 4500 文字）も、PAR（秘密を持たないクライアント）と `/ros` が預かり、その `request_uri` で認可コードと同じ `state` が返る** |
+| **`RT-513.2`** | **上限（`RequestObjectMaxLength`。既定 65536 文字）を超える要求（`state` が 70000 文字）は、PAR が `413`（RFC 9126 §2.3。本文は `invalid_request`、理由は大きさ）、`/ros` が `invalid_request_object`（400）で断る** |
+| 単体テスト `RequestObjectDepositTests` | **境目（上限ちょうどは通す）・0 は上限なし・未設定と数でない値は 65536 文字** |
+
+- **方言の差は、`-UserStoreType` を替えて同じテストを回して測る**（`mem`・`sql`・`ora`・`npg` で回した）。**`mem` だけの通しでは、直す前も通る**
+- **4500 文字は、Oracle の型を指定しないパラメタの境目（4000 文字）を超える長さ**にした（`RequestObjectProvider` は Oracle に NCLOB として渡す）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に、Oracle・PostgreSQL で 500 になったこと** | 一時的なテストで確かめた（#513 の本文）。コミットしたテストは、直した後のコードでしか回していない |
+| **外部の `request_uri` で、上限を超える Request Object を取りに行ったとき** | 取りに行く先を立てていない。`/ros` と同じ `RegisterRequestObject` で断る |
+| **NCLOB・text の列の大きさの限界** | 上限（既定 65536 文字）の内でしか預けない |
+| **ほかの 2000 文字の列（`AuthenticationCode`・`RefreshToken`・`CustomizedConfirmation` の `Value`）** | #513 の外。**一時的なテストで、`nonce` が 2100 文字の要求は、Oracle・PostgreSQL のストアで、認可コードを作るところ（`AuthorizationCodeProvider.Create`）で 500 になった**（`mem` は通る）。別の Issue で扱う |
+
 ##### 承認の画面に、クライアントのロゴ・ポリシー・利用規約を出す（`RT-427.*`。#427）
 
 | | 測ること |

@@ -56,6 +56,7 @@
 //*  2026/12/07  玄人 幸道         鍵の長さの判定の置き場所（Open棟梁 の JwsFactory.HasAcceptableKeyLength）をコメントに書き直した（振る舞いは変えていない。#491）
 //*  2026/12/09  玄人 幸道         PAR で、クライアント認証の証明を登録種別と経路（ClientModePolicy）に突き合わせ、許されなければ unauthorized_client で断る（FAPI 1.0 Advanced §5.2.2 の 14。#503）
 //*  2026/12/09  玄人 幸道         秘密を持たないクライアントの PAR を client_id だけで受け、預ける要求の PKCE を証明として登録種別と突き合わせる（RFC 9126 §2。#507）
+//*  2026/12/10  玄人 幸道         預ける要求 1 件の大きさが上限を超えたら、預けずに断るようにした（RequestObjectProvider.IsWithinMaxLength。#513）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -410,6 +411,28 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
         #endregion
 
+        #region 大きさの上限（#513）
+
+        /// <summary>預ける要求が大きさの上限を超えたときの error_description（#513）</summary>
+        public const string RequestTooLarge = "The request is too large.";
+
+        /// <summary>PAR が、大きさの上限で断ったか（#513）</summary>
+        /// <param name="err">PushedAuthorizationRequest が返したエラー</param>
+        /// <returns>大きさの上限で断ったなら true（呼ぶ側は 413 を返す）</returns>
+        /// <remarks>
+        /// **RFC 9126 §2.3 は、AS が許す大きさを超えた要求に 413（Payload Too Large）を挙げる。**
+        /// **状態コードは error の値から決まる**（`CmnEndpoints.GetErrorStatusCode`。`invalid_request` は 400）ので、
+        /// **PAR の口だけ、ここで見分けて 413 にする**（本文は従来どおり JSON の `error`・`error_description`）。
+        /// </remarks>
+        public static bool IsTooLarge(Dictionary<string, string> err)
+        {
+            return err != null
+                && err.TryGetValue(OAuth2AndOIDCConst.error_description, out string description)
+                && description == CmnRequestObjectEndpoint.RequestTooLarge;
+        }
+
+        #endregion
+
         #region RegisterRequestObject
 
         /// <summary>
@@ -542,6 +565,13 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             //  **経路の印**（#346）。**/ros は、署名を確かめた Request Object だけを預かる**（PAR ではない）。
             CmnRequestObjectEndpoint.MarkOrigin(payload, false, true);
             requestObjectString = payload.ToString(Formatting.None);
+
+            //  **1 件の大きさの上限**（#513）。**ストアの方言によらず、同じ要求を同じに扱う**
+            //    （以前は Oracle・PostgreSQL だけ、列の幅の 2000 文字を超えると 500 になっていた）。
+            if (!RequestObjectProvider.IsWithinMaxLength(requestObjectString))
+            {
+                return false;
+            }
 
             string urn = Guid.NewGuid().ToString("N");
 
@@ -951,9 +981,20 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             //  **経路の印**（#346）。**フォームの値で同じ名前を入れてきても、ここで上書きする。**
             CmnRequestObjectEndpoint.MarkOrigin(payload, true, signedRequestObject);
 
+            string deposit = payload.ToString(Formatting.None);
+
+            //  **1 件の大きさの上限**（#513）。**ストアの方言によらず、同じ要求を同じに扱う**
+            //    （以前は Oracle・PostgreSQL だけ、列の幅の 2000 文字を超えると 500 になっていた）。
+            if (!RequestObjectProvider.IsWithinMaxLength(deposit))
+            {
+                err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_request);
+                err.Add(OAuth2AndOIDCConst.error_description, CmnRequestObjectEndpoint.RequestTooLarge);
+                return false;
+            }
+
             string urn = Guid.NewGuid().ToString("N");
 
-            RequestObjectProvider.Create(urn, payload.ToString(Formatting.None));
+            RequestObjectProvider.Create(urn, deposit);
 
             //  **expires_in は JSON の数値**（RFC 9126 §2.2。#353。以前は文字列だった）。
             ret = new Dictionary<string, object>()

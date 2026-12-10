@@ -300,7 +300,7 @@ CREATE TABLE "OAuth2Revocation"(
 
 CREATE TABLE "RequestObject"(
     "Urn" NVARCHAR2(38) NOT NULL,                -- PK, guid（接頭辞付きのキーも入る。38文字に収まるものだけ。#243）
-    "Value" NVARCHAR2(2000) NOT NULL,
+    "Value" NCLOB NOT NULL,                      -- 預けた要求（SQL Server の nvarchar(max) とそろえる。大きさの上限は RequestObjectMaxLength。#513）
     "CreatedDate" DATE NOT NULL,
     CONSTRAINT "PK.RequestObject" PRIMARY KEY ("Urn")
 );

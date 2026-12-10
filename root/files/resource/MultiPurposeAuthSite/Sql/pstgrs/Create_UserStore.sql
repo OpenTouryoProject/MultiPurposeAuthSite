@@ -301,7 +301,7 @@ CREATE TABLE OAuth2Revocation(
 
 CREATE TABLE RequestObject(
     Urn varchar(38) NOT NULL,                -- PK, guid（接頭辞付きのキーも入る。38文字に収まるものだけ。#243）
-    Value varchar(2000) NOT NULL,
+    Value text NOT NULL,                     -- 預けた要求（SQL Server の nvarchar(max) とそろえる。大きさの上限は RequestObjectMaxLength。#513）
     CreatedDate timestamp NOT NULL,
     CONSTRAINT PK_RequestObject PRIMARY KEY (Urn)
 );

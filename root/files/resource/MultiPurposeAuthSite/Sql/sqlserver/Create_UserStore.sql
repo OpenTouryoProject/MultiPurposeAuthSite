@@ -341,7 +341,7 @@ CREATE TABLE [OAuth2Revocation](
 
 CREATE TABLE [RequestObject](
     [Urn] [nvarchar](38) NOT NULL,            -- PK, guid（接頭辞付きのキーも入る。38文字に収まるものだけ。#243）
-    [Value] [nvarchar](max) NULL,             -- RequestObject
+    [Value] [nvarchar](max) NULL,             -- RequestObject（大きさの上限は RequestObjectMaxLength。#513）
     [CreatedDate] [smalldatetime] NOT NULL,
     CONSTRAINT [PK.RequestObject] PRIMARY KEY NONCLUSTERED ([Urn] ASC)
         WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON) ON [PRIMARY]
