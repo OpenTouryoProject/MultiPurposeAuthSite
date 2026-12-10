@@ -48,6 +48,7 @@
 //*  2026/11/30  玄人 幸道         Back-Channel Logout の受信箱を使うので、BackChannelLogoutTests と同じコレクションに入れた（#447）
 //*  2026/12/04  玄人 幸道         RT-307.15 の net48 版は、登録する DN を KnownClients.MtlsSubjectDn に固定した（-NetFxMtls で証明書が見つからなかった。#460）
 //*  2026/12/06  玄人 幸道         RT-477.1・.2（2048 ビットより短い RSA の鍵の client_assertion・Request Object を受けない）を足した（#477）
+//*  2026/12/11  玄人 幸道         RT-488.7（動的登録の口は、読めない本文・長い本文・長いパスで落ちない）を足した（#488）
 //**********************************************************************************
 
 using System;
@@ -4686,6 +4687,87 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     { "request", requestObject }
                 },
                 reg.ClientId, reg.ClientSecret);
+        }
+
+        #endregion
+
+        #region RT-488.7
+
+        /// <summary>RT-488.7 動的登録の口は、読めない本文・長い本文・長いパスで落ちない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48807_動的登録は読めない本文で落ちない(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-488.7",
+                    "**動的登録の口 : 型の違うメタデータ（`redirect_uris` が文字列・`grant_types` がオブジェクト）、JSON でない本文・閉じていない JSON・空の本文・配列の本文、70000 文字の本文、同じキーを 2 回持つ JSON、257 文字の `client_id` のパスで、500 にもリダイレクトにもならず、エラー応答の形で返す**",
+                    "**読めない登録は `invalid_client_metadata` などで断る**（RFC 7591 §3.2.2）。**管理の口（`/register/{client_id}`）は、知らない `client_id` を 401 で断る**（RFC 7592 §2）。"
+                    + "**`client_id` の列は 256 文字**なので、1 つ超える長さで引く（`mem` には列の幅が無い）。受けてよいかは見ない。",
+                    "#488 / RFC 7591 §3.2.2 / RFC 7592 §2");
+
+                r.Target("POST registration_endpoint（本文だけを変える）・GET registration_endpoint/{client_id}");
+
+                await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token, ctx) =>
+                {
+                    UnreadableInput u = new UnreadableInput(r, client.Target);
+                    string redirect = JsonSerializer.Serialize(new string[] { UriA });
+
+                    r.Step("(1) 読めない本文");
+
+                    foreach (KeyValuePair<string, string> body in new Dictionary<string, string>()
+                    {
+                        { "redirect_uris が文字列", "{\"redirect_uris\":" + JsonSerializer.Serialize(UriA) + "}" },
+                        { "grant_types がオブジェクト", "{\"redirect_uris\":" + redirect + ",\"grant_types\":{\"x\":1}}" },
+                        { "token_endpoint_auth_method が配列", "{\"redirect_uris\":" + redirect + ",\"token_endpoint_auth_method\":[\"none\"]}" },
+                        { "JSON でない本文", "redirect_uris=" + UriA },
+                        { "閉じていない JSON", "{\"redirect_uris\":" + redirect },
+                        { "空の本文", "" },
+                        { "配列の本文", "[" + redirect + "]" },
+                        { "NUL を含む client_name", "{\"redirect_uris\":" + redirect + ",\"client_name\":\"a\\u0000b\"}" },
+                        { "同じキーを 2 回持つ JSON", "{\"redirect_uris\":" + redirect + ",\"redirect_uris\":" + redirect + "}" },
+                        { "70000 文字の本文", "{\"redirect_uris\":" + redirect + ",\"client_name\":\"" + new string('a', 70000) + "\"}" }
+                    })
+                    {
+                        JsonResponse res = await DynamicClientRegistration.RegisterAsync(client, endpoint, token, body.Value);
+                        u.Add(body.Key, res);
+
+                        //  **通ってしまった登録は消す**（受けてよいかは見ない。後のテストに残さない）。
+                        if ((int)res.StatusCode == 201)
+                        {
+                            await DynamicClientRegistration.DeleteAsync(client,
+                                res.String("registration_client_uri"), res.String("registration_access_token"));
+                        }
+                    }
+
+                    r.Step("(2) 列の幅を超える client_id・NUL を含む client_id のパス");
+
+                    //  **パスは、MPAS のコードに届く前に、サーバが断ることがある**（URL の長さ・NUL の上限）。
+                    //    **そのときの 400 はサーバの応答で、エラー応答の形を求めない**（500・リダイレクトにならないことだけを見る）。
+                    //    **どちらが返したかは、本文の先頭を観測に残して見分ける。**
+                    foreach (KeyValuePair<string, string> path in new Dictionary<string, string>()
+                    {
+                        { "257 文字の client_id のパス", new string('a', 257) },
+                        { "NUL を含む client_id のパス", "a%00b" }
+                    })
+                    {
+                        JsonResponse res = await client.SendJsonBodyWithAuthorizationAsync(
+                            System.Net.Http.HttpMethod.Get, endpoint.TrimEnd('/') + "/" + path.Value, null,
+                            "Bearer e2e-no-such-token");
+
+                        u.Add(path.Key, res, false);
+
+                        string body = (res.Body ?? "").Replace("\r", " ").Replace("\n", " ");
+                        r.Observe(path.Key + "：応答の本文の先頭", body.Length > 120 ? body.Substring(0, 120) : body);
+                    }
+
+                    u.Report("動的登録の口は、読めない本文で落ちない");
+                });
+
+                r.Done();
+            }
         }
 
         #endregion
