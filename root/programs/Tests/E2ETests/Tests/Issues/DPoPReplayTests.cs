@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/22  玄人 幸道         新規（#311 の段階 3）
+//*  2026/12/10  玄人 幸道         部品を internal にした（#483 の RT-483.* が使う）
 //**********************************************************************************
 
 using System;
@@ -271,7 +272,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="client">IdPClient</param>
         /// <param name="name">項目名（`userinfo_endpoint` など）</param>
         /// <returns>URL</returns>
-        private static async Task<string> EndpointAsync(IdPClient client, string name)
+        internal static async Task<string> EndpointAsync(IdPClient client, string name)
         {
             JsonResponse res = await client.GetJsonAsync("/.well-known/openid-configuration");
 
@@ -287,7 +288,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="client">IdPClient</param>
         /// <param name="es256">true なら EC（既定）、false なら RSA の鍵で縛る</param>
         /// <returns>access_token</returns>
-        private static async Task<string> BoundTokenAsync(
+        internal static async Task<string> BoundTokenAsync(
             IdPClient client, bool es256 = true)
         {
             ClientRegistration reg = Flows.Registration(client, KnownClients.TestClient);
@@ -348,7 +349,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// **`jti` を指定できるようにしている**のが、段階 2 のヘルパとの違いである
         /// （**使い回しを作るには、同じ `jti` を 2 回使う必要が在る**）。
         /// </remarks>
-        private static string Proof(
+        internal static string Proof(
             IdPClient client, string htm, string htu, string accessToken,
             bool es256 = true, string jti = null)
         {
@@ -386,7 +387,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="authorization">`Authorization` ヘッダの値</param>
         /// <param name="proof">`DPoP` ヘッダの値（null なら付けない）</param>
         /// <returns>応答</returns>
-        private static Task<HttpResponseMessage> UserInfoAsync(
+        internal static Task<HttpResponseMessage> UserInfoAsync(
             IdPClient client, string userInfoEndpoint, string authorization, string proof)
         {
             Dictionary<string, string> headers = new Dictionary<string, string>()
