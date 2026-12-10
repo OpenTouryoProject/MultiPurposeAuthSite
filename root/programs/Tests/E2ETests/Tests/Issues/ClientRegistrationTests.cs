@@ -49,6 +49,7 @@
 //*  2026/12/04  玄人 幸道         RT-307.15 の net48 版は、登録する DN を KnownClients.MtlsSubjectDn に固定した（-NetFxMtls で証明書が見つからなかった。#460）
 //*  2026/12/06  玄人 幸道         RT-477.1・.2（2048 ビットより短い RSA の鍵の client_assertion・Request Object を受けない）を足した（#477）
 //*  2026/12/11  玄人 幸道         RT-488.7（動的登録の口は、読めない本文・長い本文・長いパスで落ちない）を足した（#488）
+//*  2026/12/11  玄人 幸道         RT-488.22（software_statement の中の型の違う値で落ちない）を足した（#488）
 //**********************************************************************************
 
 using System;
@@ -4687,6 +4688,67 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     { "request", requestObject }
                 },
                 reg.ClientId, reg.ClientSecret);
+        }
+
+        #endregion
+
+        #region RT-488.22
+
+        /// <summary>RT-488.22 動的登録の口は、software_statement の中の型の違う値で落ちない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48822_software_statementの中の型の違う値で落ちない(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-488.22",
+                    "**動的登録の口 : 署名の合う `software_statement` の `iss`・`software_id` が文字列でない、`redirect_uris` が文字列・数の配列、`exp`・`iat` が数でないとき（`aud` がオブジェクトの statement は #526 で外した）、500 にもリダイレクトにもならず、エラー応答の形で返す**",
+                    "**読めない statement は `invalid_software_statement` で断る**（RFC 7591 §3.2.2）。**署名を合わせ、型の違う値を読む処理まで届かせる。**受けてよいかは見ない。",
+                    "#488 / RFC 7591 §2.3 / RFC 7591 §3.2.2");
+
+                ClientRegistrationTests.SkipIfNoSoftwareStatement();
+
+                r.Target("POST registration_endpoint（software_statement だけを変える）");
+
+                await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token, ctx) =>
+                {
+                    UnreadableInput u = new UnreadableInput(r, client.Target);
+
+                    foreach (KeyValuePair<string, object[]> claim in new Dictionary<string, object[]>()
+                    {
+                        { "iss が数", new object[] { "iss", 1 } },
+                        { "software_id が配列", new object[] { "software_id", new object[] { "x" } } },
+                        { "redirect_uris が文字列", new object[] { "redirect_uris", UriA } },
+                        { "redirect_uris が数の配列", new object[] { "redirect_uris", new object[] { 1, 2 } } },
+                        { "exp が文字列", new object[] { "exp", "abc" } },
+                        { "iat がオブジェクト", new object[] { "iat", new Dictionary<string, object>() } }
+
+                        //  **aud がオブジェクトの statement は外す**（両版で 500。#526）。
+                    })
+                    {
+                        Dictionary<string, object> claims = ClientRegistrationTests.StatementClaims();
+                        claims[(string)claim.Value[0]] = claim.Value[1];
+
+                        JsonResponse res = await DynamicClientRegistration.RegisterAsync(client, endpoint, token,
+                            "{\"redirect_uris\":[\"" + UriA + "\"],\"software_statement\":\""
+                            + JwsSigner.SignRS256(client, claims) + "\"}");
+                        u.Add(claim.Key, res);
+
+                        //  **受けた登録は消す**（後のテストに残さない）。
+                        if ((int)res.StatusCode == 201)
+                        {
+                            await DynamicClientRegistration.DeleteAsync(client,
+                                res.String("registration_client_uri"), res.String("registration_access_token"));
+                        }
+                    }
+
+                    u.Report("動的登録の口は、software_statement の中の型の違う値で落ちない");
+                });
+
+                r.Done();
+            }
         }
 
         #endregion

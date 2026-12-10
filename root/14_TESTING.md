@@ -2391,6 +2391,52 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`/ros` で預けた `request_uri`** | **預け先・消し方・判定（`RequestObjectProvider`・`ConsumeRequestObject`）が PAR と同じ**なので、PAR で代表させた |
 | **負けた要求が作った認可コード** | 誰にも渡らない（値を知る者がいない）ので、期限で消えるに任せる。外からは見えない |
 
+##### 読めない入力（`RT-488.*`。#488）
+
+**口 × 値の種類の表は `ANALYSIS-IdP/ANALYSIS-IdP.testcase.md` の 2.4 節**にあり、各マスから既存のテストか `RT-488.*` を指す。ここでは `RT-488.*` だけを挙げる。
+**判定は落ちないこと・形が崩れないことだけ**で、**受けてよいか（断るべきを受ける）は見ない**。
+
+| | 測ること |
+|---|---|
+| **`RT-488.1`** | **`/token`** : 崩れた Basic 認証のヘッダ、各値の NUL・制御文字、70000 文字、同じ引数の 2 回 |
+| **`RT-488.2`** | **`/revoke`・`/introspect`** : `token`・`token_type_hint` の NUL・制御文字・70000 文字・2 回 |
+| **`RT-488.3`** | **`/ciba_authz`** : 型の違う `requested_expiry`、NUL、JWT でない・70000 文字・2 回の `request` |
+| **`RT-488.4`** | **`/ciba_authz`（保管まで届く要求）** : `client_notification_token` の 800・801・1024 文字（CIBA Core §7.1 の上限）と同じ値の 2 回、制御文字・非 ASCII の `binding_message` |
+| **`RT-488.5`** | **`/device_authz`** : 保管の列（`DeviceAuthZData.TempData` の 256 文字）の幅ちょうどの `scope`、NUL、2 回 |
+| **`RT-488.6`** | **`/par`** : 各値の NUL・制御文字、2 回 |
+| **`RT-488.7`** | **動的登録** : 型の違うメタデータ、読めない本文、70000 文字の本文、257 文字の `client_id` のパス（`ClientRegistrationTests`） |
+| **`RT-488.8`** | **`/userinfo`** : 崩れた `Authorization` ヘッダ |
+| **`RT-488.9`** | **通知の受け口**（`/SetDeviceToken`・`/ciba_result`・`/2fa_result`） : 値が無い、NUL、70000 文字（`/2fa_result` だけ）、2 回 |
+| **`RT-488.10`** | **`/authorize`** : 型の違う `max_age`・`claims`、読めない `id_token_hint`、NUL・制御文字、同じ引数の 2 回 |
+| **`RT-488.11`** | **`/end_session`** : 読めない `id_token_hint`、NUL、2000・2001 文字の `post_logout_redirect_uri` |
+| **`RT-488.12`** | **`client_assertion`（`/revoke`）** : 署名を合わせ、型の違うクレーム・無いクレーム。読めない payload、70000 文字 |
+| **`RT-488.13`** | **JWT Bearer の `assertion`（`/token`）** : 署名を合わせ、型の違うクレーム。読めない payload |
+| **`RT-488.14`** | **DPoP の証明（`/token`）** : 署名を合わせ、型の違うクレーム・無いクレーム。読めない payload、ヘッダの 2 つ、70000 文字 |
+| **`RT-488.15`** | **Request Object** : 署名を合わせ、型の違う値を `/ros`・`/par` に預け、預かったものはその `request_uri` の `/authorize` まで送る |
+| **`RT-488.16`** | **サインインの画面** : 外の・`javascript:`・NUL・2000 文字の `ReturnUrl`（GET と POST）、70000 文字・NUL のパスワード、`Email` の 2 回 |
+| **`RT-488.17`** | **同意の画面の POST** : 送り先の認可要求のクエリに、NUL・型の違う値・2 回の引数を足す |
+| **`RT-488.18`** | **デバイスの承認（`/device_verify`）** : 書式の違う・NUL・空の `user_code`、10 文字・11 文字（`DeviceAuthZData.UserCode` の幅 10）・70000 文字、2 回 |
+| **`RT-488.19`** | **2FA** : 数字でない・桁の違う・NUL・70000 文字・2 回のコードと回復コード（net10.0 版だけ。`TwoFactorTests`） |
+| **`RT-488.20`** | **SAML（`/saml2request`）** : base64 でない・deflate で戻せない・XML でない `SAMLRequest`、NUL の `RelayState`・`SigAlg`、2 回（HTTP-Redirect）、70000 文字の `RelayState`（HTTP-POST） |
+| **`RT-488.21`** | **FIDO2 の登録** : 70000 文字・NUL・配列・JSON でない attestation、数でない `sequenceNo`（net10.0 版だけ。`WebAuthnTests`） |
+| **`RT-488.22`** | **動的登録の `software_statement`** : 署名を合わせ、型の違うクレーム（`ClientRegistrationTests`） |
+
+- **判定**（`Infrastructure/UnreadableInput`）：**JSON の口**は、500 にならない・リダイレクトにならない（net48 版は例外をエラー画面への 302 にする）・断るならエラー応答の形。**画面の口**は、正当な断りでもリダイレクトするので、**500 と、例外のエラー画面（`/Error/Index`）へのリダイレクトだけ**を落とす（`SendScreenAsync`）
+- **サイトの操作ログのエラーの行（`[ERROR]`・`[FATAL]`）の増えは観測**（合否に入れない）。既定の配置（`C:\root\files\resource\MultiPurposeAuthSite\Log`）でなければ読まない
+- **署名を合わせる**のは、署名の確かめで先に断られると、中の値を読む処理に届かないため。`RT-488.12` は、型の合う `client_assertion` が通ること（対照）も観測する
+- **`mem`・`sql`・`ora`・`npg` で回した**（列の幅の境界はストアに依る）。`npg` は net10.0 版だけ
+- **サーバが MPAS の手前で断るもの**（net48 版の長いパス・クエリ・NUL のパス、70000 文字のヘッダ）は、500 にならないことだけを見る
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **500 になった値**（`/device_authz` の長い `scope`、Oracle・PostgreSQL の通知の受け口の長い値、PostgreSQL の NUL の `binding_message`、同意を記録する列の幅の `scope`、`Email` の無いサインイン、`aud` がオブジェクトの `software_statement`） | **テストに入れずに起票した**（#521〜#526）。直したら、その Issue の RT で測る |
+| **署名の合う `id_token_hint` の、型の違うクレーム** | OP の鍵でしか作れない（署名の合わない JWT の payload の崩れは `RT-488.10`・`.11` で測る） |
+| **DPoP の証明のヘッダの `jwk` の型の違い** | テストの部品がヘッダを作る |
+| **受けてよいか（断るべきを受ける）** | #488 の外（#469・#486・#487）。**受けたものは観測に残した**（JWT Bearer の配列の `scope`、Request Object の文字列の `max_age`、閉じていない JSON の動的登録など） |
+| **SAML の XML の中身（署名・要素）** | #484 |
+
 ##### 状態遷移・並行（`RT-483.*`。#483）
 
 **「状態 × 出来事」の表は `ANALYSIS-IdP/ANALYSIS-IdP.testcase.md` の 2.3 節**にあり、各マスから既存のテストか `RT-483.*` を指す。ここでは `RT-483.*` だけを挙げる。
