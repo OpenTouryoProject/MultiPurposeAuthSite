@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/10  玄人 幸道         新規（#515）
+//*  2026/12/10  玄人 幸道         RT-515.3：編集の画面が、検証の失敗でエラーを付けて出し直すようになったので、Email の欄のエラーも見る（#517）
 //**********************************************************************************
 
 using System;
@@ -240,7 +241,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 TestReport r = this.Report("RT-515.3",
                     "**管理者の利用者の作成と編集で、257 文字のメアドは検証で断り、利用者を作らない・メアドを変えない**",
                     "**利用者の行の `Email` の列は 256 文字。以前は長さを見ておらず、DB のストアでは書くところで失敗していた**（#515 の横展開）。"
-                    + "**編集の画面は、検証に失敗するとエラーを出さずに編集の画面へリダイレクトする**（以前からの作り）ので、成功しないこととメアドが変わらないことで見る。",
+                    + "**編集の画面は、#517 で、検証に失敗したらリダイレクトせずにエラーを付けて出し直すようになった**（以前はエラーを出さずに編集の画面へリダイレクトしていた）。",
                     "#515");
 
                 r.Target("POST /UsersAdmin/Create・/UsersAdmin/Edit（Email は 257 文字）");
@@ -273,13 +274,18 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                     HttpResponseMessage edited = await UsersAdmin.EditAsync(admin, id, name, tooLong, "User");
 
-                    //  **編集の画面は、検証に失敗すると、エラーを出さずに編集の画面へリダイレクトする**（以前からの作り。両版）。
-                    //    **成功のとき（一覧へ `EditSuccess`）と見分け、メアドが変わっていないことで確かめる。**
+                    //  **編集の画面は、検証に失敗すると、エラーを付けて出し直す**（#517。以前はエラーを出さずにリダイレクトしていた）。
                     string location = edited.Headers.Location?.ToString() ?? "";
+                    string editedBody = await edited.Content.ReadAsStringAsync();
 
                     r.Verify("更新の成功（一覧へ EditSuccess）にならない",
                         !location.Contains("EditSuccess"),
                         "ならない", location.Contains("EditSuccess") ? "**なった**（" + location + "）" : "ならない（HTTP " + (int)edited.StatusCode + " " + location + "）");
+
+                    r.Verify("編集の画面が出し直され、Email の欄にエラーが出る",
+                        !LongEmailTests.IsRedirect(edited) && Html.HasFieldError(editedBody, "Email"),
+                        "出し直される（Email の欄にエラー）",
+                        LongEmailTests.IsRedirect(edited) ? "**リダイレクトした**（" + location + "）" : (Html.HasFieldError(editedBody, "Email") ? "出し直される（Email の欄にエラー）" : "**Email の欄にエラーが無い**（HTTP " + (int)edited.StatusCode + "）"));
 
                     string after = UsersAdmin.FindEmail(await (await UsersAdmin.IndexAsync(admin)).Content.ReadAsStringAsync(), name);
 

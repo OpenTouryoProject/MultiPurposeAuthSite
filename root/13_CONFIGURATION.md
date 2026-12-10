@@ -1288,6 +1288,7 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN FrontChannelLogoutUri varchar(512) NULL;
 - **預ける要求 1 件の大きさに、上限を持つ**（#513。設定 `RequestObjectMaxLength`。**既定 65536 文字**・0 で上限なし）。**数えるのは保管に入れる値（預ける要求の JSON）の文字数で、超えたら `/par` は `413`（Payload Too Large。本文は `invalid_request`。RFC 9126 §2.3）、`/ros` は `invalid_request_object`（400）、外部の `request_uri` は `invalid_request_object` のエラー画面で断る。** **以前は、Oracle・PostgreSQL のストアだけ、預ける値が 2000 文字を超えると 500 になり、SQL Server・`mem` は上限なしで預かっていた**（**SQL Server・`mem` でも、65536 文字を超える要求は断られるようになった**）。 **Oracle・PostgreSQL の `RequestObject.Value` の列を、NCLOB・text に広げた**（SQL Server の `nvarchar(max)` とそろえた。DDL を変えた）
 - **Oracle・PostgreSQL のストアで、認可コードと refresh_token の保管、メアドの変更の確認待ちの列（`AuthenticationCodeDictionary.Value`・`RefreshTokenDictionary.Value`・`CustomizedConfirmation.Value`）を、NCLOB・text に広げた**（#514。SQL Server の `nvarchar(max)` とそろえた。DDL を変えた）。**以前は、`nonce` などの長い要求（PAR に預ければ 65536 文字まで送れる）に認可コードを出すところで 500 になっていた**
 - **メアドの変更・サインアップ・管理者の利用者の作成と編集の画面で、256 文字を超えるメアドを、入力の検証のエラーにする**（#515。利用者の行の `Email` の列の幅。`Const.MaxLengthOfEmail`）。**以前は、DB のストアでは書くところで 500 になっていた**（メアドの変更は、確認のメールまで送り、リンクを踏んだところで 500）。**`mem` のストアでは、以前は受け付けていた**
+- **管理者の利用者の編集（`/UsersAdmin/Edit`）で入力の検証に失敗したら、リダイレクトせずに、入力した値と項目ごとのエラーを付けて出し直す**（#517。両版）。**以前はエラーを出さずに編集の画面へリダイレクトしていた**（管理者には、更新されなかったことが分からなかった）。**ロールのチェックは、送った選択のまま出す**
 - **PAR を必須にすると、`/ros`（独自の口）で預けた `request_uri` も断られる**（PAR ではないため）。
   経路は、預けた中身にサーバが付ける印で見分ける（クライアントが同じ名前を入れても上書きする）
 - **この実装は `request` パラメタを受けない**（`request_parameter_supported` は false）。

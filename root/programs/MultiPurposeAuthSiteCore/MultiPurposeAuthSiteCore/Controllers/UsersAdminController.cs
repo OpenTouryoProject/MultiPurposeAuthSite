@@ -18,6 +18,7 @@
 //*  2026/10/02  玄人 幸道         新規（net48 版から移植。#258）
 //*  2026/10/29  玄人 幸道         利用者名の変更で WebAuthn の資格情報を移し、削除で消す（#294）
 //*  2026/11/03  玄人 幸道         画面からの更新も、競合したら読み直して、変えた項目だけを当て直す（#331）
+//*  2026/12/10  玄人 幸道         編集で入力の検証に失敗したら、リダイレクトせずに、入力した値と項目ごとのエラーを付けて出し直す（#517）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -502,21 +503,31 @@ namespace MultiPurposeAuthSite.Controllers
             else
             {
                 // UsersAdminEditViewModelの検証に失敗
-                ModelState.AddModelError("", "Something failed.");
+                //  **同じ画面を、入力した値と項目ごとのエラーを付けて出し直す**（#517）。
+                //    **以前はエラーを足してから編集の画面へリダイレクトしていた**ので、エラーが捨てられ、
+                //    管理者には、更新されなかったことも、どの項目が悪かったかも分からなかった。
+                //    **入力した値（利用者名・メアド）は、ModelState に残った値が欄に出る**（TextBoxFor）。
+                //    **ロールのチェックも、送られた選択のまま出す**（GET の画面と違い、現在のロールに戻さない）。
+                ApplicationUser target = string.IsNullOrEmpty(editUser.Id) ? null : await UserManager.FindByIdAsync(editUser.Id);
+
+                if (target != null)
+                {
+                    return View(await this.CreateEditViewModelAsync(target, selectedRole ?? new string[] { }));
+                }
             }
 
-            // 再表示
-            // リダイレクト（編集へ）
-            return RedirectToAction("Edit", new { id = editUser.Id });
+            // 利用者が引けない（id が無い・消された）なら、一覧へ
+            return RedirectToAction("Index");
         }
 
         /// <summary>編集画面のモデルを作る（「選択可能なロール」に「現在のロール」のチェックを入れる）</summary>
         /// <param name="user">ApplicationUser</param>
+        /// <param name="checkedRoles">チェックを入れるロール（null なら現在のロール。検証に失敗した出し直しでは、送られた選択。#517）</param>
         /// <returns>UsersAdminEditViewModel</returns>
-        private async Task<UsersAdminEditViewModel> CreateEditViewModelAsync(ApplicationUser user)
+        private async Task<UsersAdminEditViewModel> CreateEditViewModelAsync(ApplicationUser user, IList<string> checkedRoles = null)
         {
             List<ApplicationRole> selectableRoles = this.GetSelectableRoles();
-            IList<string> usersRoles = await UserManager.GetRolesAsync(user);
+            IList<string> usersRoles = checkedRoles ?? await UserManager.GetRolesAsync(user);
 
             return new UsersAdminEditViewModel()
             {
