@@ -97,7 +97,7 @@
 | **機能・組み合わせの不足** | **ペアワイズ**：プロファイル × 署名の alg × クライアント認証 × 送信者の拘束 × response_mode の組み合わせを、2 つずつの組がすべて現れるように選ぶ | FA を広げる。適合性テストのプランのバリアント | **要求の一覧**（5 節） |
 | **状態遷移・並行の誤り** | **状態遷移のテスト**：使い切りの値（`code`・`refresh_token`・`request_uri`・`auth_req_id`・`device_code`）を、発行 → 使用 → 再使用 → 期限切れ → 別のクライアント、と遷移させる。同時の要求も | E2E（EX・RT）。**状態 × 出来事の表は 2.3 節**（#483） | **仕様の状態の定め**（RFC 6749 §4.1.2・RFC 9126 §7.3 など） |
 | **環境・配置による差** | **環境の組み合わせ**：同じテストを、net48・net10.0、Windows・Linux、3 方言の DB、同じサイト・別のサイト、ASCII でない値、で流す | CI の構成（`e2e-windows`・`e2e-linux`・`-UserStoreType`）・ブラウザの E2E（UI） | **構成どうしの対照**（ある構成だけ結果が違えば落とす） |
-| **読めない入力で落ちる** | **境界値と型の違う入力**：配列・オブジェクト・JWT でない値・NUL 文字・列の幅を超える長さを、外から値を受ける口に入れる | E2E（RT）・単体テスト | **500 にならず、エラー応答の形で返す**（RFC 6749 §5.2 など） |
+| **読めない入力で落ちる** | **境界値と型の違う入力**：配列・オブジェクト・JWT でない値・NUL 文字・列の幅を超える長さを、外から値を受ける口に入れる | E2E（RT）・単体テスト。**口 × 値の種類の表は 2.4 節**（#488） | **500 にならず、エラー応答の形で返す**（RFC 6749 §5.2 など） |
 | 回帰 | **RT**：直した不具合と、Issue で決めた振る舞いを残す | RT（`RT-<Issue>`） | **Issue** |
 
 - **RT は回帰の受け皿で、見つける力の主役ではない**（2.1 節。新しい不具合を見つけたのは 2 件）。数が増えても、新しい種類の不具合は見つからない
@@ -147,6 +147,63 @@
 
 - **SAML の Single Logout は持たない**（function.md）ので、対象にしない
 - **同時に 2 回は、4 つのストア（`mem`・`sql`・`ora`・`npg`）で回す**（使い切りの判定は、ストアの書き込みに依る）
+
+### 2.4 読めない入力の表（#488）
+
+**外から値を受ける口と、口が読む値（引数・ヘッダ・JWT と JSON の中の値）に、型の違う値・形の崩れた値・文字・長さ・数の崩れを入れ、各マスに受け持つテストを書く**（2.2 節の「読めない入力で落ちる」の行）。
+判定は、**落ちないこと・形が崩れないこと**だけを見る。**受けてよいか（断るべきを受ける）は見ない**（#469・#486・#487 の行）。
+
+- **判定**：500 にならない。JSON の口はエラー応答の形（`ResponseShape`）。画面の口は、エラーの画面か入力の画面。**net48 版は例外を「エラー画面への 302」にする**ので、**口ごとに「断るならこう返す」を決め、そこにエラー画面への 302 が来たら落とす**。サイトの操作ログの例外の行の増加は、**合否に入れず観測**にする（既定の配置のときだけ読む）
+- **値の選び方**：全部を掛け合わせず、**型ごとに代表を 1 つ**選ぶ。文字列の所には「配列・オブジェクト・数値」の 3 つ、数値の所には「文字列・小数・桁の大きい数」の 3 つ、JWT の所には「JWT でない・区切りが 2 つ・base64url でない部分・payload が JSON でない・payload が配列」、文字は「NUL・制御文字・ASCII でない文字」
+- **長さ**：**値が入る DB の列の幅ちょうどと、1 つ超える長さ**。とても長い値は、**本文（フォーム・JSON）に 70000 文字**（`RequestObjectMaxLength` の既定 65536 を超え、サーバの上限の下）を 1 回だけ送る。**クエリは列の幅の境界まで**（サーバの上限（net48 はクエリ文字列 2048 文字・net10.0 は要求行 8 KB）を超える長さは、MPAS のコードに届かない）。**長さの境界は、`mem` と 3 方言の DB で回す**
+- **数**：同じ引数を 2 回（RFC 6749 §3.1・§3.2 は 1 回まで）、必須の引数が無い
+- 印：✅ 在る（テストの ID）、➕ 足す（#488 で `RT-488.*`）、— 測らない（理由）
+
+#### 口の引数（クエリ・フォーム・ヘッダ）
+
+| 口 | 型の違い | 形の崩れ | 文字（NUL・制御・非 ASCII） | 長さ（列の幅・70000） | 数（2 回・無い） |
+|---|---|---|---|---|---|
+| **トークン**（`/token`。`grant_type`・`code`・`refresh_token`・`code_verifier`・`device_code`・`auth_req_id`・`scope`。Basic 認証のヘッダ） | — フォームの値は文字列だけ（型は JWT の中で見る。下の表） | ✅ `RT-185.1`（不正な入力）・`RT-294.46`（`scope` 無し）。➕ **Basic 認証のヘッダが base64 でない・`:` が無い** | ✅ `RT-331.3`（NUL の利用者名。ROPC）。➕ 各値に NUL・制御文字 | ✅ `RT-331.9`（5000 文字で引く）。➕ 本文 70000 文字 | ➕ `grant_type`・`code` を 2 回 |
+| **取り消し・照会**（`/revoke`・`/introspect`。`token`・`token_type_hint`） | — 同上 | ✅ `RT-239.4`（署名の壊れた `client_assertion`） | ➕ `token` に NUL | ✅ `RT-331.9` | ➕ `token` を 2 回 |
+| **CIBA**（`/ciba_authz`。`login_hint`・`binding_message`・`client_notification_token`・`requested_expiry`・`request`） | ✅ `RT-337.1`・`RT-337.2`（文字列でない値）・`RT-294.47` | ✅ `RT-294.47`（payload がオブジェクトでない）。➕ `requested_expiry` が数でない | ➕ `binding_message` に NUL・非 ASCII | ➕ **`client_notification_token` の 800 文字・801 文字**（`CibaData` の列の幅。3 方言とも 800） | ➕ `login_hint` を 2 回 |
+| **デバイスの認可**（`/device_authz`。`client_id`・`scope`）と、ポーリング | — フォームの値は文字列だけ | ✅ `EX-4.7`（発行していない `device_code`） | ➕ `scope` に NUL | ➕ `scope` の 1024 文字・1025 文字・本文 70000 文字 | ➕ `scope` を 2 回 |
+| **PAR**（`/par`。認可要求の値・`request`・`DPoP` ヘッダ） | ✅ `RT-377.1`・`RT-294.90`（`claims` がオブジェクトでない） | ✅ `RT-365.3`（壊れた DPoP の証明）・`RT-368.1` | ✅ `RT-404.1`（非 ASCII）。➕ NUL | ✅ `RT-513.1`・`RT-513.2`（70000 文字）・`RT-514.1` | ➕ `response_type` を 2 回 |
+| **`/ros`**（本文の Request Object） | ✅ `RT-377.2`・`RT-294.92` | ✅ `RT-241.1`（JWT でない本文）・`RT-233.3` | ✅ `RT-404.1` | ✅ `RT-513.1`・`RT-513.2` | — 本文は 1 つ |
+| **認可**（`/authorize`。`response_type`・`scope`・`redirect_uri`・`state`・`nonce`・`max_age`・`claims`・`request_uri`・`id_token_hint`・`prompt`） | ✅ `RT-294.91`（`claims` が null）。➕ **`max_age` が数でない・負・桁の大きい数**、`claims` が配列 | ✅ `RT-446.1`（`request`）。➕ `id_token_hint` が JWT でない、`claims` が JSON でない | ➕ `state`・`nonce` に NUL・制御文字 | ✅ `RT-331.9`（`request_uri`）・`RT-359.8`（POST 8192）。➕ **`scope` の 1024 文字・1025 文字**（`ConsentGrant.Scopes` の列の幅。同意を記録する所） | ➕ `response_type`・`client_id` を 2 回 |
+| **ログアウト**（`/end_session`。`id_token_hint`・`post_logout_redirect_uri`・`state`・`client_id`） | — クエリの値は文字列だけ | ➕ `id_token_hint` が JWT でない・payload が JSON でない | ➕ `state` に NUL | ➕ `post_logout_redirect_uri` の 2000 文字・2001 文字 | ➕ `id_token_hint` を 2 回 |
+| **UserInfo**（`/userinfo`。`Authorization` ヘッダ・`DPoP` ヘッダ） | — | ➕ Bearer の値が JWT でない、`Authorization` の形が崩れている（`Bearer` だけ・空白が 2 つ） | ➕ ヘッダの値に非 ASCII | — ヘッダの長さはサーバの上限で決まる | — ヘッダは 1 つ |
+| **動的登録**（`/register`・`/register/{client_id}`。本文の JSON） | ✅ `RT-430.4`（`client_name` が文字列でない）・`RT-364.3`。➕ `redirect_uris` が文字列・`grant_types` がオブジェクト | ✅ `RT-307.19`（壊れた `software_statement`）。➕ **JSON でない本文・閉じていない JSON・空の本文** | ✅ `RT-430.4`（制御文字） | ✅ `RT-269.1`（2000 文字を超える登録）。➕ 本文 70000 文字・**パスの `client_id` の 257 文字** | ➕ 同じキーを 2 回持つ JSON |
+| **SAML**（`/saml2`。`SAMLRequest`・`RelayState`・`SigAlg`・`Signature`） | — 値は文字列だけ（XML の中は #484） | ✅ `SA-5.3`（壊れた `SAMLRequest`）。➕ base64 でない・deflate で戻せない | ➕ `RelayState` に NUL | ➕ `RelayState` の本文 70000 文字（POST） | ➕ `SAMLRequest` を 2 回 |
+| **通知の受け口**（`/SetDeviceToken`・`/TwoFactorPushResult`・`/CibaPushResult`） | — フォームの値は文字列だけ | ➕ 必須の値が無い | ➕ NUL | ➕ 本文 70000 文字 | ➕ 2 回 |
+| **Discovery・`jwks_uri`・SAML のメタデータ** | — 外から値を受けない | — | — | — | — |
+
+#### 画面の送信
+
+| 画面 | 型・形 | 文字 | 長さ | 数 |
+|---|---|---|---|---|
+| **サインイン**（`Email`・`Password`・`ReturnUrl`） | ➕ `ReturnUrl` が絶対 URI・`//host` | ✅ `RT-331.3`（NUL の利用者名） | ✅ `RT-331.3`（列の幅を大きく超える名前）。➕ `Password` 70000 文字 | ➕ `Email` を 2 回 |
+| **同意**（`/authorize/consent`） | ➕ 認可要求のクエリが崩れたまま POST | ➕ NUL | ➕ `scope` の 1025 文字（同意の記録） | — 画面が作る値 |
+| **管理**（利用者・ロール・クライアント・ID 連携・software_statement） | ✅ `RT-257.*`（検証の誤り）・`RT-331.10`・`RT-517.*` | ✅ `RT-430.5`（見えない文字） | ✅ `RT-515.*`（メアド 257 文字）・`RT-331.10` | — 画面が作る値 |
+| **2FA**（コード・回復コード） | ➕ コードが数字でない・桁が違う | ➕ NUL | ➕ 70000 文字 | — |
+| **デバイスの承認**（`user_code`） | ➕ 書式の違う `user_code` | ➕ NUL | ➕ 11 文字（`DeviceAuthZData.UserCode` の幅 10）・70000 文字 | — |
+| **FIDO2**（attestation・assertion） | ✅ `RT-137.3`（壊れた attestation） | — 本文は base64url | ➕ 70000 文字 | — |
+
+#### 口が読む JWT と JSON の中の値
+
+| 値 | 型の違い（クレーム） | 形の崩れ | 測る口 |
+|---|---|---|---|
+| **`client_assertion`** | ✅ `RT-472.2`（`jti` が無い・文字列でない、`exp` が文字列の数字）。➕ `aud` が数・`exp` がオブジェクト | ✅ `RT-241.2`・`RT-241.3`。➕ 区切りが 2 つ・payload が配列 | `/token` |
+| **Request Object**（PAR の `request`・`/ros`） | ✅ `RT-377.1`・`RT-377.2`・`RT-294.92`。➕ `exp`・`nbf` が文字列 | ✅ `RT-241.1` | `/par`・`/ros` |
+| **CIBA の署名した要求** | ✅ `RT-294.47`・`RT-337.*` | ✅ `RT-294.47` | `/ciba_authz` |
+| **JWT Bearer の `assertion`** | ➕ `iat`・`exp` が文字列、`sub` が数 | ✅ `RT-294.45` | `/token` |
+| **DPoP の証明** | ➕ `htm` が数・`iat` が文字列・`jwk` が配列 | ✅ `RT-365.3`。➕ ヘッダの `typ` が違う形 | `/token`・`/userinfo` |
+| **`id_token_hint`** | ➕ `sub` が数・`aud` がオブジェクト | ➕ JWT でない | `/authorize`・`/end_session` |
+| **登録のメタデータ** | ✅ `RT-430.4`・`RT-364.3` | ➕ JSON でない | `/register` |
+| **`software_statement`** | ➕ クレームの型の違い | ✅ `RT-307.19` | `/register` |
+| **`logout_token`・ID 連携の応答** | — **MPAS が RP・SP の役で受ける値**は、上流の応答の扱い（#485）と Open棟梁 の部品の単体テスト（OpenTouryo#756）が受け持つ | — | — |
+
+- **外から叩けない部品**（Open棟梁 の JWT・JSON の読み口）は、Open棟梁 の単体テストが受け持つ（OpenTouryo#756）。**MPAS の側では、部品を呼ぶ口を E2E で測る**
+- **測って合わなかったものは、テストに入れずに起票する**（`kind: 読めない入力`）。起票したら、そのマスに ❌ と Issue の番号を書く
 
 ---
 
