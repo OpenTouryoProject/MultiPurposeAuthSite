@@ -34,6 +34,7 @@
 //*  2026/11/03  玄人 幸道         列の幅を超える値は、引かずに「無い」とする（Oracle で 500 になっていた。#331）
 //*  2026/12/10  玄人 幸道         預ける口（/par・/ros）の件数の上限を足した（DepositRetryAfterSeconds。#511）
 //*  2026/12/10  玄人 幸道         預ける要求 1 件の大きさの上限を足し、Oracle では値を NCLOB として渡すようにした（IsWithinMaxLength・OracleNClob。#513）
+//*  2026/12/10  玄人 幸道         OracleNClob を Data に移した（認可コード・refresh_token の保管でも使う。#514）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -45,7 +46,6 @@ using System.Collections.Generic;
 using System.Collections.Concurrent;
 
 using Dapper;
-using Oracle.ManagedDataAccess.Client;
 
 namespace MultiPurposeAuthSite.Extensions.Sts
 {
@@ -382,38 +382,6 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                     }
 
                     break;
-            }
-        }
-
-        #endregion
-
-        #region Oracle の NCLOB のパラメタ
-
-        /// <summary>Oracle に、文字列を NCLOB として渡す Dapper のパラメタ（#513）</summary>
-        /// <remarks>
-        /// **Dapper は文字列のパラメタの型を指定しない**ので、ODP.NET は 4000 文字を超える値を例外で断る。
-        /// **型（`OracleDbType.NClob`）を指定すれば、列（NCLOB）の大きさまで入る。**
-        /// </remarks>
-        private sealed class OracleNClob : SqlMapper.ICustomQueryParameter
-        {
-            /// <summary>値</summary>
-            private readonly string Value;
-
-            /// <summary>constructor</summary>
-            /// <param name="value">値</param>
-            public OracleNClob(string value)
-            {
-                this.Value = value;
-            }
-
-            /// <summary>パラメタを足す</summary>
-            /// <param name="command">IDbCommand</param>
-            /// <param name="name">パラメタの名前</param>
-            public void AddParameter(IDbCommand command, string name)
-            {
-                OracleParameter parameter = new OracleParameter(name, OracleDbType.NClob);
-                parameter.Value = (object)this.Value ?? DBNull.Value;
-                command.Parameters.Add(parameter);
             }
         }
 

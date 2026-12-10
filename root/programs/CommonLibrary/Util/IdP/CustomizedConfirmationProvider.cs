@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2017/06/07  西野 大介         新規
 //*  2026/10/30  玄人 幸道         利用者の削除で、確認待ちを消す DeleteCustomizedConfirmationData を追加（mem。#294）
+//*  2026/12/10  玄人 幸道         Oracle では、確認待ちの中身を NCLOB として渡すようにした（列を NCLOB に広げた。#514）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Data;
@@ -127,7 +128,8 @@ namespace MultiPurposeAuthSite.Util.IdP
                                 cnn.Execute("DELETE FROM \"CustomizedConfirmation\" WHERE \"UserId\" = :UserId", new { UserId = userID });
                                 cnn.Execute(
                                     "INSERT INTO \"CustomizedConfirmation\" (\"UserId\", \"Value\", \"CreatedDate\") VALUES (:UserId, :Value, :CreatedDate)",
-                                    new { UserId = userID, Value = json, CreatedDate = DateTime.Now });
+                                    //  **値は NCLOB として渡す**（#514。画面で入れた新しいメアドが入り、長さの上限が無い）。
+                                    new { UserId = userID, Value = new OracleNClob(json), CreatedDate = DateTime.Now });
 
                                 break;
 

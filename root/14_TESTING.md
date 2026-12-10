@@ -2313,7 +2313,24 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **直す前に、Oracle・PostgreSQL で 500 になったこと** | 一時的なテストで確かめた（#513 の本文）。コミットしたテストは、直した後のコードでしか回していない |
 | **外部の `request_uri` で、上限を超える Request Object を取りに行ったとき** | 取りに行く先を立てていない。`/ros` と同じ `RegisterRequestObject` で断る |
 | **NCLOB・text の列の大きさの限界** | 上限（既定 65536 文字）の内でしか預けない |
-| **ほかの 2000 文字の列（`AuthenticationCode`・`RefreshToken`・`CustomizedConfirmation` の `Value`）** | #513 の外。**一時的なテストで、`nonce` が 2100 文字の要求は、Oracle・PostgreSQL のストアで、認可コードを作るところ（`AuthorizationCodeProvider.Create`）で 500 になった**（`mem` は通る）。別の Issue で扱う |
+| **ほかの 2000 文字の列（`AuthenticationCode`・`RefreshToken`・`CustomizedConfirmation` の `Value`）** | #513 の外。**#514 で広げた**（`RT-514.*`） |
+
+##### 長い要求の認可コード・refresh_token（`RT-514.*`。#514）
+
+| | 測ること |
+|---|---|
+| **`RT-514.1`** | **`nonce` が 2100 文字・4500 文字の要求（PAR に預ける）にも、認可コードを出し、`code_verifier` で引き換えると ID トークンの `nonce` が同じ値で、refresh_token で更新できる** |
+
+- **方言の差は、`-UserStoreType` を替えて同じテストを回して測る**（`mem`・`sql`・`ora`・`npg` で回した）。**`mem` だけの通しでは、直す前も通る**
+- **refresh_token の中身は、引き換えた認可コードの中身（`nonce` を含む）から作る**ので、`RT-514.1` の引き換えは refresh_token の保管（`RefreshTokenDictionary.Value`）にも長い値を書く
+- **Oracle は、値を NCLOB の型のパラメタで渡す**（`Data.OracleNClob`。#513 から共有にした）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **直す前に、Oracle・PostgreSQL で 500 になったこと** | 一時的なテストで確かめた（#514 の本文）。コミットしたテストは、直した後のコードでしか回していない |
+| **`CustomizedConfirmation.Value`（メアドの変更の確認待ち）の長い値** | **広げたが、E2E では測っていない**（画面の新しいメアドに長さの上限が無いので、長いメアドで 2000 文字を超えうる。別モデルのレビューで見つかった）。**長いメアドは、確かめた後の利用者の行（`Email` は 256 文字）で別に断られうる** |
 
 ##### 承認の画面に、クライアントのロゴ・ポリシー・利用規約を出す（`RT-427.*`。#427）
 

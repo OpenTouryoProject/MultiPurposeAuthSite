@@ -35,6 +35,7 @@
 //*  2026/11/23  玄人 幸道         RevokeFamily を internal にした（認可の ID の失効から呼ぶ。#421）
 //*  2026/11/23  玄人 幸道         新しい一族は、payload に認可の ID が在れば、それを識別子にする（#421）
 //*  2026/11/23  玄人 幸道         一族を失効させるとき、同じ認可から出した access_token も失効させる（RFC 7009 §2.1。E-13。#421）
+//*  2026/12/10  玄人 幸道         Oracle では、refresh_token の中身を NCLOB として渡すようにした（列を NCLOB に広げた。#514）
 //**********************************************************************************
 
 using System;
@@ -293,7 +294,8 @@ namespace MultiPurposeAuthSite.TokenProviders
                                         "INSERT INTO \"RefreshTokenDictionary\""
                                         + " (\"Key\", \"Value\", \"CreatedDate\", \"FamilyId\")"
                                         + " VALUES (:Key, :Value, :CreatedDate, :FamilyId)",
-                                        new { Key = tokenId, Value = payload, CreatedDate = DateTime.Now, FamilyId = familyId });
+                                        //  **値は NCLOB として渡す**（#514。クレームが入るので、4000 文字を超えうる）。
+                                        new { Key = tokenId, Value = new OracleNClob(payload), CreatedDate = DateTime.Now, FamilyId = familyId });
 
                                     break;
 
