@@ -67,6 +67,7 @@
 //*  2026/12/05  玄人 幸道         枠への埋め込みを防ぐヘッダ（X-Frame-Options・CSP の frame-ancestors）の名前と値を足した（#475）
 //*  2026/12/10  玄人 幸道         EndpointRos を足した（/ros をレート制限の対象にした。#511）
 //*  2026/12/10  玄人 幸道         MaxLengthOfEmail（利用者の行の Email の列の幅）を足した（#515）
+//*  2026/12/10  玄人 幸道         MaxLengthOfProviderKey（UserLogins.ProviderKey の列の幅）を足した（#518）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
@@ -91,6 +92,15 @@ namespace MultiPurposeAuthSite.Co
         /// <summary>EmailのMaxLength（利用者の行の Email・NormalizedEmail の列の幅。3 方言とも 256。#515）</summary>
         /// <remarks>**画面で、列の幅を超えるメアドを断る**（以前は、DB のストアでは書くところで 500 になっていた。`mem` は列の幅が無いので通っていた）。</remarks>
         public const int MaxLengthOfEmail = 256;
+
+        /// <summary>
+        /// 外部ログインの鍵（OIDC の sub・SAML2 の NameID・外部ログインの鍵）の最大長（#518）
+        /// </summary>
+        /// <remarks>
+        /// **UserLogins.ProviderKey の列の幅**（3 方言とも 256）。仕様の上限は収まる
+        /// （OIDC Core 1.0 §2 の sub は 255 文字以内、SAML Core §8.3.7 の persistent な NameID は 256 文字以内）。
+        /// </remarks>
+        public const int MaxLengthOfProviderKey = 256;
 
         /// <summary>PasswordのMaxLength</summary>
         public const int MaxLengthOfPassword = 100;

@@ -21,6 +21,7 @@
 //*  2026/10/29  玄人 幸道         外部ログインの結果を見る、クレームの入れ替え、name を必須にしない、知らない provider を断る（#294）
 //*  2026/10/30  玄人 幸道         クレームの入れ替えを、同じ発行元の分だけにした（#294）
 //*  2026/12/10  玄人 幸道         ID 連携・外部ログインで、256 文字を超えるメアドと、画面の上限（64 文字）に収まらない利用者名を、理由の画面で断るようにした（#516）
+//*  2026/12/10  玄人 幸道         ID 連携・外部ログインで、外部ログインの行に入らない長さの連携の鍵（sub・NameID・外部ログインの鍵）を、理由の画面で断るようにした（#518）
 //**********************************************************************************
 
 /*
@@ -161,6 +162,16 @@ namespace MultiPurposeAuthSite.Controllers
                     {
                         Logging.MyOperationTrace(string.Format(
                             "Rejected an external sign-in because the e-mail address is too long ({0} characters).", email.Length));
+
+                        ViewBag.Reason = Resources.AccountViews.ExternalLoginValueTooLong;
+                        return View("ExternalLoginFailure");
+                    }
+
+                    // **外部ログインの行に入らない長さの連携の鍵は、受けない**（#518。仕様に従わない上流だけ）。
+                    if (!UserIdentifier.IsWithinMaxLengthOfProviderKey(externalLoginInfo.Login.ProviderKey))
+                    {
+                        Logging.MyOperationTrace(string.Format(
+                            "Rejected an external sign-in because the federation key is too long ({0} characters).", externalLoginInfo.Login.ProviderKey.Length));
 
                         ViewBag.Reason = Resources.AccountViews.ExternalLoginValueTooLong;
                         return View("ExternalLoginFailure");
