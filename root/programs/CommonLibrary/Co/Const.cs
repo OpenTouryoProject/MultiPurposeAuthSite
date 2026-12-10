@@ -66,6 +66,7 @@
 //*  2026/12/03  玄人 幸道         POST の /end_session を同じサイトから送り直したことの印を足した（#455）
 //*  2026/12/05  玄人 幸道         枠への埋め込みを防ぐヘッダ（X-Frame-Options・CSP の frame-ancestors）の名前と値を足した（#475）
 //*  2026/12/10  玄人 幸道         EndpointRos を足した（/ros をレート制限の対象にした。#511）
+//*  2026/12/10  玄人 幸道         MaxLengthOfEmail（利用者の行の Email の列の幅）を足した（#515）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
@@ -86,6 +87,10 @@ namespace MultiPurposeAuthSite.Co
 
         /// <summary>UserNameのMaxLength</summary>
         public const int MaxLengthOfUserName = 64;
+
+        /// <summary>EmailのMaxLength（利用者の行の Email・NormalizedEmail の列の幅。3 方言とも 256。#515）</summary>
+        /// <remarks>**画面で、列の幅を超えるメアドを断る**（以前は、DB のストアでは書くところで 500 になっていた。`mem` は列の幅が無いので通っていた）。</remarks>
+        public const int MaxLengthOfEmail = 256;
 
         /// <summary>PasswordのMaxLength</summary>
         public const int MaxLengthOfPassword = 100;

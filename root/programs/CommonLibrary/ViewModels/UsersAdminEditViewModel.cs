@@ -16,6 +16,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2017/04/24  西野 大介         新規
+//*  2026/12/10  玄人 幸道         Email に、列の幅（256 文字）の上限を足した（#515）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -50,6 +51,10 @@ namespace MultiPurposeAuthSite.ViewModels
 
         /// <summary>E-mail</summary>
         [EmailAddress]
+        [StringLength(
+            Const.MaxLengthOfEmail,
+            ErrorMessageResourceName = "MaxLengthErrMsg",
+            ErrorMessageResourceType = typeof(Resources.CommonViewModels))]
         [Display(Name = "Email", ResourceType = typeof(Resources.CommonViewModels))]
         public string Email { get; set; }
 
