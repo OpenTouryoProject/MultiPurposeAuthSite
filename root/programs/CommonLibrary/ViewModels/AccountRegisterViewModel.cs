@@ -17,6 +17,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2017/04/24  西野 大介         新規
 //*  2026/10/01  玄人 幸道         利用者名とメアドを必須にした（空欄のメッセージを正すため）（#151 の段階 3）
+//*  2026/12/10  玄人 幸道         Email に、列の幅（256 文字）の上限を足した（#515）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -47,6 +48,10 @@ namespace MultiPurposeAuthSite.ViewModels
         /// <remarks>**必須である**（#151 の段階 3。メアドは常に在って一意）。</remarks>
         [Required(AllowEmptyStrings = false)]
         [EmailAddress]
+        [StringLength(
+            Const.MaxLengthOfEmail,
+            ErrorMessageResourceName = "MaxLengthErrMsg",
+            ErrorMessageResourceType = typeof(Resources.CommonViewModels))]
         [Display(Name = "Email", ResourceType = typeof(Resources.CommonViewModels))]
         public string Email { get; set; }
 

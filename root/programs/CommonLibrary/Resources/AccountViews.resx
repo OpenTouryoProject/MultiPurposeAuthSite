@@ -141,6 +141,9 @@
   <data name="ExternalLoginNeedsVerifiedEmail" xml:space="preserve">
     <value>This service did not confirm that your e-mail address is verified, so it was not linked to the existing account. Please sign in with your local account and add this login from "Manage logins".</value>
   </data>
+  <data name="ExternalLoginValueTooLong" xml:space="preserve">
+    <value>The e-mail address or user name received from this service is too long, so no account was created or linked.</value>
+  </data>
   <data name="ExternalLoginFailureH3" xml:space="preserve">
     <value>Unsuccessful login with service.</value>
   </data>

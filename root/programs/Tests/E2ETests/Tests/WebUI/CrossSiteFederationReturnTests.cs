@@ -34,6 +34,7 @@
 //*  2026/12/03  玄人 幸道         差し替えるのを戻り口へ送る自動送信のページだけにし、302 ではなく開き直す形にした（Linux の CI で落ちた。#457）
 //*  2026/12/04  玄人 幸道         上流のページの差し替えをやめ、下流を 127.0.0.1 で開いて別のサイトにした（#465）
 //*  2026/12/04  玄人 幸道         戻りが無くて落ちたとき、画面の出来事と状態を報告書に残すようにした（#468）
+//*  2026/12/10  玄人 幸道         戻りの印をヘッダを控えた後に立て、上流のボタンはスクリプトが動いてから押す（送信が出なければ押し直す）ようにした（#509）
 //**********************************************************************************
 
 using System;
@@ -137,10 +138,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                 {
                     if (new Uri(route.Request.Url).AbsolutePath.Equals(endpointPath, StringComparison.OrdinalIgnoreCase))
                     {
-                        returned = true;
+                        //  **印は、ヘッダを控えた後に立てる**（#509）。**先に立てると、待ちのループが `Origin` を読む前に進み、
+                        //    「送り元が上流でない（Origin: 空）」で落ちた**（値がまだ null だった）。
                         Dictionary<string, string> headers = await route.Request.AllHeadersAsync();
                         returnCookie = headers.ContainsKey("cookie") ? headers["cookie"] : "";
                         returnOrigin = headers.ContainsKey("origin") ? headers["origin"] : "（無い）";
+                        returned = true;
                     }
 
                     await route.ContinueAsync();
@@ -169,9 +172,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                 await page.Locator("#Email").WaitForAsync();
                 await page.FillAsync("#Email", TestEnv.UpstreamUserName);
                 await page.FillAsync("#Password", target.Config.Get("TestUserPWD"));
-                diag.Mark("上流の #normal_signin を押す");
-                await page.ClickAsync("#normal_signin");
-                diag.Mark("上流の #normal_signin を押した");
+                //  **上流の画面にはリダイレクトで移ったので、スクリプトが動いてから押す**（送信が出なければ押し直す。#509）。
+                if (await WebUi.ClickToSendAsync(page, "#normal_signin", diag, "上流の #normal_signin"))
+                {
+                    r.Note("上流の #normal_signin を押しても要求が出ず、押し直した（#509）");
+                }
 
                 DateTime deadline = DateTime.UtcNow.AddSeconds(WaitSeconds * 2);
 

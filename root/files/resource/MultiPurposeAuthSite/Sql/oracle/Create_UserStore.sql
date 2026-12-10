@@ -81,7 +81,7 @@ CREATE TABLE "TotpTokens"(       -- Users ---* TotpTokens
 
 CREATE TABLE "AuthenticationCodeDictionary"(
     "Key" NVARCHAR2(64) NOT NULL,            -- PK
-    "Value" NVARCHAR2(2000) NOT NULL,        -- AuthenticationCode
+    "Value" NCLOB NOT NULL,                  -- AuthenticationCode（SQL Server の nvarchar(max) とそろえる。#514）
     "CreatedDate" DATE NOT NULL,
     "UsedDate" DATE,                         -- 引き換えた時刻（NULL なら未使用）。再利用に気付くため、期限まで残す（#421）
     CONSTRAINT "PK.AuthCodeDictionary" PRIMARY KEY ("Key")
@@ -89,7 +89,7 @@ CREATE TABLE "AuthenticationCodeDictionary"(
 
 CREATE TABLE "RefreshTokenDictionary"(
     "Key" NVARCHAR2(256) NOT NULL,           -- PK
-    "Value" NVARCHAR2(2000) NOT NULL,        -- RefreshToken
+    "Value" NCLOB NOT NULL,                  -- RefreshToken（SQL Server の nvarchar(max) とそろえる。#514）
     "CreatedDate" DATE NOT NULL,
     "FamilyId" NVARCHAR2(64) NOT NULL,       -- 一族（同じ認可から派生したもの）の識別子（#188）
     "UsedDate" DATE,                         -- 使った時刻（NULL なら未使用）（#188）
@@ -131,7 +131,7 @@ CREATE TABLE "SessionClient"(
 
 CREATE TABLE "CustomizedConfirmation"(
     "UserId" NVARCHAR2(38) NOT NULL,         -- PK, guid
-    "Value" NVARCHAR2(2000) NOT NULL,        -- Value
+    "Value" NCLOB NOT NULL,                  -- Value（新しいメアドが入る。SQL Server の nvarchar(max) とそろえる。#514）
     "CreatedDate" DATE NOT NULL,
     CONSTRAINT "PK.CustomizedConfirmation" PRIMARY KEY ("UserId")
 );
@@ -300,7 +300,7 @@ CREATE TABLE "OAuth2Revocation"(
 
 CREATE TABLE "RequestObject"(
     "Urn" NVARCHAR2(38) NOT NULL,                -- PK, guid（接頭辞付きのキーも入る。38文字に収まるものだけ。#243）
-    "Value" NVARCHAR2(2000) NOT NULL,
+    "Value" NCLOB NOT NULL,                      -- 預けた要求（SQL Server の nvarchar(max) とそろえる。大きさの上限は RequestObjectMaxLength。#513）
     "CreatedDate" DATE NOT NULL,
     CONSTRAINT "PK.RequestObject" PRIMARY KEY ("Urn")
 );

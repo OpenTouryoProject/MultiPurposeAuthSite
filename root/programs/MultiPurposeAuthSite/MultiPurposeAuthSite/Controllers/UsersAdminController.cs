@@ -19,6 +19,7 @@
 //*  2026/10/01  玄人 幸道         利用者名とメアドを別の項目として扱うようにした（#151 の段階 3）
 //*  2026/11/03  玄人 幸道         作成の再表示にモデルを渡す（net10.0 版に揃えた。#294）
 //*  2026/11/03  玄人 幸道         画面からの更新も、競合したら読み直して、変えた項目だけを当て直す（#331）
+//*  2026/12/10  玄人 幸道         編集で入力の検証に失敗したら、リダイレクトせずに、入力した値と項目ごとのエラーを付けて出し直す（#517）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.ViewModels;
@@ -532,12 +533,46 @@ namespace MultiPurposeAuthSite.Controllers
             else
             {
                 // UsersAdminEditViewModelの検証に失敗
-                ModelState.AddModelError("", "Something failed.");
+                //  **同じ画面を、入力した値と項目ごとのエラーを付けて出し直す**（#517）。
+                //    **以前はエラーを足してから編集の画面へリダイレクトしていた**ので、エラーが捨てられ、
+                //    管理者には、更新されなかったことも、どの項目が悪かったかも分からなかった。
+                //    **入力した値（利用者名・メアド）は、ModelState に残った値が欄に出る**（TextBoxFor）。
+                //    **ロールのチェックも、送られた選択のまま出す**（GET の画面と違い、現在のロールに戻さない）。
+                ApplicationUser target = string.IsNullOrEmpty(editUser.Id) ? null : await UserManager.FindByIdAsync(editUser.Id);
+
+                if (target != null)
+                {
+                    return View(this.CreateEditViewModel(target, selectedRole ?? new string[] { }));
+                }
             }
 
-            // 再表示
-            // リダイレクト（編集へ）
-            return RedirectToAction("Edit", new { id = editUser.Id });
+            // 利用者が引けない（id が無い・消された）なら、一覧へ
+            return RedirectToAction("Index");
+        }
+
+        /// <summary>検証に失敗した出し直しの、編集画面のモデルを作る（#517）</summary>
+        /// <param name="user">ApplicationUser</param>
+        /// <param name="checkedRoles">チェックを入れるロール（送られた選択）</param>
+        /// <returns>UsersAdminEditViewModel</returns>
+        private UsersAdminEditViewModel CreateEditViewModel(ApplicationUser user, IList<string> checkedRoles)
+        {
+            List<ApplicationRole> selectableRoles = this.GetSelectableRoles();
+
+            return new UsersAdminEditViewModel()
+            {
+                Id = user.Id,
+
+                Name = user.UserName,
+                Email = user.Email,
+
+                RolesList = selectableRoles.Select(
+                    x => new SelectListItem()
+                    {
+                        Selected = checkedRoles.Contains(x.Name),
+                        Text = x.Name,
+                        Value = x.Name
+                    })
+            };
         }
 
         #endregion

@@ -31,6 +31,7 @@
 //*  2017/04/24  西野 大介         新規
 //*  2026/11/03  玄人 幸道         デッドロックの犠牲になった読み取りを読み直す（#331）
 //*  2026/11/04  玄人 幸道         やり直しても結果が変わらない書き込みも、デッドロックの犠牲になったらやり直す（#332）
+//*  2026/12/10  玄人 幸道         OracleNClob を足した（Oracle に、4000 文字を超える文字列を NCLOB として渡す。#513 の RequestObjectProvider から移した。#514）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -223,5 +224,34 @@ namespace MultiPurposeAuthSite.Data
         }
 
         #endregion
+    }
+
+    /// <summary>Oracle に、文字列を NCLOB として渡す Dapper のパラメタ（#513・#514）</summary>
+    /// <remarks>
+    /// **Dapper は文字列のパラメタの型を指定しない**ので、ODP.NET は 4000 文字を超える値を例外で断る（`CmnStore.IsSearchable` の remarks）。
+    /// **型（`OracleDbType.NClob`）を指定すれば、列（NCLOB）の大きさまで入る。**
+    /// **NCLOB の列に、外から来た値を含む長い値を書くところ**（預けた要求・認可コード・refresh_token の保管）で使う。
+    /// </remarks>
+    public sealed class OracleNClob : SqlMapper.ICustomQueryParameter
+    {
+        /// <summary>値</summary>
+        private readonly string Value;
+
+        /// <summary>constructor</summary>
+        /// <param name="value">値</param>
+        public OracleNClob(string value)
+        {
+            this.Value = value;
+        }
+
+        /// <summary>パラメタを足す</summary>
+        /// <param name="command">IDbCommand</param>
+        /// <param name="name">パラメタの名前</param>
+        public void AddParameter(IDbCommand command, string name)
+        {
+            OracleParameter parameter = new OracleParameter(name, OracleDbType.NClob);
+            parameter.Value = (object)this.Value ?? DBNull.Value;
+            command.Parameters.Add(parameter);
+        }
     }
 }

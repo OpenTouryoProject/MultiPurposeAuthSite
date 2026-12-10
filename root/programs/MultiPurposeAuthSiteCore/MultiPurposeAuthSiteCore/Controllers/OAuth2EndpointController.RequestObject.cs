@@ -37,6 +37,8 @@
 //*  2026/11/13  玄人 幸道         PAR の DPoP ヘッダを渡す（RFC 9449 §10.1。#365）
 //*  2026/11/13  玄人 幸道         client_assertion を CmnEndpoints.GetClientAssertion で取り出す（client_assertion_type を必須にする。#368）
 //*  2026/11/20  玄人 幸道         client_assertion を Open棟梁 の OAuth2AndOIDCSpec.GetClientAssertion で取り出す（型の必須は上流で直った。OpenTouryo#688。#412）
+//*  2026/12/10  玄人 幸道         預ける要求の数が上限（RequestObjectMaxCount）に当たっていたら、503 ＋ Retry-After を返す（#511）
+//*  2026/12/10  玄人 幸道         PAR が大きさの上限で断ったときは 413 を返すようにした（RFC 9126 §2.3。#513）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -80,6 +82,14 @@ namespace MultiPurposeAuthSite.Controllers
         {
             // **資格情報を受け取るので、キャッシュに残さない**（#218 と同じ理由）。
             this.SetNoStore();
+
+            //  **預ける要求の数が上限に当たっていたら、預けない**（#511）。
+            IActionResult full = this.DepositFull();
+
+            if (full != null)
+            {
+                return full;
+            }
 
             Dictionary<string, string> err = new Dictionary<string, string>();
 
@@ -139,6 +149,13 @@ namespace MultiPurposeAuthSite.Controllers
                 return new ObjectResult(ret) { StatusCode = 201 };
             }
 
+            //  **大きさの上限で断ったときは 413**（RFC 9126 §2.3。#513）。本文は従来どおり JSON の error。
+            if (CmnRequestObjectEndpoint.IsTooLarge(err))
+            {
+                this.TraceErrorResponse(413, err);
+                return new ObjectResult(err) { StatusCode = 413 };
+            }
+
             return this.OAuth2Error(err, Const.EndpointPar);
         }
 
@@ -157,6 +174,14 @@ namespace MultiPurposeAuthSite.Controllers
             // RequestObjectを取り出す。
             // Synchronous operations are disallowed.
             // Call WriteAsync or set AllowSynchronousIO to true instead.
+            //  **預ける要求の数が上限に当たっていたら、預けない**（#511。本文を読む前に断る）。
+            ActionResult full = this.DepositFull();
+
+            if (full != null)
+            {
+                return full;
+            }
+
             string body = await (new StreamReader(MyHttpContext.Current.Request.Body)).ReadToEndAsync();
 
             // **処理は CommonLibrary（#235）。** 両アプリに同じものを書いていた。
@@ -175,6 +200,29 @@ namespace MultiPurposeAuthSite.Controllers
                 { OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_request_object },
                 { OAuth2AndOIDCConst.error_description, "The request object is not accepted." }
             });
+        }
+
+        #endregion
+
+        #region 預ける要求の数の上限（#511）
+
+        /// <summary>預ける要求の数が上限に当たっていれば、`503` ＋ `Retry-After` の応答を返す</summary>
+        /// <returns>当たっていれば応答、当たっていなければ null</returns>
+        /// <remarks>
+        /// **HTTP の層の断り**であり、OAuth のエラー応答にはしない（口ごとのレート制限の `429` と同じ。RFC 9126 §2.3 は、
+        /// サーバの事情で預かれないときの応答を決めていない）。**本体は返さない。**
+        /// </remarks>
+        private ActionResult DepositFull()
+        {
+            int? retryAfter = RequestObjectProvider.DepositRetryAfterSeconds();
+
+            if (!retryAfter.HasValue)
+            {
+                return null;
+            }
+
+            this.Response.Headers[Const.HeaderRetryAfter] = retryAfter.Value.ToString();
+            return new StatusCodeResult(503);
         }
 
         #endregion

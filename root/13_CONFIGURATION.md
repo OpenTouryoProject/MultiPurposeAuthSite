@@ -1284,6 +1284,13 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN FrontChannelLogoutUri varchar(512) NULL;
 - **秘密も鍵も持たないクライアント（登録の `token_endpoint_auth_method` が空か `none` で、`client_secret`・`jwk_rsa_publickey`・`jwk_ecdsa_publickey`・`jwks_uri` のどれも無いもの。SPA・ネイティブ アプリ）は、`refresh_token` のグラントを `client_id` だけで使えるようになった**（#506。RFC 6749 §6）。**以前は、PKCE で引き換えて受け取った `refresh_token` が、更新で `invalid_client` になった。** **守りは、入れ替え（使用済みを再び出すと一族ごと失効する）と、DPoP の証明を添えたときの鍵の縛り**（RFC 9700 §4.14.2）。**秘密を持つクライアントは、方法が空でも従来どおり認証が要る。** **公開クライアントに `refresh_token` を使わせたくない配備は、そのクライアントの登録の `grant_types` から `refresh_token` を外す**（発行もしなくなる）
 - **秘密も鍵も持たないクライアントは、`/revoke` も `client_id` だけで使えるようになった**（#508。RFC 7009 §5）。**自分に出したトークンだけを失効でき**、ほかのクライアントのトークンは従来どおり `invalid_grant` で断る。**以前は `invalid_client` で、ログアウトのときに refresh_token を失効させられなかった。** **Discovery の `revocation_endpoint_auth_methods_supported` に `none` が出る**（`introspection_endpoint_auth_methods_supported` は出さない。`/introspect` は従来どおり認証が要る）
 - **秘密も鍵も持たないクライアントは、PAR（`/par`）も `client_id` だけで使えるようになった**（#507。RFC 9126 §2）。**認可コードの経路では、預ける要求に PKCE（S256。normal の登録は plain も。`RequirePkceS256` の配備は S256 だけ）が要り、無ければ `unauthorized_client` で断る**（トークン エンドポイントで引き換えられないため。Implicit・Hybrid は、認可エンドポイントと同じく PKCE を問わない）。**以前は `invalid_client`（401）で、Discovery の PAR の口を既定で使うライブラリ（Duende.IdentityModel.OidcClient など）が、秘密を持たないクライアントでサインインできなかった。** 秘密を持つクライアントは、従来どおり認証が要る
+- **預ける口（`/par`・`/ros`、外部の `request_uri` を取りに行く `/authorize`）は、期限の内に預かる要求の数に上限を持つ**（#511。設定 `RequestObjectMaxCount`。**既定 10000 件**・0 で上限なし）。**上限に当たったら、`/par`・`/ros` は `503` ＋ `Retry-After`（本体なし）、`/authorize` の外部の `request_uri` は取りに行かずに `temporarily_unavailable` のエラー画面で断る。** **全体の件数**で、クライアントごとではない。**そのため、上限に当たっている間は、ほかのすべてのクライアントの預け入れ（FAPI の登録の PAR を含む）も、期限で空くまで断られる**（保管を使い切らせないことを優先した。#511 の決め）。**1 つの送信元から埋める速さは、口ごとのレート制限で抑える**（雛形の `RateLimitPerIpPermits` 600 回 / 60 秒なら、1 つの送信元で 10000 件に届くまで約 17 分）。クライアントごとは口ごとのレート制限 `RateLimitPerClientPermits` に任せる（預けた要求は期限で切れるので、レート制限があれば、1 つのクライアントの生きている件数は「上限 × 期限 ÷ 窓」で抑えられる）。**CIBA の使い切りの `jti` の記録（同じ保管）は数えず、断らない。** **`/ros` も口ごとのレート制限の対象に足した**（本文は JWT なので、入口では `client_id` が分からず、**送信元ごと**（`RateLimitPerIpPermits`）だけで数える）。**数えてから預けるまでに錠を取らない**ので、同時の要求の数だけ上限を超えうる
+- **預ける要求 1 件の大きさに、上限を持つ**（#513。設定 `RequestObjectMaxLength`。**既定 65536 文字**・0 で上限なし）。**数えるのは保管に入れる値（預ける要求の JSON）の文字数で、超えたら `/par` は `413`（Payload Too Large。本文は `invalid_request`。RFC 9126 §2.3）、`/ros` は `invalid_request_object`（400）、外部の `request_uri` は `invalid_request_object` のエラー画面で断る。** **以前は、Oracle・PostgreSQL のストアだけ、預ける値が 2000 文字を超えると 500 になり、SQL Server・`mem` は上限なしで預かっていた**（**SQL Server・`mem` でも、65536 文字を超える要求は断られるようになった**）。 **Oracle・PostgreSQL の `RequestObject.Value` の列を、NCLOB・text に広げた**（SQL Server の `nvarchar(max)` とそろえた。DDL を変えた）
+- **Oracle・PostgreSQL のストアで、認可コードと refresh_token の保管、メアドの変更の確認待ちの列（`AuthenticationCodeDictionary.Value`・`RefreshTokenDictionary.Value`・`CustomizedConfirmation.Value`）を、NCLOB・text に広げた**（#514。SQL Server の `nvarchar(max)` とそろえた。DDL を変えた）。**以前は、`nonce` などの長い要求（PAR に預ければ 65536 文字まで送れる）に認可コードを出すところで 500 になっていた**
+- **メアドの変更・サインアップ・管理者の利用者の作成と編集の画面で、256 文字を超えるメアドを、入力の検証のエラーにする**（#515。利用者の行の `Email` の列の幅。`Const.MaxLengthOfEmail`）。**以前は、DB のストアでは書くところで 500 になっていた**（メアドの変更は、確認のメールまで送り、リンクを踏んだところで 500）。**`mem` のストアでは、以前は受け付けていた**
+- **管理者の利用者の編集（`/UsersAdmin/Edit`）で入力の検証に失敗したら、リダイレクトせずに、入力した値と項目ごとのエラーを付けて出し直す**（#517。両版）。**以前はエラーを出さずに編集の画面へリダイレクトしていた**（管理者には、更新されなかったことが分からなかった）。**ロールのチェックは、送った選択のまま出す**
+- **ID 連携（OIDC・SAML2）と外部ログインで、上流から受けたメアドが 256 文字を超えたら、利用者を作らず・結び付けずに、理由の画面（外部ログインの失敗の画面）で断る**（#516。両版）。**以前は、DB のストアでは利用者を作るところで失敗していた**（net10.0 版は 500、net48 版はエラー画面への 302）。**`mem` のストアでは、長いメアドのまま利用者を作っていた。** **既に結び付いている利用者でも、上流が返すメアドが 256 文字を超えれば断る**
+- **ID 連携・外部ログインで新しく作る利用者の名前を、画面（サインアップ・管理者の作成）と同じ 64 文字（`Const.MaxLengthOfUserName`）にそろえた**（#516）。**上流の名前（`preferred_username`・`uid`・外部ログインの名前）が 64 文字を超えれば使わず、メアドの「@」より前にする。それも 64 文字を超えれば、作らずに理由の画面で断る。** **以前は 256 文字まで（列の幅）の名前で作っていた**ので、**メアドの「@」より前が 65 文字以上の利用者は、新しくは連携で作れなくなった**（既に作った利用者は、そのまま使える）
 - **PAR を必須にすると、`/ros`（独自の口）で預けた `request_uri` も断られる**（PAR ではないため）。
   経路は、預けた中身にサーバが付ける印で見分ける（クライアントが同じ名前を入れても上書きする）
 - **この実装は `request` パラメタを受けない**（`request_parameter_supported` は false）。
@@ -3986,6 +3993,7 @@ ALTER TABLE CibaData ADD COLUMN ClientID varchar(256) NULL;
 | `/device_verify` | `DeviceAuthZVerifyEndpoint` |
 | `/ciba_authz` | `CibaAuthorizeEndpoint` |
 | `/par` | `AuthRequestPushUri` |
+| `/ros` | `RequestObjectRegUri`（#511。**本文が JWT なので `client_id` は読まず、送信元ごとだけで数える**） |
 | `/jwkcerts` | `JwkSetUri` |
 
 > **`client_id` は、まず `Authorization: Basic` から読む**（RFC 6749 §2.3.1）。
@@ -4371,6 +4379,8 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | `RsaCerFilePath` / `EcdsaCerFilePath` / `Ecdsa384CerFilePath` / `Ecdsa512CerFilePath` | `*_Server.cer`（#339 で追加） | **署名鍵（`*PfxFilePath`）と対の証明書** | **この認可サーバの証明書**（JWK Set の素・SAML2 のメタデータ・検証の控え）。**空なら `SpRp_*CerFilePath` を読む**（配備済みの設定は直さなくても動く。起動時に警告する。8 節） |
 | `OAuth2AuthorizationCodeExpireTimeSpanFromSeconds` | `600` | 既定のまま（または短く） | 認可コードの寿命（#188）。RFC 6749 §4.1.2 は 10 分以内を推奨。**fapi2 の登録に認可エンドポイントで出すコードは、この値と 60 秒の短い方**（FAPI 2.0 Security Profile §5.3.2.1 の 11。CIBA・デバイスの認可のコードには当てない。#471） |
 | `RequestObjectExpireTimeSpanFromSeconds` | `300` | 既定のまま（または短く） | `/ros` に預けた Request Object の寿命（#188）。応答の `exp` にも出る |
+| `RequestObjectMaxCount` | `10000`（#511 で追加。未設定・数でない値も 10000） | 既定のまま（メモリ・DB に合わせて） | **預ける口（`/par`・`/ros`・外部の `request_uri`）で、期限の内に預かる要求の数の上限**（全体）。超えたら `503` ＋ `Retry-After`（`/authorize` は `temporarily_unavailable`）。**0 で上限なし**（#511 より前と同じ） |
+| `RequestObjectMaxLength` | `65536`（#513 で追加。未設定・数でない値も 65536） | 既定のまま | **預ける要求 1 件の大きさの上限（文字数）。** 超えたら預けずに断る（`/par` は 413、`/ros` は 400）。**0 以下は上限なし**（HTTP の要求の上限まで受ける） |
 | `OAuth2RefreshTokenExpireTimeSpanFromDays` | `14` | 運用に合わせる | **#188 で、実際に検証するようになった**（以前は事実上の無期限）。短くすると、既存のトークンが失効する |
 | `FcmOutboxDirectory` | `""`（空） | **空のまま** | 設定すると、プッシュ通知を FCM に送らずファイルに書く（テスト用。2 節） |
 | `AuthenticationDeviceClientIds` | 同梱の `AuthenticationDevice` / `AuthenticationDevice_Web` | **実運用の認証デバイスの client_id** | 認証デバイス用の口は、ここに挙げたクライアントのトークンだけを受ける（#294。4 節） |
