@@ -2371,6 +2371,36 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **連携の鍵が 256 文字を超えたときの画面の経路（#518）** | **手でも届かない**（上流の MPAS の `sub` は利用者 ID（GUID）で、SAML2 の `NameID` もメアド・利用者名の上限に収まる）。判定の部品の境目は単体テストで測り、呼ぶ箇所はメアドの確認の直後（利用者を引く前）と、ログインの管理で外部ログインを足す口（`ManageController`。外部ログインを引く前）に置いた（コードを読んで確かめた） |
 | **既に結び付いている利用者で、上流のメアドが 256 文字を超えたとき** | 手でも測っていない（上流の利用者のメアドを、結び付けた後に長くする足場が無い）。**メアドの確認は、利用者を引く前に置いている**（コードを読んで確かめた） |
 
+##### 状態遷移・並行（`RT-483.*`。#483）
+
+**「状態 × 出来事」の表は `ANALYSIS-IdP/ANALYSIS-IdP.testcase.md` の 2.3 節**にあり、各マスから既存のテストか `RT-483.*` を指す。ここでは `RT-483.*` だけを挙げる。
+
+| | 測ること |
+|---|---|
+| **`RT-483.2`** | **同じ `client_assertion`（同じ `jti`）で `/revoke` を同時に 10 回呼んでも、認証が通るのは 1 つだけ**（OIDC Core 1.0 §9） |
+| **`RT-483.3`** | **同じ DPoP の証明（同じ `jti`）で `/userinfo` を同時に 10 回呼んでも、通るのは 1 つだけ**（RFC 9449 §11.1） |
+| **`RT-483.4`** | **トークンを受け取った後の `auth_req_id` でポーリングすると、400 の `invalid_grant`**（CIBA Core §11） |
+| **`RT-483.5`** | **拒否した `device_code` で、`access_denied` の後にもう一度ポーリングしても、トークンを出さず、待たせる応答（`authorization_pending`・`slow_down`）にも戻らない**（2 回目の値は観測） |
+| **`RT-483.6`** | **拒否した `auth_req_id` も同じ**（CIBA Core §11） |
+| **`RT-483.7`** | **別のクライアントが自分の資格情報で出した `refresh_token` は 400 の `invalid_grant` で断り、出されたクライアントは、その後も更新できる**（RFC 6749 §6・§10.4、#421 と同じ考え） |
+| **`RT-483.8`** | **`/end_session` でログアウトした後の `prompt=none` は、`id_token_hint`（ログアウトの前の ID トークン）を添えても、redirect_uri へ `login_required`**（OIDC Core §3.1.2.1・§3.1.2.6） |
+| **`RT-483.9`** | **届かない受け口（閉じたポート）を登録した RP があっても、`/end_session` はログアウトを終え、受け口のある RP（`TestClient_26`）に `logout_token` を届ける**（Back-Channel Logout 1.0 §2.6・§2.8） |
+| **`RT-483.10`** | **期限を過ぎた `device_code` は 400 の `expired_token`**（RFC 8628 §3.5。**`-ShortLifetimes` の回だけ**） |
+| **`RT-483.11`** | **期限を過ぎた `auth_req_id` は 400 の `expired_token`**（CIBA Core §11。**`-ShortLifetimes` の回だけ**） |
+
+- **同時に 2 回は、`mem`・`sql`・`ora`・`npg` で回した**（使い切りの判定はストアの書き込みに依る）。`npg` は net10.0 版だけ
+- **`RT-483.9` は受信箱を使うので `RT-310.*` と同じコレクション**、**CIBA を使うものは CIBA のコレクション**に入れ、クラスを分けた（`StateTransitionTests`・`StateTransitionBackChannelTests`・`StateTransitionLifetimeTests`）
+- **`RT-483.10`・`.11` はクラス名に `LifetimeTests` を含むので、ふだんの通しから外れる**（`RT-188.*` と同じ。`TESTCASES.md` に載らない）。`-ShortLifetimes` は `DeviceAuthZExpireTimeSpanFromSeconds`・`CibaExpireTimeSpanFromSeconds` も 2 秒にする
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **PAR の同じ `request_uri` を同時に送ること** | **net10.0 版で認可コードが 5〜8 回出た**（RFC 9126 §4・§7.3 に合わない）ので、テストに入れずに **#520** を起票した。直すときに回帰テストを入れる |
+| **鍵の入れ替えの最中に重なった要求** | ファイルの置き換えの瞬間を E2E で作れない。単体テスト `SigningJwkSetTests`（#407）が受け持つ |
+| **DPoP の証明の寿命（`iat` の窓）** | 仕様が値を定めない |
+| **`RT-483.9` で、届かない RP に先に送ったこと** | 送る順は外から見えない（トークンを出した順と見て、届かない RP を先に出している） |
+
 ##### id_token を暗号化する RSA の鍵の長さ（`RT-482.*`。#482）
 
 | | 測ること |
@@ -5756,10 +5786,10 @@ E2E で 2 件測っている。
 > **実測 2026/11/24（#431）** : **6 成功 / 失敗 0 / Skip 0**（`mem`。net10.0 版・net48 版の両方）。
 > **直す前のコードでは、両版とも `RT-431.1` の既定の経路が 500 で落ちた**（ほかは 404 で通った）。
 
-### 有効期限（`RT-188`）と `-ShortLifetimes`
+### 有効期限（`RT-188`・`RT-483.10`・`.11`）と `-ShortLifetimes`
 
-**既定の寿命（認可コード 600 秒・Request Object 300 秒・refresh_token 14 日）を待つのは現実的でない。**
-そこで `-ShortLifetimes` が、寿命をごく短くしてサイトを起動する（#188）。
+**既定の寿命（認可コード 600 秒・Request Object 300 秒・refresh_token 14 日・device_code と auth_req_id 600 秒）を待つのは現実的でない。**
+そこで `-ShortLifetimes` が、寿命をごく短くしてサイトを起動する（#188。device_code・auth_req_id は #483 で足した）。
 
 ```powershell
 .\2_RunAllTests.ps1 -Launch -ShortLifetimes -Filter "FullyQualifiedName~LifetimeTests"
@@ -5772,7 +5802,9 @@ E2E で 2 件測っている。
   （#388 で `CibaRequestLifetimeTests` と名付け、`-Filter` で回しても 0 件になった。`CibaRequestExpiryTests` に改めた）
 - そのため **`RT-188` は `TESTCASES.md`（原本）に載らない。**
   原本は通しの結果から作るので、`-ShortLifetimes` の実行で `-UpdateTestCases` を付けないこと
-  （付けると、その 6 件だけの原本に置き換わる）
+  （付けると、その 10 件だけの原本に置き換わる）
+
+> **実測 2026/12/10（#483）** : **10 成功 / 失敗 0 / Skip 0**（`mem`。`RT-188.*` の 6 件と `RT-483.10`・`.11` の 4 件）。
 
 > **実測 2026/09/29（#245 の段階 3）** : **6 成功 / 失敗 0 / Skip 0**（`mem`）。
 > **net48 版も 44302 で起動した。** 以前に見られた起動待ちの時間切れは、**再現しなかった**。

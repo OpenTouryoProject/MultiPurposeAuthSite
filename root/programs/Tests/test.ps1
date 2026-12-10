@@ -122,8 +122,8 @@
     付けなければ、FA-6 は net10.0 版だけを測る（net48 版のケースは作らない。Skip にもならない）。
 
 .PARAMETER ShortLifetimes
-    **有効期限のテスト（RT-188）専用。** 認可コード・Request Object・refresh_token の寿命を
-    ごく短くしてサイトを起動する（#188）。
+    **有効期限のテスト（RT-188・RT-483）専用。** 認可コード・Request Object・refresh_token・
+    device_code・auth_req_id の寿命をごく短くしてサイトを起動する（#188・#483）。
 
     **-Filter と併せて使うこと。** 寿命が短いので、他のテストは落ちる。
       .\test.ps1 -Launch -ShortLifetimes -Filter "FullyQualifiedName~LifetimeTests"
@@ -1199,6 +1199,8 @@ try {
             $env:OAuth2AuthorizationCodeExpireTimeSpanFromSeconds = '2'
             $env:RequestObjectExpireTimeSpanFromSeconds = '2'
             $env:OAuth2RefreshTokenExpireTimeSpanFromDays = '0'
+            $env:DeviceAuthZExpireTimeSpanFromSeconds = '2'   # device_code（#483）
+            $env:CibaExpireTimeSpanFromSeconds = '2'          # auth_req_id（#483）
         }
 
         # **DPoP の nonce のテスト（#311 の段階 4）は、要求する設定で起動して測る。**
@@ -1685,6 +1687,8 @@ public static class MpasTestTls
             Remove-Item Env:\OAuth2AuthorizationCodeExpireTimeSpanFromSeconds -ErrorAction SilentlyContinue
             Remove-Item Env:\RequestObjectExpireTimeSpanFromSeconds -ErrorAction SilentlyContinue
             Remove-Item Env:\OAuth2RefreshTokenExpireTimeSpanFromDays -ErrorAction SilentlyContinue
+            Remove-Item Env:\DeviceAuthZExpireTimeSpanFromSeconds -ErrorAction SilentlyContinue
+            Remove-Item Env:\CibaExpireTimeSpanFromSeconds -ErrorAction SilentlyContinue
             $env:MPAS_SHORT_LIFETIMES = 'true'   # RT-188 を回してよい（#188）
         }
 
@@ -1849,6 +1853,8 @@ finally {
         Remove-Item Env:\OAuth2AuthorizationCodeExpireTimeSpanFromSeconds -ErrorAction SilentlyContinue
         Remove-Item Env:\RequestObjectExpireTimeSpanFromSeconds -ErrorAction SilentlyContinue
         Remove-Item Env:\OAuth2RefreshTokenExpireTimeSpanFromDays -ErrorAction SilentlyContinue
+        Remove-Item Env:\DeviceAuthZExpireTimeSpanFromSeconds -ErrorAction SilentlyContinue
+        Remove-Item Env:\CibaExpireTimeSpanFromSeconds -ErrorAction SilentlyContinue
         Remove-Item Env:\DOTNET_STARTUP_HOOKS -ErrorAction SilentlyContinue
         Remove-Item Env:\MPAS_TEST_UI_CULTURE -ErrorAction SilentlyContinue
     }

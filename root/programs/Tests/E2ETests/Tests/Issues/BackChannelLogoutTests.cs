@@ -31,6 +31,7 @@
 //*  2026/10/21  玄人 幸道         新規（#310 の段階 2）
 //*  2026/11/01  玄人 幸道         根拠の節を原典で確かめて直した（#315）
 //*  2026/11/30  玄人 幸道         受信箱を使う ClientRegistrationTests と同じコレクションに入れ、直列にした（#447）
+//*  2026/12/10  玄人 幸道         部品を internal にした（#483 の RT-483.9 が使う）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -438,7 +439,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="client">IdPClient</param>
         /// <param name="r">TestReport</param>
         /// <returns>Task</returns>
-        private static async Task ClearBoxAsync(IdPClient client, TestReport r)
+        internal static async Task ClearBoxAsync(IdPClient client, TestReport r)
         {
             JsonResponse res = await client.GetJsonAsync(
                 BackChannelLogoutTests.BoxPath + "?clear=true");
@@ -457,7 +458,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// **通知は背景で送られる**（**要求の経路では待たない**）ので、**応答の後に届く。**
         /// **待っても届かなければ、そのまま返す**（**件数で落ちる**）。
         /// </remarks>
-        private static async Task<List<string>> WaitForTokensAsync(IdPClient client, int least)
+        internal static async Task<List<string>> WaitForTokensAsync(IdPClient client, int least)
         {
             List<string> tokens = new List<string>();
 
@@ -489,7 +490,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="registration">クライアント</param>
         /// <param name="nonce">nonce</param>
         /// <returns>id_token（取れなければ空）</returns>
-        private static async Task<string> RunCodeFlowAsync(
+        internal static async Task<string> RunCodeFlowAsync(
             IdPClient client, ClientRegistration registration, string nonce)
         {
             AuthZResponse authz = await Flows.AuthorizeCodeAsync(
@@ -510,7 +511,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="jwt">JWT</param>
         /// <param name="name">クレーム名</param>
         /// <returns>値</returns>
-        private static string ClaimOf(string jwt, string name)
+        internal static string ClaimOf(string jwt, string name)
         {
             if (string.IsNullOrEmpty(jwt))
             {
