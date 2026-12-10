@@ -27,6 +27,7 @@
 //*  2026/11/17  玄人 幸道         OIDC の ID 連携で上流の鍵が決まらなければ断る（鍵を指定しない IdToken.Verify に進まない。1:1 の構成の名残をなくした。#358）
 //*  2026/11/30  玄人 幸道         ID 連携の途中の状態を、セッションから SameSite=None の Cookie に移し、状態が無い戻りは断る（上流が別のサイトでも戻れるように。#449）
 //*  2026/12/03  玄人 幸道         IdToken.Verify を、必須のハッシュ・クレームを受ける版にし、None を明示した（トークン エンドポイントの ID トークンでは任意。OpenTouryo#734。#459）
+//*  2026/12/10  玄人 幸道         ID 連携・外部ログインで、256 文字を超えるメアドと、画面の上限（64 文字）に収まらない利用者名を、理由の画面で断るようにした（#516）
 //**********************************************************************************
 
 /*
@@ -546,8 +547,19 @@ namespace MultiPurposeAuthSite.Controllers
             //   **鍵はメアド**なので、**名前がどちらになっても同じ利用者に結び付く**（下の FindByEmailAsync はメアドで引く）。
             //   ここで決まるのは、**新規に作るときの名前だけ**である。
 
-            string newUserName = UserIdentifier.IsValidUserName(preferredUserName)
-                ? preferredUserName : UserIdentifier.UserNameFromEmail(email);
+            //   **長さは、画面と同じ上限にそろえる**（#516）。収まる名前が無ければ null で、作るところで断る。
+            string newUserName = UserIdentifier.NewUserNameFromExternal(preferredUserName, email);
+
+            // **利用者の行に入らない長さのメアドは、受けない**（#516）。
+            //   画面は入力の検証で断る（#515）が、ここは画面を通らない。DB のストアでは書くところで失敗していた。
+            if (!UserIdentifier.IsWithinMaxLengthOfEmail(email))
+            {
+                Logging.MyOperationTrace(string.Format(
+                    "Rejected an external sign-in because the e-mail address is too long ({0} characters).", email.Length));
+
+                ViewBag.Reason = Resources.AccountViews.ExternalLoginValueTooLong;
+                return View("ExternalLoginFailure");
+            }
 
             // **連携キーは (issuer, sub)**（#140）。**新しい鍵（iss, sub）で登録する。**
             //   ASP.NET Identity 2 は、検索（FindAsync）・追加（AddLoginAsync）・サインイン（ExternalSignInAsync）で
@@ -672,6 +684,15 @@ namespace MultiPurposeAuthSite.Controllers
 
                         // 外部ログイン プロバイダのユーザー情報でユーザを作成
                         // **利用者名とメアドを別に渡す**（#151）。
+                        // **画面の上限に収まる利用者名が無ければ、作らない**（#516）。
+                        if (newUserName == null)
+                        {
+                            Logging.MyOperationTrace("Rejected creating a user by an external sign-in because the user name is too long.");
+
+                            ViewBag.Reason = Resources.AccountViews.ExternalLoginValueTooLong;
+                            return View("ExternalLoginFailure");
+                        }
+
                         user = ApplicationUser.CreateUser(newUserName, email, true);
 
                         // **上流が検証していないメアドを「確認済み」として定着させない**（#140）。
@@ -1050,8 +1071,19 @@ namespace MultiPurposeAuthSite.Controllers
             //  **新規に作るときの名前は、属性の `uid` → メアドの `@` より前**（#286）。
             //    **OIDC 側の `preferred_username` と同じ扱い**である。
             //    **鍵はメアド**なので、**名前がどちらになっても同じ利用者に結び付く。**
-            string newUserName = UserIdentifier.IsValidUserName(preferredUserName)
-                ? preferredUserName : UserIdentifier.UserNameFromEmail(email);
+            //   **長さは、画面と同じ上限にそろえる**（#516）。収まる名前が無ければ null で、作るところで断る。
+            string newUserName = UserIdentifier.NewUserNameFromExternal(preferredUserName, email);
+
+            // **利用者の行に入らない長さのメアドは、受けない**（#516）。
+            //   画面は入力の検証で断る（#515）が、ここは画面を通らない。DB のストアでは書くところで失敗していた。
+            if (!UserIdentifier.IsWithinMaxLengthOfEmail(email))
+            {
+                Logging.MyOperationTrace(string.Format(
+                    "Rejected an external sign-in because the e-mail address is too long ({0} characters).", email.Length));
+
+                ViewBag.Reason = Resources.AccountViews.ExternalLoginValueTooLong;
+                return View("ExternalLoginFailure");
+            }
 
             Claim nameClaim = new Claim(OAuth2AndOIDCConst.UrnSubjectClaim, federationKey);
             Claim emailClaim = new Claim(OAuth2AndOIDCConst.UrnEmailClaim, email);
@@ -1162,6 +1194,15 @@ namespace MultiPurposeAuthSite.Controllers
 
                 // 外部ログイン プロバイダのユーザー情報でユーザを作成
                 // **利用者名とメアドを別に渡す**（#151）。
+                // **画面の上限に収まる利用者名が無ければ、作らない**（#516）。
+                if (newUserName == null)
+                {
+                    Logging.MyOperationTrace("Rejected creating a user by an external sign-in because the user name is too long.");
+
+                    ViewBag.Reason = Resources.AccountViews.ExternalLoginValueTooLong;
+                    return View("ExternalLoginFailure");
+                }
+
                 user = ApplicationUser.CreateUser(newUserName, email, true);
 
                 // **上流が検証していないメアドを「確認済み」として定着させない**（#140）。

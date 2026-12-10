@@ -141,6 +141,9 @@
   <data name="ExternalLoginNeedsVerifiedEmail" xml:space="preserve">
     <value>この外部サービスがメール アドレスを検証済みと示さなかったため、既存のアカウントには結び付けませんでした。ローカル アカウントでサインインし、[ログインの管理] から追加してください。</value>
   </data>
+  <data name="ExternalLoginValueTooLong" xml:space="preserve">
+    <value>この外部サービスから受け取ったメール アドレスか利用者名が長すぎるため、アカウントを作成・結び付けできませんでした。</value>
+  </data>
   <data name="ExternalLoginFailureH3" xml:space="preserve">
     <value>サービスによるログインに失敗しました。</value>
   </data>

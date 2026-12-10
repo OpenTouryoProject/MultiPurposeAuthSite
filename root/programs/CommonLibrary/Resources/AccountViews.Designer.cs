@@ -169,6 +169,15 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
+        ///   The e-mail address or user name received from this service is too long, so no account was created or linked. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string ExternalLoginValueTooLong {
+            get {
+                return ResourceManager.GetString("ExternalLoginValueTooLong", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Unsuccessful login with service. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string ExternalLoginFailureH3 {

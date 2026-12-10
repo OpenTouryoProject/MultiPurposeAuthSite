@@ -29,7 +29,10 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/24  玄人 幸道         新規（Const から移した。#294）
+//*  2026/12/10  玄人 幸道         MaxLengthOfUserName・MaxLengthOfEmail で、外部から受けた名前とメアドの長さを見る NewUserNameFromExternal・IsWithinMaxLengthOfEmail を足した（#516）
 //**********************************************************************************
+
+using MultiPurposeAuthSite.Co;
 
 /// <summary>MultiPurposeAuthSite.Util.IdP</summary>
 namespace MultiPurposeAuthSite.Util.IdP
@@ -104,6 +107,51 @@ namespace MultiPurposeAuthSite.Util.IdP
             int at = email.IndexOf('@');
 
             return (at > 0) ? email.Substring(0, at) : email;
+        }
+
+        /// <summary>
+        /// 外部（ID 連携・外部ログイン）から受けた値で、新しく作る利用者の名前を決める（#516）
+        /// </summary>
+        /// <param name="preferredUserName">上流が示す利用者名（`preferred_username`・`uid`・外部ログインの名前）</param>
+        /// <param name="email">上流から受けたメアド</param>
+        /// <returns>利用者名。**画面の上限（<c>Const.MaxLengthOfUserName</c>）に収まる名前が無ければ null**</returns>
+        /// <remarks>
+        /// **上流の名前が使えれば、それ。使えなければメアドの「@」より前**（#151）。
+        /// **長さは、画面（サインアップ・管理者の作成）と同じ上限にそろえる**（#516）。
+        /// 画面を通らない経路で、画面では作れない長さの名前を作らないため（表示が崩れる）。
+        /// 上流の名前が長すぎれば使わず、メアドの「@」より前も長すぎれば、作らない（null）。
+        /// </remarks>
+        public static string NewUserNameFromExternal(string preferredUserName, string email)
+        {
+            if (UserIdentifier.IsValidUserName(preferredUserName)
+                && preferredUserName.Length <= Const.MaxLengthOfUserName)
+            {
+                return preferredUserName;
+            }
+
+            string fromEmail = UserIdentifier.UserNameFromEmail(email);
+
+            if (string.IsNullOrEmpty(fromEmail) || fromEmail.Length <= Const.MaxLengthOfUserName)
+            {
+                // 空のメアドは、呼び出し側が「メアドが無い」として扱う（従来どおり）
+                return fromEmail;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// 外部から受けたメアドが、利用者の行に入る長さか（#516）
+        /// </summary>
+        /// <param name="email">メアド</param>
+        /// <returns>入るなら true（空も true。「メアドが無い」は呼び出し側が扱う）</returns>
+        /// <remarks>
+        /// **利用者の行の Email の列の幅（<c>Const.MaxLengthOfEmail</c>）**。画面は入力の検証で断る（#515）が、
+        /// ID 連携・外部ログインは画面を通らないので、ここで見る。
+        /// </remarks>
+        public static bool IsWithinMaxLengthOfEmail(string email)
+        {
+            return string.IsNullOrEmpty(email) || email.Length <= Const.MaxLengthOfEmail;
         }
     }
 }
