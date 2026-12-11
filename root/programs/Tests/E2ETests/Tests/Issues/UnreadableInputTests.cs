@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/11  玄人 幸道         新規（#488）
 //*  2026/12/11  玄人 幸道         RT-488.5 に、保管の列の幅を 1 つ超える scope と 70000 文字の scope を戻した（#521）
+//*  2026/12/12  玄人 幸道         RT-488.9 に、/SetDeviceToken・/ciba_result の 70000 文字を戻し、既定の利用者の行を書くテストの組（DeviceCollection）に入れた（#522）
 //**********************************************************************************
 
 using System;
@@ -54,7 +55,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// （動的登録は `ClientRegistrationTests` の `RT-488.7`。登録の足場がそちらに在るため）。
     /// **判定は `UnreadableInput`**（500 にならない・リダイレクトにならない・断るならエラー応答の形）。
     /// **受けてよいか（断るべきを受ける）は見ない。**
+    /// **`RT-488.9` は既定の利用者の行（`DeviceToken`）を書く**ので、同じ行を書くテスト（CIBA の宛先を確かめる `EX-8.*` など）と並べて走らせない（#522。
+    /// 70000 文字の値を戻して長くなり、net48 版で `EX-8.2` の宛先が書き換わった）。
     /// </remarks>
+    [Collection(CibaTests.DeviceCollection)]
     public class UnreadableInputTests : TargetTestBase
     {
         /// <summary>NUL 文字</summary>
@@ -599,7 +603,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 FcmOutbox.SkipIfUnavailable(client.Target);
 
                 TestReport r = this.Report("RT-488.9",
-                    "/SetDeviceToken・/ciba_result・/2fa_result : 必須の値が無い・NUL・70000 文字（`/2fa_result` だけ）・同じ値の 2 回で、500 にもリダイレクトにもならない",
+                    "/SetDeviceToken・/ciba_result・/2fa_result : 必須の値が無い・NUL・70000 文字・同じ値の 2 回で、500 にもリダイレクトにもならない",
                     "**認証デバイスのトークンを付けて、受け口の読み取りまで届かせる。**"
                     + "**応答の形は MPAS 独自**（本文 OK・NG、パラメタの不備は 400）なので、エラー応答の形は求めない。受けてよいかは見ない。",
                     "#488");
@@ -629,14 +633,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                     Dictionary<string, string> values = new Dictionary<string, string>()
                     {
-                        { first + " に NUL", Nul }
+                        { first + " に NUL", Nul },
+                        //  **`/SetDeviceToken`・`/ciba_result` は、以前は Oracle・PostgreSQL のストアで 500 になっていた**（#522）。
+                        { first + " に 70000 文字", new string('a', VeryLong) }
                     };
-
-                    //  **`/SetDeviceToken`・`/ciba_result` の 70000 文字は外す**（Oracle・PostgreSQL のストアで 500 になる。#522）。
-                    if (endpoint.Key == "/2fa_result")
-                    {
-                        values.Add(first + " に 70000 文字", new string('a', VeryLong));
-                    }
 
                     foreach (KeyValuePair<string, string> value in values)
                     {

@@ -33,6 +33,7 @@
 //*  2026/11/02  玄人 幸道         client_notification_token を保存のキーに使わない（poll で 500。#328）
 //*  2026/11/03  玄人 幸道         列の幅を超える値は、引かずに「無い」とする（Oracle で 500 になっていた。#331）
 //*  2026/11/14  玄人 幸道         auth_req_id を出したクライアント（ClientID）を記録し、トークン要求のクライアントと違えば記録に触れずに not_found を返す（CIBA Core 1.0 §11。#387）
+//*  2026/12/12  玄人 幸道         ReceiveResult も、列の幅（800）を超える auth_req_id を引かずに「無い」とする（Oracle で /ciba_result が 500 になっていた。#522）
 //**********************************************************************************
 
 using System;
@@ -215,6 +216,13 @@ namespace MultiPurposeAuthSite.Extensions.Sts
         public static bool ReceiveResult(string authReqId, string userId, bool result)
         {
             bool retVal = false;
+
+            //  **列の幅（800）を超える値は、引くまでもなく「無い」**（#522。ReceiveTokenReq と同じ。#331）。
+            //    **Oracle は列の幅を大きく超える値を例外にする**ので、以前は `/ciba_result` が 500 になっていた。
+            if (!MultiPurposeAuthSite.Data.CmnStore.IsSearchable(authReqId, 800))
+            {
+                return retVal;
+            }
 
             if (Config.EnableCibaGrantType)
             {

@@ -68,6 +68,7 @@
 //*  2026/12/10  玄人 幸道         EndpointRos を足した（/ros をレート制限の対象にした。#511）
 //*  2026/12/10  玄人 幸道         MaxLengthOfEmail（利用者の行の Email の列の幅）を足した（#515）
 //*  2026/12/10  玄人 幸道         MaxLengthOfProviderKey（UserLogins.ProviderKey の列の幅）を足した（#518）
+//*  2026/12/12  玄人 幸道         device_token の長さの上限（MaxLengthOfDeviceToken）を足した（#522）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
@@ -419,6 +420,14 @@ namespace MultiPurposeAuthSite.Co
 
         /// <summary>認証デバイスの FCM トークン（/SetDeviceToken。この IdP の独自）</summary>
         public const string ParamDeviceToken = "device_token";
+
+        /// <summary>device_token の長さの上限（#522）</summary>
+        /// <remarks>
+        /// **保存する列（`Users.DeviceToken`）の幅の、最も狭い方言に合わせる**（Oracle・PostgreSQL は 2000 文字。SQL Server は max）。
+        /// **超える値は、ストアによらず 400 で断る**（以前は Oracle・PostgreSQL だけ 500 になっていた）。
+        /// DDL を広げたら、ここも合わせる（単体テスト `DeviceTokenLengthTests` が DDL と照らす）。
+        /// </remarks>
+        public const int MaxLengthOfDeviceToken = 2000;
 
         #endregion
 

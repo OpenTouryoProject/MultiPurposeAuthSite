@@ -2381,6 +2381,17 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`/ros` で預けた `request_uri`** | **預け先・消し方・判定（`RequestObjectProvider`・`ConsumeRequestObject`）が PAR と同じ**なので、PAR で代表させた |
 | **負けた要求が作った認可コード** | 誰にも渡らない（値を知る者がいない）ので、期限で消えるに任せる。外からは見えない |
 
+##### 認証デバイスの受け口の長い値（`RT-522.*`。#522）
+
+| | 測ること |
+|---|---|
+| **`RT-522.1`** | **`/SetDeviceToken`・`/ciba_result` : 保存する列の幅（2000 文字）ちょうどの `device_token` は受け（200）、1 つ超える長さと 70000 文字は 400 で断る。列の幅（800 文字）ちょうど・1 つ超える長さ・70000 文字の `auth_req_id` は、無い要求として 400 で断る（500 にしない）** |
+
+- **以前は、Oracle・PostgreSQL のストアだけ 500 になっていた**（`Users.DeviceToken` は SQL Server が `nvarchar(max)`、Oracle・PostgreSQL が 2000 文字。Oracle は 4000 文字を超える文字列のパラメタを例外にする）
+- **`device_token` の上限は、最も狭い方言の列の幅**（`Const.MaxLengthOfDeviceToken`。**DDL は変えていない**）。**SQL Server・`mem` でも 2000 文字を超えると 400 になる。** 定数と DDL の一致は、単体テスト `DeviceTokenLengthTests` で測る
+- **`auth_req_id` は、列の幅を超えたら引かずに「無い」とする**（`CibaProvider.ReceiveResult`。`ReceiveTokenReq` と同じ。#331）
+- **既定の利用者の行（`DeviceToken`）を書く**ので、`CibaTests.DeviceCollection` に入れた（CIBA の宛先を確かめる `EX-8.*` と並べて走らせない）
+
 ##### 長い scope のデバイス認可の要求（`RT-521.*`。#521）
 
 | | 測ること |
@@ -2441,7 +2452,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`RT-488.6`** | **`/par`** : 各値の NUL・制御文字、2 回 |
 | **`RT-488.7`** | **動的登録** : 型の違うメタデータ、読めない本文、70000 文字の本文、257 文字の `client_id` のパス（`ClientRegistrationTests`） |
 | **`RT-488.8`** | **`/userinfo`** : 崩れた `Authorization` ヘッダ |
-| **`RT-488.9`** | **通知の受け口**（`/SetDeviceToken`・`/ciba_result`・`/2fa_result`） : 値が無い、NUL、70000 文字（`/2fa_result` だけ）、2 回 |
+| **`RT-488.9`** | **通知の受け口**（`/SetDeviceToken`・`/ciba_result`・`/2fa_result`） : 値が無い、NUL、70000 文字（`/SetDeviceToken`・`/ciba_result` は #522 で戻した）、2 回。**既定の利用者の行（`DeviceToken`）を書くので、クラスごと `CibaTests.DeviceCollection` に入れた**（#522） |
 | **`RT-488.10`** | **`/authorize`** : 型の違う `max_age`・`claims`、読めない `id_token_hint`、NUL・制御文字、同じ引数の 2 回、同意を記録する列の幅（1024 文字）ちょうどと 1 つ超える `scope` への同意（`prompt=consent`。#524） |
 | **`RT-488.11`** | **`/end_session`** : 読めない `id_token_hint`、NUL、2000・2001 文字の `post_logout_redirect_uri` |
 | **`RT-488.12`** | **`client_assertion`（`/revoke`）** : 署名を合わせ、型の違うクレーム・無いクレーム。読めない payload、70000 文字 |

@@ -174,7 +174,7 @@
 | **UserInfo**（`/userinfo`。`Authorization` ヘッダ・`DPoP` ヘッダ） | — | ✅ `RT-488.8`（`Bearer` だけ・空白が 2 つ・JWT でない値・区切りが 2 つ・base64url でない部分・知らない方式・証明の無い `DPoP`） | — ASCII でないヘッダの値は、テストの HttpClient が送れない | — ヘッダの長さはサーバの上限で決まる | — ヘッダは 1 つ |
 | **動的登録**（`/register`・`/register/{client_id}`。本文の JSON） | ✅ `RT-430.4`（`client_name` が文字列でない）・`RT-364.3`・`RT-488.7`（`redirect_uris` が文字列・`grant_types` がオブジェクト・`token_endpoint_auth_method` が配列） | ✅ `RT-307.19`（壊れた `software_statement`）・`RT-488.7`（JSON でない本文・閉じていない JSON・空の本文・配列の本文） | ✅ `RT-430.4`（制御文字）・`RT-488.7`（NUL の `client_name`、NUL を含むパス） | ✅ `RT-269.1`（2000 文字を超える登録）・`RT-488.7`（本文 70000 文字・**パスの `client_id` の 257 文字**。net48 版は IIS の `maxUrlLength` が MPAS に届く前に断る） | ✅ `RT-488.7`（同じキーを 2 回持つ JSON） |
 | **SAML**（`/saml2request`。`SAMLRequest`・`RelayState`・`SigAlg`・`Signature`） | — 値は文字列だけ（XML の中は #484） | ✅ `SA-5.3`（壊れた `SAMLRequest`）・`RT-488.20`（base64 でない・deflate で戻せない・XML でない・閉じていない XML。HTTP-Redirect と HTTP-POST） | ✅ `RT-488.20`（`RelayState`・`SigAlg` に NUL） | ✅ `RT-488.20`（`RelayState` の本文 70000 文字（POST）） | ✅ `RT-488.20`（`SAMLRequest` を 2 回） |
-| **通知の受け口**（`/SetDeviceToken`・`/ciba_result`・`/2fa_result`） | — フォームの値は文字列だけ | ✅ `RT-488.9`（必須の値が無い、`result` が真偽でない） | ✅ `RT-488.9`（NUL） | ✅ `RT-488.9`（`/2fa_result` の 70000 文字）。❌ **#522**（`/SetDeviceToken`・`/ciba_result` の 70000 文字。Oracle・PostgreSQL で 500） | ✅ `RT-488.9`（2 回） |
+| **通知の受け口**（`/SetDeviceToken`・`/ciba_result`・`/2fa_result`） | — フォームの値は文字列だけ | ✅ `RT-488.9`（必須の値が無い、`result` が真偽でない） | ✅ `RT-488.9`（NUL） | ✅ `RT-488.9`（70000 文字）。✅ `RT-522.1`（`device_token` は列の幅 2000 文字を超えたら 400、`auth_req_id` は列の幅 800 文字を超えたら無い要求として 400。以前は Oracle・PostgreSQL で 500 だった。#522） | ✅ `RT-488.9`（2 回） |
 | **Discovery・`jwks_uri`・SAML のメタデータ** | — 外から値を受けない | — | — | — | — |
 
 #### 画面の送信

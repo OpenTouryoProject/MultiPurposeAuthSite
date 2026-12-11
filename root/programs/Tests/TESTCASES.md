@@ -16267,7 +16267,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - サイトの操作ログのエラーの行（[ERROR]・[FATAL]）の増え
   - 合否に入れない（#488）。ほかのテストと同時に走るので、このテストのものとは限らない
 
-## RT-488.9 /SetDeviceToken・/ciba_result・/2fa_result : 必須の値が無い・NUL・70000 文字（`/2fa_result` だけ）・同じ値の 2 回で、500 にもリダイレクトにもならない
+## RT-488.9 /SetDeviceToken・/ciba_result・/2fa_result : 必須の値が無い・NUL・70000 文字・同じ値の 2 回で、500 にもリダイレクトにもならない
 
 | | |
 |---|---|
@@ -17319,6 +17319,33 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - access_token が返る
 - access_token に知らない scope が入らない
 - 発行できる scope（openid email）が出る（/userinfo の email）
+
+## RT-522.1 /SetDeviceToken・/ciba_result : 保存する列の幅（2000 文字）ちょうどの device_token は受け（200）、1 つ超える長さと 70000 文字は 400 で断る。列の幅（800 文字）ちょうど・1 つ超える長さ・70000 文字の auth_req_id は、無い要求として 400 で断る（500 にしない）
+
+| | |
+|---|---|
+| 観点 | **ストアによらず、同じ要求に同じ結果を返す**（以前は Oracle・PostgreSQL のストアだけ、`device_token` の 2000 文字超と、Oracle の `auth_req_id` の 4000 文字超で 500 になっていた）。**`device_token` の上限は、最も狭い方言の列の幅**（SQL Server は max）。 |
+| 根拠 | #522 |
+| テスト | `RT52201_長いdevice_tokenとauth_req_idをストアによらず500にせずに断る` |
+
+**手順**
+
+1. 前提：端末を登録する
+1. /SetDeviceToken に、列の幅ちょうど・1 つ超える長さ・70000 文字の device_token を送る
+1. 登録した端末に戻す
+1. /ciba_result に、列の幅ちょうど・1 つ超える長さ・70000 文字の auth_req_id を送る（どれも発行していない）
+
+**検証（合否を判定する）**
+
+- 端末の登録 : HTTP 200
+- 端末の登録 : 本文は OK
+- device_token が列の幅ちょうど（2000 文字） : HTTP 200
+- device_token が列の幅を 1 つ超える（2001 文字） : HTTP 400
+- device_token が70000 文字 : HTTP 400
+- 元の device_token に戻せる : HTTP 200
+- auth_req_id が列の幅ちょうど（800 文字） : 無い要求として HTTP 400（500 にしない）
+- auth_req_id が列の幅を 1 つ超える（801 文字） : 無い要求として HTTP 400（500 にしない）
+- auth_req_id が70000 文字 : 無い要求として HTTP 400（500 にしない）
 
 ## RT-524.1 /authorize : openid に知らない scope を並べて 1024 文字・1025 文字にした scope で、同意の画面（prompt=consent）で同意すると、500 にも例外のエラー画面にもならず認可コードが返る。同意の記録（/Manage/ConsentGrants）に知らない scope は入らない。知らない scope を足した prompt=none の要求は、同意を取り直さずに認可コードが返る
 

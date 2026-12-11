@@ -32,6 +32,7 @@
 //*  2026/10/30  玄人 幸道         認証デバイスのクライアントに発行したトークンだけを受ける（#294）
 //*  2026/11/02  玄人 幸道         デバイス トークンの更新が競合で失敗したら、成功と答えない（#316）
 //*  2026/11/03  玄人 幸道         デバイス トークンの更新が競合したら、読み直して書き直す（#331）
+//*  2026/12/12  玄人 幸道         保存する列の幅（2000 文字）を超える device_token を 400 で断る（Oracle・PostgreSQL で 500 になっていた。#522）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -84,7 +85,10 @@ namespace MultiPurposeAuthSite.Controllers
         {
             string device_token = (formData == null) ? null : (string)formData[Const.ParamDeviceToken];
 
-            if (string.IsNullOrEmpty(device_token))
+            //  **保存する列の幅を超える値も、パラメタの不備とする**（#522。`Const.MaxLengthOfDeviceToken`）。
+            //    以前は Oracle・PostgreSQL のストアだけ、保存のところで 500 になっていた。
+            if (string.IsNullOrEmpty(device_token)
+                || device_token.Length > Const.MaxLengthOfDeviceToken)
             {
                 // パラメタの不備（#196 : 400）
                 return this.NGResult(400, Const.EndpointSetDeviceToken, null);
