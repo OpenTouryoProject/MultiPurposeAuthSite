@@ -14,6 +14,8 @@
 > | 秘密の報告方法 | [`../SECURITY.md`](../SECURITY.md) |
 > | ビルド | [`12_BUILDING.md`](12_BUILDING.md) |
 > | テストからの参照 | [`14_TESTING.md`](14_TESTING.md) |
+>
+> **例外：使うポートは、値の索引を本書の 13 節に置く**（ポートは何か所にも散らばり、1 か所だけ変えると食い違うため）。
 
 ---
 
@@ -4638,3 +4640,86 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | `...RootURI` | `OAuth2AuthorizationServerEndpointsRootURI` | **エンドポイントではなく、その根っこ**（種別が違う） |
 | `...Uri` | `JwkSetUri` / `RequestObjectRegUri` / `AuthRequestPushUri` | **配備済みの設定ファイルに在る名前**で、値も変えていない。**以前はクライアント側（Open棟梁 の `OAuth2AndOIDCParams`）も読む設定**だったが、#339 で `Config` だけが読むようになった（OpenTouryo#666） |
 | `...Endpoint` | それ以外 | こちらに揃えた |
+
+---
+
+## 13. 使うポート
+
+**ポートは、値の一覧（索引）をここに置く**（本書は値を扱わないのが原則だが、その例外）。
+ポートは、プロジェクト（`IISUrl`）・`launchSettings.json`・設定ファイル（ルート URI・戻り先）・スクリプト（`test.ps1` の引数）・`docker-compose.yml`・**IdP の登録**（コンテナの環境変数・Keycloak の realm）に散らばる。
+**値の隣だけを見て 1 か所を変えると、ほかが食い違う**（戻り先が登録と合わない、別の対象とぶつかる）。それを避けるための索引である。
+
+- **値の一次情報は「定義する場所」の列**（ここは写し）。**ポートを足す・変えるときは、ここも直す**
+- 用途ごとの詳しい事情は「詳しくは」の列の文書にある
+
+### 13-1. 変える・足すときに踏むところ
+
+| 踏むところ | すること |
+|---|---|
+| **戻り先は IdP に登録してある** | 下流（44300・44302・44306・44307）の戻り先は、E2E の上流のコンテナ（`container/E2E/docker-compose.yml` の `redirect_uri_*`）と Keycloak（`container/E2E/keycloak/mpas-realm.json`）に登録してある。**変えるなら、登録も揃える** |
+| **構成のルート URI と待ち受け URL を揃える** | `OAuth2AuthorizationServerEndpointsRootURI` などのルート URI を、待ち受けのポートに合わせる（5 節） |
+| **IIS Express の HTTPS は、開発用の証明書が登録された 44300〜44399 で動かす** | net48 版を HTTPS で動かすポートは、この範囲に置く（[`14_TESTING.md`](14_TESTING.md) 5 節「net48 版も同時に測る」） |
+| **ポートを分けても Cookie は分かれない** | Cookie のスコープにポートは入らない（RFC 6265 §8.5）。**同じ機械で複数のサイトを動かすなら、Cookie の名前で分ける**（[`14_TESTING.md`](14_TESTING.md) 1 節「上流の IdP は `container/E2E/` で立てる」） |
+| **コンテナの中の `localhost` は、コンテナ自身を指す** | ホストの公開ポート（44301 など）は、コンテナの中からは届かない。自己テストは `OAuth2ContainerizatedAuthSvrEPRootURI`（中の 8080）で自分を呼ぶ。**Conformance Suite の OP は、ポートを中と外で同じにする**（44311） |
+| **Windows の除外ポート範囲**（Hyper-V・WSL2 が予約する） | 当たると、待ち受けが 10013（アクセス許可が無い）で失敗する。`netsh interface ipv4 show excludedportrange protocol=tcp` で確かめる（範囲は機械と起動のたびに変わる） |
+| **VS の既定と E2E のポートは違う** | VS では両版とも 44300（net48 は `IISUrl` の `/MultiPurposeAuthSite/`、net10.0 は `launchSettings.json`）なので、**VS で両版を同時に起動できない**。E2E は `test.ps1` が net48 版を 44302 で起動する（構成のファイルを作って IIS Express に渡す） |
+| **同じ機械で Open棟梁 を動かす** | Open棟梁 の外部ログインのサンプルは、MPAS のスタブ（44310）を IdP に使い、雛形のクライアント（44333・44334・12345・5173）の戻り先は Open棟梁 のサンプルのもの。**Open棟梁 の疎通テスト（51081〜51093）は、IIS Express を名前で止める**ので、**MPAS の E2E の通しと同時に回さない**（net48 版のサイトが止まり、数百件が一斉に落ちる。OpenTouryo#778。直るまで）。**MPAS の `test.ps1` は、起動したプロセスを ID で止める**。Open棟梁 のポートは、Open棟梁 の `13_CONFIGURATION.md` 13 節 |
+
+### 13-2. サイト（下流）
+
+| ポート | 使うもの | 定義する場所 | 同時に動かさない | 詳しくは |
+|---|---|---|---|---|
+| 44300 | **net10.0 版**（Kestrel。VS・`test.ps1 -Launch`）。**net48 版の VS の IIS Express も**（`https://localhost:44300/MultiPurposeAuthSite/`） | `Properties/launchSettings.json`、net48 版は `MultiPurposeAuthSite.csproj` の `IISUrl`。E2E は `test.ps1`・`2_RunAllTests.ps1` の `-Url` | VS の net48 版と net10.0 版 | [`10_CHEATSHEET.md`](10_CHEATSHEET.md) 4 節 |
+| 44302 | **net48 版**（IIS Express。E2E） | `test.ps1`・`2_RunAllTests.ps1`・`0_RunAll.ps1` の `-NetFxUrl` | — | [`14_TESTING.md`](14_TESTING.md) 5 節「net48 版も同時に測る」 |
+| 44306 | **上流と別のサイトにした net10.0 版**（`127.0.0.1` で待ち受ける。#465） | `test.ps1` の `-CrossSiteUrl` | — | 同上 |
+| 44307 | **上流と別のサイトにした net48 版**（IIS Express を `127.0.0.1` で待ち受けさせる。#465） | `test.ps1` の `-NetFxCrossSiteUrl` | — | 同上 |
+| 42424 | **ASP.NET 状態サービス**（`aspnet_state`。net48 版のセッション） | `Web.config` の `sessionState` の `stateConnectionString`（Windows の既定のポート） | — | [`14_TESTING.md`](14_TESTING.md) 8 節 |
+
+- CI（`.github/workflows/build-and-test.yml`）は、IIS Express の 44302・44307 に自己署名の証明書を登録し直す（[`12_BUILDING.md`](12_BUILDING.md)）
+
+### 13-3. E2E のコンテナ（`container/E2E`）
+
+**ホストのポート → 中のポート。** 中はどれも Kestrel の HTTPS の 8081（Keycloak は 8443、`jwks` は nginx の 80）。
+
+| ポート | 使うもの | 定義する場所 | 詳しくは |
+|---|---|---|---|
+| 44301 | **上流**（ID 連携の IdP。雛形が上流として書いている番号） | `docker-compose.yml` の `upstream` | [`14_TESTING.md`](14_TESTING.md) 1 節「上流の IdP は `container/E2E/` で立てる」 |
+| 44303 | **下流のコンテナ**（#281） | `docker-compose.yml` の `downstream` | 同上 |
+| 44304 | **2 つ目の上流**（#292。上流が n 件になったことを測る） | `docker-compose.yml` の `upstream2` | 同上 |
+| 44305 | **相手（RP）の `jwks_uri` を配るだけのコンテナ**（平文の http。#309） | `docker-compose.yml` の `jwks`・`jwks-nginx.conf`、テストは `Infrastructure/JwksUri.cs` の `BaseUrl` | `container/E2E/jwks/README.md` |
+| 44308 | **相互運用の相手の Keycloak**（#470。他の実装の IdP を、ID 連携の上流・下流に入れる） | `docker-compose.yml` の `keycloak`・`keycloak/mpas-realm.json` | [`14_TESTING.md`](14_TESTING.md) 1 節「相互運用の相手の Keycloak も `container/E2E/` で立てる」 |
+| （中の）8080 | **コンテナの中で自分を呼ぶ口**（自己テスト。平文。外へは出さない） | `docker-compose.yml` の `OAuth2ContainerizatedAuthSvrEPRootURI` | `docker-compose.yml` のコメント |
+
+### 13-4. ほかのコンテナ
+
+| ポート | 使うもの | 定義する場所 | 同時に動かさない | 詳しくは |
+|---|---|---|---|---|
+| 44310 | **MPAS のスタブ**（RP の開発の相手。`container/Stub`） | `docker-compose.yml` の `STUB_PORT`（`.env`）。変えたら `STUB_PUBLIC_URL`・`STUB_ISSUER` も | — | [`10_CHEATSHEET.md`](10_CHEATSHEET.md) 10 節、`container/Stub/README.md` |
+| 44311 | **適合性テストの相手の OP**（`https://mpas-cts.localhost:44311`。中と外で同じ。**44310 にしない**：スタブと同時に起動できなくなる。#351） | `container/CTS/docker-compose.yml` の `op` | 適合性テストはメモリを使うので、ほかのコンテナを止めてから回す | [`container/CTS/README.md`](../container/CTS/README.md) |
+| 8443・8444 | **Conformance Suite**（nginx。`https://localhost.emobix.co.uk:8443`、mTLS は 8444） | `container/CTS/docker-compose.yml` の `nginx` | 同上 | 同上 |
+| 1434 | SQL Server（E2E の `sql`。中は 1433） | `container/Store/docker-compose.yml`、接続文字列は `MPAS_CONNSTR_SQL` | **3 つの DB は 1 つずつ起動する**（メモリ） | [`container/Store/README.md`](../container/Store/README.md) |
+| 1522 | Oracle（E2E の `ora`。中は 1521） | 同上、`MPAS_CONNSTR_ODP` | 同上 | 同上 |
+| 5433 | PostgreSQL（E2E の `npg`。中は 5432） | 同上、`MPAS_CONNSTR_NPS` | 同上 | 同上 |
+
+- **E2E の DB は、手動確認の DB（下の 13-6 の 1433・1521・5432）とずらしてある**。同じ機械で両方を起動できる
+
+### 13-5. 雛形のクライアントの戻り先（MPAS は待ち受けない）
+
+**雛形（`_appsettings.json`・`_app.config`）の `OAuth2ClientsInformation` に登録してある戻り先。** 待ち受けるのは RP の側で、**RP のポートを変えたら、登録も変える**（4 節）。
+
+| ポート | RP | 登録 |
+|---|---|---|
+| 44333 | Open棟梁 の `WebForms_Sample` | `redirect_uri_code`・`redirect_uri_saml` |
+| 44334 | Open棟梁 の `MVC_Sample` | 同上 |
+| 12345 | CLI のループバックの戻り先（RFC 8252 §7.3。Open棟梁 の `SpRp_CLI` など） | `redirect_uri_code` |
+| 5173（net10.0 版）・3000（net48 版） | SPA のサンプル | `redirect_uri_code` |
+| 5610 | **認証デバイスの web 版**（`flutter run -d chrome --web-port 5610`。`AuthenticationDevice_Web`） | `redirect_uri_code`。アプリ側は [`authentication_device/ANALYSIS.md`](programs/authentication_device/ANALYSIS.md) |
+| 12346・12347 | **E2E のテスト用のクライアントの戻り先**（`TestClients.cs`。待ち受けるものは無く、テストは戻り先の URL を読むだけ） | `Util/Test/TestClients.cs`・`Tests/E2ETests/Infrastructure/Flows.cs` |
+
+### 13-6. 開発の道具・手動確認
+
+| ポート | 使うもの | 定義する場所 |
+|---|---|---|
+| 1433・1521・5432 | **手動確認の DB**（LocalServicesOnDocker。Open棟梁 と共用） | 雛形の接続文字列（`ConnectionString_SQL`・`_ODP`・`_NPS`。既定のポート） |
+| 8888 | **デバッグ用のプロキシ**（Fiddler など） | `DebugProxyURL` |
+| 2375 | CI（Windows）から WSL2 の Docker を呼ぶ口 | `.github/workflows/build-and-test.yml` |
