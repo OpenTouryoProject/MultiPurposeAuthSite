@@ -80,7 +80,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = this.Client(targetKey))
             {
                 TestReport r = this.Report("RT-488.16",
-                    "サインインの画面 : 絶対 URI・`//host`・`javascript:`・NUL の ReturnUrl（GET と POST）、70000 文字・NUL のパスワード、Email の 2 回で（Email の無い送信は #525 で外した）、500 にも例外のエラー画面にもならない",
+                    "サインインの画面 : 絶対 URI・`//host`・`javascript:`・NUL の ReturnUrl（GET と POST）、70000 文字・NUL のパスワード、Email の 2 回・Email の無い送信で、500 にも例外のエラー画面にもならない",
                     "**読めない送信は、サインインの画面を出し直すか、検証のエラーにする。**"
                     + "**`ReturnUrl` で戻り先のクライアントを引く**（#427）ので、外の URL も送る。**誤ったパスワードで送る**（サインインの成否は見ない）。受けてよいかは見ない。",
                     "#488 / #427 / #331");
@@ -113,9 +113,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 {
                     { "パスワードが 70000 文字", new[] { P("Email", email), P("Password", new string('a', VeryLong)) } },
                     { "パスワードに NUL", new[] { P("Email", email), P("Password", Nul) } },
-                    { "Email を 2 回", new[] { P("Email", email), P("Email", "e2e-other@example.com"), P("Password", "e2e-wrong-488") } }
-
-                    //  **Email の無い送信は外す**（両版で 500。net48 版は例外のエラー画面。#525）。
+                    { "Email を 2 回", new[] { P("Email", email), P("Email", "e2e-other@example.com"), P("Password", "e2e-wrong-488") } },
+                    { "Email が無い", new[] { P("Password", "e2e-wrong-488") } }
                 })
                 {
                     await u.SendScreenAsync(value.Key, LoginAsync(client, "/Account/Login", value.Value));
