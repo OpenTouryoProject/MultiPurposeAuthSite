@@ -2381,6 +2381,18 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`/ros` で預けた `request_uri`** | **預け先・消し方・判定（`RequestObjectProvider`・`ConsumeRequestObject`）が PAR と同じ**なので、PAR で代表させた |
 | **負けた要求が作った認可コード** | 誰にも渡らない（値を知る者がいない）ので、期限で消えるに任せる。外からは見えない |
 
+##### 長い scope の認可要求への同意（`RT-524.*`。#524）
+
+| | 測ること |
+|---|---|
+| **`RT-524.1`** | **`openid` に知らない scope を並べて 1024 文字・1025 文字にした `scope` で、同意の画面（`prompt=consent`）で同意すると、500 にも例外のエラー画面にもならず認可コードが返る。同意の記録（`/Manage/ConsentGrants`）に知らない scope は入らない。知らない scope を足した `prompt=none` の要求は、同意を取り直さずに認可コードが返る** |
+
+- **以前は、要求の scope をそのまま同意の記録（`ConsentGrant.Scopes`。3 方言とも 1024 文字）に書いていた**ので、DB のストアでは列の幅を超えて、同意したところで 500 になっていた（net48 版は例外のエラー画面）。**記録は前に同意した scope と合わせるので、要求が 1024 文字でも超えた**
+- **同意の判定と記録は、発行する scope（`Helper.FilterSupportedScopes`。`scopes_supported` と登録の範囲）だけで行う**（`ConsentProvider`）。発行する scope だけなら、全部を合わせても列に収まるので、**DDL は変えていない**
+- **知らない scope は、足しても同意を取り直さない**（以前は、足すたびに同意の画面を出し直し、`prompt=none` なら `consent_required` だった）。**発行しない scope なので、取り直す意味が無い**（RFC 6749 §3.3 は、認可サーバが要求の scope の一部を無視してよいとする）
+- **記録する値が空なら書かない**（発行する scope が 1 つも無い要求。空の値は Oracle で NULL になり、列の NOT NULL に当たる）。**記録が無いままなので、次も同意を求める**
+- **知らない scope の印は、実行ごとに変える**（DB のストアは実行をまたいで記録が残るので、前の実行の値と取り違えない）
+
 ##### software_statement の文字列でない aud（`RT-526.*`。#526）
 
 | | 測ること |
@@ -2420,7 +2432,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`RT-488.7`** | **動的登録** : 型の違うメタデータ、読めない本文、70000 文字の本文、257 文字の `client_id` のパス（`ClientRegistrationTests`） |
 | **`RT-488.8`** | **`/userinfo`** : 崩れた `Authorization` ヘッダ |
 | **`RT-488.9`** | **通知の受け口**（`/SetDeviceToken`・`/ciba_result`・`/2fa_result`） : 値が無い、NUL、70000 文字（`/2fa_result` だけ）、2 回 |
-| **`RT-488.10`** | **`/authorize`** : 型の違う `max_age`・`claims`、読めない `id_token_hint`、NUL・制御文字、同じ引数の 2 回 |
+| **`RT-488.10`** | **`/authorize`** : 型の違う `max_age`・`claims`、読めない `id_token_hint`、NUL・制御文字、同じ引数の 2 回、同意を記録する列の幅（1024 文字）ちょうどと 1 つ超える `scope` への同意（`prompt=consent`。#524） |
 | **`RT-488.11`** | **`/end_session`** : 読めない `id_token_hint`、NUL、2000・2001 文字の `post_logout_redirect_uri` |
 | **`RT-488.12`** | **`client_assertion`（`/revoke`）** : 署名を合わせ、型の違うクレーム・無いクレーム。読めない payload、70000 文字 |
 | **`RT-488.13`** | **JWT Bearer の `assertion`（`/token`）** : 署名を合わせ、型の違うクレーム。読めない payload |

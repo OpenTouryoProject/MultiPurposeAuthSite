@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/11  玄人 幸道         新規（#488）
+//*  2026/12/11  玄人 幸道         RT-488.10 に、同意を記録する列の幅の scope（1024 文字・1025 文字）への同意を戻した（#524）
 //**********************************************************************************
 
 using System;
@@ -78,10 +79,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-488.10",
-                    "/authorize : 数でない・負・小数・桁の大きい max_age、配列・JSON でない claims、JWT でない・payload が JSON でない id_token_hint、NUL・制御文字の state・nonce・request_uri、同じ引数の 2 回で、500 にも例外のエラー画面にもならない",
+                    "/authorize : 数でない・負・小数・桁の大きい max_age、配列・JSON でない claims、JWT でない・payload が JSON でない id_token_hint、NUL・制御文字の state・nonce・request_uri、同じ引数の 2 回、同意を記録する列の幅（1024 文字）ちょうどと 1 つ超える scope への同意で、500 にも例外のエラー画面にもならない",
                     "**読めない引数は、RP へのエラー（`invalid_request` など）か、エラーの画面で返す**（OIDC Core 1.0 §3.1.2.6）。"
                     + "**net48 版は例外をエラー画面（`/Error/Index`）へのリダイレクトにする**ので、それを落とす。受けてよいかは見ない。"
-                    + "**サインイン済みで送る**（同意・コードの発行まで届かせる）。**同意を記録する列の幅の scope は、DB のストアで 500 になるので外した（#524）。**",
+                    + "**サインイン済みで送る**（同意・コードの発行まで届かせる）。**長い scope は、同意の画面（`prompt=consent`）で同意まで進める**（同意を記録するところまで届かせる。#524）。",
                     "#488 / OIDC Core 1.0 §3.1.2.6 / RFC 6749 §4.1.2.1");
 
                 ClientRegistration reg = Flows.Registration(client, KnownClients.MvcSample);
@@ -130,7 +131,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 await u.SendScreenAsync("response_type を 2 回", client.GetAsync(Url(reg, P("x", "y")) + "&response_type=token"));
                 await u.SendScreenAsync("client_id を 2 回", client.GetAsync(Url(reg, P("x", "y")) + "&client_id=e2e-other-client"));
 
-                //  **同意を記録する列（`ConsentGrant.Scopes` の 1024 文字）の幅の scope は外す**（DB のストアで、同意したところで 500 になる。#524）。
+                r.Step("(4) 同意を記録する列（`ConsentGrant.Scopes`）の幅の scope で同意する");
+
+                //  **同意の画面で同意まで進める**（`prompt=consent`。同意の記録が在っても画面を出す）。
+                //    **以前は、DB のストアで、同意したところで 500 になっていた**（#524）。
+                foreach (int length in new int[] { 1024, 1025 })
+                {
+                    string longScope = "openid " + new string('s', length - "openid ".Length);
+
+                    u.AddScreen("scope が " + length + " 文字で同意",
+                        await client.AuthorizeAndGrantAsync(Url(reg, P("scope", longScope)) + "&prompt=consent"));
+                }
 
                 u.Report("/authorize は、読めない引数で落ちない");
                 r.Done();
