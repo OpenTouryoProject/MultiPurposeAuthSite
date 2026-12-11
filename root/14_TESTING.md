@@ -2381,6 +2381,16 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`/ros` で預けた `request_uri`** | **預け先・消し方・判定（`RequestObjectProvider`・`ConsumeRequestObject`）が PAR と同じ**なので、PAR で代表させた |
 | **負けた要求が作った認可コード** | 誰にも渡らない（値を知る者がいない）ので、期限で消えるに任せる。外からは見えない |
 
+##### 長い scope のデバイス認可の要求（`RT-521.*`。#521）
+
+| | 測ること |
+|---|---|
+| **`RT-521.1`** | **`/device_authz` : `openid email` に知らない scope を並べて、保管の列の幅（256 文字）を超える長さ・70000 文字にした `scope` を、500 にせずに受け（200 と `device_code`）、利用者が承認すると、発行できる scope（`openid email`）のトークンが出る。知らない scope はトークンに入らない** |
+
+- **以前は、要求の scope をそのまま、`client_id` と組の JSON で `DeviceAuthZData.TempData`（3 方言とも 256 文字）に入れていた**ので、DB のストアでは長い `scope` で列の幅を超え、500 になっていた
+- **保管するのは、発行する scope だけ**（`DeviceAuthZProvider.CreateTempData`。`Helper.FilterSupportedScopes` で、`scopes_supported` と登録の範囲に絞る）。**認可コードを作るとき（`GetCode`）も同じ絞り込みを通るので、発行する scope は変わらない**。**DDL は変えていない**
+- **絞っても列の幅を超える**（登録の `client_id` が 220 文字ほどより長い）**なら、`invalid_request`（400）で断る**（ストアによらず同じ。`mem` にも列の幅を当てる）。**種データのクライアントでは当たらないので、E2E では測っていない**（境目は単体テスト `DeviceAuthZTempDataTests` で測る）
+
 ##### 長い scope の認可要求への同意（`RT-524.*`。#524）
 
 | | 測ること |
@@ -2427,7 +2437,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`RT-488.2`** | **`/revoke`・`/introspect`** : `token`・`token_type_hint` の NUL・制御文字・70000 文字・2 回 |
 | **`RT-488.3`** | **`/ciba_authz`** : 型の違う `requested_expiry`、NUL、JWT でない・70000 文字・2 回の `request` |
 | **`RT-488.4`** | **`/ciba_authz`（保管まで届く要求）** : `client_notification_token` の 800・801・1024 文字（CIBA Core §7.1 の上限）と同じ値の 2 回、制御文字・非 ASCII の `binding_message` |
-| **`RT-488.5`** | **`/device_authz`** : 保管の列（`DeviceAuthZData.TempData` の 256 文字）の幅ちょうどの `scope`、NUL、2 回 |
+| **`RT-488.5`** | **`/device_authz`** : 保管の列（`DeviceAuthZData.TempData` の 256 文字）の幅ちょうど・1 つ超える長さ・70000 文字の `scope`（#521）、NUL、2 回 |
 | **`RT-488.6`** | **`/par`** : 各値の NUL・制御文字、2 回 |
 | **`RT-488.7`** | **動的登録** : 型の違うメタデータ、読めない本文、70000 文字の本文、257 文字の `client_id` のパス（`ClientRegistrationTests`） |
 | **`RT-488.8`** | **`/userinfo`** : 崩れた `Authorization` ヘッダ |

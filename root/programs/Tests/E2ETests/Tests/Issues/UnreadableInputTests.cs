@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/11  玄人 幸道         新規（#488）
+//*  2026/12/11  玄人 幸道         RT-488.5 に、保管の列の幅を 1 つ超える scope と 70000 文字の scope を戻した（#521）
 //**********************************************************************************
 
 using System;
@@ -419,8 +420,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 int atWidth = 256 - fixedPart;
 
                 TestReport r = this.Report("RT-488.5",
-                    "/device_authz : NUL・制御文字の scope、保管の列の幅ちょうど（`DeviceAuthZData.TempData` の 256 文字）の scope、scope の 2 回で、500 にもリダイレクトにもならない",
-                    "**scope は client_id と組の JSON で保管の列（3 方言とも 256 文字）に入る。**その幅ちょうどで DB に書けることを見る（`mem` には列の幅が無い）。**1 つ超える長さと 70000 文字は、DB のストアで 500 になるので外した（#521）。**受けてよいかは見ない。",
+                    "/device_authz : NUL・制御文字の scope、保管の列の幅（`DeviceAuthZData.TempData` の 256 文字）ちょうど・1 つ超える長さ・70000 文字の scope、scope の 2 回で、500 にもリダイレクトにもならない",
+                    "**scope は client_id と組の JSON で保管の列（3 方言とも 256 文字）に入る**（発行する scope だけを入れる。#521）。その幅ちょうどと、そのまま保管すれば 1 つ超える長さ（絞った後は収まる）で、DB のストアでも 500 にならないことを見る（`mem` には列の幅が無い）。受けてよいかは見ない。",
                     "#488 / RFC 8628 §3.1・§3.2 / RFC 6749 §5.2");
 
                 UnreadableInput u = new UnreadableInput(r, client.Target);
@@ -433,9 +434,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 {
                     { "scope に NUL", Nul },
                     { "scope に制御文字", Control },
-                    { "scope が列の幅ちょうど（JSON で 256 文字）", new string('a', atWidth) }
-
-                    //  **列の幅を 1 つ超える scope と、70000 文字の scope は外す**（DB のストアで 500 になる。#521）。
+                    { "scope が列の幅ちょうど（JSON で 256 文字）", new string('a', atWidth) },
+                    //  **以前は、DB のストアで 500 になっていた**（#521。今は発行する scope だけを保管する）。
+                    { "scope が列の幅を 1 つ超える（JSON で 257 文字）", new string('a', atWidth + 1) },
+                    { "scope が 70000 文字", new string('a', 70000) }
                 })
                 {
                     JsonResponse res = await client.DeviceAuthorizationAsync(new Dictionary<string, string>()

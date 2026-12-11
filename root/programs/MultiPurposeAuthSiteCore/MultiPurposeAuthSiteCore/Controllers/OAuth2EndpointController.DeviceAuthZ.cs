@@ -32,6 +32,7 @@
 //*  2026/10/30  玄人 幸道         client_assertion（private_key_jwt）も受ける・expires_in / interval を数値で返す（#294）
 //*  2026/11/13  玄人 幸道         client_assertion を CmnEndpoints.GetClientAssertion で取り出す（client_assertion_type を必須にする。#368）
 //*  2026/11/20  玄人 幸道         client_assertion を Open棟梁 の OAuth2AndOIDCSpec.GetClientAssertion で取り出す（型の必須は上流で直った。OpenTouryo#688。#412）
+//*  2026/12/11  玄人 幸道         scope は発行するものだけを保管し、保管できない長さなら invalid_request で断る（長い scope で DB のストアが 500 になっていた。#521）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -125,15 +126,20 @@ namespace MultiPurposeAuthSite.Controllers
                 // scopeパラメタ
                 string scope = formData[OAuth2AndOIDCConst.scope];
 
-                // codeの生成は先送り
-                Dictionary<string, string> tempDic = new Dictionary<string, string>()
-                {
-                    {OAuth2AndOIDCConst.client_id, client_id},
-                    {OAuth2AndOIDCConst.scope, scope}
-                };
+                // codeの生成は先送り（要求の内容を保管し、利用者の承認の後に作る）
+                //   **scope は発行するものだけを保管する。保管できない長さなら断る**（#521）。
+                //   以前は要求の scope をそのまま保管し、長い scope で列の幅を超え、DB のストアで 500 になっていた。
+                string tempData = Sts.DeviceAuthZProvider.CreateTempData(client_id, scope);
 
-                //string code = Token.CmnEndpoints.CreateCodeInAuthZNRes(...);
-                string tempData = JsonConvert.SerializeObject(tempDic);
+                if (tempData == null)
+                {
+                    // RFC 8628 §3.2 → RFC 6749 §5.2 : invalid_request（400）
+                    return this.OAuth2Error(new Dictionary<string, string>()
+                    {
+                        {OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_request},
+                        {OAuth2AndOIDCConst.error_description, "The request is too large to be stored."}
+                    }, Const.EndpointDeviceAuthZ);
+                }
 
                 // authReqExp
                 int requested_expiry = Config.DeviceAuthZExpireTimeSpanFromSeconds;

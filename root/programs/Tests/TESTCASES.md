@@ -16182,11 +16182,11 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - サイトの操作ログのエラーの行（[ERROR]・[FATAL]）の増え
   - 合否に入れない（#488）。ほかのテストと同時に走るので、このテストのものとは限らない
 
-## RT-488.5 /device_authz : NUL・制御文字の scope、保管の列の幅ちょうど（`DeviceAuthZData.TempData` の 256 文字）の scope、scope の 2 回で、500 にもリダイレクトにもならない
+## RT-488.5 /device_authz : NUL・制御文字の scope、保管の列の幅（`DeviceAuthZData.TempData` の 256 文字）ちょうど・1 つ超える長さ・70000 文字の scope、scope の 2 回で、500 にもリダイレクトにもならない
 
 | | |
 |---|---|
-| 観点 | **scope は client_id と組の JSON で保管の列（3 方言とも 256 文字）に入る。**その幅ちょうどで DB に書けることを見る（`mem` には列の幅が無い）。**1 つ超える長さと 70000 文字は、DB のストアで 500 になるので外した（#521）。**受けてよいかは見ない。 |
+| 観点 | **scope は client_id と組の JSON で保管の列（3 方言とも 256 文字）に入る**（発行する scope だけを入れる。#521）。その幅ちょうどと、そのまま保管すれば 1 つ超える長さ（絞った後は収まる）で、DB のストアでも 500 にならないことを見る（`mem` には列の幅が無い）。受けてよいかは見ない。 |
 | 根拠 | #488 / RFC 8628 §3.1・§3.2 / RFC 6749 §5.2 |
 | テスト | `RT48805_device_authzは読めない入力で落ちない` |
 
@@ -17294,6 +17294,31 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - **id_token・access_tokenを返したのは 1 つだけ**
 - **ほかは invalid_request_uri のエラー画面になる**（RP へ返さない。500 にならない）
+
+## RT-521.1 /device_authz : openid email に知らない scope を並べて、そのまま保管すれば列の幅（256 文字）を超える長さ・70000 文字にした scope を、500 にせずに受け（200 と device_code）、利用者が承認すると、発行できる scope（openid email）のトークンが出る。知らない scope はトークンに入らない
+
+| | |
+|---|---|
+| 観点 | **保管する要求の内容には、発行する scope だけを入れる**（知らない scope は発行しないので、保管する意味が無い）。**以前は要求の scope をそのまま `DeviceAuthZData.TempData`（3 方言とも 256 文字）に入れ、DB のストアで 500 になっていた。****発行する scope は変わらない**ことを、承認してトークンを取るところまで見る。**絞った後は列に収まるので、列の幅の境目（絞っても超えるときの invalid_request）は測らない**（単体テスト `DeviceAuthZTempDataTests`）。 |
+| 根拠 | #521 / RFC 8628 §3.1・§3.2 / RFC 6749 §3.3 |
+| テスト | `RT52101_長いscopeのデバイス認可を受け発行できるscopeのトークンが出る` |
+
+**手順**
+
+1. scope がそのまま保管すれば列の幅を 1 つ超える長さ（198 文字。openid email ＋ 知らない scope）で、POST /device_authz
+1. scope が70000 文字（70000 文字。openid email ＋ 知らない scope）で、POST /device_authz
+1. 1 つ目の要求を利用者が承認し、機器がトークンを取る
+
+**検証（合否を判定する）**
+
+- 200 を返す（500 にしない）
+- device_code と user_code が出る
+- 200 を返す（500 にしない）
+- device_code と user_code が出る
+- 検証画面が承認を受け付ける
+- access_token が返る
+- access_token に知らない scope が入らない
+- 発行できる scope（openid email）が出る（/userinfo の email）
 
 ## RT-524.1 /authorize : openid に知らない scope を並べて 1024 文字・1025 文字にした scope で、同意の画面（prompt=consent）で同意すると、500 にも例外のエラー画面にもならず認可コードが返る。同意の記録（/Manage/ConsentGrants）に知らない scope は入らない。知らない scope を足した prompt=none の要求は、同意を取り直さずに認可コードが返る
 
