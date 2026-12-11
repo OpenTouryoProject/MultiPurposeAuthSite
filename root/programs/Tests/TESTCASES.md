@@ -16544,7 +16544,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - サイトの操作ログのエラーの行（[ERROR]・[FATAL]）の増え
   - 合否に入れない（#488）。ほかのテストと同時に走るので、このテストのものとは限らない
 
-## RT-488.22 **動的登録の口 : 署名の合う `software_statement` の `iss`・`software_id` が文字列でない、`redirect_uris` が文字列・数の配列、`exp`・`iat` が数でないとき（`aud` がオブジェクトの statement は #526 で外した）、500 にもリダイレクトにもならず、エラー応答の形で返す**
+## RT-488.22 **動的登録の口 : 署名の合う `software_statement` の `iss`・`software_id` が文字列でない、`redirect_uris` が文字列・数の配列、`exp`・`iat` が数でない、`aud` がオブジェクトのとき、500 にもリダイレクトにもならず、エラー応答の形で返す**
 
 | | |
 |---|---|
@@ -17322,6 +17322,39 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - サインイン失敗のエラーを出す
 - 状態コード（サインインして移る）
 - 例外のエラー画面へは移らない
+
+## RT-526.1 **動的登録の口 : 署名の合う `software_statement` の `aud` がオブジェクト・数なら、500 にせず `400` ＋ `invalid_software_statement` で断る。`aud` が issuer の文字列なら受け、issuer と文字列でない値の混ざった配列も、issuer が在るので受ける**
+
+| | |
+|---|---|
+| 観点 | **`aud` は文字列か文字列の配列**（RFC 7519 §4.1.3）。**文字列でない値は一致しないとして扱い、配列の中の文字列でない要素は飛ばす**（以前は `(string)` で変えようとして例外になり、500 になっていた）。**在る `aud` が一致しなければ断る**（`SoftwareStatementProvider` の 8）。 |
+| 根拠 | #526 / RFC 7519 §4.1.3 / RFC 7591 §3.2.2 |
+| テスト | `RT52601_software_statementのaudが文字列でなければ断る` |
+
+**手順**
+
+1. aud がオブジェクトは断る
+1. aud が issuer を値に持つオブジェクトは断る
+1. aud が数は断る
+1. aud が issuer の文字列（対照）は受ける
+1. aud が、オブジェクト・数と issuer の配列は受ける
+
+**検証（合否を判定する）**
+
+- HTTP の状態は 400（aud が文字列でなければ、この認可サーバ宛てとは言えない）
+- error は invalid_software_statement
+- HTTP の状態は 400（aud が文字列でなければ、この認可サーバ宛てとは言えない）
+- error は invalid_software_statement
+- HTTP の状態は 400（aud が文字列でなければ、この認可サーバ宛てとは言えない）
+- error は invalid_software_statement
+- HTTP の状態は 201（登録した）
+- HTTP の状態は 201（登録した）
+
+**観測（判定しない）**
+
+- error_description
+- error_description
+- error_description
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

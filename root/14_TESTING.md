@@ -2391,6 +2391,16 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`/ros` で預けた `request_uri`** | **預け先・消し方・判定（`RequestObjectProvider`・`ConsumeRequestObject`）が PAR と同じ**なので、PAR で代表させた |
 | **負けた要求が作った認可コード** | 誰にも渡らない（値を知る者がいない）ので、期限で消えるに任せる。外からは見えない |
 
+##### software_statement の文字列でない aud（`RT-526.*`。#526）
+
+| | 測ること |
+|---|---|
+| **`RT-526.1`** | **動的登録の口 : 署名の合う `software_statement` の `aud` がオブジェクト・数なら、500 にせず `400` ＋ `invalid_software_statement` で断る。`aud` が issuer の文字列なら受け、issuer と文字列でない値の混ざった配列も受ける** |
+
+- **以前は、`aud` の照合（`IdTokenAudience.Matches`）が `(string)` で変えようとして例外になり、両版で 500 になっていた**（`aud` がオブジェクトのとき、配列の中にオブジェクト・配列があるとき）
+- **文字列でない `aud` は一致しないとして扱い、配列の中の文字列でない要素は飛ばす。** 数・真偽は、以前は文字列に変わって比べられていたが、RFC 7519 §4.1.3 の `aud` は文字列（StringOrURI）かその配列なので、一致させない
+- **同じ部品を、ID 連携（OIDC）で上流の ID トークンの `aud` を照合するところでも使う。** 上流（MPAS・Keycloak）は `aud` を文字列で出すので、E2E では測れない。**部品の境目は単体テスト `IdTokenAudienceTests` で測る**（直す前の版では 15 件のうち 6 件が落ちた）
+
 ##### 利用者名・メアドの無いサインイン（`RT-525.*`。#525）
 
 | | 測ること |
@@ -2432,7 +2442,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`RT-488.19`** | **2FA** : 数字でない・桁の違う・NUL・70000 文字・2 回のコードと回復コード（net10.0 版だけ。`TwoFactorTests`） |
 | **`RT-488.20`** | **SAML（`/saml2request`）** : base64 でない・deflate で戻せない・XML でない `SAMLRequest`、NUL の `RelayState`・`SigAlg`、2 回（HTTP-Redirect）、70000 文字の `RelayState`（HTTP-POST） |
 | **`RT-488.21`** | **FIDO2 の登録** : 70000 文字・NUL・配列・JSON でない attestation、数でない `sequenceNo`（net10.0 版だけ。`WebAuthnTests`） |
-| **`RT-488.22`** | **動的登録の `software_statement`** : 署名を合わせ、型の違うクレーム（`ClientRegistrationTests`） |
+| **`RT-488.22`** | **動的登録の `software_statement`** : 署名を合わせ、型の違うクレーム（`ClientRegistrationTests`。`aud` がオブジェクトの値は、#526 で直してから戻した） |
 
 - **判定**（`Infrastructure/UnreadableInput`）：**JSON の口**は、500 にならない・リダイレクトにならない（net48 版は例外をエラー画面への 302 にする）・断るならエラー応答の形。**画面の口**は、正当な断りでもリダイレクトするので、**500 と、例外のエラー画面（`/Error/Index`）へのリダイレクトだけ**を落とす（`SendScreenAsync`）
 - **サイトの操作ログのエラーの行（`[ERROR]`・`[FATAL]`）の増えは観測**（合否に入れない）。既定の配置（`C:\root\files\resource\MultiPurposeAuthSite\Log`）でなければ読まない

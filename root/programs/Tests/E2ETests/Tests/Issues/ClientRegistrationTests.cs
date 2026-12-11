@@ -50,6 +50,7 @@
 //*  2026/12/06  玄人 幸道         RT-477.1・.2（2048 ビットより短い RSA の鍵の client_assertion・Request Object を受けない）を足した（#477）
 //*  2026/12/11  玄人 幸道         RT-488.7（動的登録の口は、読めない本文・長い本文・長いパスで落ちない）を足した（#488）
 //*  2026/12/11  玄人 幸道         RT-488.22（software_statement の中の型の違う値で落ちない）を足した（#488）
+//*  2026/12/11  玄人 幸道         RT-526.1（software_statement の aud が文字列でなければ断る）を足し、RT-488.22 に aud がオブジェクトの値を戻した（#526）
 //**********************************************************************************
 
 using System;
@@ -4704,7 +4705,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient admin = this.Client(targetKey))
             {
                 TestReport r = this.Report("RT-488.22",
-                    "**動的登録の口 : 署名の合う `software_statement` の `iss`・`software_id` が文字列でない、`redirect_uris` が文字列・数の配列、`exp`・`iat` が数でないとき（`aud` がオブジェクトの statement は #526 で外した）、500 にもリダイレクトにもならず、エラー応答の形で返す**",
+                    "**動的登録の口 : 署名の合う `software_statement` の `iss`・`software_id` が文字列でない、`redirect_uris` が文字列・数の配列、`exp`・`iat` が数でない、`aud` がオブジェクトのとき、500 にもリダイレクトにもならず、エラー応答の形で返す**",
                     "**読めない statement は `invalid_software_statement` で断る**（RFC 7591 §3.2.2）。**署名を合わせ、型の違う値を読む処理まで届かせる。**受けてよいかは見ない。",
                     "#488 / RFC 7591 §2.3 / RFC 7591 §3.2.2");
 
@@ -4723,9 +4724,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         { "redirect_uris が文字列", new object[] { "redirect_uris", UriA } },
                         { "redirect_uris が数の配列", new object[] { "redirect_uris", new object[] { 1, 2 } } },
                         { "exp が文字列", new object[] { "exp", "abc" } },
-                        { "iat がオブジェクト", new object[] { "iat", new Dictionary<string, object>() } }
-
-                        //  **aud がオブジェクトの statement は外す**（両版で 500。#526）。
+                        { "iat がオブジェクト", new object[] { "iat", new Dictionary<string, object>() } },
+                        { "aud がオブジェクト", new object[] { "aud", new Dictionary<string, object>() { { "a", 1 } } } }
                     })
                     {
                         Dictionary<string, object> claims = ClientRegistrationTests.StatementClaims();
@@ -4745,6 +4745,81 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     }
 
                     u.Report("動的登録の口は、software_statement の中の型の違う値で落ちない");
+                });
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-526.1
+
+        /// <summary>RT-526.1 software_statement の aud が文字列でなければ、500 にせず invalid_software_statement で断る</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT52601_software_statementのaudが文字列でなければ断る(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-526.1",
+                    "**動的登録の口 : 署名の合う `software_statement` の `aud` がオブジェクト・数なら、500 にせず `400` ＋ `invalid_software_statement` で断る。`aud` が issuer の文字列なら受け、issuer と文字列でない値の混ざった配列も、issuer が在るので受ける**",
+                    "**`aud` は文字列か文字列の配列**（RFC 7519 §4.1.3）。**文字列でない値は一致しないとして扱い、配列の中の文字列でない要素は飛ばす**"
+                    + "（以前は `(string)` で変えようとして例外になり、500 になっていた）。**在る `aud` が一致しなければ断る**（`SoftwareStatementProvider` の 8）。",
+                    "#526 / RFC 7519 §4.1.3 / RFC 7591 §3.2.2");
+
+                ClientRegistrationTests.SkipIfNoSoftwareStatement();
+
+                r.Target("POST registration_endpoint（software_statement の aud だけを変える）");
+
+                await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token, ctx) =>
+                {
+                    string issuer = client.Issuer();
+                    int n = 1;
+
+                    foreach (KeyValuePair<string, object> aud in new Dictionary<string, object>()
+                    {
+                        { "aud がオブジェクト", new Dictionary<string, object>() { { "a", 1 } } },
+                        { "aud が issuer を値に持つオブジェクト", new Dictionary<string, object>() { { "aud", issuer } } },
+                        { "aud が数", 1 }
+                    })
+                    {
+                        r.Step("(" + n++ + ") " + aud.Key + "は断る");
+
+                        Dictionary<string, object> claims = ClientRegistrationTests.StatementClaims();
+                        claims["aud"] = aud.Value;
+
+                        await this.VerifyStatementErrorAsync(r, client, endpoint, token,
+                            JwsSigner.SignRS256(client, claims), "invalid_software_statement",
+                            "aud が文字列でなければ、この認可サーバ宛てとは言えない");
+                    }
+
+                    foreach (KeyValuePair<string, object> aud in new Dictionary<string, object>()
+                    {
+                        { "aud が issuer の文字列（対照）", issuer },
+                        { "aud が、オブジェクト・数と issuer の配列", new object[] { new Dictionary<string, object>() { { "a", 1 } }, 1, issuer } }
+                    })
+                    {
+                        r.Step("(" + n++ + ") " + aud.Key + "は受ける");
+
+                        Dictionary<string, object> claims = ClientRegistrationTests.StatementClaims();
+                        claims["aud"] = aud.Value;
+
+                        JsonResponse res = await DynamicClientRegistration.RegisterAsync(client, endpoint, token,
+                            "{\"redirect_uris\":[\"" + UriA + "\"],\"software_statement\":\""
+                            + JwsSigner.SignRS256(client, claims) + "\"}");
+
+                        r.VerifyEqual("HTTP の状態は 201（登録した）", "201", ((int)res.StatusCode).ToString());
+
+                        //  **受けた登録は消す**（後のテストに残さない）。
+                        if ((int)res.StatusCode == 201)
+                        {
+                            await DynamicClientRegistration.DeleteAsync(client,
+                                res.String("registration_client_uri"), res.String("registration_access_token"));
+                        }
+                    }
                 });
 
                 r.Done();

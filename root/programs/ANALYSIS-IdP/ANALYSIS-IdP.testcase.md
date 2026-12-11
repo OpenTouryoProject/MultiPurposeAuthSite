@@ -199,7 +199,7 @@
 | **DPoP の証明** | ✅ `RT-488.14`（`htm`・`htu`・`jti`・`ath` が文字列でない、`iat` が数でない・桁の大きい数、`nonce` が配列、`htm`・`iat` が無い。署名は合わせる）。— ヘッダの `jwk` の型の違いは測らない（テストの部品がヘッダを作る） | ✅ `RT-365.3`・`RT-488.14`（payload が JSON でない・配列、ヘッダを 2 つ、70000 文字。70000 文字はサーバのヘッダの上限で、MPAS に届く前に断る） | `/token` |
 | **`id_token_hint`** | — 署名の合う `id_token_hint` は OP の鍵でしか作れない（型の違うクレームを署名して送れない） | ✅ `RT-488.10`・`RT-488.11`（JWT でない・payload が JSON でない・配列） | `/authorize`・`/end_session` |
 | **登録のメタデータ** | ✅ `RT-430.4`・`RT-364.3`・`RT-488.7` | ✅ `RT-488.7`（JSON でない・閉じていない・配列の本文） | `/register` |
-| **`software_statement`** | ✅ `RT-488.22`（`iss`・`software_id` が文字列でない、`redirect_uris` が文字列・数の配列、`exp`・`iat` が数でない。署名は合わせる）。❌ **#526**（`aud` がオブジェクトで 500） | ✅ `RT-307.19` | `/register` |
+| **`software_statement`** | ✅ `RT-488.22`（`iss`・`software_id` が文字列でない、`redirect_uris` が文字列・数の配列、`exp`・`iat` が数でない、`aud` がオブジェクト。署名は合わせる）・`RT-526.1`（`aud` がオブジェクト・数なら `invalid_software_statement`。#526 で直した） | ✅ `RT-307.19` | `/register` |
 | **`logout_token`・ID 連携の応答** | — **MPAS が RP・SP の役で受ける値**は、上流の応答の扱い（#485）と Open棟梁 の部品の単体テスト（OpenTouryo#756）が受け持つ | — | — |
 
 - **外から叩けない部品**（Open棟梁 の JWT・JSON の読み口）は、Open棟梁 の単体テストが受け持つ（OpenTouryo#756）。**MPAS の側では、部品を呼ぶ口を E2E で測る**
