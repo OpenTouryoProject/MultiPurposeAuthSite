@@ -29,11 +29,13 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/11  玄人 幸道         新規（#488）
+//*  2026/12/11  玄人 幸道         サーバの上限で断られる段階（jsonOnError=false）では、応答の前に接続を切られたことも「断られた」とした（通しの負荷でまれに落ちた。#527）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net.Sockets;
 using System.Net.Http;
 using System.Threading.Tasks;
 
@@ -94,14 +96,48 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <param name="label">送った値の名前（報告に出す。**値そのものは書かない**）</param>
         /// <param name="request">要求</param>
         /// <param name="jsonOnError">断るときに、エラー応答の形（JSON の `error` か `WWW-Authenticate`）を求めるか</param>
-        /// <returns>応答</returns>
+        /// <returns>応答（接続を切られたときは null）</returns>
+        /// <remarks>
+        /// **`jsonOnError=false`（MPAS に届く前にサーバが断る大きさの値。500 にならないことだけを見る）では、
+        /// 応答を読む前に接続を切られたことも「断られた」とする**（#527）。
+        /// Kestrel はヘッダの上限を超えると 431 を返して接続を閉じるので、**送り終える前に閉じられると、
+        /// 送り手は応答を読めずに接続のリセットを受ける**（通しの負荷の下で、まれに起きた）。500 ではないので、判定の意図に合う。
+        /// **ほかの段階では、これまでどおり例外にする**（MPAS まで届くはずの値で接続を切られるのは、異常である）。
+        /// </remarks>
         public async Task<JsonResponse> SendAsync(string label, Task<HttpResponseMessage> request, bool jsonOnError = true)
         {
-            HttpResponseMessage res = await request;
+            HttpResponseMessage res;
+
+            try
+            {
+                res = await request;
+            }
+            catch (HttpRequestException ex) when (!jsonOnError && UnreadableInput.IsConnectionCut(ex))
+            {
+                this._statuses.Add(label + "=接続を切られた（サーバが断った）");
+                return null;
+            }
+
             JsonResponse json = await IdPClient.ToJsonResponseAsync(res);
 
             this.Add(label, json, jsonOnError);
             return json;
+        }
+
+        /// <summary>送受信の途中で、接続を切られたか（#527）</summary>
+        /// <param name="ex">例外</param>
+        /// <returns>中の例外に、接続の読み書きの失敗（IOException・SocketException）が在れば true</returns>
+        private static bool IsConnectionCut(Exception ex)
+        {
+            for (Exception e = ex.InnerException; e != null; e = e.InnerException)
+            {
+                if (e is IOException || e is SocketException)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
