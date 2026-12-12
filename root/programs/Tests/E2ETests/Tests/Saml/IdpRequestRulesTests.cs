@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/13  玄人 幸道         新規（#484）
+//*  2026/12/13  玄人 幸道         要求の Subject を照らすこと（RT-537.1）を足し、RT-484.5 の (3) の観測を外した（#537）
 //**********************************************************************************
 
 using System;
@@ -64,7 +65,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | **`RT-484.4`** | 応答の `Destination`・bearer の `SubjectConfirmationData` の `InResponseTo`・メタデータの `protocolSupportEnumeration` | REQ-SAML-BIND-3.5.5.2-5・REQ-SAML-PROF-4.1.4.2-4・REQ-SAML-META-2.4.1-1 |
     /// | **`RT-484.6`** | XML への攻撃（署名の付け替え：署名した要求を別の要求で包む・Redirect の署名を別の要求に付け替える。`Issuer` へのコメントの挿入） | 既知の攻撃の型（SAML Core 5.4.2） |
     /// | **`RT-484.7`** | XML への攻撃（XXE・外部の DTD・パラメタ実体・XML 爆弾）を Redirect・POST の要求に当て、断ること・外へ取りに行かないことを測る | 既知の攻撃の型（OpenTouryo#770） |
-    /// | **`RT-484.5`** | **未修正の不適合を観測する**（`ForceAuthn`（#535）・`IsPassive`（#536）・`Subject`（#537）・`NameIDPolicy`（#538）・メタデータの `validUntil`（OpenTouryo#793）） | 不適合の行 |
+    /// | **`RT-484.5`** | **未修正の不適合を観測する**（`ForceAuthn`（#535）・`IsPassive`（#536）・`NameIDPolicy`（#538）・メタデータの `validUntil`（OpenTouryo#793）） | 不適合の行 |
+    /// | **`RT-537.1`** | **要求の `Subject` が今の利用者と強く一致しなければ、エラーの応答で Assertion を入れない**（#537 で直した。`RT-484.5` の観測から移した） | REQ-SAML-PROF-4.1.4.1-5 |
     ///
     /// - **`RT-484.5` は観測**である。**直したら、その Issue で検証に上げる**（`RT-485.2` の (8) と同じ扱い）
     /// - **IdP が出すすべての SAML2 の応答の形**は、共通の規則（`Saml2ResponseShape`）が、どのテストでも見る
@@ -501,10 +503,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-484.5",
-                    "SAML2 の IdP の役の未修正の不適合（ForceAuthn・IsPassive・Subject・受けられない NameIDPolicy・メタデータの validUntil）を記録する",
-                    "**#484 の要求の一覧で見つけ、起票した**（#535〜#538・OpenTouryo#793）。**直したら、その Issue で検証に上げる。**"
+                    "SAML2 の IdP の役の未修正の不適合（ForceAuthn・IsPassive・受けられない NameIDPolicy・メタデータの validUntil）を記録する",
+                    "**#484 の要求の一覧で見つけ、起票した**（#535・#536・#538・OpenTouryo#793。#537 は直して RT-537.1 にした）。**直したら、その Issue で検証に上げる。**"
                     + "**500 にしないことと、対照（何も足さない要求が Success）だけを検証する。**",
-                    "SAML Core 3.4.1 / SAML Core 3.4.1.1 / SAML Profiles §4.1.4.1 / SAML Metadata §2.3.2 / #484");
+                    "SAML Core 3.4.1 / SAML Core 3.4.1.1 / SAML Metadata §2.3.2 / #484");
 
                 string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
                 string endpoint = Saml2.RequestEndpointOf(client);
@@ -526,51 +528,251 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                 r.Observe("(2) ForceAuthn の要求", force.Describe(),
                     "#535。期待は、認証し直す（サインインの画面へ送る）。SAML Core 3.4.1");
 
-                r.Step("(3) 別の利用者を名指しした Subject（サインイン済み）");
-
-                Outcome subject = await IdpRequestRulesTests.SendSignedAsync(client, IdpRequestRulesTests.Request(keyed, endpoint)
-                    .Replace("</saml:Issuer>", "</saml:Issuer><saml:Subject><saml:NameID Format=\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\">nobody-484@example.org</saml:NameID></saml:Subject>"));
-
-                r.Verify("(3) 500 にしない", subject.Status != 500, "500 でない", "HTTP " + subject.Status);
-                r.Observe("(3) 別の利用者の Subject の要求", subject.Describe(),
-                    "#537。期待は、エラーの応答で Assertion を入れない。SAML Profiles §4.1.4.1");
-
-                r.Step("(4) 知らない NameIDPolicy の形式・encrypted の形式");
+                r.Step("(3) 知らない NameIDPolicy の形式・encrypted の形式");
 
                 Outcome unknown = await IdpRequestRulesTests.SendSignedAsync(client,
                     Saml2.BuildAuthnRequest(Saml2.NewId(), keyed, "urn:example:e2e484:unknown", Saml2.BindingPost, destination: endpoint));
                 Outcome encrypted = await IdpRequestRulesTests.SendSignedAsync(client,
                     Saml2.BuildAuthnRequest(Saml2.NewId(), keyed, "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted", Saml2.BindingPost, destination: endpoint));
 
-                r.Verify("(4) 500 にしない", unknown.Status != 500 && encrypted.Status != 500, "500 でない",
+                r.Verify("(3) 500 にしない", unknown.Status != 500 && encrypted.Status != 500, "500 でない",
                     "HTTP " + unknown.Status + " / " + encrypted.Status);
-                r.Observe("(4) 知らない NameIDPolicy の形式", unknown.Describe(),
+                r.Observe("(3) 知らない NameIDPolicy の形式", unknown.Describe(),
                     "#538。期待は、エラーの応答（InvalidNameIDPolicy）。SAML Core 3.4.1.1");
-                r.Observe("(4) encrypted の NameIDPolicy の形式", encrypted.Describe(),
+                r.Observe("(3) encrypted の NameIDPolicy の形式", encrypted.Describe(),
                     "#538。期待は、EncryptedID を返すか、エラーの応答。SAML Core 3.4.1.1");
 
-                r.Step("(5) メタデータの根の要素の validUntil・cacheDuration");
+                r.Step("(4) メタデータの根の要素の validUntil・cacheDuration");
 
                 XmlDocument md = IdpRequestRulesTests.LoadXml(await (await client.GetAsync("/samlmetadata")).Content.ReadAsStringAsync());
                 bool hasValidity = md.DocumentElement.HasAttribute("validUntil") || md.DocumentElement.HasAttribute("cacheDuration");
 
-                r.Observe("(5) validUntil・cacheDuration", hasValidity ? "在る" : "無い",
+                r.Observe("(4) validUntil・cacheDuration", hasValidity ? "在る" : "無い",
                     "OpenTouryo#793。期待は、どちらかが在る。SAML Metadata §2.3.2");
 
-                r.Step("(6) IsPassive=\"true\"（サインインしていないブラウザ）");
+                r.Step("(5) IsPassive=\"true\"（サインインしていないブラウザ）");
 
                 using (IdPClient anon = this.Client(targetKey))
                 {
                     Outcome passive = await IdpRequestRulesTests.SendSignedAsync(anon, IdpRequestRulesTests.Request(keyed, endpoint)
                         .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest IsPassive=\"true\" "));
 
-                    r.Verify("(6) 500 にしない", passive.Status != 500, "500 でない", "HTTP " + passive.Status);
-                    r.Observe("(6) IsPassive の要求（未サインイン）", passive.Describe(),
+                    r.Verify("(5) 500 にしない", passive.Status != 500, "500 でない", "HTTP " + passive.Status);
+                    r.Observe("(5) IsPassive の要求（未サインイン）", passive.Describe(),
                         "#536。期待は、画面を出さず、Responder／NoPassive の応答。SAML Core 3.4.1");
                 }
 
                 r.Done();
             }
+        }
+
+        #endregion
+
+        #region RT-537.1
+
+        /// <summary>RT-537.1 要求の Subject が今の利用者と強く一致しなければ、エラーの応答で Assertion を入れない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT53701_要求のSubjectが今の利用者と一致しなければAssertionを返さない(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-537.1",
+                    "SAML2 の IdP の役は、要求の Subject が今の利用者と強く一致しなければ、エラーの応答で Assertion を入れない",
+                    "**要求に Subject が在れば、応答の Assertion の Subject は、それと強く一致する**（NameID の値と Format が同じ。"
+                    + "NameIDPolicy で別の形式を求めたなら、同じ利用者を指す）。**一致しなければ、エラーの応答で Assertion を入れない。**"
+                    + "**以前は Subject を読まず、別の利用者を名指しした要求にも、今の利用者の Assertion を返していた。**",
+                    "SAML Core 3.4.1.4 / SAML Core 3.3.4 / SAML Profiles §4.1.4.1 / #537");
+
+                string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
+                string endpoint = Saml2.RequestEndpointOf(client);
+
+                r.Target("GET /saml2request（TestClient。SP の鍵で署名して Redirect Binding で送る。既定のテスト利用者でサインイン済み）");
+
+                r.Step("(1) 対照：Subject の無い要求は、Success（emailAddress・persistent・unspecified の NameID を控える）");
+
+                Outcome ownEmail = await IdpRequestRulesTests.SendSignedAsync(client, IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatEmailAddress, null));
+                Outcome ownPersistent = await IdpRequestRulesTests.SendSignedAsync(client, IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatPersistent, null));
+                Outcome ownUnspecified = await IdpRequestRulesTests.SendSignedAsync(client, IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatUnspecified, null));
+
+                r.VerifyEqual("(1) emailAddress の StatusCode", Saml2.StatusSuccess, ownEmail.StatusCode);
+                r.VerifyEqual("(1) persistent の StatusCode", Saml2.StatusSuccess, ownPersistent.StatusCode);
+                r.VerifyEqual("(1) unspecified の StatusCode", Saml2.StatusSuccess, ownUnspecified.StatusCode);
+
+                string email = ownEmail.Response.NameId;
+                string persistent = ownPersistent.Response.NameId;
+                string unspecified = ownUnspecified.Response.NameId;
+
+                r.Verify("(1) 3 つの形式の NameID が互いに違う（形式の取り違えを見分けられる）",
+                    email != persistent && email != unspecified && persistent != unspecified, "違う", "同じものが在る");
+
+                r.Step("(2) 今の利用者を、同じ形式で名指しした要求は、Success で、同じ NameID を返す");
+
+                Outcome sameEmail = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatEmailAddress, IdpRequestRulesTests.Subject(Saml2.FormatEmailAddress, email)));
+                Outcome samePersistent = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatPersistent, IdpRequestRulesTests.Subject(Saml2.FormatPersistent, persistent)));
+                Outcome sameUnspecified = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatUnspecified, IdpRequestRulesTests.Subject(null, unspecified)));
+
+                IdpRequestRulesTests.VerifyIssuedTo(r, "(2) emailAddress", sameEmail, Saml2.FormatEmailAddress, email, "名指しの NameID");
+                IdpRequestRulesTests.VerifyIssuedTo(r, "(2) persistent", samePersistent, Saml2.FormatPersistent, persistent, "名指しの NameID");
+                IdpRequestRulesTests.VerifyIssuedTo(r, "(2) unspecified（Format の無い NameID）", sameUnspecified, Saml2.FormatUnspecified, unspecified, "名指しの NameID");
+
+                r.Step("(3) 別の利用者を名指しした要求は、Requester で、Assertion を入れない");
+
+                Outcome other = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatEmailAddress, IdpRequestRulesTests.Subject(Saml2.FormatEmailAddress, "nobody-537@example.org")));
+                IdpRequestRulesTests.VerifyRefused(r, "(3) 別の利用者（emailAddress）", other);
+
+                Outcome otherPersistent = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatPersistent, IdpRequestRulesTests.Subject(Saml2.FormatPersistent, persistent + "x")));
+                IdpRequestRulesTests.VerifyRefused(r, "(3) 別の値（persistent）", otherPersistent);
+
+                r.Step("(4) NameIDPolicy で別の形式を求めたなら、同じ利用者を指せば Success（求めた形式で返す）、違えば Requester");
+
+                Outcome crossOwn = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatPersistent, IdpRequestRulesTests.Subject(Saml2.FormatEmailAddress, email)));
+                IdpRequestRulesTests.VerifyIssuedTo(r, "(4) emailAddress で名指し・persistent を求める", crossOwn, Saml2.FormatPersistent, persistent, "今の利用者の persistent の NameID");
+
+                Outcome crossOther = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatPersistent, IdpRequestRulesTests.Subject(Saml2.FormatEmailAddress, "nobody-537@example.org")));
+                IdpRequestRulesTests.VerifyRefused(r, "(4) 別の利用者を emailAddress で名指し・persistent を求める", crossOther);
+
+                r.Step("(5) NameIDPolicy が無ければ、名指しの形式で返す（形式を変えてよいのは NameIDPolicy で求めたときだけ）");
+
+                Outcome noPolicy = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, null, IdpRequestRulesTests.Subject(Saml2.FormatEmailAddress, email)));
+                IdpRequestRulesTests.VerifyIssuedTo(r, "(5) emailAddress で名指し・NameIDPolicy なし", noPolicy, Saml2.FormatEmailAddress, email, "名指しの NameID");
+
+                r.Step("(6) 値は今の利用者でも、形式の違う名指しは Requester（メアドを unspecified として名指しする）");
+
+                Outcome wrongFormat = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatUnspecified, IdpRequestRulesTests.Subject(Saml2.FormatUnspecified, email)));
+                IdpRequestRulesTests.VerifyRefused(r, "(6) メアドを unspecified で名指し", wrongFormat);
+
+                r.Step("(7) 照らせない名指し（修飾子付きの NameID・EncryptedID・transient・holder-of-key の SubjectConfirmation）は Requester");
+
+                Outcome qualified = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatEmailAddress,
+                        "<saml:Subject><saml:NameID Format=\"" + Saml2.FormatEmailAddress + "\" SPNameQualifier=\"" + keyed + "\">" + WebUtility.HtmlEncode(email) + "</saml:NameID></saml:Subject>"));
+                IdpRequestRulesTests.VerifyRefused(r, "(7) SPNameQualifier 付きの NameID", qualified);
+
+                Outcome encrypted = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatEmailAddress,
+                        "<saml:Subject><saml:EncryptedID><xenc:EncryptedData xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\"><xenc:CipherData><xenc:CipherValue>AAAA</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData></saml:EncryptedID></saml:Subject>"));
+                IdpRequestRulesTests.VerifyRefused(r, "(7) EncryptedID", encrypted);
+
+                Outcome transient = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatEmailAddress,
+                        IdpRequestRulesTests.Subject("urn:oasis:names:tc:SAML:2.0:nameid-format:transient", unspecified)));
+                IdpRequestRulesTests.VerifyRefused(r, "(7) transient の NameID", transient);
+
+                Outcome hok = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatEmailAddress,
+                        "<saml:Subject><saml:NameID Format=\"" + Saml2.FormatEmailAddress + "\">" + WebUtility.HtmlEncode(email) + "</saml:NameID>"
+                        + "<saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:holder-of-key\" /></saml:Subject>"));
+                IdpRequestRulesTests.VerifyRefused(r, "(7) holder-of-key の SubjectConfirmation", hok);
+
+                r.Step("(8) 中身の無い bearer の SubjectConfirmation を添えた、今の利用者の名指しは Success");
+
+                Outcome bearer = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatEmailAddress,
+                        "<saml:Subject><saml:NameID Format=\"" + Saml2.FormatEmailAddress + "\">" + WebUtility.HtmlEncode(email) + "</saml:NameID>"
+                        + "<saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\" /></saml:Subject>"));
+                IdpRequestRulesTests.VerifyIssuedTo(r, "(8) bearer を添えた名指し", bearer, Saml2.FormatEmailAddress, email, "名指しの NameID");
+
+                r.Step("(9) 識別子の無い Subject（中身の無い bearer の SubjectConfirmation だけ）は、照らす利用者が無いので Success");
+
+                Outcome noId = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatEmailAddress,
+                        "<saml:Subject><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\" /></saml:Subject>"));
+                IdpRequestRulesTests.VerifyIssuedTo(r, "(9) 識別子の無い Subject", noId, Saml2.FormatEmailAddress, email, "今の利用者の NameID");
+
+                r.Step("(10) 今の利用者の名指しでも、形の崩れた Subject（Subject が 2 つ・NameID が 2 つ・子の要素を持つ NameID・前後に空白を足した NameID・中身を持つ bearer の SubjectConfirmation）は Requester");
+
+                string own = IdpRequestRulesTests.Subject(Saml2.FormatEmailAddress, email);
+                string ownNameId = "<saml:NameID Format=\"" + Saml2.FormatEmailAddress + "\">" + WebUtility.HtmlEncode(email) + "</saml:NameID>";
+
+                Outcome twoSubjects = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatEmailAddress, own + own));
+                IdpRequestRulesTests.VerifyRefused(r, "(10) Subject が 2 つ", twoSubjects);
+
+                Outcome twoNameIds = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatEmailAddress, "<saml:Subject>" + ownNameId + ownNameId + "</saml:Subject>"));
+                IdpRequestRulesTests.VerifyRefused(r, "(10) NameID が 2 つ", twoNameIds);
+
+                Outcome childElement = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatEmailAddress,
+                        "<saml:Subject><saml:NameID Format=\"" + Saml2.FormatEmailAddress + "\">" + WebUtility.HtmlEncode(email) + "<saml:Issuer>x</saml:Issuer></saml:NameID></saml:Subject>"));
+                IdpRequestRulesTests.VerifyRefused(r, "(10) 子の要素を持つ NameID", childElement);
+
+                Outcome padded = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatEmailAddress, IdpRequestRulesTests.Subject(Saml2.FormatEmailAddress, " " + email + " ")));
+                IdpRequestRulesTests.VerifyRefused(r, "(10) 前後に空白を足した NameID", padded);
+
+                Outcome bearerWithData = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint, Saml2.FormatEmailAddress,
+                        "<saml:Subject>" + ownNameId
+                        + "<saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData Address=\"192.0.2.1\" /></saml:SubjectConfirmation></saml:Subject>"));
+                IdpRequestRulesTests.VerifyRefused(r, "(10) 中身を持つ bearer の SubjectConfirmation", bearerWithData);
+
+                r.Done();
+            }
+        }
+
+        /// <summary>要求の XML（Subject を Issuer の後ろに入れる。RT-537.1）</summary>
+        /// <param name="issuer">Issuer</param>
+        /// <param name="destination">Destination</param>
+        /// <param name="nameIdPolicy">NameIDPolicy の Format（null なら要素を入れない）</param>
+        /// <param name="subject">Subject の XML（null なら入れない）</param>
+        /// <returns>XML</returns>
+        private static string Request(string issuer, string destination, string nameIdPolicy, string subject)
+        {
+            string xml = Saml2.BuildAuthnRequest(Saml2.NewId(), issuer, nameIdPolicy, Saml2.BindingPost, destination: destination);
+            return (subject == null) ? xml : xml.Replace("</saml:Issuer>", "</saml:Issuer>" + subject);
+        }
+
+        /// <summary>Subject の XML</summary>
+        /// <param name="format">NameID の Format（null なら属性を入れない）</param>
+        /// <param name="nameId">NameID の値</param>
+        /// <returns>XML</returns>
+        private static string Subject(string format, string nameId)
+        {
+            return "<saml:Subject><saml:NameID" + ((format == null) ? "" : " Format=\"" + format + "\"") + ">"
+                + WebUtility.HtmlEncode(nameId) + "</saml:NameID></saml:Subject>";
+        }
+
+        /// <summary>Success で、決まった形式と NameID の Assertion を返したことを確かめる</summary>
+        /// <param name="r">TestReport</param>
+        /// <param name="step">段</param>
+        /// <param name="o">結果</param>
+        /// <param name="format">期待する形式</param>
+        /// <param name="nameId">期待する NameID</param>
+        /// <param name="nameIdLabel">報告に書く NameID の呼び名（値は利用者ごとに違うので書かない）</param>
+        private static void VerifyIssuedTo(TestReport r, string step, Outcome o, string format, string nameId, string nameIdLabel)
+        {
+            r.VerifyEqual(step + " StatusCode", Saml2.StatusSuccess, o.StatusCode);
+
+            bool has = o.Response != null && o.Response.HasAssertion;
+
+            r.VerifyEqual(step + " NameID の形式", format, has ? o.Response.NameIdFormat : "（Assertion なし）");
+            r.Verify(step + " NameID", has && o.Response.NameId == nameId, nameIdLabel,
+                !has ? "（Assertion なし）" : (o.Response.NameId == nameId ? nameIdLabel : "**別の NameID**"));
+        }
+
+        /// <summary>Requester で、Assertion を入れないことを確かめる</summary>
+        /// <param name="r">TestReport</param>
+        /// <param name="step">段</param>
+        /// <param name="o">結果</param>
+        private static void VerifyRefused(TestReport r, string step, Outcome o)
+        {
+            r.Verify(step + " HTTP のエラーの状態コードで示さない", o.Status < 400, "400 未満", "HTTP " + o.Status);
+            r.VerifyEqual(step + " StatusCode", Saml2.StatusRequester, o.StatusCode);
+            r.Verify(step + " Assertion を入れない", o.Response == null || !o.Response.HasAssertion,
+                "入れない", (o.Response != null && o.Response.HasAssertion) ? "**入れている**" : "入れない");
         }
 
         #endregion

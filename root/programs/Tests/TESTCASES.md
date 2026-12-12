@@ -16194,19 +16194,18 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (2) 応答の Issuer（メタデータの entityID）
 - (3) protocolSupportEnumeration が urn:oasis:names:tc:SAML:2.0:protocol を含む
 
-## RT-484.5 SAML2 の IdP の役の未修正の不適合（ForceAuthn・IsPassive・Subject・受けられない NameIDPolicy・メタデータの validUntil）を記録する
+## RT-484.5 SAML2 の IdP の役の未修正の不適合（ForceAuthn・IsPassive・受けられない NameIDPolicy・メタデータの validUntil）を記録する
 
 | | |
 |---|---|
-| 観点 | **#484 の要求の一覧で見つけ、起票した**（#535〜#538・OpenTouryo#793）。**直したら、その Issue で検証に上げる。****500 にしないことと、対照（何も足さない要求が Success）だけを検証する。** |
-| 根拠 | SAML Core 3.4.1 / SAML Core 3.4.1.1 / SAML Profiles §4.1.4.1 / SAML Metadata §2.3.2 / #484 |
+| 観点 | **#484 の要求の一覧で見つけ、起票した**（#535・#536・#538・OpenTouryo#793。#537 は直して RT-537.1 にした）。**直したら、その Issue で検証に上げる。****500 にしないことと、対照（何も足さない要求が Success）だけを検証する。** |
+| 根拠 | SAML Core 3.4.1 / SAML Core 3.4.1.1 / SAML Metadata §2.3.2 / #484 |
 | テスト | `RT48405_未修正の不適合を観測する` |
 
 **手順**
 
 1. 対照：何も足さない要求は、Success
 1. ForceAuthn="true"（サインイン済み）
-1. 別の利用者を名指しした Subject（サインイン済み）
 1. 知らない NameIDPolicy の形式・encrypted の形式
 1. メタデータの根の要素の validUntil・cacheDuration
 1. IsPassive="true"（サインインしていないブラウザ）
@@ -16216,22 +16215,19 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (1) StatusCode
 - (2) 500 にしない
 - (3) 500 にしない
-- (4) 500 にしない
-- (6) 500 にしない
+- (5) 500 にしない
 
 **観測（判定しない）**
 
 - (2) ForceAuthn の要求
   - #535。期待は、認証し直す（サインインの画面へ送る）。SAML Core 3.4.1
-- (3) 別の利用者の Subject の要求
-  - #537。期待は、エラーの応答で Assertion を入れない。SAML Profiles §4.1.4.1
-- (4) 知らない NameIDPolicy の形式
+- (3) 知らない NameIDPolicy の形式
   - #538。期待は、エラーの応答（InvalidNameIDPolicy）。SAML Core 3.4.1.1
-- (4) encrypted の NameIDPolicy の形式
+- (3) encrypted の NameIDPolicy の形式
   - #538。期待は、EncryptedID を返すか、エラーの応答。SAML Core 3.4.1.1
-- (5) validUntil・cacheDuration
+- (4) validUntil・cacheDuration
   - OpenTouryo#793。期待は、どちらかが在る。SAML Metadata §2.3.2
-- (6) IsPassive の要求（未サインイン）
+- (5) IsPassive の要求（未サインイン）
   - #536。期待は、画面を出さず、Responder／NoPassive の応答。SAML Core 3.4.1
 
 ## RT-484.6 SAML2 の IdP の役は、署名した要求を包んだ要求・署名を付け替えた Redirect の要求・Issuer にコメントを入れた要求で、署名していない値を読まない
@@ -17920,6 +17916,94 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (1) 1 回目は、その応答でサインインする
 - ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
 - (2) 送り直しでは、サインインしない
+
+## RT-537.1 SAML2 の IdP の役は、要求の Subject が今の利用者と強く一致しなければ、エラーの応答で Assertion を入れない
+
+| | |
+|---|---|
+| 観点 | **要求に Subject が在れば、応答の Assertion の Subject は、それと強く一致する**（NameID の値と Format が同じ。NameIDPolicy で別の形式を求めたなら、同じ利用者を指す）。**一致しなければ、エラーの応答で Assertion を入れない。****以前は Subject を読まず、別の利用者を名指しした要求にも、今の利用者の Assertion を返していた。** |
+| 根拠 | SAML Core 3.4.1.4 / SAML Core 3.3.4 / SAML Profiles §4.1.4.1 / #537 |
+| テスト | `RT53701_要求のSubjectが今の利用者と一致しなければAssertionを返さない` |
+
+**手順**
+
+1. 対照：Subject の無い要求は、Success（emailAddress・persistent・unspecified の NameID を控える）
+1. 今の利用者を、同じ形式で名指しした要求は、Success で、同じ NameID を返す
+1. 別の利用者を名指しした要求は、Requester で、Assertion を入れない
+1. NameIDPolicy で別の形式を求めたなら、同じ利用者を指せば Success（求めた形式で返す）、違えば Requester
+1. NameIDPolicy が無ければ、名指しの形式で返す（形式を変えてよいのは NameIDPolicy で求めたときだけ）
+1. 値は今の利用者でも、形式の違う名指しは Requester（メアドを unspecified として名指しする）
+1. 照らせない名指し（修飾子付きの NameID・EncryptedID・transient・holder-of-key の SubjectConfirmation）は Requester
+1. 中身の無い bearer の SubjectConfirmation を添えた、今の利用者の名指しは Success
+1. 識別子の無い Subject（中身の無い bearer の SubjectConfirmation だけ）は、照らす利用者が無いので Success
+1. 今の利用者の名指しでも、形の崩れた Subject（Subject が 2 つ・NameID が 2 つ・子の要素を持つ NameID・前後に空白を足した NameID・中身を持つ bearer の SubjectConfirmation）は Requester
+
+**検証（合否を判定する）**
+
+- (1) emailAddress の StatusCode
+- (1) persistent の StatusCode
+- (1) unspecified の StatusCode
+- (1) 3 つの形式の NameID が互いに違う（形式の取り違えを見分けられる）
+- (2) emailAddress StatusCode
+- (2) emailAddress NameID の形式
+- (2) emailAddress NameID
+- (2) persistent StatusCode
+- (2) persistent NameID の形式
+- (2) persistent NameID
+- (2) unspecified（Format の無い NameID） StatusCode
+- (2) unspecified（Format の無い NameID） NameID の形式
+- (2) unspecified（Format の無い NameID） NameID
+- (3) 別の利用者（emailAddress） HTTP のエラーの状態コードで示さない
+- (3) 別の利用者（emailAddress） StatusCode
+- (3) 別の利用者（emailAddress） Assertion を入れない
+- (3) 別の値（persistent） HTTP のエラーの状態コードで示さない
+- (3) 別の値（persistent） StatusCode
+- (3) 別の値（persistent） Assertion を入れない
+- (4) emailAddress で名指し・persistent を求める StatusCode
+- (4) emailAddress で名指し・persistent を求める NameID の形式
+- (4) emailAddress で名指し・persistent を求める NameID
+- (4) 別の利用者を emailAddress で名指し・persistent を求める HTTP のエラーの状態コードで示さない
+- (4) 別の利用者を emailAddress で名指し・persistent を求める StatusCode
+- (4) 別の利用者を emailAddress で名指し・persistent を求める Assertion を入れない
+- (5) emailAddress で名指し・NameIDPolicy なし StatusCode
+- (5) emailAddress で名指し・NameIDPolicy なし NameID の形式
+- (5) emailAddress で名指し・NameIDPolicy なし NameID
+- (6) メアドを unspecified で名指し HTTP のエラーの状態コードで示さない
+- (6) メアドを unspecified で名指し StatusCode
+- (6) メアドを unspecified で名指し Assertion を入れない
+- (7) SPNameQualifier 付きの NameID HTTP のエラーの状態コードで示さない
+- (7) SPNameQualifier 付きの NameID StatusCode
+- (7) SPNameQualifier 付きの NameID Assertion を入れない
+- (7) EncryptedID HTTP のエラーの状態コードで示さない
+- (7) EncryptedID StatusCode
+- (7) EncryptedID Assertion を入れない
+- (7) transient の NameID HTTP のエラーの状態コードで示さない
+- (7) transient の NameID StatusCode
+- (7) transient の NameID Assertion を入れない
+- (7) holder-of-key の SubjectConfirmation HTTP のエラーの状態コードで示さない
+- (7) holder-of-key の SubjectConfirmation StatusCode
+- (7) holder-of-key の SubjectConfirmation Assertion を入れない
+- (8) bearer を添えた名指し StatusCode
+- (8) bearer を添えた名指し NameID の形式
+- (8) bearer を添えた名指し NameID
+- (9) 識別子の無い Subject StatusCode
+- (9) 識別子の無い Subject NameID の形式
+- (9) 識別子の無い Subject NameID
+- (10) Subject が 2 つ HTTP のエラーの状態コードで示さない
+- (10) Subject が 2 つ StatusCode
+- (10) Subject が 2 つ Assertion を入れない
+- (10) NameID が 2 つ HTTP のエラーの状態コードで示さない
+- (10) NameID が 2 つ StatusCode
+- (10) NameID が 2 つ Assertion を入れない
+- (10) 子の要素を持つ NameID HTTP のエラーの状態コードで示さない
+- (10) 子の要素を持つ NameID StatusCode
+- (10) 子の要素を持つ NameID Assertion を入れない
+- (10) 前後に空白を足した NameID HTTP のエラーの状態コードで示さない
+- (10) 前後に空白を足した NameID StatusCode
+- (10) 前後に空白を足した NameID Assertion を入れない
+- (10) 中身を持つ bearer の SubjectConfirmation HTTP のエラーの状態コードで示さない
+- (10) 中身を持つ bearer の SubjectConfirmation StatusCode
+- (10) 中身を持つ bearer の SubjectConfirmation Assertion を入れない
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

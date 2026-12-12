@@ -414,7 +414,7 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`。
 | REQ-SAML-PROF-4.1.3.5-1 | ACS の場所が SP の管理下にあることを確かめる手立てを持つ | MPAS | `RT-463.3`（登録に無い ACS URL へは返さない） | 測る（事前登録。SP のメタデータは読まない（#534）） |
 | REQ-SAML-PROF-4.1.3.5-2 | SP が要求で示した Binding・ACS に、できるなら従う | MPAS | `RT-445.1`（Binding）・`RT-463.1`（ACS） | 測る（**応答の HTTP-Redirect は §4.1.2 の MUST NOT** なので、Redirect を求められても POST で返す。#445） |
 | REQ-SAML-PROF-4.1.4.1-4 | 応じられない（応じない）要求には、エラーの `Status` の `<Response>` で応える | MPAS | `SA-5.1`・`SA-5.4`・`RT-400.1`・`RT-390.2` | 測る（**例外が 2 つある**：返す先が決まらない要求（未登録の `Issuer`。`SA-5.2`）と、Core 3.2.1 が捨てると決めた要求（`Destination` の違い。`RT-392.*`）は、`<Response>` を返さずエラー画面にする） |
-| REQ-SAML-PROF-4.1.4.1-5 | 要求の `<Subject>` の利用者と、今の利用者が違えば、エラーで応え、Assertion を入れない（Core 3.4.1.4：在れば、Assertion の `Subject` は強く一致） | MPAS | `RT-484.5`（観測） | 不適合（#537。**要求の `<Subject>` を読む所が無い**） |
+| REQ-SAML-PROF-4.1.4.1-5 | 要求の `<Subject>` の利用者と、今の利用者が違えば、エラーで応え、Assertion を入れない（Core 3.4.1.4：在れば、Assertion の `Subject` は強く一致） | MPAS | `RT-537.1` | 測る（**#537 で直した**。今の利用者から名指しの形式の NameID を作り、値と Format で比べる。照らせない名指し（修飾子・`EncryptedID`・transient）も断る） |
 | REQ-SAML-CORE-3.4.1-1 | `ForceAuthn="true"` なら、前のセッションに頼らず、利用者を直に認証する（Profiles §4.1.3.4） | MPAS | `RT-484.5`（観測） | 不適合（#535。**`ForceAuthn` を読む所が無い**） |
 | REQ-SAML-CORE-3.4.1-2 | `IsPassive="true"` なら、画面を出さない（利用者と目に見えるやり取りをしない） | MPAS | `RT-484.5`（観測） | 不適合（#536。**`IsPassive` を読む所が無い**。未サインインの要求はサインインの画面へ送る） |
 | REQ-SAML-CORE-3.4.1.1-1 | `<NameIDPolicy>` の中身が分からない・受けられないなら、エラーの `Status` で応える（`InvalidNameIDPolicy`。MAY）。`encrypted` の形式なら `<EncryptedID>` を返す | MPAS | `SA-3.1`〜`.3`（受ける形式）・`RT-510.1`（無い要求）・`RT-484.5`（知らない形式・`encrypted` を観測） | 不適合（#538。**知らない形式・`encrypted` は `unspecified` に倒す**（`CmnEndpoints.CreateSamlResponse`）） |
@@ -464,8 +464,8 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`。
 | CIBA Core 1.0 | 36 | 25 | 0 | 0 | 0 | 0 | 11 |
 | OpenID Connect Core 1.0 | 132 | 89 | 14 | 0 | 0 | 1 | 28 |
 | SAML 2.0（SP の役） | 16 | 12 | 1 | 0 | 0 | 2 | 1 |
-| SAML 2.0（IdP の役） | 31 | 24 | 0 | 0 | 0 | 5 | 2 |
+| SAML 2.0（IdP の役） | 31 | 25 | 0 | 0 | 0 | 4 | 2 |
 
 - **次は PAR（RFC 9126）・DPoP（RFC 9449）・JARM・RFC 9700・FAPI-CIBA**（#469 の後）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：SAML 2.0 の SP の役は OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）。SAML 2.0 の IdP の役は #535（`ForceAuthn`）・#536（`IsPassive`）・#537（要求の `Subject`）・#538（受けられない `NameIDPolicy`）・OpenTouryo#793（メタデータの `validUntil`・`cacheDuration`。部品の雛形）で、どれも今の振る舞いを `RT-484.5` で観測する（2026-12-13）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）
+- 不適合：SAML 2.0 の SP の役は OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）。SAML 2.0 の IdP の役は #535（`ForceAuthn`）・#536（`IsPassive`）・#538（受けられない `NameIDPolicy`）・OpenTouryo#793（メタデータの `validUntil`・`cacheDuration`。部品の雛形）で、どれも今の振る舞いを `RT-484.5` で観測する（2026-12-13）。#537（要求の `Subject`）は、2026-12-13 に直した（`RT-537.1`）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）

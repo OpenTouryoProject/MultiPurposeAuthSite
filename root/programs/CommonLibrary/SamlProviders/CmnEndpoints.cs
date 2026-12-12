@@ -43,6 +43,7 @@
 //*  2026/11/30  玄人 幸道         応答を、要求の ProtocolBinding によらず HTTP-POST だけで返すようにした（SAML Profiles §4.1.2 の手順 5。#445）
 //*  2026/12/04  玄人 幸道         ACS URL の登録を n 件にし、要求の ACS URL が登録値のどれかと完全一致すればそこへ、無ければ先頭へ返すようにした（#463）
 //*  2026/12/09  玄人 幸道         NameIDPolicy の無い要求は unspecified として扱うことを、コメントに書いた（OpenTouryo#763。#510）
+//*  2026/12/13  玄人 幸道         要求の Subject を読み、今の利用者と強く一致しなければ Requester のエラー応答にした（SAML Core 3.4.1.4・SAML Profiles §4.1.4.1。#537）
 //**********************************************************************************
 
 #if NETFX
@@ -264,6 +265,16 @@ namespace MultiPurposeAuthSite.SamlProviders
             // 文字列から配列に変換
             SAML2Enum.NameIDFormat? nameIDFormat = null;
             SAML2Enum.StringToEnum(nameIdPolicy, out nameIDFormat);
+
+            // **要求の `Subject`**（#537）。**在れば、応答の Assertion の `Subject` は、それと強く一致しなければならない**（SAML Core 3.4.1.4・3.3.4）。
+            //   **以前は読んでおらず、別の利用者を名指しした要求にも、今の利用者の Assertion を返していた**（SAML Profiles §4.1.4.1 は、エラーの応答を求める）。
+            string subjectRefusal = "";
+            SAML2Enum.NameIDFormat? subjectFormat = null;
+            string subjectNameId = null;
+            bool hasSubject = CmnEndpoints.ReadRequestSubject(samlRequest, out subjectFormat, out subjectNameId, out subjectRefusal);
+
+            //   **`NameIDPolicy` が無ければ、名指しの形式で応える**（3.4.1.4 は、形式を変えてよいのを `NameIDPolicy` で指定したときだけとする）。
+            if (!nameIDFormat.HasValue && subjectFormat.HasValue) nameIDFormat = subjectFormat;
             if (!nameIDFormat.HasValue) nameIDFormat = SAML2Enum.NameIDFormat.Unspecified;
 
             //  **応答は、HTTP-POST だけで返す**（#445）。
@@ -310,6 +321,46 @@ namespace MultiPurposeAuthSite.SamlProviders
                     sub = "";
                     attributes = null;
                 }
+                else if (hasSubject)
+                {
+                    // **要求の `Subject` と、今の利用者を照らす**（#537）。
+                    //   **今の利用者から、名指しの形式の NameID を作って、値で比べる**（受けた値から利用者を引く向きにはしない。#537 で決めた）。
+                    //   **形式が同じなら、応答に入れる NameID そのもの**と比べる（3.3.4 の「同一」）。
+                    //   **違えば（`NameIDPolicy` で別の形式を求めた）、同じ利用者を指すか**を比べる（3.4.1.4 の「MUST refer to the same principal」）。
+                    //   **照らせない名指し（`BaseID`・`EncryptedID`・修飾子・知らない形式など）は、一致と見なさない。**
+                    bool matched = false;
+
+                    if (string.IsNullOrEmpty(subjectRefusal))
+                    {
+                        if (!subjectFormat.HasValue || subjectNameId == null)
+                        {
+                            // **識別子の無い `Subject`**（`SubjectConfirmation` だけ）。**照らす利用者が無い。**
+                            matched = true;
+                        }
+                        else
+                        {
+                            string expected = (subjectFormat.Value == nameIDFormat.Value)
+                                ? sub : PPIDExtension.GetSubForSAML2(iss, identity.Name, subjectFormat.Value);
+
+                            matched = string.Equals(expected, subjectNameId, StringComparison.Ordinal);
+
+                            if (!matched) subjectRefusal = "the NameID does not identify the signed-in user";
+                        }
+                    }
+
+                    if (!matched)
+                    {
+                        // **エラーの応答で、Assertion を入れない**（SAML Profiles §4.1.4.1）。
+                        //   **状態コードは Requester**（部品は状態コードを 1 段でしか出せない。`UnknownPrincipal` は 2 段目の値で、最上位に置けない。SAML Core 3.2.2.2）。
+                        Logging.MyOperationTrace(string.Format(
+                            "SAML2 response was not issued: the Subject of the request does not strongly match ({0}. client_id: {1}).",
+                            subjectRefusal, LogSanitizer.Sanitize(iss)));
+
+                        statusCode = SAML2Enum.StatusCode.Requester;
+                        sub = "";
+                        attributes = null;
+                    }
+                }
             }
 
             //  **応答の組み立てと署名は Open棟梁 の `SAML2Client`**（#294）。
@@ -333,6 +384,129 @@ namespace MultiPurposeAuthSite.SamlProviders
         }
 
         #region private
+
+        /// <summary>要求の `Subject` を読む（#537）</summary>
+        /// <param name="samlRequest">XmlDocument（読めていなければ null）</param>
+        /// <param name="format">out（`NameID` の形式。識別子が無い・照らせないなら null。`Format` が無ければ unspecified）</param>
+        /// <param name="nameId">out（`NameID` の値。識別子が無い・照らせないなら null）</param>
+        /// <param name="refusal">out（**照らせない**なら、その理由。照らせるなら空）</param>
+        /// <returns>`Subject` が在るか</returns>
+        /// <remarks>
+        /// **この IdP が出す `Subject` は、修飾子の無い `NameID` と、bearer の `SubjectConfirmation` だけ**なので、
+        /// **それと強く一致しうる名指しだけを照らす**（SAML Core 3.3.4）。次は照らせない（一致と見なさない）。
+        ///
+        /// - **`BaseID`・`EncryptedID`、知らない子の要素、2 つ以上の `NameID`**
+        /// - **`NameID` の `Format` の外の属性**（`NameQualifier`・`SPNameQualifier`・`SPProvidedID`。値が「同一」にならない）、子の要素
+        /// - **出せない形式**（transient・知らない形式）
+        /// - **bearer でない、または中身を持つ `SubjectConfirmation`**（同じやり方で確かめられると言えない）
+        ///
+        /// **`NameID` の値は、テキストのつなぎ**（コメントは落ちる。Exclusive C14N の署名の対象と同じ）。**前後の空白も、そのまま比べる。**
+        /// </remarks>
+        private static bool ReadRequestSubject(
+            XmlDocument samlRequest,
+            out SAML2Enum.NameIDFormat? format, out string nameId, out string refusal)
+        {
+            format = null;
+            nameId = null;
+            refusal = "";
+
+            XmlElement root = (samlRequest != null) ? samlRequest.DocumentElement : null;
+            if (root == null) return false;
+
+            XmlElement subject = null;
+            foreach (XmlNode node in root.ChildNodes)
+            {
+                XmlElement e = node as XmlElement;
+                if (e != null && e.LocalName == "Subject" && e.NamespaceURI == SAML2Const.UrnAssertion)
+                {
+                    if (subject != null)
+                    {
+                        refusal = "more than one Subject";
+                        return true;
+                    }
+                    subject = e;
+                }
+            }
+
+            if (subject == null) return false;
+
+            XmlElement nameIdElement = null;
+
+            foreach (XmlNode node in subject.ChildNodes)
+            {
+                XmlElement e = node as XmlElement;
+                if (e == null) continue;
+
+                if (e.NamespaceURI == SAML2Const.UrnAssertion && e.LocalName == "NameID" && nameIdElement == null)
+                {
+                    nameIdElement = e;
+                }
+                else if (e.NamespaceURI == SAML2Const.UrnAssertion && e.LocalName == "SubjectConfirmation")
+                {
+                    bool hasContent = false;
+                    foreach (XmlNode c in e.ChildNodes)
+                    {
+                        if (c is XmlElement) hasContent = true;
+                    }
+
+                    if (e.GetAttribute("Method") != SAML2Const.UrnMethodBearer || hasContent)
+                    {
+                        refusal = "a SubjectConfirmation other than a bare bearer";
+                        return true;
+                    }
+                }
+                else
+                {
+                    // **BaseID・EncryptedID・2 つ目の NameID・知らない要素**
+                    refusal = "an identifier other than a single NameID (" + e.LocalName + ")";
+                    return true;
+                }
+            }
+
+            if (nameIdElement == null) return true; // 識別子の無い Subject
+
+            foreach (XmlAttribute a in nameIdElement.Attributes)
+            {
+                if (a.Name != "Format" && a.Prefix != "xmlns" && a.Name != "xmlns")
+                {
+                    refusal = "a qualified NameID (" + a.LocalName + ")";
+                    return true;
+                }
+            }
+
+            System.Text.StringBuilder value = new System.Text.StringBuilder();
+            foreach (XmlNode c in nameIdElement.ChildNodes)
+            {
+                if (c is XmlElement)
+                {
+                    refusal = "a NameID with child elements";
+                    return true;
+                }
+
+                if (c.NodeType == XmlNodeType.Text || c.NodeType == XmlNodeType.CDATA
+                    || c.NodeType == XmlNodeType.Whitespace || c.NodeType == XmlNodeType.SignificantWhitespace)
+                {
+                    value.Append(c.Value);
+                }
+            }
+
+            string formatUrn = nameIdElement.HasAttribute("Format")
+                ? nameIdElement.GetAttribute("Format") : SAML2Const.UrnNameIDFormatUnspecified;
+
+            SAML2Enum.NameIDFormat? f = null;
+            SAML2Enum.StringToEnum(formatUrn, out f);
+
+            if (!f.HasValue || f.Value == SAML2Enum.NameIDFormat.Transient)
+            {
+                // **出せない形式**（transient は持たない。PPIDExtension）
+                refusal = "a NameID format that this IdP does not issue";
+                return true;
+            }
+
+            format = f;
+            nameId = value.ToString();
+            return true;
+        }
 
         /// <summary>この IdP の SAML2 の口の URL（要求の `Destination` と比べる。#392）</summary>
         /// <remarks>
