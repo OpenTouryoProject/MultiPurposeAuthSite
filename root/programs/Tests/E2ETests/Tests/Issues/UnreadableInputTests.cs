@@ -31,6 +31,7 @@
 //*  2026/12/11  玄人 幸道         新規（#488）
 //*  2026/12/11  玄人 幸道         RT-488.5 に、保管の列の幅を 1 つ超える scope と 70000 文字の scope を戻した（#521）
 //*  2026/12/12  玄人 幸道         RT-488.9 に、/SetDeviceToken・/ciba_result の 70000 文字を戻し、既定の利用者の行を書くテストの組（DeviceCollection）に入れた（#522）
+//*  2026/12/12  玄人 幸道         RT-488.4 に、NUL の binding_message を戻した（#523）
 //**********************************************************************************
 
 using System;
@@ -317,7 +318,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 FcmOutbox.SkipIfUnavailable(client.Target);
 
                 TestReport r = this.Report("RT-488.4",
-                    "/ciba_authz : 保管まで届く要求で、client_notification_token の 800 文字（列の幅）・801 文字・1024 文字（仕様の上限）、同じ client_notification_token の 2 回、制御文字・ASCII でない binding_message で、500 にもリダイレクトにもならない",
+                    "/ciba_authz : 保管まで届く要求で、client_notification_token の 800 文字（列の幅）・801 文字・1024 文字（仕様の上限）、同じ client_notification_token の 2 回、NUL・制御文字・ASCII でない binding_message で、500 にもリダイレクトにもならない",
                     "**`client_notification_token` は 1024 文字まで**（CIBA Core §7.1 の MUST NOT exceed）。**保管の列（`CibaData.ClientNotificationToken`）は 3 方言とも 800 文字**なので、"
                     + "その境界で DB に書けるか・断るかを見る（`mem` には列の幅が無い）。受けてよいかは見ない。"
                     + "**利用者は居て、端末を登録している**（要求の確かめを抜け、保管まで届く）。",
@@ -380,9 +381,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(3) binding_message の文字");
 
-                //  **NUL は外す**（PostgreSQL のストアで 500 になる。#523）。
                 foreach (KeyValuePair<string, string> message in new Dictionary<string, string>()
                 {
+                    //  **NUL は、以前は PostgreSQL のストアで 500 になっていた**（#523。今は制御文字として断る）。
+                    { "binding_message に NUL", Nul },
                     { "binding_message に制御文字", Control },
                     { "binding_message に ASCII でない文字", "確認コード 一二三" }
                 })

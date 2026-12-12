@@ -16154,7 +16154,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - サイトの操作ログのエラーの行（[ERROR]・[FATAL]）の増え
   - 合否に入れない（#488）。ほかのテストと同時に走るので、このテストのものとは限らない
 
-## RT-488.4 /ciba_authz : 保管まで届く要求で、client_notification_token の 800 文字（列の幅）・801 文字・1024 文字（仕様の上限）、同じ client_notification_token の 2 回、制御文字・ASCII でない binding_message で、500 にもリダイレクトにもならない
+## RT-488.4 /ciba_authz : 保管まで届く要求で、client_notification_token の 800 文字（列の幅）・801 文字・1024 文字（仕様の上限）、同じ client_notification_token の 2 回、NUL・制御文字・ASCII でない binding_message で、500 にもリダイレクトにもならない
 
 | | |
 |---|---|
@@ -17346,6 +17346,35 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - auth_req_id が列の幅ちょうど（800 文字） : 無い要求として HTTP 400（500 にしない）
 - auth_req_id が列の幅を 1 つ超える（801 文字） : 無い要求として HTTP 400（500 にしない）
 - auth_req_id が70000 文字 : 無い要求として HTTP 400（500 にしない）
+
+## RT-523.1 /ciba_authz : NUL・改行（LF・CR）・タブ・DEL・C1 制御文字を含む binding_message は、ストアによらず invalid_binding_message（400）で断る。制御文字の無い binding_message（ASCII でない文字を含む）は、その理由では断らない
+
+| | |
+|---|---|
+| 観点 | **binding_message は認証デバイスの画面と通知に出す平文**（CIBA Core §7.1 : a limited set of plain text characters）。**以前は PostgreSQL のストアだけ、NUL 文字で 500 になっていた。** 確かめは利用者を引く前なので、利用者の居ない login_hint で測る。 |
+| 根拠 | #523 / CIBA Core §7.1・§13 |
+| テスト | `RT52301_制御文字を含むbinding_messageはinvalid_binding_messageで断る` |
+
+**手順**
+
+1. 制御文字を含む binding_message
+1. 対照：制御文字の無い binding_message（ASCII でない文字・空白を含む）
+
+**検証（合否を判定する）**
+
+- NUL : HTTP 400
+- NUL : error
+- LF : HTTP 400
+- LF : error
+- CR : HTTP 400
+- CR : error
+- タブ : HTTP 400
+- タブ : error
+- DEL : HTTP 400
+- DEL : error
+- C1 制御文字（U+0085） : HTTP 400
+- C1 制御文字（U+0085） : error
+- invalid_binding_message で断らない（利用者が居ないので、ほかの理由で断る）
 
 ## RT-524.1 /authorize : openid に知らない scope を並べて 1024 文字・1025 文字にした scope で、同意の画面（prompt=consent）で同意すると、500 にも例外のエラー画面にもならず認可コードが返る。同意の記録（/Manage/ConsentGrants）に知らない scope は入らない。知らない scope を足した prompt=none の要求は、同意を取り直さずに認可コードが返る
 

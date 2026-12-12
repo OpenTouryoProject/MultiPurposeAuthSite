@@ -2381,6 +2381,16 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`/ros` で預けた `request_uri`** | **預け先・消し方・判定（`RequestObjectProvider`・`ConsumeRequestObject`）が PAR と同じ**なので、PAR で代表させた |
 | **負けた要求が作った認可コード** | 誰にも渡らない（値を知る者がいない）ので、期限で消えるに任せる。外からは見えない |
 
+##### CIBA の binding_message の制御文字（`RT-523.*`。#523）
+
+| | 測ること |
+|---|---|
+| **`RT-523.1`** | **`/ciba_authz` : NUL・改行（LF・CR）・タブ・DEL・C1 制御文字を含む `binding_message` は、ストアによらず `invalid_binding_message`（400。CIBA Core §13）で断る。制御文字の無い `binding_message`（ASCII でない文字を含む）は、その理由では断らない** |
+
+- **以前は、PostgreSQL のストアだけ、NUL 文字で保管のところ（`CibaData.UnstructuredData`）が 500 になっていた**（ほかのストアは受けて、認証デバイスへの通知に載せていた）
+- **`binding_message` は、認証デバイスの画面と通知に出す平文**（CIBA Core §7.1）なので、**制御文字（Unicode の Cc）を含めば断る**（`CmnCibaEndpoint`。改行・タブも断る）
+- **確かめは要求を読むところ（利用者を引く前）**なので、利用者の居ない `login_hint` で測る（端末の登録・プッシュ通知は要らない）
+
 ##### 認証デバイスの受け口の長い値（`RT-522.*`。#522）
 
 | | 測ること |
@@ -2447,7 +2457,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`RT-488.1`** | **`/token`** : 崩れた Basic 認証のヘッダ、各値の NUL・制御文字、70000 文字、同じ引数の 2 回 |
 | **`RT-488.2`** | **`/revoke`・`/introspect`** : `token`・`token_type_hint` の NUL・制御文字・70000 文字・2 回 |
 | **`RT-488.3`** | **`/ciba_authz`** : 型の違う `requested_expiry`、NUL、JWT でない・70000 文字・2 回の `request` |
-| **`RT-488.4`** | **`/ciba_authz`（保管まで届く要求）** : `client_notification_token` の 800・801・1024 文字（CIBA Core §7.1 の上限）と同じ値の 2 回、制御文字・非 ASCII の `binding_message` |
+| **`RT-488.4`** | **`/ciba_authz`（保管まで届く要求）** : `client_notification_token` の 800・801・1024 文字（CIBA Core §7.1 の上限）と同じ値の 2 回、NUL（#523 で戻した）・制御文字・非 ASCII の `binding_message` |
 | **`RT-488.5`** | **`/device_authz`** : 保管の列（`DeviceAuthZData.TempData` の 256 文字）の幅ちょうど・1 つ超える長さ・70000 文字の `scope`（#521）、NUL、2 回 |
 | **`RT-488.6`** | **`/par`** : 各値の NUL・制御文字、2 回 |
 | **`RT-488.7`** | **動的登録** : 型の違うメタデータ、読めない本文、70000 文字の本文、257 文字の `client_id` のパス（`ClientRegistrationTests`） |
