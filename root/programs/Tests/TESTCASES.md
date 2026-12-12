@@ -16115,10 +16115,10 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
 - 外側の Response の利用者（tanaka_core@example.com）でサインインしない。サインインしたなら、署名した NameID（e2e_kc_user@example.com）の利用者
 - ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
-- 検証済みでないメアド の利用者（tanaka_core@example.com）でサインインしない。サインインしたなら、署名した NameID（e2e485-289ae73bb5864c84b190f840d7c489df@example.org）の利用者
+- 検証済みでないメアド の利用者（tanaka_core@example.com）でサインインしない。サインインしたなら、署名した NameID（実行ごとに作る値）の利用者
 - 既存のアカウントに結ばなかった理由（検証済みでない）を出す
 - ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
-- email_verified が false のメアド の利用者（tanaka_core@example.com）でサインインしない。サインインしたなら、署名した NameID（e2e485-c48006ab814d45ef8b3f70db9e568c3c@example.org）の利用者
+- email_verified が false のメアド の利用者（tanaka_core@example.com）でサインインしない。サインインしたなら、署名した NameID（実行ごとに作る値）の利用者
 - 既存のアカウントに結ばなかった理由（検証済みでない）を出す
 
 **観測（判定しない）**

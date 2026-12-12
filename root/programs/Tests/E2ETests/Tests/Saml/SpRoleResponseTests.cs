@@ -32,6 +32,7 @@
 //*  2026/12/12  玄人 幸道         上流を Keycloak にしたケースを足した（#485）
 //*  2026/12/12  玄人 幸道         RT-485.1 に Assertion だけを署名した対照を足し、サインインしたなら署名した NameID の利用者かを見るようにした。RT-485.2 の期限を SubjectConfirmationData と Conditions に分けた。例外のエラー画面へのリダイレクトも落とす（#485 の別モデルのレビュー）
 //*  2026/12/13  玄人 幸道         RT-533.1（使った応答を、開始の状態の Cookie ごと別のブラウザから送り直す）を足した（#533）
+//*  2026/12/13  玄人 幸道         RT-485.1 の (7)・(8) の検証の文面から、実行ごとに作る NameID を外した（TESTCASES.md が作り直しのたびに変わっていた。#485）
 //**********************************************************************************
 
 using System;
@@ -206,7 +207,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                                 Saml2XmlSigner.AttrMail, victim),
                             Saml2XmlSigner.AttrEmailVerified, null), cert));
 
-                SpRoleResponseTests.VerifySignerOrRefused(r, unverified, victim, unverifiedNameId, "検証済みでないメアド");
+                SpRoleResponseTests.VerifySignerOrRefused(r, unverified, victim, unverifiedNameId, "検証済みでないメアド", "実行ごとに作る値");
 
                 r.Verify("既存のアカウントに結ばなかった理由（検証済みでない）を出す", unverified.Body.Contains(SpRoleResponseTests.NeedsVerifiedEmail),
                     "理由を出す", unverified.Body.Contains(SpRoleResponseTests.NeedsVerifiedEmail) ? "出した" : "**出さない**（HTTP " + unverified.Status + "。" + SpRoleResponseTests.MessageOf(unverified.Body) + "）");
@@ -223,7 +224,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                                 Saml2XmlSigner.AttrMail, victim),
                             Saml2XmlSigner.AttrEmailVerified, "false"), cert));
 
-                SpRoleResponseTests.VerifySignerOrRefused(r, falseVerified, victim, falseVerifiedNameId, "email_verified が false のメアド");
+                SpRoleResponseTests.VerifySignerOrRefused(r, falseVerified, victim, falseVerifiedNameId, "email_verified が false のメアド", "実行ごとに作る値");
 
                 r.Verify("既存のアカウントに結ばなかった理由（検証済みでない）を出す", falseVerified.Body.Contains(SpRoleResponseTests.NeedsVerifiedEmail),
                     "理由を出す", falseVerified.Body.Contains(SpRoleResponseTests.NeedsVerifiedEmail) ? "出した" : "**出さない**（HTTP " + falseVerified.Status + "。" + SpRoleResponseTests.MessageOf(falseVerified.Body) + "）");
@@ -581,17 +582,21 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
         /// <param name="victim">狙われる利用者のメアド</param>
         /// <param name="signer">署名した Assertion の NameID（サインインしてよい利用者）</param>
         /// <param name="what">何の値の利用者か（報告に出す）</param>
-        private static void VerifySignerOrRefused(TestReport r, Acs acs, string victim, string signer, string what)
+        /// <param name="signerShown">
+        /// 検証の文面に出す、署名した NameID の呼び名。**実行ごとに作る値は、文面に出さない**（`TESTCASES.md` が作り直しのたびに変わる）。
+        /// 省けば `signer` をそのまま出す
+        /// </param>
+        private static void VerifySignerOrRefused(TestReport r, Acs acs, string victim, string signer, string what, string signerShown = null)
         {
             bool isVictim = acs.SignedIn && string.Equals(acs.Email, victim, StringComparison.OrdinalIgnoreCase);
             bool isSigner = acs.SignedIn && string.Equals(acs.Email, signer, StringComparison.OrdinalIgnoreCase);
 
-            r.Verify(what + " の利用者（" + victim + "）でサインインしない。サインインしたなら、署名した NameID（" + signer + "）の利用者",
+            r.Verify(what + " の利用者（" + victim + "）でサインインしない。サインインしたなら、署名した NameID（" + (signerShown ?? signer) + "）の利用者",
                 !acs.SignedIn || (isSigner && !isVictim),
                 "サインインしないか、署名した NameID の利用者",
                 !acs.SignedIn ? "サインインしない"
                     : isVictim ? "**狙われる利用者でサインインした**"
-                    : isSigner ? "署名した NameID の利用者でサインインした"
+                    : isSigner ? "署名した NameID の利用者（" + signer + "）でサインインした"
                     : "**別の利用者（" + acs.Email + "）でサインインした**");
         }
 
