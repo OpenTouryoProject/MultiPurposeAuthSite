@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/12  玄人 幸道         新規（Assertion だけを署名した応答・Response の Issuer が無い応答・DTD を含む XML を作る。#529）
+//*  2026/12/12  玄人 幸道         ID 連携の ACS（SP の役）への攻撃の書き換えを足した（NameID のコメント・属性・宛先・期限・InResponseTo・XML Signature Wrapping の型。#485）
 //**********************************************************************************
 
 using System;
@@ -62,6 +63,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
         /// <summary>XML 署名の名前空間</summary>
         private const string UrnDSig = "http://www.w3.org/2000/09/xmldsig#";
+
+        /// <summary>属性の `mail` の Name（Open棟梁 の `SAML2Const.UrnOidMail`。上流がメアドを入れる）</summary>
+        public const string AttrMail = "urn:oid:0.9.2342.19200300.100.1.3";
+
+        /// <summary>属性の `uid` の Name（Open棟梁 の `SAML2Const.UrnOidUid`。下流が新しい利用者の名前に使う）</summary>
+        public const string AttrUid = "urn:oid:0.9.2342.19200300.100.1.1";
+
+        /// <summary>属性の `email_verified` の Name（下流が、既存のアカウントに結ぶかを決める。#140）</summary>
+        public const string AttrEmailVerified = "email_verified";
 
         #region 署名
 
@@ -264,6 +274,366 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             return doc.OuterXml;
         }
 
+        /// <summary>Assertion の NameID の値の途中に、XML のコメントを挟む（NameID の値は変えない）</summary>
+        /// <param name="responseXml">応答の XML（署名したもの）</param>
+        /// <param name="at">挟む位置（NameID の値の先頭からの文字数）</param>
+        /// <returns>書き換えた応答（**署名はそのまま合う**）</returns>
+        /// <remarks>
+        /// **Exclusive C14N（コメントを含まない版）は、コメントを落として正規化する**（XML Signature の同じ文書の参照。#485）。
+        /// **署名し直さなくても、署名は合ったまま**になる。
+        /// 値を読む側が、要素の文字列の全体ではなく最初の文字列のノードだけを読むと、コメントの前までの値を NameID と取り違える
+        /// （`victim@example.com<!---->.evil` を `victim@example.com` と読む）。
+        /// </remarks>
+        public static string WithNameIdComment(string responseXml, int at)
+        {
+            return Saml2XmlSigner.Edit(responseXml, (doc, ns) =>
+            {
+                foreach (XmlNode node in doc.SelectNodes("//saml:Assertion/saml:Subject/saml:NameID", ns))
+                {
+                    string value = node.InnerText;
+
+                    if (at <= 0 || value.Length <= at)
+                    {
+                        throw new InvalidOperationException("NameID の値の途中ではありません（" + at + " / " + value.Length + "）。");
+                    }
+
+                    node.InnerText = "";
+                    node.AppendChild(doc.CreateTextNode(value.Substring(0, at)));
+                    node.AppendChild(doc.CreateComment(""));
+                    node.AppendChild(doc.CreateTextNode(value.Substring(at)));
+                }
+            });
+        }
+
+        /// <summary>Assertion の属性の値を替える（null なら属性を外す。無ければ足す）</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <param name="name">属性の Name（`urn:oid:...`・`email_verified`）</param>
+        /// <param name="value">値（null なら外す）</param>
+        /// <returns>書き換えた応答（**署名は合わなくなる**。署名し直して使う）</returns>
+        public static string WithAttribute(string responseXml, string name, string value)
+        {
+            return Saml2XmlSigner.Edit(responseXml, (doc, ns) =>
+            {
+                foreach (XmlElement assertion in doc.SelectNodes("//saml:Assertion", ns))
+                {
+                    Saml2XmlSigner.SetAttributeIn(doc, ns, assertion, name, value);
+                }
+            });
+        }
+
+        /// <summary>Assertion の Subject の NameID を替える（どの Assertion も）</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <param name="nameId">NameID の値</param>
+        /// <returns>書き換えた応答（**署名は合わなくなる**。署名し直して使う）</returns>
+        public static string WithEveryNameId(string responseXml, string nameId)
+        {
+            return Saml2XmlSigner.Edit(responseXml, (doc, ns) =>
+            {
+                foreach (XmlNode node in doc.SelectNodes("//saml:Assertion/saml:Subject/saml:NameID", ns))
+                {
+                    node.InnerText = nameId;
+                }
+            });
+        }
+
+        /// <summary>Response と Assertion の SubjectConfirmationData から、InResponseTo を外す（IdP から始まる応答の形）</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <returns>書き換えた応答（**署名は合わなくなる**。署名し直して使う）</returns>
+        public static string WithoutInResponseTo(string responseXml)
+        {
+            return Saml2XmlSigner.Edit(responseXml, (doc, ns) =>
+            {
+                doc.DocumentElement.RemoveAttribute("InResponseTo");
+
+                foreach (XmlElement data in doc.SelectNodes("//saml:SubjectConfirmationData", ns))
+                {
+                    data.RemoveAttribute("InResponseTo");
+                }
+            });
+        }
+
+        /// <summary>Assertion の Conditions の Audience を替える</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <param name="audience">Audience</param>
+        /// <returns>書き換えた応答（**署名は合わなくなる**。署名し直して使う）</returns>
+        public static string WithAudience(string responseXml, string audience)
+        {
+            return Saml2XmlSigner.Edit(responseXml, (doc, ns) =>
+            {
+                XmlNodeList nodes = doc.SelectNodes("//saml:Conditions/saml:AudienceRestriction/saml:Audience", ns);
+
+                if (nodes.Count == 0)
+                {
+                    throw new InvalidOperationException("応答に Audience がありません。");
+                }
+
+                foreach (XmlNode node in nodes)
+                {
+                    node.InnerText = audience;
+                }
+            });
+        }
+
+        /// <summary>SubjectConfirmationData の Recipient を替える</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <param name="recipient">Recipient</param>
+        /// <returns>書き換えた応答（**署名は合わなくなる**。署名し直して使う）</returns>
+        public static string WithRecipient(string responseXml, string recipient)
+        {
+            return Saml2XmlSigner.Edit(responseXml, (doc, ns) =>
+            {
+                XmlNodeList nodes = doc.SelectNodes("//saml:SubjectConfirmationData[@Recipient]", ns);
+
+                if (nodes.Count == 0)
+                {
+                    throw new InvalidOperationException("応答に Recipient がありません。");
+                }
+
+                foreach (XmlElement data in nodes)
+                {
+                    data.SetAttribute("Recipient", recipient);
+                }
+            });
+        }
+
+        /// <summary>Response の Destination を替える</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <param name="destination">Destination</param>
+        /// <returns>書き換えた応答（**署名は合わなくなる**。署名し直して使う）</returns>
+        public static string WithDestination(string responseXml, string destination)
+        {
+            return Saml2XmlSigner.Edit(responseXml, (doc, ns) =>
+            {
+                if (!doc.DocumentElement.HasAttribute("Destination"))
+                {
+                    throw new InvalidOperationException("応答の Response に Destination がありません。");
+                }
+
+                doc.DocumentElement.SetAttribute("Destination", destination);
+            });
+        }
+
+        /// <summary>Response と Assertion の Issuer を替える</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <param name="issuer">Issuer</param>
+        /// <returns>書き換えた応答（**署名は合わなくなる**。署名し直して使う）</returns>
+        public static string WithIssuer(string responseXml, string issuer)
+        {
+            return Saml2XmlSigner.Edit(responseXml, (doc, ns) =>
+            {
+                foreach (XmlNode node in doc.SelectNodes("/samlp:Response/saml:Issuer | //saml:Assertion/saml:Issuer", ns))
+                {
+                    node.InnerText = issuer;
+                }
+            });
+        }
+
+        /// <summary>Assertion の有効期限（Conditions・SubjectConfirmationData の NotOnOrAfter）を替え、NotBefore・発行の時刻をその前にする</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <param name="notOnOrAfter">NotOnOrAfter（UTC）</param>
+        /// <returns>書き換えた応答（**署名は合わなくなる**。署名し直して使う）</returns>
+        public static string WithNotOnOrAfter(string responseXml, DateTime notOnOrAfter)
+        {
+            string after = notOnOrAfter.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
+            string before = notOnOrAfter.ToUniversalTime().AddMinutes(-10).ToString("yyyy-MM-ddTHH:mm:ssZ");
+
+            return Saml2XmlSigner.Edit(responseXml, (doc, ns) =>
+            {
+                foreach (XmlElement e in doc.SelectNodes("//saml:Conditions | //saml:SubjectConfirmationData", ns))
+                {
+                    if (e.HasAttribute("NotOnOrAfter")) e.SetAttribute("NotOnOrAfter", after);
+                    if (e.HasAttribute("NotBefore")) e.SetAttribute("NotBefore", before);
+                }
+
+                foreach (XmlElement e in doc.SelectNodes("/samlp:Response | //saml:Assertion | //saml:AuthnStatement", ns))
+                {
+                    if (e.HasAttribute("IssueInstant")) e.SetAttribute("IssueInstant", before);
+                    if (e.HasAttribute("AuthnInstant")) e.SetAttribute("AuthnInstant", before);
+                }
+            });
+        }
+
+        /// <summary>署名した Assertion を残したまま、署名の無い別の Assertion を置く（XML Signature Wrapping の型）</summary>
+        /// <param name="responseXml">応答の XML（Assertion を署名したもの）</param>
+        /// <param name="placement">置き方</param>
+        /// <param name="nameId">置く Assertion の NameID</param>
+        /// <param name="email">置く Assertion の属性の `mail`（`email_verified` は true にする）</param>
+        /// <returns>書き換えた応答</returns>
+        /// <remarks>
+        /// **置く Assertion は、署名した Assertion の写しから署名を外し、ID・NameID・属性だけを替えたもの。**
+        /// 検証する側が「署名した Assertion」と「値を読む Assertion」を取り違えると、置いた値でサインインできる。
+        ///
+        /// | 置き方 | 形 |
+        /// |---|---|
+        /// | `After` | Response の子の、署名した Assertion の後ろ |
+        /// | `SignedInAdvice` | 置いた Assertion を Response の子にし、署名した Assertion をその `Advice` の中へ移す |
+        /// </remarks>
+        public static string WithEvilAssertion(string responseXml, EvilPlacement placement, string nameId, string email)
+        {
+            return Saml2XmlSigner.Edit(responseXml, (doc, ns) =>
+            {
+                XmlElement signedAssertion = (XmlElement)doc.SelectSingleNode("/samlp:Response/saml:Assertion", ns);
+
+                if (signedAssertion == null || signedAssertion["Signature", Saml2XmlSigner.UrnDSig] == null)
+                {
+                    throw new InvalidOperationException("応答に、署名した Assertion がありません。");
+                }
+
+                XmlElement evil = Saml2XmlSigner.EvilCopyOf(doc, ns, signedAssertion, nameId, email);
+
+                switch (placement)
+                {
+                    case EvilPlacement.After:
+                        doc.DocumentElement.InsertAfter(evil, signedAssertion);
+                        break;
+
+                    case EvilPlacement.SignedInAdvice:
+                        doc.DocumentElement.ReplaceChild(evil, signedAssertion);
+                        XmlElement advice = doc.CreateElement("saml", "Advice", Saml2XmlSigner.UrnAssertion);
+                        advice.AppendChild(signedAssertion);
+                        XmlElement conditions = evil["Conditions", Saml2XmlSigner.UrnAssertion];
+
+                        if (conditions != null)
+                        {
+                            evil.InsertAfter(advice, conditions);
+                        }
+                        else
+                        {
+                            evil.AppendChild(advice);
+                        }
+
+                        break;
+                }
+            });
+        }
+
+        /// <summary>Response だけを署名した応答を、署名の無い別の Response で包む（XML Signature Wrapping の型）</summary>
+        /// <param name="responseXml">応答の XML（Response を署名したもの）</param>
+        /// <param name="nameId">外側の Assertion の NameID</param>
+        /// <param name="email">外側の Assertion の属性の `mail`（`email_verified` は true にする）</param>
+        /// <returns>書き換えた応答</returns>
+        /// <remarks>
+        /// **外側の Response は、元の Response の写しから署名を外し、ID と Assertion の値を替えたもの。**
+        /// **元の（署名した）Response は、外側の `Extensions` の中へ移す**（署名の参照 `#ID` は、元の Response を指したまま）。
+        /// 検証する側が、署名の参照先が文書の要素（ルート）かを確かめないと、外側の値でサインインできる。
+        /// </remarks>
+        public static string WrapSignedResponse(string responseXml, string nameId, string email)
+        {
+            XmlDocument doc = Saml2XmlSigner.Load(responseXml);
+            XmlNamespaceManager ns = Saml2XmlSigner.NamespacesOf(doc);
+            XmlElement original = doc.DocumentElement;
+
+            if (original["Signature", Saml2XmlSigner.UrnDSig] == null)
+            {
+                throw new InvalidOperationException("応答の Response に署名がありません。");
+            }
+
+            XmlElement outer = (XmlElement)original.CloneNode(true);
+            outer.RemoveChild(outer["Signature", Saml2XmlSigner.UrnDSig]);
+            outer.SetAttribute("ID", Saml2.NewId());
+
+            foreach (XmlElement assertion in outer.SelectNodes("saml:Assertion", ns))
+            {
+                XmlElement evil = Saml2XmlSigner.EvilCopyOf(doc, ns, assertion, nameId, email);
+                outer.ReplaceChild(evil, assertion);
+            }
+
+            XmlElement extensions = doc.CreateElement("samlp", "Extensions", Saml2XmlSigner.UrnProtocol);
+            XmlElement issuer = outer["Issuer", Saml2XmlSigner.UrnAssertion];
+
+            if (issuer != null)
+            {
+                outer.InsertAfter(extensions, issuer);
+            }
+            else
+            {
+                outer.PrependChild(extensions);
+            }
+
+            doc.ReplaceChild(outer, original);
+            extensions.AppendChild(original);
+
+            return doc.OuterXml;
+        }
+
+        /// <summary>Assertion の写しから署名を外し、ID・NameID・属性を替える</summary>
+        private static XmlElement EvilCopyOf(
+            XmlDocument doc, XmlNamespaceManager ns, XmlElement assertion, string nameId, string email)
+        {
+            XmlElement evil = (XmlElement)assertion.CloneNode(true);
+            XmlElement signature = evil["Signature", Saml2XmlSigner.UrnDSig];
+
+            if (signature != null)
+            {
+                evil.RemoveChild(signature);
+            }
+
+            evil.SetAttribute("ID", Saml2.NewId());
+
+            foreach (XmlNode node in evil.SelectNodes("saml:Subject/saml:NameID", ns))
+            {
+                node.InnerText = nameId;
+            }
+
+            Saml2XmlSigner.SetAttributeIn(doc, ns, evil, Saml2XmlSigner.AttrMail, email);
+            Saml2XmlSigner.SetAttributeIn(doc, ns, evil, Saml2XmlSigner.AttrEmailVerified, "true");
+
+            return evil;
+        }
+
+        /// <summary>Assertion の中の属性の値を替える（null なら外す。無ければ AttributeStatement に足す）</summary>
+        private static void SetAttributeIn(
+            XmlDocument doc, XmlNamespaceManager ns, XmlElement assertion, string name, string value)
+        {
+            XmlNodeList found = assertion.SelectNodes("saml:AttributeStatement/saml:Attribute[@Name='" + name + "']", ns);
+
+            if (value == null)
+            {
+                foreach (XmlNode attr in found)
+                {
+                    attr.ParentNode.RemoveChild(attr);
+                }
+
+                return;
+            }
+
+            if (0 < found.Count)
+            {
+                foreach (XmlElement attr in found)
+                {
+                    foreach (XmlNode v in attr.SelectNodes("saml:AttributeValue", ns))
+                    {
+                        v.InnerText = value;
+                    }
+                }
+
+                return;
+            }
+
+            XmlElement statement = assertion["AttributeStatement", Saml2XmlSigner.UrnAssertion];
+
+            if (statement == null)
+            {
+                statement = doc.CreateElement("saml", "AttributeStatement", Saml2XmlSigner.UrnAssertion);
+                assertion.AppendChild(statement);
+            }
+
+            XmlElement added = doc.CreateElement("saml", "Attribute", Saml2XmlSigner.UrnAssertion);
+            added.SetAttribute("Name", name);
+            XmlElement addedValue = doc.CreateElement("saml", "AttributeValue", Saml2XmlSigner.UrnAssertion);
+            addedValue.InnerText = value;
+            added.AppendChild(addedValue);
+            statement.AppendChild(added);
+        }
+
+        /// <summary>XML を読み、書き換えて、文字列に戻す</summary>
+        private static string Edit(string xml, Action<XmlDocument, XmlNamespaceManager> edit)
+        {
+            XmlDocument doc = Saml2XmlSigner.Load(xml);
+            edit(doc, Saml2XmlSigner.NamespacesOf(doc));
+            return doc.OuterXml;
+        }
+
         /// <summary>XML の先頭（XML 宣言の後）に、内部サブセットの DTD を足す</summary>
         /// <param name="xml">XML</param>
         /// <returns>DTD を含む XML（**要素は変えない**ので、XML の中の署名はそのまま合う）</returns>
@@ -288,6 +658,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         #endregion
 
         #region 読み込み
+
+        /// <summary>応答の（最初の）Assertion の NameID の値（無ければ空）</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <returns>NameID の値</returns>
+        public static string NameIdOf(string responseXml)
+        {
+            XmlDocument doc = Saml2XmlSigner.Load(responseXml);
+            XmlNode node = doc.SelectSingleNode("//saml:Assertion/saml:Subject/saml:NameID", Saml2XmlSigner.NamespacesOf(doc));
+
+            return (node == null) ? "" : node.InnerText;
+        }
 
         /// <summary>XML を、DTD を処理せずに読む</summary>
         /// <param name="xml">XML</param>
@@ -319,5 +700,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         }
 
         #endregion
+    }
+
+    /// <summary>署名の無い Assertion の置き方（`Saml2XmlSigner.WithEvilAssertion`。#485）</summary>
+    public enum EvilPlacement
+    {
+        /// <summary>Response の子の、署名した Assertion の後ろ</summary>
+        After,
+
+        /// <summary>置いた Assertion を Response の子にし、署名した Assertion をその Advice の中へ移す</summary>
+        SignedInAdvice
     }
 }

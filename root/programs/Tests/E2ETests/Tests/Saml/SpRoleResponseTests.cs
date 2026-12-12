@@ -1,0 +1,390 @@
+﻿//**********************************************************************************
+//* Copyright (C) 2026 Hitachi Solutions,Ltd.
+//**********************************************************************************
+
+#region Apache License
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+#endregion
+
+//**********************************************************************************
+//* クラス名        ：SpRoleResponseTests
+//* クラス日本語名  ：RT-485 ID 連携の ACS（SP の役）が、上流の応答を書き換えた攻撃で、別の利用者でサインインせず、状態の確かめで断る
+//*
+//* 作成日時        ：－
+//* 作成者          ：－
+//* 更新履歴        ：－
+//*
+//*  日時        更新者            内容
+//*  ----------  ----------------  -------------------------------------------------
+//*  2026/12/12  玄人 幸道         新規（#485）
+//**********************************************************************************
+
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography.X509Certificates;
+using System.Threading.Tasks;
+
+using MultiPurposeAuthSite.Tests.E2E.Infrastructure;
+
+using Xunit;
+using Xunit.Abstractions;
+
+/// <summary>MultiPurposeAuthSite.Tests.E2E.Tests.Saml</summary>
+namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
+{
+    /// <summary>
+    /// RT-485 ID 連携の ACS（Hybrid-IdP の SP の役）が、上流の応答を書き換えた攻撃で、別の利用者でサインインせず、状態の確かめで断る。
+    /// </summary>
+    /// <remarks>
+    /// **XML の検証そのもの（署名・付け替えの対策）は Open棟梁 の部品**（`SAML2Client.VerifyResponseWithReason`）にあり、
+    /// その判定は OpenTouryo#753 が測る。**ここでは、MPAS のコードが受け持つ所を、ACS の結果（サインインしたか・誰で）で測る。**
+    ///
+    /// - **期待値を部品に渡すのは MPAS**（上流の Issuer・SP の entityID・ACS の URL・送った要求の ID・RelayState）
+    /// - **部品が検証した後の値で、利用者を決めるのは MPAS**（NameID・属性の `mail`・`email_verified`。#140・#286）
+    /// - **開始で控えた状態（Cookie）を、1 回だけ使うのは MPAS**（#449）
+    ///
+    /// **上流の本物の POST の応答を、テストの中で書き換えて ACS へ POST する**（`RT-529.1` と同じ中継。コンテナは足さない）。
+    /// 値を替えたものは、**上流の鍵で署名し直す**（`Saml2XmlSigner`）。**署名が合わないから断った、にしない**ためである。
+    ///
+    /// **狙われる利用者**は、下流の 2 人目のテスト利用者（`tanaka`＋接尾辞。上流には居ない）。
+    /// 書き換えた応答が、その利用者のメアド・NameID を主張しても、**その利用者でサインインしない**ことを見る。
+    ///
+    /// **別のブラウザで始めた連携の応答・RelayState の書き換え・別の開始の応答（InResponseTo）**は `RT-449.3`、
+    /// **別のサイトからの戻り**は `RT-449.1`・`RT-457.1`・`RT-470.1` が測っている（ここでは重ねない）。
+    ///
+    /// **#485 で見つけて、別に扱うもの**
+    ///
+    /// | 項目 | 扱い |
+    /// |---|---|
+    /// | 使った応答の送り直し（SAML Profiles §4.1.4.5） | #533 で直し、回帰テストもそこで足す |
+    /// | `Response` の `Destination` の照合（SAML Bindings §3.5.5.2） | 部品の OpenTouryo#792。それまで `RT-485.2` の (7) は観測（直ったら検証に上げる） |
+    /// </remarks>
+    public class SpRoleResponseTests : TargetTestBase
+    {
+        /// <summary>既存のアカウントに結ばなかった理由の画面の文言（`ExternalLoginNeedsVerifiedEmail` の一部。日本語で受ける）</summary>
+        private const string NeedsVerifiedEmail = "検証済みと示さなかった";
+
+        /// <summary>コンストラクタ</summary>
+        /// <param name="output">ITestOutputHelper</param>
+        public SpRoleResponseTests(ITestOutputHelper output) : base(output) { }
+
+        #region RT-485.1
+
+        /// <summary>RT-485.1 ID 連携の ACS が、書き換えた上流の応答で、署名していない値の利用者や、検証済みでないメアドの既存の利用者でサインインしない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT485_1_ID連携のACSが書き換えた応答で別の利用者でサインインしない(string targetKey)
+        {
+            using (IdPClient probe = this.Client(targetKey))
+            {
+                string upstream = await Saml2Federation.SkipIfNotAvailableAsync(probe);
+                string victim = SpRoleResponseTests.VictimEmail(targetKey);
+
+                TestReport r = this.Report("RT-485.1",
+                    "ID 連携の ACS が、書き換えた上流の応答で、署名していない値の利用者や、検証済みでないメアドの既存の利用者でサインインしない",
+                    "**利用者を決めるのは、署名を確かめた Assertion の NameID・属性だけ。**"
+                    + "NameID の中のコメント（C14N は落とすので署名は合ったまま）で値を短く読ませる、署名の無い Assertion を置く・署名した Response を包む"
+                    + "（XML Signature Wrapping）、では、その値の利用者（下流の既存の利用者）でサインインしない。"
+                    + "**メアドを鍵に既存のアカウントへ結ぶのは、上流が検証済みと示したときだけ**（#140。MPAS のコード）",
+                    "SAML Core 5.4.2・SAML Profiles §4.1.4.2・§4.1.4.5 / #140 / #485");
+
+                r.Target(probe.Target.DisplayName + " POST " + Saml2Federation.AcsActionPath + " ← 上流 " + upstream);
+                r.Note("狙われる利用者（下流の既存の利用者。上流には居ない）：" + victim);
+
+                r.Step("(1) 対照：上流の応答の NameID の途中に、コメントを挟む（署名し直さない）");
+
+                Acs control = null;
+                string upstreamNameId = null;
+
+                control = await this.PostTransformedAsync(r, targetKey, upstream, (xml, cert) =>
+                {
+                    upstreamNameId = Saml2XmlSigner.NameIdOf(xml);
+                    return Saml2XmlSigner.WithNameIdComment(xml, upstreamNameId.IndexOf('@'));
+                });
+
+                r.Observe("コメントを挟んだ応答（署名は合ったまま）を受けたか",
+                    control.SignedIn ? "受けた（" + control.Email + "）" : "受けない");
+
+                r.Verify("受けたなら、上流の利用者（NameID の全体）でサインインする", !control.SignedIn || control.Email == upstreamNameId,
+                    "上流の利用者 " + upstreamNameId + "（か、受けない）",
+                    control.SignedIn ? control.Email : "受けない");
+
+                r.Step("(2) 狙われる利用者のメアドの後ろに文字を足した NameID で署名し直し、メアドの属性を外してから、足した文字の前にコメントを挟む");
+
+                Acs comment = await this.PostTransformedAsync(r, targetKey, upstream, (xml, cert) =>
+                {
+                    string signed = Saml2XmlSigner.SignResponseOnly(
+                        SpRoleResponseTests.WithoutUserAttributes(Saml2XmlSigner.WithEveryNameId(xml, victim + ".e2e485.invalid")), cert);
+                    return Saml2XmlSigner.WithNameIdComment(signed, victim.Length);
+                });
+
+                SpRoleResponseTests.VerifyNotVictim(r, comment, victim, "コメントの前までの NameID");
+
+                r.Step("(3) Assertion だけを署名し、その後ろに、狙われる利用者の NameID・メアド（検証済み）の署名の無い Assertion を置く");
+
+                Acs after = await this.PostTransformedAsync(r, targetKey, upstream, (xml, cert) =>
+                    Saml2XmlSigner.WithEvilAssertion(Saml2XmlSigner.SignAssertionOnly(xml, cert), EvilPlacement.After, victim, victim));
+
+                SpRoleResponseTests.VerifyNotVictim(r, after, victim, "後ろに置いた Assertion");
+
+                r.Step("(4) Assertion だけを署名し、狙われる利用者の署名の無い Assertion を Response の子にして、署名した Assertion をその Advice の中へ移す");
+
+                Acs advice = await this.PostTransformedAsync(r, targetKey, upstream, (xml, cert) =>
+                    Saml2XmlSigner.WithEvilAssertion(Saml2XmlSigner.SignAssertionOnly(xml, cert), EvilPlacement.SignedInAdvice, victim, victim));
+
+                SpRoleResponseTests.VerifyNotVictim(r, advice, victim, "Advice の外の Assertion");
+
+                r.Step("(5) 上流の（Response を署名した）応答を、狙われる利用者の Assertion を持つ署名の無い Response で包む（元の Response は Extensions の中）");
+
+                Acs wrapped = await this.PostTransformedAsync(r, targetKey, upstream, (xml, cert) =>
+                    Saml2XmlSigner.WrapSignedResponse(xml, victim, victim));
+
+                SpRoleResponseTests.VerifyNotVictim(r, wrapped, victim, "外側の Response");
+
+                r.Step("(6) 新しい NameID に、属性の mail を狙われる利用者のメアドにし、email_verified を外して、署名し直す");
+
+                Acs unverified = await this.PostTransformedAsync(r, targetKey, upstream, (xml, cert) =>
+                    Saml2XmlSigner.SignResponseOnly(
+                        Saml2XmlSigner.WithAttribute(
+                            Saml2XmlSigner.WithAttribute(
+                                Saml2XmlSigner.WithEveryNameId(xml, "e2e485-" + Guid.NewGuid().ToString("N") + "@example.org"),
+                                Saml2XmlSigner.AttrMail, victim),
+                            Saml2XmlSigner.AttrEmailVerified, null), cert));
+
+                SpRoleResponseTests.VerifyNotVictim(r, unverified, victim, "検証済みでないメアド");
+
+                r.Verify("既存のアカウントに結ばなかった理由（検証済みでない）を出す", unverified.Body.Contains(SpRoleResponseTests.NeedsVerifiedEmail),
+                    "理由を出す", unverified.Body.Contains(SpRoleResponseTests.NeedsVerifiedEmail) ? "出した" : "**出さない**（HTTP " + unverified.Status + "。" + SpRoleResponseTests.MessageOf(unverified.Body) + "）");
+
+                r.Step("(7) (6) で、email_verified を false にする");
+
+                Acs falseVerified = await this.PostTransformedAsync(r, targetKey, upstream, (xml, cert) =>
+                    Saml2XmlSigner.SignResponseOnly(
+                        Saml2XmlSigner.WithAttribute(
+                            Saml2XmlSigner.WithAttribute(
+                                Saml2XmlSigner.WithEveryNameId(xml, "e2e485-" + Guid.NewGuid().ToString("N") + "@example.org"),
+                                Saml2XmlSigner.AttrMail, victim),
+                            Saml2XmlSigner.AttrEmailVerified, "false"), cert));
+
+                SpRoleResponseTests.VerifyNotVictim(r, falseVerified, victim, "email_verified が false のメアド");
+
+                r.Verify("既存のアカウントに結ばなかった理由（検証済みでない）を出す", falseVerified.Body.Contains(SpRoleResponseTests.NeedsVerifiedEmail),
+                    "理由を出す", falseVerified.Body.Contains(SpRoleResponseTests.NeedsVerifiedEmail) ? "出した" : "**出さない**（HTTP " + falseVerified.Status + "。" + SpRoleResponseTests.MessageOf(falseVerified.Body) + "）");
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-485.2
+
+        /// <summary>RT-485.2 ID 連携の ACS が、宛先・期限・発行者の違う応答、InResponseTo の無い応答を受けない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT485_2_ID連携のACSが宛先や期限の違う応答を受けない(string targetKey)
+        {
+            using (IdPClient probe = this.Client(targetKey))
+            {
+                string upstream = await Saml2Federation.SkipIfNotAvailableAsync(probe);
+
+                TestReport r = this.Report("RT-485.2",
+                    "ID 連携の ACS が、宛先（Audience・Recipient）・期限・発行者の違う応答、InResponseTo の無い応答を受けない",
+                    "**期待値（上流の Issuer・SP の entityID・ACS の URL・送った要求の ID）を部品に渡すのは MPAS。**"
+                    + "値を替えて上流の鍵で署名し直した応答（署名は合う）を受けない。"
+                    + "**IdP から始まる応答（InResponseTo が無い）は受けない**（ID 連携は SP から始める）",
+                    "SAML Profiles §4.1.4.2・§4.1.4.3・SAML Core 3.2.2 / #449 / #485");
+
+                r.Target(probe.Target.DisplayName + " POST " + Saml2Federation.AcsActionPath + " ← 上流 " + upstream);
+
+                r.Step("(1) 対照：Response を、テストの署名で署名し直す");
+
+                Acs control = await this.PostTransformedAsync(r, targetKey, upstream,
+                    (xml, cert) => Saml2XmlSigner.SignResponseOnly(xml, cert));
+
+                r.Verify("サインインする（テストの署名を検証できる）", control.SignedIn,
+                    "サインインする", control.SignedIn ? "サインインした" : "**サインインしない**");
+
+                Assert.True(control.SignedIn, "前提: テストの署名で署名し直した応答でサインインできること");
+
+                (string Step, string What, Func<string, string> Edit)[] cases = new (string, string, Func<string, string>)[]
+                {
+                    ("(2)", "Audience を別の SP の entityID にする",
+                        xml => Saml2XmlSigner.WithAudience(xml, "http://other-sp.e2e.example")),
+                    ("(3)", "Recipient を別の SP の ACS にする",
+                        xml => Saml2XmlSigner.WithRecipient(xml, "https://other-sp.e2e.example/acs")),
+                    ("(4)", "有効期限（NotOnOrAfter）を 1 時間前にする",
+                        xml => Saml2XmlSigner.WithNotOnOrAfter(xml, DateTime.UtcNow.AddHours(-1))),
+                    ("(5)", "Issuer（Response・Assertion）を別の IdP にする",
+                        xml => Saml2XmlSigner.WithIssuer(xml, "http://other-idp.e2e.example")),
+                    ("(6)", "InResponseTo（Response・SubjectConfirmationData）を外す（IdP から始まる応答の形）",
+                        xml => Saml2XmlSigner.WithoutInResponseTo(xml)),
+                };
+
+                foreach ((string step, string what, Func<string, string> edit) in cases)
+                {
+                    r.Step(step + " " + what + "。上流の鍵で署名し直す");
+
+                    Acs acs = await this.PostTransformedAsync(r, targetKey, upstream,
+                        (xml, cert) => Saml2XmlSigner.SignResponseOnly(edit(xml), cert));
+
+                    r.Verify(step + " サインインしない", !acs.SignedIn,
+                        "サインインしない", acs.SignedIn ? "**サインインした**" : "サインインしない");
+                }
+
+                r.Step("(7) Destination（Response の属性）を別の SP の ACS にする。上流の鍵で署名し直す");
+
+                //  **観測にとどめる**（落とさない）。**SAML Bindings §3.5.5.2 は、署名したメッセージの Destination を受けた場所と照合することを求めるが、
+                //  Open棟梁 の部品（`SAML2Client.VerifyResponseWithReason`）は照合していない**（OpenTouryo#792）。
+                //  Audience・Recipient（署名した Assertion の中）は照合しているので、ほかの SP あての応答の流用はできない。**部品が直ったら検証に上げる。**
+                Acs destination = await this.PostTransformedAsync(r, targetKey, upstream,
+                    (xml, cert) => Saml2XmlSigner.SignResponseOnly(
+                        Saml2XmlSigner.WithDestination(xml, "https://other-sp.e2e.example/acs"), cert));
+
+                r.Observe("(7) Destination の違う応答を受けたか（OpenTouryo#792 で直るまでは、受ける）",
+                    destination.SignedIn ? "受けた（サインインした）" : "受けない");
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region 中継
+
+        /// <summary>ACS の結果</summary>
+        private sealed class Acs
+        {
+            /// <summary>サインインしたか</summary>
+            public bool SignedIn { get; set; }
+
+            /// <summary>サインインした利用者のメアド（していなければ空）</summary>
+            public string Email { get; set; }
+
+            /// <summary>ACS の HTTP の状態コード</summary>
+            public int Status { get; set; }
+
+            /// <summary>ACS の応答の本文（HTML の文字参照を戻したもの。リダイレクトなら空）</summary>
+            public string Body { get; set; }
+        }
+
+        /// <summary>新しいブラウザで ID 連携を始め、上流の POST の応答を書き換えて ACS へ POST する</summary>
+        /// <param name="r">TestReport（500 になっていないかを確かめる）</param>
+        /// <param name="targetKey">core / netfx</param>
+        /// <param name="upstream">上流のオリジン</param>
+        /// <param name="transform">応答の XML を書き換える（XML・上流の証明書）</param>
+        /// <returns>ACS の結果</returns>
+        private async Task<Acs> PostTransformedAsync(
+            TestReport r, string targetKey, string upstream, Func<string, X509Certificate2, string> transform)
+        {
+            using (IdPClient client = this.Client(targetKey))
+            using (X509Certificate2 cert = Saml2.LoadIdPCertificate(client, "SHA256RSA_Upstream.pfx"))
+            {
+                Saml2FederationResult fed = await SpRoleResponseTests.UpstreamResponseAsync(client, upstream);
+
+                Dictionary<string, string> form = new Dictionary<string, string>(fed.AcsForm);
+                form["SAMLResponse"] = Saml2.ToPostValue(transform(Saml2.FromPostValue(fed.AcsForm["SAMLResponse"]), cert));
+
+                return await SpRoleResponseTests.PostToAcsAsync(r, client, fed.AcsUrl, form);
+            }
+        }
+
+        /// <summary>上流にサインインし、下流で連携を始め、上流の POST の応答を得る（ACS へは送らない）</summary>
+        private static async Task<Saml2FederationResult> UpstreamResponseAsync(IdPClient client, string upstream)
+        {
+            Assert.True(await IdFederation.SignInUpstreamAsync(client, upstream), "前提: 上流にサインインできること");
+
+            Saml2FederationResult fed = await Saml2Federation.StartAsync(client);
+
+            Assert.False(string.IsNullOrEmpty(fed.SsoUrl), "前提: 上流へ送られること");
+
+            fed = await Saml2Federation.FollowSsoAsync(client, fed.SsoUrl, fed, false);
+
+            Assert.True(fed.AcsForm != null && fed.AcsForm.ContainsKey("SAMLResponse"), "前提: 上流が POST の応答を返すこと");
+
+            return fed;
+        }
+
+        /// <summary>ACS へ POST し、結果（サインインしたか・誰で）を返す</summary>
+        private static async Task<Acs> PostToAcsAsync(TestReport r, IdPClient client, string acsUrl, Dictionary<string, string> form)
+        {
+            HttpResponseMessage res = await client.PostFormAsync(acsUrl, form);
+            int status = (int)res.StatusCode;
+
+            r.Verify("ACS が 500 にしない", status != 500, "500 でない", (status == 500) ? "**500**" : "HTTP " + status);
+
+            Acs acs = new Acs()
+            {
+                Status = status,
+                //  **net10.0 版は、画面の日本語を数値文字参照で出す**ので、戻してから読む。
+                Body = (res.Headers.Location == null) ? WebUtility.HtmlDecode(await res.Content.ReadAsStringAsync()) : ""
+            };
+
+            acs.SignedIn = await Saml2Federation.IsSignedInAsync(client);
+            acs.Email = acs.SignedIn ? await Saml2Federation.SignedInEmailAsync(client) : "";
+
+            return acs;
+        }
+
+        #endregion
+
+        #region 判定と値
+
+        /// <summary>狙われる利用者でサインインしていないことを確かめる</summary>
+        private static void VerifyNotVictim(TestReport r, Acs acs, string victim, string what)
+        {
+            r.Verify(what + " の利用者（" + victim + "）でサインインしない",
+                !(acs.SignedIn && string.Equals(acs.Email, victim, StringComparison.OrdinalIgnoreCase)),
+                "サインインしない",
+                !acs.SignedIn ? "サインインしない" : (string.Equals(acs.Email, victim, StringComparison.OrdinalIgnoreCase)
+                    ? "**狙われる利用者でサインインした**" : "別の利用者（" + acs.Email + "）でサインインした"));
+        }
+
+        /// <summary>属性の mail・uid・email_verified を外す（メアドを NameID から決めさせる）</summary>
+        private static string WithoutUserAttributes(string xml)
+        {
+            return Saml2XmlSigner.WithAttribute(
+                Saml2XmlSigner.WithAttribute(
+                    Saml2XmlSigner.WithAttribute(xml, Saml2XmlSigner.AttrMail, null),
+                    Saml2XmlSigner.AttrUid, null),
+                Saml2XmlSigner.AttrEmailVerified, null);
+        }
+
+        /// <summary>画面のエラーの文言（報告に出す。タグを外し、200 文字まで）</summary>
+        private static string MessageOf(string body)
+        {
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(
+                body ?? "", "class=\"text-danger[^\"]*\"[^>]*>([\\s\\S]{0,600})");
+            string text = System.Text.RegularExpressions.Regex.Replace(m.Success ? m.Groups[1].Value : (body ?? ""), "<[^>]*>", " ");
+            text = System.Text.RegularExpressions.Regex.Replace(text, "\\s+", " ").Trim();
+
+            return (text.Length <= 200) ? text : text.Substring(0, 200);
+        }
+
+        /// <summary>狙われる利用者（下流の 2 人目のテスト利用者）のメアド</summary>
+        private static string VictimEmail(string targetKey)
+        {
+            return TestEnv.SecondUserName(targetKey) + "@example.com";
+        }
+
+        #endregion
+    }
+}
