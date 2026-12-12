@@ -384,7 +384,7 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`。
 | REQ-SAML-PROF-4.1.4.2-1 | 応答の `Issuer` は（在れば）、各 Assertion の `Issuer` は、応答した IdP の識別子。すべての Assertion は同じ発行者（SP は、上流の識別子と照らす） | 部品（上流の Issuer を渡すのは MPAS） | `RT-485.2`（(6) 別の発行者）・`RT-529.1`（応答の `Issuer` が無い応答を受ける） | 測る |
 | REQ-SAML-CORE-2.5.1.1-1 | 条件（`Conditions`）で Invalid・Indeterminate になった Assertion は捨てる（`AudienceRestriction` に SP の識別子が無い、`NotBefore`・`NotOnOrAfter` の外、知らない条件） | 部品（SP の entityID を渡すのは MPAS） | `RT-485.2`（(2) `Audience`・(5) `Conditions` の期限）・`RT-453.2`（`NotBefore`。自己テストの ACS） | 一部（知らない条件で Indeterminate になる Assertion を捨てることは、E2E で測っていない。OpenTouryo#753 の範囲） |
 | REQ-SAML-PROF-4.1.4.5-1 | HTTP-POST Binding で受けた応答の Assertion は、署名で守られている（Assertion か Response の署名） | 部品 | `RT-529.1`・`RT-485.1`（(4)・(5) 署名の無い Assertion） | 測る |
-| REQ-SAML-PROF-4.1.4.5-2 | bearer の Assertion の送り直しを防ぐ（使った ID を、`NotOnOrAfter` までの間、控える） | MPAS | — | 不適合（#533） |
+| REQ-SAML-PROF-4.1.4.5-2 | bearer の Assertion の送り直しを防ぐ（使った ID を、`NotOnOrAfter` までの間、控える） | MPAS | `RT-533.1`（使った応答を、開始の状態の Cookie ごと別のブラウザから送り直す） | 測る（**送った要求の ID**（照合済みの `InResponseTo`）を、Assertion の期限と開始の状態の期限の遅い方まで記録する。IdP から始まる応答は受けないので、これで足りる。#533 で直した） |
 | REQ-SAML-CORE-3.2.2-1 | 応答に `Destination` が在れば、受けた口の URL と照らし、違えば捨てる | 部品 | `RT-485.2`（(8)。観測） | 不適合（OpenTouryo#792。部品が照らしていない。直ったら `RT-485.2` の (8) を検証に上げる） |
 | REQ-SAML-BIND-3.5.5.2-2 | 署名したメッセージ（HTTP-POST）の受け手は、`Destination` が受けた口の URL と一致することを確かめる | 部品 | `RT-485.2`（(8)。観測） | 不適合（OpenTouryo#792。REQ-SAML-CORE-3.2.2-1 と同じ） |
 | REQ-SAML-CORE-5.4.2-1 | 署名は、署名する要素（Assertion・応答）の根の `ID` への同じ文書の参照を 1 つだけ持つ | 部品 | OpenTouryo#753・`RT-485.1`（(5)・(6) 署名した要素を別の場所へ移す） | 測る |
@@ -398,7 +398,7 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`。
 
 ---
 
-## 6. 集計（2026-12-12）
+## 6. 集計（2026-12-13）
 
 | 仕様 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -406,8 +406,8 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`。
 | FAPI 2.0 Message Signing | 7 | 5 | 1 | 0 | 0 | 0 | 1 |
 | CIBA Core 1.0 | 36 | 25 | 0 | 0 | 0 | 0 | 11 |
 | OpenID Connect Core 1.0 | 132 | 89 | 14 | 0 | 0 | 1 | 28 |
-| SAML 2.0（SP の役） | 16 | 11 | 1 | 0 | 0 | 3 | 1 |
+| SAML 2.0（SP の役） | 16 | 12 | 1 | 0 | 0 | 2 | 1 |
 
 - **次は PAR（RFC 9126）・DPoP（RFC 9449）・JARM・RFC 9700・FAPI-CIBA**（#469 の後）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：SAML 2.0 の SP の役は #533（送り直し）と OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）
+- 不適合：SAML 2.0 の SP の役は OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）

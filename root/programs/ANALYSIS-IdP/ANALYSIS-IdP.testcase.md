@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.testcase.md — テストの役割と、足りないテスト
 
-対象: `root/programs/Tests`（E2E・単体テスト）と `container/CTS`（適合性テスト） / 最終更新: 2026-12-12（#485）
+対象: `root/programs/Tests`（E2E・単体テスト）と `container/CTS`（適合性テスト） / 最終更新: 2026-12-13（#533）
 
 **どのテストが何を受け持ち、どこに足りないところがあるか**を書く。
 テストの構成・回し方は [`../Tests/README.md`](../Tests/README.md) と [`../../14_TESTING.md`](../../14_TESTING.md)、個々のケースは [`../Tests/TESTCASES.md`](../Tests/TESTCASES.md)（生成物）が一次情報である。
@@ -318,7 +318,7 @@
 | **SP のサイトから POST で届く SAML2 の要求で、サインイン済みの利用者に SSO する**（#456） | **`RT-456.1`**（ブラウザで、別のサイトのページから POST する。同じサイトを対照に） | 在る。**#456 で直した**（history の A-21。以前は認証 Cookie が付かず、net10.0 版はパスワードを求めた。`RT-448.1` は HttpClient なので測れていなかった）。**net48 は、Chrome の Lax+POST の例外（2 分）を外すため、テストの中で Cookie を `SameSite=Lax` の明示に置き換えて測る。** Chrome 以外のブラウザは測っていない |
 | **ID 連携の戻りの状態**（#449） | **`RT-449.1`**（ブラウザで、別のサイトからの戻り）・**`RT-449.2`・`.3`**（連携を始めていないブラウザ・別の開始の応答・書き換えた `RelayState`） | 在る。**#449 で直した**（以前は状態をセッションに置き、上流が別のサイトだと戻りで読めず、状態が無い戻りの照合を飛ばしていた） |
 | **RP のサイトから POST した `/end_session`**（#455） | **`RT-455.1`**（ブラウザで、別のサイトのページから POST する。同じサイトを対照に）・**`RT-455.2`**（送り直しのページ） | 在る。**#455 で直した**（history の A-20。以前は認証 Cookie が付かず、ログアウトせずに RP へ戻していた。`RT-232.3` は HttpClient なので測れていなかった）。**net48 は、Chrome の Lax+POST の例外（2 分）を外すため、テストの中で Cookie を `SameSite=Lax` の明示に置き換えて測る。** Chrome 以外のブラウザは測っていない |
-| **ID 連携の ACS が受ける、書き換えた上流の SAML の応答**（SP の役。#485） | **`RT-485.1`**（NameID の中のコメント・署名の無い Assertion・Advice へ移した署名した Assertion・包んだ Response、検証済みでないメアドで既存のアカウントに結ばない）・**`RT-485.2`**（`Audience`・`Recipient`・期限・`Issuer` を替えて署名し直した応答、`InResponseTo` の無い応答。`Destination` は観測）。**上流を MPAS と Keycloak の両方にして、両版で流す** | 在る。**#485 で足した。** 使った応答の送り直しを受ける（#533）、`Destination` を照らさない（OpenTouryo#792。部品）を起票した。別のサイトからの戻り・別のブラウザの開始は `RT-449.*`・`RT-457.1`・`RT-470.1` が測る |
+| **ID 連携の ACS が受ける、書き換えた上流の SAML の応答**（SP の役。#485） | **`RT-485.1`**（NameID の中のコメント・署名の無い Assertion・Advice へ移した署名した Assertion・包んだ Response、検証済みでないメアドで既存のアカウントに結ばない）・**`RT-485.2`**（`Audience`・`Recipient`・期限・`Issuer` を替えて署名し直した応答、`InResponseTo` の無い応答。`Destination` は観測）。**上流を MPAS と Keycloak の両方にして、両版で流す** | 在る。**#485 で足した。** 使った応答の送り直しを受ける（#533。`RT-533.1` を足して直した）、`Destination` を照らさない（OpenTouryo#792。部品）を起票した。別のサイトからの戻り・別のブラウザの開始は `RT-449.*`・`RT-457.1`・`RT-470.1` が測る |
 | **下流 IdP（Hybrid-IdP）の一巡**（RP・SP → 下流 → 上流 → 下流 → RP・SP。#457） | **`RT-457.1`**（ブラウザで、一巡の始まりと上流からの戻りを別のサイトから送る。両版 × 下流が受ける要求（OIDC・SAML2 の POST）× 上流との連携（OIDC・SAML2）の 8 件と、同じサイトの対照 2 件） | 在る。**#457 で足した**（不具合は無かった。ID 連携の状態の Cookie を `Lax` にすると落ちることを確かめた）。上流のサイトそのものは `localhost` のままで、自動送信のページだけを別のサイトから返す |
 | **Front-Channel Logout の iframe を、ブラウザが開く**（#457） | **`RT-457.2`**（ブラウザで `/end_session` を開き、iframe の中で `frontchannel_logout_uri` を `iss`・`sid` 付きで開くこと、その後に戻り先へ進むこと） | 在る。**#457 で足した**（`RT-310.8` は HttpClient で、画面から URL を取り出して自分で叩いていた）。RP は同じサイトにあるので、RP の側の Cookie が iframe の中で付くか（サードパーティ Cookie）は測っていない |
 | **RP の iframe の中の `prompt=none`（サイレント認証）**（#457） | **`RT-457.3`**（観測。判定しない） | 在る。**別のサイトの iframe では認証 Cookie（`Lax`）が付かず、サインイン済みでも `login_required` を返す**（両版。同じサイトの iframe では `code`）。function.md の 2.1 節 |

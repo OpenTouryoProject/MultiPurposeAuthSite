@@ -31,6 +31,7 @@
 //*  2026/12/12  玄人 幸道         新規（#485）
 //*  2026/12/12  玄人 幸道         上流を Keycloak にしたケースを足した（#485）
 //*  2026/12/12  玄人 幸道         RT-485.1 に Assertion だけを署名した対照を足し、サインインしたなら署名した NameID の利用者かを見るようにした。RT-485.2 の期限を SubjectConfirmationData と Conditions に分けた。例外のエラー画面へのリダイレクトも落とす（#485 の別モデルのレビュー）
+//*  2026/12/13  玄人 幸道         RT-533.1（使った応答を、開始の状態の Cookie ごと別のブラウザから送り直す）を足した（#533）
 //**********************************************************************************
 
 using System;
@@ -49,7 +50,7 @@ using Xunit.Abstractions;
 namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 {
     /// <summary>
-    /// RT-485 ID 連携の ACS（Hybrid-IdP の SP の役）が、上流の応答を書き換えた攻撃で、別の利用者でサインインせず、状態の確かめで断る。
+    /// RT-485・RT-533 ID 連携の ACS（Hybrid-IdP の SP の役）が、上流の応答を書き換えた攻撃で、別の利用者でサインインせず、状態の確かめで断る。使った応答の送り直しを断る。
     /// </summary>
     /// <remarks>
     /// **XML の検証そのもの（署名・付け替えの対策）は Open棟梁 の部品**（`SAML2Client.VerifyResponseWithReason`）にあり、
@@ -79,7 +80,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     ///
     /// | 項目 | 扱い |
     /// |---|---|
-    /// | 使った応答の送り直し（SAML Profiles §4.1.4.5） | #533 で直し、回帰テストもそこで足す |
+    /// | 使った応答の送り直し（SAML Profiles §4.1.4.5） | **#533 で直した**（送った要求の ID を使い切りにする。`IdFederationSaml2Replay`）。`RT-533.1` が測る |
     /// | `Response` の `Destination` の照合（SAML Bindings §3.5.5.2） | 部品の OpenTouryo#792。それまで `RT-485.2` の (8) は観測（直ったら検証に上げる） |
     /// </remarks>
     [Collection(KeycloakIdP.RealmCollection)]
@@ -311,6 +312,76 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
         #endregion
 
+        #region RT-533.1
+
+        /// <summary>RT-533.1 ID 連携の ACS が、使った上流の応答を、開始の状態の Cookie ごと別のブラウザから送り直されても受けない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <param name="upstreamKind">上流（mpas / keycloak）</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(UpstreamCases))]
+        public async Task RT533_1_ID連携のACSが使った応答の送り直しを受けない(string targetKey, string upstreamKind)
+        {
+            using (IdPClient probe = this.Client(targetKey))
+            {
+                await using Upstream upstream = await this.OpenUpstreamAsync(probe, upstreamKind);
+
+                TestReport r = this.Report("RT-533.1",
+                    "ID 連携の ACS が、使った上流の応答を、開始の状態の Cookie ごと別のブラウザから送り直されても受けない（上流：" + upstream.Name + "）",
+                    "**SP は、bearer の Assertion の送り直しを防ぐ**（使った ID を、Assertion が有効な間は控える）。"
+                    + "**以前は、開始の状態の Cookie をブラウザから消すだけで、写した Cookie と応答の組は、Cookie の期限（20 分）まで何度でも通った。**"
+                    + "**送った要求の ID（照合済みの InResponseTo）を使い切りにする**（IdP から始まる応答は受けないので、これで足りる）",
+                    "SAML Profiles §4.1.4.5 / #533");
+
+                r.Target(probe.Target.DisplayName + " POST " + Saml2Federation.AcsActionPath + " ← 上流 " + upstream);
+
+                Dictionary<string, string> form;
+                string acsUrl;
+                string stateCookie;
+
+                r.Step("(1) 1 つ目のブラウザで連携を始め、上流の応答と、下流が書いた開始の状態の Cookie の値を控えてから、その応答を ACS へ送る");
+
+                using (IdPClient first = this.Client(targetKey))
+                {
+                    Saml2FederationResult fed = await upstream.ResponseAsync(first);
+
+                    form = new Dictionary<string, string>(fed.AcsForm);
+                    acsUrl = fed.AcsUrl;
+                    stateCookie = first.IdFederationStateCookie();
+
+                    Assert.False(string.IsNullOrEmpty(stateCookie), "前提: 下流が、開始の状態の Cookie を書くこと");
+
+                    Acs used = await SpRoleResponseTests.PostToAcsAsync(r, first, acsUrl, form);
+
+                    r.Verify("(1) 1 回目は、その応答でサインインする", used.SignedIn,
+                        "サインインする", used.SignedIn ? "サインインした（" + used.Email + "）" : "**サインインしない**（HTTP " + used.Status + "）");
+
+                    Assert.True(used.SignedIn, "前提: 1 回目はサインインできること");
+                }
+
+                r.Step("(2) 2 つ目のブラウザで連携を始め、開始の状態の Cookie を (1) で控えた値に置き換えて、同じ応答を ACS へ送り直す");
+
+                using (IdPClient second = this.Client(targetKey))
+                {
+                    //  **2 つ目のブラウザも連携を始めておき、その状態の Cookie を、1 つ目の値で上書きする**（Cookie の名前は配備で変わる）。
+                    Saml2FederationResult start = await Saml2Federation.StartAsync(second, upstream.IdpKey);
+
+                    Assert.False(string.IsNullOrEmpty(start.SsoUrl), "前提: 2 つ目のブラウザでも、連携を始められること");
+
+                    second.OverwriteCookie("id_federation_state", stateCookie);
+
+                    Acs replay = await SpRoleResponseTests.PostToAcsAsync(r, second, acsUrl, form);
+
+                    r.Verify("(2) 送り直しでは、サインインしない", !replay.SignedIn,
+                        "サインインしない", replay.SignedIn ? "**サインインした（" + replay.Email + "）**" : "サインインしない（HTTP " + replay.Status + "）");
+                }
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
         #region 中継
 
         /// <summary>ACS の結果</summary>
@@ -364,6 +435,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
             /// <summary>新しいブラウザで、上流の POST の応答を得る（ACS へは送らない）</summary>
             public Func<IdPClient, Task<Saml2FederationResult>> ResponseAsync { get; set; }
+
+            /// <summary>下流の管理画面の上流の鍵（連携を始めるボタン。空なら既定の上流）</summary>
+            public string IdpKey { get; set; } = "";
 
             /// <summary>後始末</summary>
             public Func<Task> Cleanup { get; set; }
@@ -424,6 +498,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                 Origin = kc,
                 PfxFileName = KeycloakIdP.SamlSigningPfxFileName,
                 ResponseAsync = SpRoleResponseTests.KeycloakResponseAsync,
+                IdpKey = SpRoleResponseTests.KeycloakUpstreamKey,
                 Cleanup = async () =>
                 {
                     try

@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.function.md — 機能ごとの、標準の仕様からのズレ
 
-対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2026-12-08（#496 で FAPI の残っている不適合を足した）
+対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2026-12-13（#533 で SAML2 の ID 連携の送り直しを直した）
 
 **機能（OAuth 2.0 / 2.1・OIDC・FAPI・SAML2・ID 連携）ごとに、標準の仕様からどこがズレているかを書く。**
 対応している範囲の一覧ではなく、**RP・SP・運用者が「仕様どおり」と思って当たると困る所**を集める。
@@ -142,6 +142,7 @@
 | 項目 | 標準 | MPAS | 種類 | 根拠・経緯 |
 |---|---|---|---|---|
 | OIDC の上流へのクライアント認証 | 任意の方式 | **`client_secret_post` だけ**（認可コード ＋ PKCE(S256)） | 未対応（一部） | history の 1 節「ID フェデレーション」（#140 の段階 3） |
+| 使った SAML2 の応答の送り直し | 断る（SAML Profiles §4.1.4.5。使った ID を、Assertion が有効な間は控える） | **送った要求の ID（照合済みの `InResponseTo`）を、サーバの側に記録し、2 回目は断る**（`IdFederationSaml2Replay`。記録先は `client_assertion` の表） | 直した（#533） | 以前は、開始の状態の Cookie をブラウザから消すだけで、写した Cookie と応答の組を、Cookie の期限（20 分）まで受けていた。OIDC の ID 連携は、上流が認可コードを 1 回だけ引き換えるので当たらない |
 | 戻りを、開始したブラウザに結び付ける | 結び付ける（RFC 6749 §10.12・SAML Profiles §4.1.4.3） | **途中の状態を、包んだ `SameSite=None; Secure` の Cookie に置き、状態が無い戻りは断る** | 直した（#449） | 以前はセッションに置き、上流が別のサイトだと戻りで読めず、状態が無い戻りの照合（`state`・`RelayState`・`InResponseTo`）を飛ばしていた |
 | RP としての適合性 | OpenID の RP の適合性テスト | **回していない**（Conformance Suite を OP にする仕掛けが要る） | 要確認 | 適合性テストの「足さないもの」 |
 

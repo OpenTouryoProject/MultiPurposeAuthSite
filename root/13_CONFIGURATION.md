@@ -957,6 +957,7 @@ CREATE TABLE [DPoPProof](
 **既に配備された DB には、表を足すこと**（`Create_UserStore.sql` には入っている）。
 **足さないと、`private_key_jwt` のクライアント認証が通らなくなる** — **記録できないものは通さない**ためである
 （**`private_key_jwt` を使うクライアントが居ない配備には、何も起きない**）。
+**SAML2 の ID 連携（上流の SAML2 の IdP でのサインイン）も、同じ表に使った応答を記録する**ので、表が無いと通らなくなる（SAML Profiles §4.1.4.5。#533。`IdFederationSaml2Replay`。**送った要求の ID を、名前の空間を分けた指紋で記録し、Assertion の期限と開始の状態の期限の遅い方の 60 秒後まで持つ**）。
 
 ```sql
 -- SQL Server
