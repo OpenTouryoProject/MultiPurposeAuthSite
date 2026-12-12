@@ -1639,6 +1639,35 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`Format` 属性の無い `NameIDPolicy`（`<samlp:NameIDPolicy />`）・`Format` が空の要求** | **#763 の前から受けていた**（要素の数だけを見ていた）。部品（`XmlLib.GetAttributeByXPath`）は、要素が無いときと同じく空を返し、`unspecified` になる（部品のコードを読んで確かめた。動かしてはいない） |
 | **署名を、MPAS とは別の実装（.NET の `SignedXml` など）で確かめること** | E2E は応答の署名を自前では検証していない（SP の役の部品と Keycloak が検証する） |
 
+##### SAML2 の SP の役は、`Assertion` だけを署名した応答・`Issuer` の無い応答を受け、DTD を含む XML を断る（`RT-529.*`。#529）
+
+| | 測ること |
+|---|---|
+| **`RT-529.1`** | **ID 連携の ACS に、上流の本物の POST の応答を、上流の鍵（`SHA256RSA_Upstream.pfx`）で署名し直して渡す。** 対照（`Response` だけをテストの署名で署名し直したもの）・**`Assertion` だけを署名したもの**・**それから `Response` の `Issuer` を外したもの**・**`Response` の `Issuer` を外して `Response` を署名し直したもの**でサインインし、**`Assertion` だけを署名した後に NameID を書き換えたもの・`Response` の `InResponseTo`（署名の外）を別の値にしたもの・署名の無い別の `Assertion` を前に挿したもの（XML Signature Wrapping）・署名をすべて外したもの**ではサインインしない。どれも 500 にしない |
+| **`RT-529.2`** | **IdP の役の `/saml2request` は、DTD を含む AuthnRequest に、500 にせず Success の応答を返さない**（Redirect は SP の鍵でクエリを署名、POST は自己テストが XML の中に署名した要求）。断り方（エラー画面か `Requester` か）は観測。**自己テストの ACS は、DTD を含む応答を受けず、理由は「応答を読めなかった」**（`Unreadable`）。**どれも、DTD を足す前の同じ要求・応答が通ることを対照にする** |
+| **`RT-529.3`** | **ID 連携の ACS は、DTD を含む上流の応答で、500 にせずサインインしない**（足す前の同じ応答ではサインインする）。上流が無ければ Skip |
+
+- **Open棟梁 の部品の更新（OpenTouryo#789）で、SP の役の検証（`SAML2Client.VerifyResponseWithReason`）が受ける応答の範囲が広がった**（SAML Profiles §4.1.4.5・SAML Core 3.2.2。OpenTouryo#769・#777）。**同じ更新で、DTD を含む XML を、署名が正しくても断るようになった**（OpenTouryo#770）。**SAML の部分の MPAS のコードは変えていない**（部品の更新で振る舞いが変わった）
+- **上流の MPAS は `Response` だけを署名し、`Response` の `Issuer` も入れる**ので、通しは広がった分を踏まない。**テストの側で署名し直す**（`Saml2XmlSigner`。**.NET の `System.Security.Cryptography.Xml` で付ける**。検証する Open棟梁 の `SignedXml2` とは別の実装。E2E のプロジェクトに足したパッケージ）
+- **DTD は、どこからも参照しない内部の実体 1 つ**（害は無い）。**要素は変えないので、XML の中の署名はそのまま合う**（断った理由が DTD だと分かる）
+- **断る側の (5)〜(7) は、通る (2) から 1 か所だけ変えたもの**で、断った理由をそこに絞る（(8) は署名をすべて外したもの）。**(7) は、部品が `Assertion` の数（1 つだけ）で断る**ので、署名の無い `Assertion` を読む処理までは届かない（サインインしないことを測る）。**ID 連携の ACS の理由は操作ログにだけ出て、食い違い（`Conflicted`）と署名の不正は同じ文言**になるので、理由の文言では測らない
+- **直す前（以前の部品）に落ちることを確かめた**：CI の版（OpenTouryo の 2830679）から建てた DLL に一時的に入れ替え、`RT-529.1`（(2) でサインインしない）・`.2`（(2) で Success を返す）・`.3`（(2) でサインインする）が両版で落ち、戻すと通った
+
+**同じ更新で足された、期待する client_id を受ける `RequestObject.Verify`・`VerifyCiba`（OpenTouryo#780）に移した**（MPAS のコード。`CmnRequestObjectEndpoint`・`CmnCibaEndpoint`。#529）。
+
+- **PAR の `request`・`/ros` の Request Object は中の `client_id` を、`/ciba_authz` の `request` は `iss` を、部品でも照合する。MPAS の照合も残す**（二重にする）
+- **応答を変えないため、MPAS の照合（PAR の iss・中の client_id、CIBA の iss）を、署名の検証の前に回した**（部品で先に断られると、説明・エラー コードが変わる）。**変わるのは、署名が不正で、しかも iss・client_id も食い違う要求の説明だけ**（以前は「not verified」。エラー コードは同じ）
+- **`/ros` の CIBA の要求は移していない**（クライアント認証が無く、照合する相手が `iss` そのものしか無い）
+- **新しいテストは足していない。** 食い違いを断ることは、既存の `RT-234.5`（CIBA の iss。`invalid_request`）・`RT-294.57`（PAR の中の client_id。`invalid_request_object`）・`RT-294.59`（`/ros`）が測っている（両版で通った）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **自己テストの ACS に、`Assertion` だけを署名した応答・`Issuer` の無い応答を渡すこと** | 検証は ID 連携の ACS と同じ部品（`VerifyResponseWithReason`）。ID 連携の ACS で測った |
+| **Redirect Binding の、DTD を含む応答** | Redirect の応答は署名がクエリに在り、XML の読み方は POST と同じ部品 |
+| **外部の実体（`SYSTEM`）を参照する DTD・展開を重ねる DTD（XML 爆弾そのもの）** | 部品は DTD が在るだけで断る。**害のある DTD を、通しでサイトへ送らない** |
+
 ##### CIBA・Device のトークン要求は、`auth_req_id`・`device_code` を出したクライアントと照合する（`RT-387.*`。#387）
 
 | | 測ること |

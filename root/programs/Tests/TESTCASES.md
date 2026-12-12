@@ -17471,6 +17471,98 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - error_description
 - error_description
 
+## RT-529.1 ID 連携の ACS が、Assertion だけを署名した応答と、Response の Issuer が無い応答を受ける。署名の外の値の食い違い・署名の無い Assertion の挿し込みでは、サインインしない
+
+| | |
+|---|---|
+| 観点 | **SAML Profiles §4.1.4.5 は、Response の署名が無いとき、Assertion の署名を確かめれば足りるとし、SAML Core 3.2.2 は Response の Issuer を任意とする。****以前は、Open棟梁 の部品がどちらも断っていた**（OpenTouryo#769・#777。OpenTouryo#789 で通すようになった）。**上流の本物の POST の応答を、上流の鍵で署名し直して渡す。****Assertion だけを署名した応答では、Response の側の値は署名されていない**ので、署名した Assertion と食い違えば断り、署名の無い Assertion を足しても、その値でサインインしない |
+| 根拠 | SAML Profiles §4.1.4.5・SAML Core 3.2.2・SAML Core 5.4.2 / #529 |
+| テスト | `RT529_1_ID連携のACSがAssertionだけを署名した応答とIssuerの無い応答を受ける` |
+
+**手順**
+
+1. 対照：Response だけを、テストの署名で署名し直す
+1. Assertion だけを署名する（Response の署名を外す）
+1. Assertion だけを署名し、Response の Issuer を外す
+1. Response の Issuer を外し、Response を署名し直す
+1. Assertion だけを署名した後に、Assertion の NameID を書き換える
+1. Assertion だけを署名し、Response の InResponseTo（署名の外）を別の値にする
+1. Assertion だけを署名し、その前に署名の無い別の Assertion を挿す（XML Signature Wrapping）
+1. 署名をすべて外す
+
+**検証（合否を判定する）**
+
+- ACS が 500 にしない
+- サインインする（テストの署名を検証できる）
+- ACS が 500 にしない
+- サインインする（OpenTouryo#769）
+- ACS が 500 にしない
+- サインインする（OpenTouryo#769・#777）
+- ACS が 500 にしない
+- サインインする（OpenTouryo#777）
+- ACS が 500 にしない
+- サインインしない（署名が合わない）
+- ACS が 500 にしない
+- サインインしない（Response と Assertion の食い違い）
+- ACS が 500 にしない
+- サインインしない（署名の無い Assertion を使わない）
+- ACS が 500 にしない
+- サインインしない
+
+## RT-529.2 SAML2 の IdP の役（/saml2request の Redirect・POST）と SP の役（自己テストの ACS）は、DTD を含む要求・応答を、500 にせず断る。DTD を足す前の同じものは通る
+
+| | |
+|---|---|
+| 観点 | **外から受けた XML の DTD を処理すると、実体の展開で資源を使い切らされる（XML 爆弾）、外部の実体を読まされる（XXE）。****SAML の要求・応答に DTD は要らない**ので、署名が正しくても断る。**以前は、Open棟梁 の部品が DTD を処理して読んでいた**（OpenTouryo#770。OpenTouryo#789 で断るようになった） |
+| 根拠 | #529 |
+| テスト | `RT529_2_SAML2のIdPとSPはDTDを含む要求と応答を断る` |
+
+**手順**
+
+1. 対照：IdP の役に、SP の鍵で署名した Redirect の要求を送る
+1. 同じ形の要求に DTD を足し、SP の鍵で署名して送る
+1. 対照：自己テストの「POST & POST」が作った、XML の中に署名した POST の要求を送る
+1. 自己テストが作った POST の要求に DTD を足して送る（XML の中の署名は合ったまま）
+1. 対照：自己テストの ACS に、IdP の POST の応答をそのまま渡す
+1. 自己テストの ACS に、IdP の POST の応答に DTD を足して渡す（XML の中の署名は合ったまま）
+
+**検証（合否を判定する）**
+
+- Success の応答を返す
+- 500 にしない
+- Success の応答を返さない
+- Success の応答を返す
+- 500 にしない
+- Success の応答を返さない
+- 受ける（NORMAL_END）
+- 受けない（ABNORMAL_END）
+- 理由は「応答を読めなかった」（Unreadable。署名の不正ではない）
+
+**観測（判定しない）**
+
+- 断り方
+- 断り方
+
+## RT-529.3 ID 連携の ACS は、DTD を含む上流の応答で、500 にせずサインインしない。DTD を足す前の同じ応答ではサインインする
+
+| | |
+|---|---|
+| 観点 | **RT-529.2 と同じ理由で、SP の役は DTD を含む応答を、署名が正しくても断る。****以前は、Open棟梁 の部品が DTD を処理して読んでいた**（OpenTouryo#770。OpenTouryo#789 で断るようになった）。**理由（Unreadable）は操作ログにだけ出る**ので、画面に理由を出す自己テストの ACS（RT-529.2）で理由を測り、ここではサインインしないことを測る |
+| 根拠 | #529 |
+| テスト | `RT529_3_ID連携のACSはDTDを含む応答でサインインしない` |
+
+**手順**
+
+1. 対照：上流の POST の応答を、そのまま渡す
+1. 上流の POST の応答に DTD を足して渡す（XML の中の署名は合ったまま）
+
+**検証（合否を判定する）**
+
+- ACS が 500 にしない
+- サインインする
+- ACS が 500 にしない
+- サインインしない
+
 # FA. FAPI（クライアント登録ごとに通る経路）
 
 ## FA-1.1 client_mode=fapi1 のクライアントは、client_secret でも、PKCE(S256) だけ（クライアント認証なし）でも認可コードを引き換えられず、private_key_jwt なら引き換えられる

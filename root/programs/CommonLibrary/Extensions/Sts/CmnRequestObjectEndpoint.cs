@@ -57,6 +57,8 @@
 //*  2026/12/09  玄人 幸道         PAR で、クライアント認証の証明を登録種別と経路（ClientModePolicy）に突き合わせ、許されなければ unauthorized_client で断る（FAPI 1.0 Advanced §5.2.2 の 14。#503）
 //*  2026/12/09  玄人 幸道         秘密を持たないクライアントの PAR を client_id だけで受け、預ける要求の PKCE を証明として登録種別と突き合わせる（RFC 9126 §2。#507）
 //*  2026/12/10  玄人 幸道         預ける要求 1 件の大きさが上限を超えたら、預けずに断るようにした（RequestObjectProvider.IsWithinMaxLength。#513）
+//*  2026/12/12  玄人 幸道         Request Object の検証を、期待する client_id を受ける Open棟梁 の版に移した（RFC 9101 §6.3。OpenTouryo#780。#529）。
+//*                                PAR は、iss・client_id の照合を署名の検証の前にも行い、断るときの説明を変えない
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -327,15 +329,26 @@ namespace MultiPurposeAuthSite.Extensions.Sts
         /// <summary>候補の鍵のどれかで、Request Object を検証する（#408）</summary>
         /// <param name="requestObject">Request Object</param>
         /// <param name="candidates">検証鍵の候補</param>
+        /// <param name="clientId">期待する client_id（Request Object の中の client_id と照合する。RFC 9101 §6.3。#529）</param>
         /// <param name="iss">iss</param>
         /// <returns>どれかで検証できれば true</returns>
-        internal static bool VerifyWithAny(string requestObject, List<JWS> candidates, out string iss)
+        /// <remarks>
+        /// **中の client_id の照合も、Open棟梁 の部品に行わせる**（期待する client_id を受ける版。OpenTouryo#780。#529）。
+        /// **呼び出し側の照合（iss・client_id）は残す**（二重にする。呼び出し側は、断るときの説明を決めている）。
+        /// </remarks>
+        internal static bool VerifyWithAny(string requestObject, List<JWS> candidates, string clientId, out string iss)
         {
             iss = null;
 
+            if (string.IsNullOrEmpty(clientId))
+            {
+                // **部品は、空の client_id を ArgumentNullException にする。** 照合する相手が無ければ、検証しない。
+                return false;
+            }
+
             foreach (JWS jws in candidates)
             {
-                if (RequestObject.Verify(requestObject, CmnServerParams.IssuerId, out iss, jws))
+                if (RequestObject.Verify(requestObject, CmnServerParams.IssuerId, clientId, out iss, jws))
                 {
                     return true;
                 }
@@ -347,15 +360,27 @@ namespace MultiPurposeAuthSite.Extensions.Sts
         /// <summary>候補の鍵のどれかで、CIBA の署名した要求を検証する（#408）</summary>
         /// <param name="request">CIBA の署名した要求</param>
         /// <param name="candidates">検証鍵の候補</param>
+        /// <param name="clientId">
+        /// 期待する client_id（要求の iss と照合する。CIBA Core §7.1.1。#529）。
+        /// **null なら照合しない**（`/ros`。クライアント認証が無く、照合する相手が iss そのものしか無い）
+        /// </param>
         /// <param name="iss">iss</param>
         /// <returns>どれかで検証できれば true</returns>
-        internal static bool VerifyCibaWithAny(string request, List<JWS> candidates, out string iss)
+        /// <remarks>
+        /// **iss の照合も、Open棟梁 の部品に行わせる**（期待する client_id を受ける版。OpenTouryo#780。#529）。
+        /// **呼び出し側の照合（`CmnCibaEndpoint.VerifyCibaRequestIssuer`）は残す**（二重にする）。
+        /// </remarks>
+        internal static bool VerifyCibaWithAny(string request, List<JWS> candidates, string clientId, out string iss)
         {
             iss = null;
 
             foreach (JWS jws in candidates)
             {
-                if (RequestObject.VerifyCiba(request, CmnServerParams.IssuerId, out iss, jws))
+                bool verified = (clientId == null)
+                    ? RequestObject.VerifyCiba(request, CmnServerParams.IssuerId, out iss, jws)
+                    : RequestObject.VerifyCiba(request, CmnServerParams.IssuerId, clientId, out iss, jws);
+
+                if (verified)
                 {
                     return true;
                 }
@@ -498,7 +523,8 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
                 // 署名とクレームの検証
                 //   **aud は issuer**（CIBA Core §7.1.1。#336）。必須のクレームと時刻は Open棟梁 が確かめる（OpenTouryo#653）。
-                result = CmnRequestObjectEndpoint.VerifyCibaWithAny(requestObject, cibaJws, out iss);
+                //   **iss と照合する client_id は渡さない**（この口にクライアント認証は無く、相手が iss そのものしか無い。#529）。
+                result = CmnRequestObjectEndpoint.VerifyCibaWithAny(requestObject, cibaJws, null, out iss);
             }
             else
             {
@@ -520,7 +546,9 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 //   **以前は署名しか確かめず、期限の過ぎたもの・別の認可サーバ宛てのものも預かっていた。**
                 //   必須のクレームと、在る時刻のクレームは Open棟梁 が確かめる（OpenTouryo#653）。
                 //   **FAPI の登録は、exp・nbf を必須にし、寿命を 60 分以内に限る**（`VerifyFapiTimeClaims`）。
-                result = CmnRequestObjectEndpoint.VerifyWithAny(requestObject, jws, out iss)
+                //   **中の client_id は、署名したクライアント（iss）と照合する**（RFC 9101 §6.3。部品の版。#529。下の照合も残す）。
+                string signer = iss;
+                result = CmnRequestObjectEndpoint.VerifyWithAny(requestObject, jws, signer, out iss)
                     && CmnRequestObjectEndpoint.VerifyFapiTimeClaims(iss, payload);
             }
 
@@ -754,8 +782,35 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                     return false;
                 }
 
+                //  **iss・中の client_id の照合を、署名の検証の前にも行う**（#529）。
+                //    **署名の検証（部品の版）も中の client_id を照合する**（RFC 9101 §6.3。OpenTouryo#780）ので、
+                //    **先に部品で断られると、説明が「not verified」に変わる。** 下の照合（署名の検証の後）と同じ説明で、先に断る。
+                //    **値は署名を確かめる前のもの**だが、断る向きにしか使わない（通すかは、署名の検証と下の照合で決める）。
+                JObject unverified = JwtUtil.TryReadPayloadAsIs(request);
+
+                if (unverified != null)
+                {
+                    if (JwtUtil.StringClaimOf(unverified, OAuth2AndOIDCConst.iss) != client_id)
+                    {
+                        err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_request_object); // RFC 9101 §7
+                        err.Add(OAuth2AndOIDCConst.error_description, "The request object was not issued by this client.");
+                        return false;
+                    }
+
+                    JToken unverifiedClientId = unverified[OAuth2AndOIDCConst.client_id];
+
+                    if (unverifiedClientId != null
+                        && (unverifiedClientId.Type != JTokenType.String || (string)unverifiedClientId != client_id))
+                    {
+                        err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_request_object); // RFC 9101 §7
+                        err.Add(OAuth2AndOIDCConst.error_description, "The client_id in the request object does not match the authenticated client.");
+                        return false;
+                    }
+                }
+
                 //  **aud は issuer だけ**（RFC 9101 §4 / FAPI。#336。`RegisterRequestObject` と同じ）。
-                if (!CmnRequestObjectEndpoint.VerifyWithAny(request, jws, out string iss))
+                //  **中の client_id は、認証したクライアントと照合する**（部品の版。#529）。
+                if (!CmnRequestObjectEndpoint.VerifyWithAny(request, jws, client_id, out string iss))
                 {
                     err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_request_object); // RFC 9101 §7
                     err.Add(OAuth2AndOIDCConst.error_description, "The request object is not verified.");

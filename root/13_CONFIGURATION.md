@@ -3457,6 +3457,14 @@ SPRP←(4)←下流IdP←(3)←上流IdP
 受け口（`IdFederationSaml2ResponseEndpoint`）は GET と POST の両方を受けるので、Redirect で返す上流とも連携できる。
 **この IdP の側も、#445 から、応答を POST だけで返す**（要求の `ProtocolBinding` によらない）。
 
+**(3) の応答の署名は、`Response` か `Assertion` のどちらかに在ればよい**（SAML Profiles §4.1.4.5。POST の応答は、アサーションごとの署名か `Response` の署名で守る）。
+**`Response` の `Issuer` は無くてもよい**（SAML Core 3.2.2 の任意の要素。`Assertion` の `Issuer` で照合する）。
+**`Assertion` だけを署名した応答では、`Issuer`・`InResponseTo` を署名した `Assertion` から採り、`Response` の側の値と食い違えば断る。**
+**DTD（`<!DOCTYPE …>`）を含む応答は、署名が正しくても断る**（XML 爆弾・XXE。理由は「応答を読めなかった」）。
+**以前は、`Assertion` だけを署名した応答・`Response` の `Issuer` が無い応答を断り、DTD を処理して読んでいた**
+（判定は Open棟梁 の `SAML2Client.VerifyResponseWithReason`。OpenTouryo#769・#777・#770 で変わった。#529。`RT-529.1`・`.3`）。
+**IdP の役の口（`/saml2request`）も、DTD を含む要求を断る**（`RT-529.2`）。
+
 | 設定キー | 雛形の値 | |
 |---|---|---|
 | `IdFederationSaml2RequestEndpoint` | `https://localhost:44301/saml2request` | **`AuthnRequest` を送る先**（上流の SSO の口） |
