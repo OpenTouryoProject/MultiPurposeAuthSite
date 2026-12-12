@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/08  玄人 幸道         新規（#470）
 //*  2026/12/10  玄人 幸道         戻りの印をヘッダを控えた後に立て、上流の MPAS のボタンはスクリプトが動いてから押す（送信が出なければ押し直す）ようにした（#509）
+//*  2026/12/12  玄人 幸道         RT-470.2 の RP への code を、横取りに加えて、要求の通知からも読むようにした（Linux の Chromium で横取りされなかった。#532）
 //**********************************************************************************
 
 using System;
@@ -209,13 +210,24 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                     r.Observe("使っているブラウザ", session.Channel);
 
                     string codeUrl = null;
+                    string rpOrigin = new Uri(KeycloakIdP.RpRedirectUri).GetLeftPart(UriPartial.Authority);
 
-                    await context.RouteAsync(new Uri(KeycloakIdP.RpRedirectUri).GetLeftPart(UriPartial.Authority) + "/**", async route =>
+                    //  **RP へ code が返ったことは、要求が出たことの通知（Request）で読む。**
+                    //  Linux の CI の Chromium では、Keycloak からのリダイレクトの先が横取り（RouteAsync）されず、
+                    //  名前を解決できずに終わった（ERR_NAME_NOT_RESOLVED）。要求の通知は、横取りや名前の解決によらず出る（#532）。
+                    void CaptureCode(string url)
                     {
-                        if (codeUrl == null && route.Request.Url.Contains("code="))
+                        if (codeUrl == null && url.StartsWith(rpOrigin + "/") && url.Contains("code="))
                         {
-                            codeUrl = route.Request.Url;
+                            codeUrl = url;
                         }
+                    }
+
+                    context.Request += (_, request) => CaptureCode(request.Url);
+
+                    await context.RouteAsync(rpOrigin + "/**", async route =>
+                    {
+                        CaptureCode(route.Request.Url);
 
                         await route.FulfillAsync(new RouteFulfillOptions() { Status = 200, ContentType = "text/html; charset=utf-8", Body = "<html><body>rp</body></html>" });
                     });
