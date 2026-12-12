@@ -560,6 +560,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           ./1_PublishIdP.ps1
+          # dotnet dev-certs exports the pfx as 0600 (owner only) on Linux. Keycloak runs as uid 1000 (not the runner user)
+          # and cannot read it, so it exits at once (#532). The certificate is only for the tests on a disposable runner.
+          chmod a+r cert/aspnetapp.pfx
+          if ($LASTEXITCODE -ne 0) { throw "chmod failed ($LASTEXITCODE)" }
           docker compose up -d --build
           if ($LASTEXITCODE -ne 0) { throw "docker compose up failed ($LASTEXITCODE)" }
           foreach ($url in 'https://localhost:44301/.well-known/openid-configuration', 'https://localhost:44303/.well-known/openid-configuration', 'https://localhost:44304/.well-known/openid-configuration', 'https://localhost:44308/realms/mpas/.well-known/openid-configuration')
@@ -567,6 +571,13 @@ jobs:
               $ok = $false
               for ($i = 0; $i -lt 36; $i++)
               {
+                  # Stop at once when a container has exited (they do not restart), with its log (#532).
+                  $exited = @(docker compose ps -a --status exited --format '{{.Service}}' | Where-Object { $_ })
+                  if ($exited.Count -gt 0)
+                  {
+                      docker compose logs --no-color --tail 30 @exited
+                      throw "The IdP container exited: $($exited -join ', ')"
+                  }
                   try
                   {
                       $r = Invoke-WebRequest -Uri $url -SkipCertificateCheck -TimeoutSec 5
