@@ -37,6 +37,7 @@
 //*                                パスワードを確かめる）を足した（#294）
 //*  2026/11/03  玄人 幸道         RT-331.5（認証アプリの登録を同時に送っても 500 にならない）を足した（#331）
 //*  2026/11/24  玄人 幸道         RT-294.63 で、max_age の窓を過ぎてから確かめた結果を合否に使わず、数え直すようにした（#409）
+//*  2026/12/11  玄人 幸道         RT-488.19（2 要素認証の画面は、読めないコードで落ちない）を足した（#488）
 //**********************************************************************************
 
 using System;
@@ -176,6 +177,83 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         HttpResponseMessage manage = await client.GetAsync("/Manage/Index");
 
                         r.VerifyEqual("保護された画面が開く", "200", ((int)manage.StatusCode).ToString());
+                    }
+                }
+                finally
+                {
+                    await TwoFactorTests.CleanUpAsync(admin, userName);
+                }
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-488.19 2 要素認証の画面は、読めないコードで落ちない</summary>
+        /// <param name="targetKey">core</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(CoreOnly))]
+        public async Task RT48819_2要素認証の画面は読めないコードで落ちない(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                string userName = TwoFactorTests.UniqueName();
+
+                TestReport r = this.Report("RT-488.19",
+                    "2 要素認証 : 認証アプリのコードが数字でない・桁が違う・NUL・70000 文字・2 回、回復コードが NUL・70000 文字・2 回で、500 にも例外のエラー画面にもならない",
+                    "**読めないコードは、画面を出し直して検証のエラーにする。**受けてよいかは見ない。"
+                    + "**使い捨ての利用者**で回す（誤ったコードでロックアウトの数えが進む）。",
+                    "#488 / RFC 6238 §5.2");
+
+                r.Target("利用者名 = " + userName + "（TOTP を有効にした使い捨ての利用者）");
+
+                try
+                {
+                    r.Step("(1) 利用者を作り、認証アプリを登録して 2FA を有効にする");
+
+                    await TwoFactorTests.PrepareTotpUserAsync(admin, targetKey, userName, this);
+
+                    using (IdPClient client = this.Client(targetKey))
+                    {
+                        UnreadableInput u = new UnreadableInput(r, client.Target);
+                        string returnUrl = TwoFactorTests.LocalPath(client, "/Manage/Index");
+
+                        r.Step("(2) パスワードでサインインし、手段に認証アプリを選ぶ");
+
+                        string totpUrl = await TwoFactorTests.StartTwoFactorAsync(
+                            client, userName, returnUrl, AuthenticatorProvider);
+
+                        Assert.False(string.IsNullOrEmpty(totpUrl), "前提: TOTP の入力画面へ送られること");
+
+                        string recoveryUrl = "/Account/LoginWithTwoFactorAuthenticatorRecoveryCode?returnUrl="
+                            + WebUtility.UrlEncode(returnUrl);
+
+                        r.Step("(3) 読めないコードを送る");
+
+                        foreach (KeyValuePair<string, KeyValuePair<string, string>[]> value in new Dictionary<string, KeyValuePair<string, string>[]>()
+                        {
+                            { "TOTP が数字でない", new[] { Pair("TwoFactorCode", "abcdef") } },
+                            { "TOTP が 5 桁", new[] { Pair("TwoFactorCode", "12345") } },
+                            { "TOTP が 7 桁", new[] { Pair("TwoFactorCode", "1234567") } },
+                            { "TOTP に NUL", new[] { Pair("TwoFactorCode", "12\u000034") } },
+                            { "TOTP が 70000 文字", new[] { Pair("TwoFactorCode", new string('1', 70000)) } },
+                            { "TOTP を 2 回", new[] { Pair("TwoFactorCode", "123456"), Pair("TwoFactorCode", "654321") } }
+                        })
+                        {
+                            await u.SendScreenAsync(value.Key, TwoFactorTests.PostRawFromScreenAsync(client, totpUrl, value.Value));
+                        }
+
+                        foreach (KeyValuePair<string, KeyValuePair<string, string>[]> value in new Dictionary<string, KeyValuePair<string, string>[]>()
+                        {
+                            { "回復コードに NUL", new[] { Pair("RecoveryCode", "ab\u0000cd") } },
+                            { "回復コードが 70000 文字", new[] { Pair("RecoveryCode", new string('a', 70000)) } },
+                            { "回復コードを 2 回", new[] { Pair("RecoveryCode", "aaaa"), Pair("RecoveryCode", "bbbb") } }
+                        })
+                        {
+                            await u.SendScreenAsync(value.Key, TwoFactorTests.PostRawFromScreenAsync(client, recoveryUrl, value.Value));
+                        }
+
+                        u.Report("2 要素認証の画面は、読めないコードで落ちない");
                     }
                 }
                 finally
@@ -1391,6 +1469,38 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             {
                 return Totp.Compute(this.Secret, DateTimeOffset.UtcNow.AddSeconds(30));
             }
+        }
+
+        /// <summary>組を作る（#488）</summary>
+        /// <param name="name">名前</param>
+        /// <param name="value">値</param>
+        /// <returns>組</returns>
+        private static KeyValuePair<string, string> Pair(string name, string value)
+        {
+            return new KeyValuePair<string, string>(name, value);
+        }
+
+        /// <summary>画面を開いて、その隠しフィールドと値（同じ名前を 2 回入れてよい）を、画面の送り先へ送る（#488）</summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="pageUrl">画面の URL</param>
+        /// <param name="values">送る値</param>
+        /// <returns>応答</returns>
+        private static async Task<HttpResponseMessage> PostRawFromScreenAsync(
+            IdPClient client, string pageUrl, KeyValuePair<string, string>[] values)
+        {
+            HttpResponseMessage page = await client.GetAsync(pageUrl);
+            string body = await page.Content.ReadAsStringAsync();
+
+            List<KeyValuePair<string, string>> form = new List<KeyValuePair<string, string>>(Html.HiddenInputs(body));
+            form.RemoveAll(f => values.Any(v => v.Key == f.Key));
+            form.AddRange(values);
+            form.Add(Pair("RememberMachine", "false"));
+
+            string action = WebUtility.HtmlDecode(Html.FormAttribute(body, "action") ?? "");
+            string target = string.IsNullOrEmpty(action)
+                ? pageUrl : TwoFactorTests.Resolve(client, new Uri(action, UriKind.RelativeOrAbsolute));
+
+            return await client.SendRawAsync(HttpMethod.Post, target, new FormUrlEncodedContent(form), null);
         }
 
         /// <summary>この回だけの利用者名を作る</summary>

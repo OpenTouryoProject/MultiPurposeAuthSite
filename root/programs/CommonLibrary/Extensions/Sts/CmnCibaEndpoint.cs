@@ -43,6 +43,8 @@
 //*  2026/11/20  玄人 幸道         nbf を、Open棟梁 と同じ時計のずれの許容幅（ClockSkewSeconds）で確かめる（OpenTouryo#689。#412）
 //*  2026/12/06  玄人 幸道         error_description を地域化せずに引く（ErrorDescriptions.Of。RFC 6749 §5.2。#474）
 //*  2026/12/08  玄人 幸道         クライアント認証の証明を登録種別で確かめ、fapi_ciba の client_secret の認証を断る（FAPI-CIBA §5.2.2。#501）
+//*  2026/12/12  玄人 幸道         制御文字を含む binding_message を invalid_binding_message で断る（PostgreSQL のストアだけ NUL 文字で 500 になっていた。#523）
+//*  2026/12/12  玄人 幸道         署名した要求の iss を、署名の検証の前に照合し、検証は期待する client_id を受ける Open棟梁 の版にした（CIBA Core §7.1.1。OpenTouryo#780。#529）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -70,6 +72,9 @@ namespace MultiPurposeAuthSite.Extensions.Sts
     /// </remarks>
     public static class CmnCibaEndpoint
     {
+        /// <summary>error : invalid_binding_message（CIBA Core §13。Open棟梁 の OAuth2AndOIDCConst に無い。#523）</summary>
+        public const string InvalidBindingMessage = "invalid_binding_message";
+
         #region AuthZ(N)Endpoint
 
         #region ReceiveCibaRequest
@@ -201,16 +206,25 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 //    **`jwks_uri` の鍵も候補にし、順に試す**（#408）。
                 List<JWS> jws = CmnRequestObjectEndpoint.SelectCibaVerifyingJws(unverifiedIss, request);
 
+                //  **iss の照合を、署名の検証の前に行う**（#529）。
+                //    **署名の検証（部品の版）も iss を照合する**（CIBA Core §7.1.1。OpenTouryo#780）ので、
+                //    **先に部品で断られると、エラーが invalid_request の「iss does not match」でなくなる。**
+                //    **値は署名を確かめる前のもの**だが、断る向きにしか使わない（通すかは、下の署名の検証で決める）。
+                if (!CmnCibaEndpoint.VerifyCibaRequestIssuer(client_id, unverified, ref err, ref errDescription))
+                {
+                    return false;
+                }
+
                 //  **aud は issuer**（CIBA Core §7.1.1。#336）。`ValidateCibaAuthZReqParam` も同じ値を確かめている。
-                if (!CmnRequestObjectEndpoint.VerifyCibaWithAny(request, jws, out string _))
+                //  **iss は、認証したクライアントと照合する**（部品の版。上の照合と二重にする。#529）。
+                if (!CmnRequestObjectEndpoint.VerifyCibaWithAny(request, jws, client_id, out string _))
                 {
                     errDescription = "The request is not verified.";
                     return false;
                 }
 
                 payload = unverified;
-                return CmnCibaEndpoint.VerifyCibaRequestIssuer(
-                    client_id, payload, ref err, ref errDescription);
+                return true;
             }
 
             if (!string.IsNullOrEmpty(request_uri))
@@ -593,6 +607,16 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 return false;
             }
             binding_message = binding_message ?? "";
+            //  **制御文字（NUL・改行・タブなど。Unicode の Cc）を含む binding_message は断る**（#523）。
+            //    認証デバイスの画面と通知に出す平文である（CIBA Core §7.1 : a limited set of plain text characters）。
+            //    **以前は PostgreSQL のストアだけ、NUL 文字で保管のところが 500 になっていた**（ほかのストアは受けて通知に載せていた）。
+            //    ストアによらず、CIBA Core §13 の invalid_binding_message（400）で断る。
+            if (binding_message.Any(char.IsControl))
+            {
+                err = CmnCibaEndpoint.InvalidBindingMessage;
+                errDescription = "The binding_message must not contain control characters.";
+                return false;
+            }
             // user_code
             if (!CmnCibaEndpoint.GetCibaClaim(
                 json, OAuth2AndOIDCConst.user_code,

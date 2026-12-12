@@ -32,6 +32,7 @@
 //*  2026/10/31  玄人 幸道         Extensions/Sts から Util/Sts へ移した（配置の見直し。#294）
 //*  2026/11/06  玄人 幸道         Open棟梁 が aud を照合するようになった（OpenTouryo#601・#603）後も残す理由を書いた（#337）
 //*  2026/11/17  玄人 幸道         ID 連携で鍵を指定しない版を使わなくなった（#358）後も残す理由に書き換えた
+//*  2026/12/11  玄人 幸道         文字列でない aud・配列の要素を、例外にせず「一致しない」とした（#526）
 //**********************************************************************************
 
 using Newtonsoft.Json.Linq;
@@ -92,6 +93,12 @@ namespace MultiPurposeAuthSite.Util.Sts
         /// **`aud` が自分を含むことだけを確認する。**
         ///
         /// **無い / 空は false**（通さない）。
+        ///
+        /// **文字列でない値（オブジェクト・数・真偽・null）は、一致しないとして扱う**（#526）。
+        /// **配列の中の文字列でない要素は飛ばす**（ほかの要素に期待値が在れば一致する）。
+        /// **以前は `(string)` で変えようとして例外になり、動的登録の口が 500 になっていた**
+        /// （`aud` がオブジェクトの `software_statement`）。**数・真偽は文字列に変わって比べられていた**が、
+        /// RFC 7519 §4.1.3 の `aud` は文字列（StringOrURI）か、その配列なので、数で一致させることはしない。
         /// **「返さない上流がある」ことを理由に通す作りにはしない** —
         /// **`aud` は OIDC Core が必須としているクレーム**である。
         /// </remarks>
@@ -114,7 +121,9 @@ namespace MultiPurposeAuthSite.Util.Sts
                 // 配列（複数の宛先）
                 foreach (JToken token in (JArray)aud)
                 {
-                    if (expectedAudience == (string)token)
+                    //  **文字列でない要素は飛ばす**（#526）。
+                    if (token.Type == JTokenType.String
+                        && expectedAudience == (string)token)
                     {
                         return true;
                     }
@@ -123,8 +132,9 @@ namespace MultiPurposeAuthSite.Util.Sts
                 return false;
             }
 
-            // 文字列（宛先は 1 つ）
-            return expectedAudience == (string)aud;
+            // 文字列（宛先は 1 つ）。**文字列でなければ、一致しない**（#526）。
+            return aud.Type == JTokenType.String
+                && expectedAudience == (string)aud;
         }
     }
 }

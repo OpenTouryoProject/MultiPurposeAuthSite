@@ -21,6 +21,7 @@
 //*                                他人の結び付け・未登録の provider）、最後のサインインの手段を消させない（#294）
 //*  2026/10/30  玄人 幸道         外部ログインの解除でパスワードを確かめる・結び付けを始めた利用者と照合する・
 //*                                外部ログインの Cookie を捨てる（#294）
+//*  2026/12/10  玄人 幸道         外部ログインを足すとき、外部ログインの行に入らない長さの連携の鍵を断るようにした（#518）
 //**********************************************************************************
 
 /*
@@ -381,6 +382,15 @@ namespace MultiPurposeAuthSite.Controllers
                     {
                         // UserLoginInfoの生成
                         UserLoginInfo login = new UserLoginInfo(idClaim.Issuer, idClaim.Value);
+
+                        // **外部ログインの行に入らない長さの連携の鍵は、受けない**（#518。仕様に従わない上流だけ。AccountController と同じ）。
+                        if (!UserIdentifier.IsWithinMaxLengthOfProviderKey(login.ProviderKey))
+                        {
+                            Logging.MyOperationTrace(string.Format(
+                                "Rejected adding an external login because the federation key is too long ({0} characters).", login.ProviderKey.Length));
+
+                            return RedirectToAction("ManageLogins", new { Message = EnumManageMessageId.Error });
+                        }
 
                         // クレーム情報（ID情報とe-mail, name情報）を抽出
                         //   **name / email は返さないプロバイダがある**ので、null のまま進める。

@@ -21,6 +21,7 @@
 //*                                最後のサインインの手段を消させない（#294）
 //*  2026/10/30  玄人 幸道         外部ログインの解除でパスワードを確かめる・結び付けを始めた利用者と照合する・
 //*                                外部ログインの Cookie を捨てる（#294）
+//*  2026/12/10  玄人 幸道         外部ログインを足すとき、外部ログインの行に入らない長さの連携の鍵を断るようにした（#518）
 //**********************************************************************************
 
 /*
@@ -31,6 +32,7 @@
 using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.ViewModels;
 using MultiPurposeAuthSite.Log;
+using MultiPurposeAuthSite.Util.IdP;
 using MultiPurposeAuthSite.Util.Sts;
 using Sts = MultiPurposeAuthSite.Extensions.Sts;
 
@@ -388,6 +390,15 @@ namespace MultiPurposeAuthSite.Controllers
                     if (!string.IsNullOrWhiteSpace(email))
                     {
                         // クレーム情報（e-mail情報）を取得できた（name は無くてよい。#294）。
+
+                        // **外部ログインの行に入らない長さの連携の鍵は、受けない**（#518。仕様に従わない上流だけ。AccountController と同じ）。
+                        if (!UserIdentifier.IsWithinMaxLengthOfProviderKey(externalLoginInfo.ProviderKey))
+                        {
+                            Logging.MyOperationTrace(string.Format(
+                                "Rejected adding an external login because the federation key is too long ({0} characters).", externalLoginInfo.ProviderKey.Length));
+
+                            return RedirectToAction("ManageLogins", new { Message = EnumManageMessageId.Error });
+                        }
 
                         // サインイン中のユーザ
                         ApplicationUser currentUser = await UserManager.GetUserAsync(User);

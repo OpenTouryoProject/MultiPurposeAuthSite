@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/24  玄人 幸道         新規（Const から移した。#294）
 //*  2026/12/10  玄人 幸道         MaxLengthOfUserName・MaxLengthOfEmail で、外部から受けた名前とメアドの長さを見る NewUserNameFromExternal・IsWithinMaxLengthOfEmail を足した（#516）
+//*  2026/12/10  玄人 幸道         外部から受けた連携の鍵の長さを見る IsWithinMaxLengthOfProviderKey を足した（#518）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -152,6 +153,20 @@ namespace MultiPurposeAuthSite.Util.IdP
         public static bool IsWithinMaxLengthOfEmail(string email)
         {
             return string.IsNullOrEmpty(email) || email.Length <= Const.MaxLengthOfEmail;
+        }
+
+        /// <summary>
+        /// 外部から受けた連携の鍵（OIDC の sub・SAML2 の NameID・外部ログインの鍵）が、外部ログインの行に入る長さか（#518）
+        /// </summary>
+        /// <param name="providerKey">連携の鍵</param>
+        /// <returns>入るなら true（空も true。「鍵が無い」は呼び出し側が扱う）</returns>
+        /// <remarks>
+        /// **UserLogins.ProviderKey の列の幅（<c>Const.MaxLengthOfProviderKey</c>）**。
+        /// 仕様に従う上流の鍵は収まる。**仕様に従わない上流が長い鍵を返すと、DB のストアでは登録するところで失敗していた。**
+        /// </remarks>
+        public static bool IsWithinMaxLengthOfProviderKey(string providerKey)
+        {
+            return string.IsNullOrEmpty(providerKey) || providerKey.Length <= Const.MaxLengthOfProviderKey;
         }
     }
 }

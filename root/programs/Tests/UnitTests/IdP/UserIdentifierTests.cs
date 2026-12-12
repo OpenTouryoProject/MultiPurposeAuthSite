@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/10  玄人 幸道         新規作成（#516）
+//*  2026/12/10  玄人 幸道         連携の鍵の長さ（IsWithinMaxLengthOfProviderKey）の境目を足した（#518）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -100,6 +101,19 @@ namespace MultiPurposeAuthSite.Tests.Unit.IdP
             Assert.False(UserIdentifier.IsWithinMaxLengthOfEmail(new string('a', Const.MaxLengthOfEmail + 1 - domain.Length) + domain));
             Assert.True(UserIdentifier.IsWithinMaxLengthOfEmail(null));
             Assert.True(UserIdentifier.IsWithinMaxLengthOfEmail(""));
+        }
+
+        /// <summary>連携の鍵の長さは、外部ログインの行の列の幅（256 文字）ちょうどまで入る</summary>
+        [Fact]
+        [Basis("#518 / OIDC Core 1.0 §2（sub は 255 文字以内）/ SAML Core §8.3.7（persistent な NameID は 256 文字以内）")]
+        public void 連携の鍵は列の幅ちょうどまで入る()
+        {
+            Assert.Equal(256, Const.MaxLengthOfProviderKey);
+            Assert.True(UserIdentifier.IsWithinMaxLengthOfProviderKey(new string('k', 255)));
+            Assert.True(UserIdentifier.IsWithinMaxLengthOfProviderKey(new string('k', Const.MaxLengthOfProviderKey)));
+            Assert.False(UserIdentifier.IsWithinMaxLengthOfProviderKey(new string('k', Const.MaxLengthOfProviderKey + 1)));
+            Assert.True(UserIdentifier.IsWithinMaxLengthOfProviderKey(null));
+            Assert.True(UserIdentifier.IsWithinMaxLengthOfProviderKey(""));
         }
     }
 }

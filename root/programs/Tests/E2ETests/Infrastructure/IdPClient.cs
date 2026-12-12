@@ -67,6 +67,7 @@
 //*  2026/12/08  玄人 幸道         DPoP に縛られた access_token で /userinfo を呼ぶ口（UserInfoWithDPoPAsync）を足した（#499）
 //*  2026/12/08  玄人 幸道         client_assertion で /ciba_authz を呼ぶ口（CibaAuthorizeWithClientAssertionAsync）と ClientAssertion を足した（#501）
 //*  2026/12/09  玄人 幸道         自己テストの FAPI2 の PAR のボタンから、認可へ進む URL を取り出す口（StartFapi2ParSelfTestAsync）を足した（#497）
+//*  2026/12/11  玄人 幸道         本文とヘッダを指定して送る口（SendRawAsync）を足した（#488）
 //**********************************************************************************
 
 using System;
@@ -349,6 +350,42 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 IdPClient.UseJapanese(http);
                 return await http.PostAsync(this.Absolute(pathOrUrl), new FormUrlEncodedContent(form));
             }
+        }
+
+        /// <summary>
+        /// 本文とヘッダを指定して送る（#488。読めない入力を送るため）。
+        /// </summary>
+        /// <param name="method">HTTP メソッド</param>
+        /// <param name="pathOrUrl">パス（/始まり）または絶対URL</param>
+        /// <param name="content">本文（null なら付けない）</param>
+        /// <param name="authorization">Authorization ヘッダの値（null なら付けない。**検証を通さずに足す**。出力しないこと）</param>
+        /// <param name="headers">足すヘッダ（null なら足さない。**検証を通さずに足す**。`DPoP` の証明など）</param>
+        /// <returns>応答</returns>
+        /// <remarks>
+        /// **同じ名前のフォームの値を 2 回送る・崩れた Authorization ヘッダを送る**ために在る。
+        /// ほかの口は、辞書を受けるので同じ名前を並べられず、ヘッダも決まった形で組み立てる。
+        /// </remarks>
+        public Task<HttpResponseMessage> SendRawAsync(
+            HttpMethod method, string pathOrUrl, HttpContent content, string authorization,
+            IDictionary<string, string> headers = null)
+        {
+            HttpRequestMessage req = new HttpRequestMessage(method, this.Absolute(pathOrUrl));
+            req.Content = content;
+
+            if (authorization != null)
+            {
+                req.Headers.TryAddWithoutValidation("Authorization", authorization);
+            }
+
+            if (headers != null)
+            {
+                foreach (KeyValuePair<string, string> h in headers)
+                {
+                    req.Headers.TryAddWithoutValidation(h.Key, h.Value);
+                }
+            }
+
+            return this._http.SendAsync(req);
         }
 
         /// <summary>POST（同じ名前を複数送る）</summary>

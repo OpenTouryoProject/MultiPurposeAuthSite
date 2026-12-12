@@ -25,6 +25,7 @@
 //*  2026/11/02  玄人 幸道         WebAuthn の種データを、その利用者のサインインの時だけ作るようにした（#325）
 //*  2026/11/06  玄人 幸道         Open棟梁 の OAuth2AndOIDCConst に在る名前は、そちらを使うようにした（OpenTouryo#663。#337）
 //*  2026/12/03  玄人 幸道         POST の /end_session でサインインが見えなければ、同じサイトから送り直させる（認証 Cookie が付かない。#455）
+//*  2026/12/11  玄人 幸道         利用者名・メアドの無い通常のサインインを、引かずにエラーにした（#525）
 //**********************************************************************************
 
 /*
@@ -166,7 +167,16 @@ namespace MultiPurposeAuthSite.Controllers
 
                     await this.SeedWebAuthnTestUserOnSignIn(model.Email);
 
-                    if (!string.IsNullOrWhiteSpace(model.Password))
+                    if (string.IsNullOrWhiteSpace(model.Email))
+                    {
+                        // **利用者名・メアドが無ければ、利用者を引かずに断る**（#525）。
+                        //   以前は null のまま FindByNameAsync を呼び、例外（500。net48 版は例外のエラー画面）になっていた。
+                        //   **欄の無い送信だけでなく、空の欄（既定の束ね方で null になる）でも起きていた。**
+                        //   **`Email` に [Required] は付けない** — ID 連携・FIDO2 のサインインは同じ POST で
+                        //   `Email` を送らないか、任意の login_hint として送るため。
+                        ModelState.AddModelError("", Resources.AccountController.Login_Error);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(model.Password))
                     {
                         // **利用者名とメアドの、どちらでも受ける**（#151）。
                         //   **`@` を含むならメアド**として引く（利用者名に `@` は禁じている）。

@@ -34,6 +34,7 @@
 //*  2026/11/03  玄人 幸道         列の幅を超える値は、引かずに「無い」とする（Oracle で 500 になっていた。#331）
 //*  2026/11/14  玄人 幸道         device_code を出したクライアント（TempData の client_id）と、トークン要求のクライアントが違えば、記録に触れずに not_found を返す（RFC 6749 §5.2。#387）
 //*  2026/12/07  玄人 幸道         認可エンドポイントのコードでないことを、コードの生成に渡す（fapi2 の 60 秒の上限を当てない。#471）
+//*  2026/12/11  玄人 幸道         保管する要求の内容（TempData）を作る CreateTempData を追加。scope は発行するものだけにし、列の幅を超えるなら作らない（長い scope で DB のストアが 500 になっていた。#521）
 //**********************************************************************************
 
 using System;
@@ -52,6 +53,7 @@ using MultiPurposeAuthSite.Entity;
 using MultiPurposeAuthSite;
 #endif
 using MultiPurposeAuthSite.Util;
+using MultiPurposeAuthSite.Util.Sts;
 using Token = MultiPurposeAuthSite.TokenProviders;
 using Sts = MultiPurposeAuthSite.Extensions.Sts;
 
@@ -74,7 +76,54 @@ namespace MultiPurposeAuthSite.Extensions.Sts
         private static ConcurrentDictionary<string, string>
             DeviceAuthZData = new ConcurrentDictionary<string, string>();
 
+        /// <summary>保管する要求の内容（TempData）の列の幅（3 方言とも 256 文字。#521）</summary>
+        /// <remarks>DDL（`Create_UserStore.sql` の `DeviceAuthZData.TempData`）と合わせる。</remarks>
+        public const int MaxLengthOfTempData = 256;
+
         #region Public
+
+        #region CreateTempData
+
+        /// <summary>保管する要求の内容（TempData）を作る（#521）</summary>
+        /// <param name="clientId">client_id（認証できたクライアント）</param>
+        /// <param name="scope">要求の scope</param>
+        /// <returns>JSON（列の幅を超えるなら null）</returns>
+        /// <remarks>
+        /// **scope は、発行するもの（`Helper.FilterSupportedScopes`。scopes_supported と登録の範囲）だけを入れる。**
+        /// **以前は要求の scope をそのまま入れていた**ので、長い scope で列の幅（256 文字）を超え、DB のストアで 500 になっていた。
+        /// 認可コードを作るとき（`GetCode`）も同じ絞り込みを通るので、**発行する scope は変わらない。**
+        /// **絞っても列の幅を超える**（登録の `client_id` が 220 文字ほどより長い）**なら作らない**。呼ぶ側が `invalid_request` で断る。
+        /// **ストアによらず同じに断る**（`mem` にも列の幅を当てる）。
+        /// </remarks>
+        public static string CreateTempData(string clientId, string scope)
+        {
+            string issuable = string.Join(" ",
+                Helper.FilterSupportedScopes((scope ?? "").Split(' '), clientId));
+
+            return DeviceAuthZProvider.SerializeTempData(clientId, issuable);
+        }
+
+        /// <summary>絞った後の scope で、保管する要求の内容（TempData）を作る（#521）</summary>
+        /// <param name="clientId">client_id</param>
+        /// <param name="issuableScope">発行する scope（絞った後）</param>
+        /// <returns>JSON（列の幅を超えるなら null）</returns>
+        /// <remarks>
+        /// **列の幅の判定だけを切り出した**（絞り込みは登録を引くので、単体テストでは測れない。
+        /// 単体テスト `DeviceAuthZTempDataTests` が、ここで 256 文字・257 文字の境目を測る）。
+        /// **数えるのは JSON にした後の長さ**（`"`・`\` のエスケープで長くなる分も含める）。
+        /// </remarks>
+        public static string SerializeTempData(string clientId, string issuableScope)
+        {
+            string tempData = JsonConvert.SerializeObject(new Dictionary<string, string>()
+            {
+                {OAuth2AndOIDCConst.client_id, clientId},
+                {OAuth2AndOIDCConst.scope, issuableScope ?? ""}
+            });
+
+            return tempData.Length <= DeviceAuthZProvider.MaxLengthOfTempData ? tempData : null;
+        }
+
+        #endregion
 
         #region Create
 

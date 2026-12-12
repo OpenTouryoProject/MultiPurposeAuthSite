@@ -169,7 +169,7 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
-        ///   The e-mail address or user name received from this service is too long, so no account was created or linked. に類似しているローカライズされた文字列を検索します。
+        ///   A value received from this service (e-mail address, user name or identifier) is too long, so no account was created or linked. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string ExternalLoginValueTooLong {
             get {

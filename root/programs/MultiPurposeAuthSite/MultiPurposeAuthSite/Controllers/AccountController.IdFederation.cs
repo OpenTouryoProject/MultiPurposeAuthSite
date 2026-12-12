@@ -28,6 +28,7 @@
 //*  2026/11/30  玄人 幸道         ID 連携の途中の状態を、セッションから SameSite=None の Cookie に移し、状態が無い戻りは断る（上流が別のサイトでも戻れるように。#449）
 //*  2026/12/03  玄人 幸道         IdToken.Verify を、必須のハッシュ・クレームを受ける版にし、None を明示した（トークン エンドポイントの ID トークンでは任意。OpenTouryo#734。#459）
 //*  2026/12/10  玄人 幸道         ID 連携・外部ログインで、256 文字を超えるメアドと、画面の上限（64 文字）に収まらない利用者名を、理由の画面で断るようにした（#516）
+//*  2026/12/10  玄人 幸道         ID 連携・外部ログインで、外部ログインの行に入らない長さの連携の鍵（sub・NameID・外部ログインの鍵）を、理由の画面で断るようにした（#518）
 //**********************************************************************************
 
 /*
@@ -561,6 +562,16 @@ namespace MultiPurposeAuthSite.Controllers
                 return View("ExternalLoginFailure");
             }
 
+            // **外部ログインの行に入らない長さの連携の鍵は、受けない**（#518。仕様に従わない上流だけ）。
+            if (!UserIdentifier.IsWithinMaxLengthOfProviderKey(federationKey))
+            {
+                Logging.MyOperationTrace(string.Format(
+                    "Rejected an external sign-in because the federation key is too long ({0} characters).", federationKey.Length));
+
+                ViewBag.Reason = Resources.AccountViews.ExternalLoginValueTooLong;
+                return View("ExternalLoginFailure");
+            }
+
             // **連携キーは (issuer, sub)**（#140）。**新しい鍵（iss, sub）で登録する。**
             //   ASP.NET Identity 2 は、検索（FindAsync）・追加（AddLoginAsync）・サインイン（ExternalSignInAsync）で
             //   同じ login を使うので、先に作る（net10.0 版は、使う枝の中で UserLoginInfo を作る）。
@@ -1080,6 +1091,16 @@ namespace MultiPurposeAuthSite.Controllers
             {
                 Logging.MyOperationTrace(string.Format(
                     "Rejected an external sign-in because the e-mail address is too long ({0} characters).", email.Length));
+
+                ViewBag.Reason = Resources.AccountViews.ExternalLoginValueTooLong;
+                return View("ExternalLoginFailure");
+            }
+
+            // **外部ログインの行に入らない長さの連携の鍵は、受けない**（#518。仕様に従わない上流だけ）。
+            if (!UserIdentifier.IsWithinMaxLengthOfProviderKey(federationKey))
+            {
+                Logging.MyOperationTrace(string.Format(
+                    "Rejected an external sign-in because the federation key is too long ({0} characters).", federationKey.Length));
 
                 ViewBag.Reason = Resources.AccountViews.ExternalLoginValueTooLong;
                 return View("ExternalLoginFailure");

@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/07  玄人 幸道         新規（#472）
+//*  2026/12/10  玄人 幸道         部品を internal にした（#483 の RT-483.* が使う）
 //**********************************************************************************
 
 using System;
@@ -207,7 +208,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="aud">aud（issuer）</param>
         /// <param name="jti">jti（null なら入れない）</param>
         /// <returns>client_assertion</returns>
-        private static string Assertion(IdPClient client, string clientId, string aud, object jti)
+        internal static string Assertion(IdPClient client, string clientId, string aud, object jti)
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
@@ -232,7 +233,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="client">IdPClient</param>
         /// <param name="assertion">client_assertion</param>
         /// <returns>応答</returns>
-        private static Task<JsonResponse> RevokeAsync(IdPClient client, string assertion)
+        internal static Task<JsonResponse> RevokeAsync(IdPClient client, string assertion)
         {
             return client.RevokeAsync(new Dictionary<string, string>()
             {

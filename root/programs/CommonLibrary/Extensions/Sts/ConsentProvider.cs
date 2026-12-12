@@ -33,6 +33,7 @@
 //*  2026/10/29  玄人 幸道         利用者単位で同意を消す DeleteByUser を追加（mem ストアで利用者の削除後に残っていた。#294）
 //*  2026/11/03  玄人 幸道         同意の記録を、読んだ値が変わっていないときだけ書く形にした（同時の 1 件目が主キーの違反で落ち、scope が消え得た。#331）
 //*  2026/11/03  玄人 幸道         列の幅を超える値は、引かずに「無い」とする（Oracle で 500 になっていた。#331）
+//*  2026/12/11  玄人 幸道         同意の判定と記録を、発行する scope（scopes_supported と登録で絞った後）だけで行う（知らない scope まで記録し、列の幅を超えて 500 になっていた。#524）
 //**********************************************************************************
 
 /*
@@ -42,6 +43,9 @@
  *
  * 記録するのは同意画面で許可したときだけで、拒否は記録しない（利用者が気を変えられるように）。
  * 許可の度に scope を足し込み、辞書順に並べて持つ（大文字小文字は区別する。RFC 6749 §3.3）。
+ *
+ * 判定も記録も、発行する scope（Helper.FilterSupportedScopes で、scopes_supported と登録の範囲に絞った後）だけで行う（#524）。
+ * 発行しない（知らない）scope は、同意を求める対象でも、記録する対象でもない。
  *
  * 要求の scope が記録の部分集合なら、同意済みとして同意画面を飛ばす。
  * 記録に無い scope が在れば同意画面を出し直し、prompt=none なら consent_required を返す。
@@ -55,6 +59,7 @@
 
 using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Data;
+using MultiPurposeAuthSite.Util.Sts;
 
 using System;
 using System.Linq;
@@ -150,6 +155,22 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries).ToList();
         }
 
+        /// <summary>発行する scope だけを残す（#524）</summary>
+        /// <param name="clientId">ClientID</param>
+        /// <param name="scopes">要求された scope</param>
+        /// <returns>発行する scope</returns>
+        /// <remarks>
+        /// **トークンに載せるのと同じ絞り込み**（`Helper.FilterSupportedScopes`。scopes_supported と登録の範囲）。
+        /// **以前は要求の scope をそのまま記録していた**ので、知らない scope を並べた要求では、
+        /// 記録（`ConsentGrant.Scopes`。3 方言とも 1024 文字）が列の幅を超え、DB のストアで同意したところで 500 になっていた。
+        /// **発行する scope だけなら、全部を合わせても列に収まる。**
+        /// </remarks>
+        private static IEnumerable<string> Issuable(string clientId, IEnumerable<string> scopes)
+        {
+            return Helper.FilterSupportedScopes(
+                (scopes ?? new string[0]).Select(x => (x ?? "").Trim()), clientId);
+        }
+
         #endregion
 
         #region HasConsent
@@ -162,6 +183,8 @@ namespace MultiPurposeAuthSite.Extensions.Sts
         /// <remarks>
         /// **要求に、記録に無い scope が 1 つでも在れば false**（同意を取り直す）。
         /// **要求が空なら true**（許すものが無いので、同意を求める意味が無い）。
+        /// **比べるのは、発行する scope だけ**（#524）。発行しない（知らない）scope を足しても、同意を取り直さない。
+        /// **記録そのものが無ければ、要求が空でも false**（一度も同意していないクライアントには、同意を求める）。
         /// </remarks>
         public static bool HasConsent(string userId, string clientId, IEnumerable<string> requestedScopes)
         {
@@ -180,7 +203,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
             List<string> grantedScopes = ConsentProvider.SplitScopes(granted);
 
-            foreach (string requested in requestedScopes ?? new string[0])
+            foreach (string requested in ConsentProvider.Issuable(clientId, requestedScopes))
             {
                 string s = (requested ?? "").Trim();
 
@@ -212,6 +235,9 @@ namespace MultiPurposeAuthSite.Extensions.Sts
         /// <remarks>
         /// **在れば足し込み、無ければ作る。**
         /// **足し込みにするのは、scope を増やす要求で同意し直したときに、以前の分を失わないため**である。
+        /// **記録するのは、発行する scope だけ**（#524）。
+        /// **記録する値が空なら書かない**（空の値は Oracle で NULL になり、列の NOT NULL に当たる）。
+        /// 書かなければ記録は無いままなので、次も同意を求める（同意を求める側に倒れる）。
         /// </remarks>
         public static void Grant(string userId, string clientId, IEnumerable<string> scopes)
         {
@@ -229,7 +255,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
                 List<string> merged = ConsentProvider.SplitScopes(granted);
 
-                foreach (string scope in scopes ?? new string[0])
+                foreach (string scope in ConsentProvider.Issuable(clientId, scopes))
                 {
                     string s = (scope ?? "").Trim();
 
@@ -242,7 +268,9 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 string value = ConsentProvider.NormalizeScopes(merged);
 
                 //  **変わっていなければ書かない。** 同意画面を通るたびに更新しない。
+                //  **空なら書かない**（#524。発行する scope が無い。Oracle では空の値が NULL になる）。
                 if (granted == value
+                    || string.IsNullOrEmpty(value)
                     || (granted == null && ConsentProvider.TryInsert(userId, clientId, value))
                     || (granted != null && ConsentProvider.TryUpdate(userId, clientId, granted, value)))
                 {

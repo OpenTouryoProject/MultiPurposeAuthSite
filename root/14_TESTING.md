@@ -338,17 +338,7 @@ docker compose up -d upstream
 **仮想パスを VS と同じにできない**（コンテナは root 配信）ため、
 **パスでは分けられないからである。**
 
-| ポート | 何 |
-|---|---|
-| **44300** | 下流（net10.0）。VS / `test.ps1 -Launch` の Kestrel |
-| **44301** | **上流コンテナ**（雛形が上流として書いている番号） |
-| **44302** | 下流（net48）。IIS Express |
-| **44303** | **下流コンテナ用に空けてある**（#281） |
-| **44304** | **2 つ目の上流コンテナ**（#292 の段階 1。**上流が n 件になったことを測る**） |
-| **44305** | **相手（RP）の `jwks_uri` を配るだけのコンテナ**（#309 の段階 1。**平文の http**） |
-| **44306** | **上流と別のサイトにした下流**（net10.0。**`127.0.0.1` で待ち受ける**。#465） |
-| **44307** | **上流と別のサイトにした下流**（net48。IIS Express を **`127.0.0.1` で待ち受けさせる**。#465） |
-| **44308** | **相互運用の相手の Keycloak**（#470。**他の実装の IdP を、ID 連携の上流・下流に入れる**。下の「相互運用の相手の Keycloak」） |
+**ポートの一覧は [`13_CONFIGURATION.md`](13_CONFIGURATION.md) 13 節にだけ置く**（サイトは 13-2、E2E のコンテナは 13-3。変える・足すときに踏むところも同じ節）。
 
 > **ポートを分けても Cookie は分かれない。**
 > **Cookie のスコープにポートは入らない**（RFC 6265 §8.5）ので、
@@ -1649,6 +1639,35 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`Format` 属性の無い `NameIDPolicy`（`<samlp:NameIDPolicy />`）・`Format` が空の要求** | **#763 の前から受けていた**（要素の数だけを見ていた）。部品（`XmlLib.GetAttributeByXPath`）は、要素が無いときと同じく空を返し、`unspecified` になる（部品のコードを読んで確かめた。動かしてはいない） |
 | **署名を、MPAS とは別の実装（.NET の `SignedXml` など）で確かめること** | E2E は応答の署名を自前では検証していない（SP の役の部品と Keycloak が検証する） |
 
+##### SAML2 の SP の役は、`Assertion` だけを署名した応答・`Issuer` の無い応答を受け、DTD を含む XML を断る（`RT-529.*`。#529）
+
+| | 測ること |
+|---|---|
+| **`RT-529.1`** | **ID 連携の ACS に、上流の本物の POST の応答を、上流の鍵（`SHA256RSA_Upstream.pfx`）で署名し直して渡す。** 対照（`Response` だけをテストの署名で署名し直したもの）・**`Assertion` だけを署名したもの**・**それから `Response` の `Issuer` を外したもの**・**`Response` の `Issuer` を外して `Response` を署名し直したもの**でサインインし、**`Assertion` だけを署名した後に NameID を書き換えたもの・`Response` の `InResponseTo`（署名の外）を別の値にしたもの・署名の無い別の `Assertion` を前に挿したもの（XML Signature Wrapping）・署名をすべて外したもの**ではサインインしない。どれも 500 にしない |
+| **`RT-529.2`** | **IdP の役の `/saml2request` は、DTD を含む AuthnRequest に、500 にせず Success の応答を返さない**（Redirect は SP の鍵でクエリを署名、POST は自己テストが XML の中に署名した要求）。断り方（エラー画面か `Requester` か）は観測。**自己テストの ACS は、DTD を含む応答を受けず、理由は「応答を読めなかった」**（`Unreadable`）。**どれも、DTD を足す前の同じ要求・応答が通ることを対照にする** |
+| **`RT-529.3`** | **ID 連携の ACS は、DTD を含む上流の応答で、500 にせずサインインしない**（足す前の同じ応答ではサインインする）。上流が無ければ Skip |
+
+- **Open棟梁 の部品の更新（OpenTouryo#789）で、SP の役の検証（`SAML2Client.VerifyResponseWithReason`）が受ける応答の範囲が広がった**（SAML Profiles §4.1.4.5・SAML Core 3.2.2。OpenTouryo#769・#777）。**同じ更新で、DTD を含む XML を、署名が正しくても断るようになった**（OpenTouryo#770）。**SAML の部分の MPAS のコードは変えていない**（部品の更新で振る舞いが変わった）
+- **上流の MPAS は `Response` だけを署名し、`Response` の `Issuer` も入れる**ので、通しは広がった分を踏まない。**テストの側で署名し直す**（`Saml2XmlSigner`。**.NET の `System.Security.Cryptography.Xml` で付ける**。検証する Open棟梁 の `SignedXml2` とは別の実装。E2E のプロジェクトに足したパッケージ）
+- **DTD は、どこからも参照しない内部の実体 1 つ**（害は無い）。**要素は変えないので、XML の中の署名はそのまま合う**（断った理由が DTD だと分かる）
+- **断る側の (5)〜(7) は、通る (2) から 1 か所だけ変えたもの**で、断った理由をそこに絞る（(8) は署名をすべて外したもの）。**(7) は、部品が `Assertion` の数（1 つだけ）で断る**ので、署名の無い `Assertion` を読む処理までは届かない（サインインしないことを測る）。**ID 連携の ACS の理由は操作ログにだけ出て、食い違い（`Conflicted`）と署名の不正は同じ文言**になるので、理由の文言では測らない
+- **直す前（以前の部品）に落ちることを確かめた**：CI の版（OpenTouryo の 2830679）から建てた DLL に一時的に入れ替え、`RT-529.1`（(2) でサインインしない）・`.2`（(2) で Success を返す）・`.3`（(2) でサインインする）が両版で落ち、戻すと通った
+
+**同じ更新で足された、期待する client_id を受ける `RequestObject.Verify`・`VerifyCiba`（OpenTouryo#780）に移した**（MPAS のコード。`CmnRequestObjectEndpoint`・`CmnCibaEndpoint`。#529）。
+
+- **PAR の `request`・`/ros` の Request Object は中の `client_id` を、`/ciba_authz` の `request` は `iss` を、部品でも照合する。MPAS の照合も残す**（二重にする）
+- **応答を変えないため、MPAS の照合（PAR の iss・中の client_id、CIBA の iss）を、署名の検証の前に回した**（部品で先に断られると、説明・エラー コードが変わる）。**変わるのは、署名が不正で、しかも iss・client_id も食い違う要求の説明だけ**（以前は「not verified」。エラー コードは同じ）
+- **`/ros` の CIBA の要求は移していない**（クライアント認証が無く、照合する相手が `iss` そのものしか無い）
+- **新しいテストは足していない。** 食い違いを断ることは、既存の `RT-234.5`（CIBA の iss。`invalid_request`）・`RT-294.57`（PAR の中の client_id。`invalid_request_object`）・`RT-294.59`（`/ros`）が測っている（両版で通った）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **自己テストの ACS に、`Assertion` だけを署名した応答・`Issuer` の無い応答を渡すこと** | 検証は ID 連携の ACS と同じ部品（`VerifyResponseWithReason`）。ID 連携の ACS で測った |
+| **Redirect Binding の、DTD を含む応答** | Redirect の応答は署名がクエリに在り、XML の読み方は POST と同じ部品 |
+| **外部の実体（`SYSTEM`）を参照する DTD・展開を重ねる DTD（XML 爆弾そのもの）** | 部品は DTD が在るだけで断る。**害のある DTD を、通しでサイトへ送らない** |
+
 ##### CIBA・Device のトークン要求は、`auth_req_id`・`device_code` を出したクライアントと照合する（`RT-387.*`。#387）
 
 | | 測ること |
@@ -2349,11 +2368,12 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **ID 連携（OIDC・SAML2 の上流）から受けた、256 文字を超えるメアドで利用者を作る経路** | **画面を通らないので、この検証は効かない**（#515 では扱わない。人の決め）。**#516 で直した**（下の節） |
 | **直す前に落ちること** | 一時的なテストで確かめた（#515 の本文。メアドの変更だけ）。サインアップ・管理者の画面は、直す前を測っていない |
 
-##### ID 連携・外部ログインで受けた、長いメアドと名前（単体テスト `UserIdentifierTests`。#516）
+##### ID 連携・外部ログインで受けた、長いメアド・名前・連携の鍵（単体テスト `UserIdentifierTests`。#516・#518）
 
 | | 測ること |
 |---|---|
 | **単体テスト `UserIdentifierTests`** | **上流の名前は 64 文字まで使い、超えるか使えなければメアドの「@」より前、それも 64 文字を超えれば作らない（null）。メアドは 256 文字ちょうどまで入り、257 文字は入らない**（`NewUserNameFromExternal`・`IsWithinMaxLengthOfEmail` の境目） |
+| **単体テスト `UserIdentifierTests`（#518）** | **連携の鍵（`sub`・`NameID`・外部ログインの鍵）は 256 文字ちょうどまで入り、257 文字は入らない**（`IsWithinMaxLengthOfProviderKey` の境目） |
 
 - **E2E の `RT-516` は無い。** **上流（`container/E2E` の `upstream`・スタブ）も MPAS なので、画面で同じ上限（#515）を持ち、長いメアド・名前を返させる手段が無い**（Keycloak も列の幅は 255 文字）。
   上流のコンテナに長いメアドの利用者を作る E2E は、**コンテナを今の版で発行し直すと前提が崩れる**ので足さなかった（#516 の人の決め）
@@ -2367,7 +2387,187 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **画面の経路の回帰（E2E）** | 上の理由で、長い値を返す上流が無い。**判定の部品の境目は単体テストで測る** |
 | **名前が 64 文字に収まらずに断る経路** | 上流は常に 64 文字以内の名前を返すので、手でも届かない（単体テストだけ） |
 | **外部ログイン（Google などの外部サービス）** | 測る足場が無い。判定の部品と呼び方は ID 連携と同じ |
+| **連携の鍵が 256 文字を超えたときの画面の経路（#518）** | **手でも届かない**（上流の MPAS の `sub` は利用者 ID（GUID）で、SAML2 の `NameID` もメアド・利用者名の上限に収まる）。判定の部品の境目は単体テストで測り、呼ぶ箇所はメアドの確認の直後（利用者を引く前）と、ログインの管理で外部ログインを足す口（`ManageController`。外部ログインを引く前）に置いた（コードを読んで確かめた） |
 | **既に結び付いている利用者で、上流のメアドが 256 文字を超えたとき** | 手でも測っていない（上流の利用者のメアドを、結び付けた後に長くする足場が無い）。**メアドの確認は、利用者を引く前に置いている**（コードを読んで確かめた） |
+
+##### 同じ request_uri の認可要求を同時に送る（`RT-520.*`。#520）
+
+| | 測ること |
+|---|---|
+| **`RT-520.1`** | **PAR に預けた同じ `request_uri` で、認可要求を同時に 10 回送っても、認可コードを返すのは 1 つだけ。ほかの 9 回は `invalid_request_uri` のエラー画面（RP へ返さない。500 にならない）** |
+| **`RT-520.2`** | **Hybrid（`code id_token`）でも同じ。コード・id_token を返すのは 1 つだけ** |
+| **`RT-520.3`** | **Implicit（`id_token token`）でも同じ。トークンを返すのは 1 つだけ** |
+
+- **預けた要求は、認可応答を作り終えた時点で消す**（1 回の認可の中で何度も読むので、先に消せない。#188）。**消せた 1 つだけが応答を返す**（`RequestObjectProvider.Delete` が消せたかを返す。#332 と同じ形）
+- **判定（`ConsumeRequestObject`）は 1 か所だが、呼ぶのは Code・Hybrid・Implicit の応答を作る 3 か所**なので、3 つとも通す（別モデルのレビューの指摘）
+- **使い切りの判定はストアの書き込みに依る**ので、`mem`・`sql`・`ora`・`npg` で回した（`npg` は net10.0 版だけ）
+- **net48 版は、直す前も起きなかった**（同じセッションの要求を 1 つずつ処理するため、と見ている。推測）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **`/ros` で預けた `request_uri`** | **預け先・消し方・判定（`RequestObjectProvider`・`ConsumeRequestObject`）が PAR と同じ**なので、PAR で代表させた |
+| **負けた要求が作った認可コード** | 誰にも渡らない（値を知る者がいない）ので、期限で消えるに任せる。外からは見えない |
+
+##### CIBA の binding_message の制御文字（`RT-523.*`。#523）
+
+| | 測ること |
+|---|---|
+| **`RT-523.1`** | **`/ciba_authz` : NUL・改行（LF・CR）・タブ・DEL・C1 制御文字を含む `binding_message` は、ストアによらず `invalid_binding_message`（400。CIBA Core §13）で断る。制御文字の無い `binding_message`（ASCII でない文字を含む）は、その理由では断らない** |
+
+- **以前は、PostgreSQL のストアだけ、NUL 文字で保管のところ（`CibaData.UnstructuredData`）が 500 になっていた**（ほかのストアは受けて、認証デバイスへの通知に載せていた）
+- **`binding_message` は、認証デバイスの画面と通知に出す平文**（CIBA Core §7.1）なので、**制御文字（Unicode の Cc）を含めば断る**（`CmnCibaEndpoint`。改行・タブも断る）
+- **確かめは要求を読むところ（利用者を引く前）**なので、利用者の居ない `login_hint` で測る（端末の登録・プッシュ通知は要らない）
+
+##### 認証デバイスの受け口の長い値（`RT-522.*`。#522）
+
+| | 測ること |
+|---|---|
+| **`RT-522.1`** | **`/SetDeviceToken`・`/ciba_result` : 保存する列の幅（2000 文字）ちょうどの `device_token` は受け（200）、1 つ超える長さと 70000 文字は 400 で断る。列の幅（800 文字）ちょうど・1 つ超える長さ・70000 文字の `auth_req_id` は、無い要求として 400 で断る（500 にしない）** |
+
+- **以前は、Oracle・PostgreSQL のストアだけ 500 になっていた**（`Users.DeviceToken` は SQL Server が `nvarchar(max)`、Oracle・PostgreSQL が 2000 文字。Oracle は 4000 文字を超える文字列のパラメタを例外にする）
+- **`device_token` の上限は、最も狭い方言の列の幅**（`Const.MaxLengthOfDeviceToken`。**DDL は変えていない**）。**SQL Server・`mem` でも 2000 文字を超えると 400 になる。** 定数と DDL の一致は、単体テスト `DeviceTokenLengthTests` で測る
+- **`auth_req_id` は、列の幅を超えたら引かずに「無い」とする**（`CibaProvider.ReceiveResult`。`ReceiveTokenReq` と同じ。#331）
+- **既定の利用者の行（`DeviceToken`）を書く**ので、`CibaTests.DeviceCollection` に入れた（CIBA の宛先を確かめる `EX-8.*` と並べて走らせない）
+
+##### 長い scope のデバイス認可の要求（`RT-521.*`。#521）
+
+| | 測ること |
+|---|---|
+| **`RT-521.1`** | **`/device_authz` : `openid email` に知らない scope を並べて、保管の列の幅（256 文字）を超える長さ・70000 文字にした `scope` を、500 にせずに受け（200 と `device_code`）、利用者が承認すると、発行できる scope（`openid email`）のトークンが出る。知らない scope はトークンに入らない** |
+
+- **以前は、要求の scope をそのまま、`client_id` と組の JSON で `DeviceAuthZData.TempData`（3 方言とも 256 文字）に入れていた**ので、DB のストアでは長い `scope` で列の幅を超え、500 になっていた
+- **保管するのは、発行する scope だけ**（`DeviceAuthZProvider.CreateTempData`。`Helper.FilterSupportedScopes` で、`scopes_supported` と登録の範囲に絞る）。**認可コードを作るとき（`GetCode`）も同じ絞り込みを通るので、発行する scope は変わらない**。**DDL は変えていない**
+- **絞っても列の幅を超える**（登録の `client_id` が 220 文字ほどより長い）**なら、`invalid_request`（400）で断る**（ストアによらず同じ。`mem` にも列の幅を当てる）。**種データのクライアントでは当たらないので、E2E では測っていない**（境目は単体テスト `DeviceAuthZTempDataTests` で測る）
+
+##### 長い scope の認可要求への同意（`RT-524.*`。#524）
+
+| | 測ること |
+|---|---|
+| **`RT-524.1`** | **`openid` に知らない scope を並べて 1024 文字・1025 文字にした `scope` で、同意の画面（`prompt=consent`）で同意すると、500 にも例外のエラー画面にもならず認可コードが返る。同意の記録（`/Manage/ConsentGrants`）に知らない scope は入らない。知らない scope を足した `prompt=none` の要求は、同意を取り直さずに認可コードが返る** |
+
+- **以前は、要求の scope をそのまま同意の記録（`ConsentGrant.Scopes`。3 方言とも 1024 文字）に書いていた**ので、DB のストアでは列の幅を超えて、同意したところで 500 になっていた（net48 版は例外のエラー画面）。**記録は前に同意した scope と合わせるので、要求が 1024 文字でも超えた**
+- **同意の判定と記録は、発行する scope（`Helper.FilterSupportedScopes`。`scopes_supported` と登録の範囲）だけで行う**（`ConsentProvider`）。発行する scope だけなら、全部を合わせても列に収まるので、**DDL は変えていない**
+- **知らない scope は、足しても同意を取り直さない**（以前は、足すたびに同意の画面を出し直し、`prompt=none` なら `consent_required` だった）。**発行しない scope なので、取り直す意味が無い**（RFC 6749 §3.3 は、認可サーバが要求の scope の一部を無視してよいとする）
+- **記録する値が空なら書かない**（発行する scope が 1 つも無い要求。空の値は Oracle で NULL になり、列の NOT NULL に当たる）。**記録が無いままなので、次も同意を求める**
+- **知らない scope の印は、実行ごとに変える**（DB のストアは実行をまたいで記録が残るので、前の実行の値と取り違えない）
+
+##### software_statement の文字列でない aud（`RT-526.*`。#526）
+
+| | 測ること |
+|---|---|
+| **`RT-526.1`** | **動的登録の口 : 署名の合う `software_statement` の `aud` がオブジェクト・数なら、500 にせず `400` ＋ `invalid_software_statement` で断る。`aud` が issuer の文字列なら受け、issuer と文字列でない値の混ざった配列も受ける** |
+
+- **以前は、`aud` の照合（`IdTokenAudience.Matches`）が `(string)` で変えようとして例外になり、両版で 500 になっていた**（`aud` がオブジェクトのとき、配列の中にオブジェクト・配列があるとき）
+- **文字列でない `aud` は一致しないとして扱い、配列の中の文字列でない要素は飛ばす。** 数・真偽は、以前は文字列に変わって比べられていたが、RFC 7519 §4.1.3 の `aud` は文字列（StringOrURI）かその配列なので、一致させない
+- **同じ部品を、ID 連携（OIDC）で上流の ID トークンの `aud` を照合するところでも使う。** 上流（MPAS・Keycloak）は `aud` を文字列で出すので、E2E では測れない。**部品の境目は単体テスト `IdTokenAudienceTests` で測る**（直す前の版では 15 件のうち 6 件が落ちた）
+
+##### 利用者名・メアドの無いサインイン（`RT-525.*`。#525）
+
+| | 測ること |
+|---|---|
+| **`RT-525.1`** | **サインインの画面に、`Email`（利用者名またはメアド）の欄の無い送信・空の `Email`・空白だけの `Email` を、正しいパスワードで送っても、`Email` もパスワードも空で送っても、500 にも例外のエラー画面にもならず、サインインの画面にサインイン失敗のエラーを出す。** 正しい `Email` なら入れる（対照） |
+
+- **以前は、`Email` が null のまま利用者を引き、例外になっていた**（net10.0 版は 500、net48 版は例外のエラー画面）。**欄の無い送信だけでなく、空の欄（既定の束ね方で null になる）でも起きていた**ので、ふつうの画面で利用者名を入れずに送っても起きた
+- **`Email` に `[Required]` は付けない。** ID 連携・FIDO2 のサインインは、同じ画面の POST で `Email` を送らないか、任意の `login_hint` として送るため。**通常のサインイン（`submitButtonName=normal_signin`）の分岐だけで断る**
+- **エラーの文言は、利用者が居ないときと同じ**（`Login_Error`。利用者の有無を見分けさせない）
+- **`Email` もパスワードも空の送信は、以前はエラーを出さずに画面を出し直していたが、`Login_Error` を出すようになった**（パスワードだけが空のときは、従来どおりエラーを出さない）
+- `RT-488.16` に、`Email` の無い送信を戻した（#488 では #525 のために外していた）
+- **net10.0 版の Razor は、ASCII でない文字を文字参照（`&#x...;`）で書く**ので、画面の文言は戻してから探す
+
+##### 読めない入力（`RT-488.*`。#488）
+
+**口 × 値の種類の表は `ANALYSIS-IdP/ANALYSIS-IdP.testcase.md` の 2.4 節**にあり、各マスから既存のテストか `RT-488.*` を指す。ここでは `RT-488.*` だけを挙げる。
+**判定は落ちないこと・形が崩れないことだけ**で、**受けてよいか（断るべきを受ける）は見ない**。
+
+| | 測ること |
+|---|---|
+| **`RT-488.1`** | **`/token`** : 崩れた Basic 認証のヘッダ、各値の NUL・制御文字、70000 文字、同じ引数の 2 回 |
+| **`RT-488.2`** | **`/revoke`・`/introspect`** : `token`・`token_type_hint` の NUL・制御文字・70000 文字・2 回 |
+| **`RT-488.3`** | **`/ciba_authz`** : 型の違う `requested_expiry`、NUL、JWT でない・70000 文字・2 回の `request` |
+| **`RT-488.4`** | **`/ciba_authz`（保管まで届く要求）** : `client_notification_token` の 800・801・1024 文字（CIBA Core §7.1 の上限）と同じ値の 2 回、NUL（#523 で戻した）・制御文字・非 ASCII の `binding_message` |
+| **`RT-488.5`** | **`/device_authz`** : 保管の列（`DeviceAuthZData.TempData` の 256 文字）の幅ちょうど・1 つ超える長さ・70000 文字の `scope`（#521）、NUL、2 回 |
+| **`RT-488.6`** | **`/par`** : 各値の NUL・制御文字、2 回 |
+| **`RT-488.7`** | **動的登録** : 型の違うメタデータ、読めない本文、70000 文字の本文、257 文字の `client_id` のパス（`ClientRegistrationTests`） |
+| **`RT-488.8`** | **`/userinfo`** : 崩れた `Authorization` ヘッダ |
+| **`RT-488.9`** | **通知の受け口**（`/SetDeviceToken`・`/ciba_result`・`/2fa_result`） : 値が無い、NUL、70000 文字（`/SetDeviceToken`・`/ciba_result` は #522 で戻した）、2 回。**既定の利用者の行（`DeviceToken`）を書くので、クラスごと `CibaTests.DeviceCollection` に入れた**（#522） |
+| **`RT-488.10`** | **`/authorize`** : 型の違う `max_age`・`claims`、読めない `id_token_hint`、NUL・制御文字、同じ引数の 2 回、同意を記録する列の幅（1024 文字）ちょうどと 1 つ超える `scope` への同意（`prompt=consent`。#524） |
+| **`RT-488.11`** | **`/end_session`** : 読めない `id_token_hint`、NUL、2000・2001 文字の `post_logout_redirect_uri` |
+| **`RT-488.12`** | **`client_assertion`（`/revoke`）** : 署名を合わせ、型の違うクレーム・無いクレーム。読めない payload、70000 文字 |
+| **`RT-488.13`** | **JWT Bearer の `assertion`（`/token`）** : 署名を合わせ、型の違うクレーム。読めない payload |
+| **`RT-488.14`** | **DPoP の証明（`/token`）** : 署名を合わせ、型の違うクレーム・無いクレーム。読めない payload、ヘッダの 2 つ、70000 文字 |
+| **`RT-488.15`** | **Request Object** : 署名を合わせ、型の違う値を `/ros`・`/par` に預け、預かったものはその `request_uri` の `/authorize` まで送る |
+| **`RT-488.16`** | **サインインの画面** : 外の・`javascript:`・NUL・2000 文字の `ReturnUrl`（GET と POST）、70000 文字・NUL のパスワード、`Email` の 2 回・`Email` の無い送信（#525 で直してから戻した） |
+| **`RT-488.17`** | **同意の画面の POST** : 送り先の認可要求のクエリに、NUL・型の違う値・2 回の引数を足す |
+| **`RT-488.18`** | **デバイスの承認（`/device_verify`）** : 書式の違う・NUL・空の `user_code`、10 文字・11 文字（`DeviceAuthZData.UserCode` の幅 10）・70000 文字、2 回 |
+| **`RT-488.19`** | **2FA** : 数字でない・桁の違う・NUL・70000 文字・2 回のコードと回復コード（net10.0 版だけ。`TwoFactorTests`） |
+| **`RT-488.20`** | **SAML（`/saml2request`）** : base64 でない・deflate で戻せない・XML でない `SAMLRequest`、NUL の `RelayState`・`SigAlg`、2 回（HTTP-Redirect）、70000 文字の `RelayState`（HTTP-POST） |
+| **`RT-488.21`** | **FIDO2 の登録** : 70000 文字・NUL・配列・JSON でない attestation、数でない `sequenceNo`（net10.0 版だけ。`WebAuthnTests`） |
+| **`RT-488.22`** | **動的登録の `software_statement`** : 署名を合わせ、型の違うクレーム（`ClientRegistrationTests`。`aud` がオブジェクトの値は、#526 で直してから戻した） |
+
+- **判定**（`Infrastructure/UnreadableInput`）：**JSON の口**は、500 にならない・リダイレクトにならない（net48 版は例外をエラー画面への 302 にする）・断るならエラー応答の形。**画面の口**は、正当な断りでもリダイレクトするので、**500 と、例外のエラー画面（`/Error/Index`）へのリダイレクトだけ**を落とす（`SendScreenAsync`）
+- **サイトの操作ログのエラーの行（`[ERROR]`・`[FATAL]`）の増えは観測**（合否に入れない）。既定の配置（`C:\root\files\resource\MultiPurposeAuthSite\Log`）でなければ読まない
+- **署名を合わせる**のは、署名の確かめで先に断られると、中の値を読む処理に届かないため。`RT-488.12` は、型の合う `client_assertion` が通ること（対照）も観測する
+- **`mem`・`sql`・`ora`・`npg` で回した**（列の幅の境界はストアに依る）。`npg` は net10.0 版だけ
+- **サーバが MPAS の手前で断るもの**（net48 版の長いパス・クエリ・NUL のパス、70000 文字のヘッダ）は、500 にならないことだけを見る。**応答の前に接続を切られたことも、断られたとする**（Kestrel はヘッダの上限を超えると 431 を返して接続を閉じるので、送り終える前に閉じられると、応答を読めずに接続のリセットになる。通しの負荷でまれに起き、`RT-488.14` が落ちた。#527）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **500 になった値**（`/device_authz` の長い `scope`、Oracle・PostgreSQL の通知の受け口の長い値、PostgreSQL の NUL の `binding_message`、同意を記録する列の幅の `scope`、`Email` の無いサインイン、`aud` がオブジェクトの `software_statement`） | **テストに入れずに起票した**（#521〜#526）。直したら、その Issue の RT で測る |
+| **署名の合う `id_token_hint` の、型の違うクレーム** | OP の鍵でしか作れない（署名の合わない JWT の payload の崩れは `RT-488.10`・`.11` で測る） |
+| **DPoP の証明のヘッダの `jwk` の型の違い** | テストの部品がヘッダを作る |
+| **受けてよいか（断るべきを受ける）** | #488 の外（#469・#486・#487）。**受けたものは観測に残した**（JWT Bearer の配列の `scope`、Request Object の文字列の `max_age`、閉じていない JSON の動的登録など） |
+| **SAML の XML の中身（署名・要素）** | #484 |
+
+##### 状態遷移・並行（`RT-483.*`。#483）
+
+**「状態 × 出来事」の表は `ANALYSIS-IdP/ANALYSIS-IdP.testcase.md` の 2.3 節**にあり、各マスから既存のテストか `RT-483.*` を指す。ここでは `RT-483.*` だけを挙げる。
+
+| | 測ること |
+|---|---|
+| **`RT-483.2`** | **同じ `client_assertion`（同じ `jti`）で `/revoke` を同時に 10 回呼んでも、認証が通るのは 1 つだけ**（OIDC Core 1.0 §9） |
+| **`RT-483.3`** | **同じ DPoP の証明（同じ `jti`）で `/userinfo` を同時に 10 回呼んでも、通るのは 1 つだけ**（RFC 9449 §11.1） |
+| **`RT-483.4`** | **トークンを受け取った後の `auth_req_id` でポーリングすると、400 の `invalid_grant`**（CIBA Core §11） |
+| **`RT-483.5`** | **拒否した `device_code` で、`access_denied` の後にもう一度ポーリングしても、トークンを出さず、待たせる応答（`authorization_pending`・`slow_down`）にも戻らない**（2 回目の値は観測） |
+| **`RT-483.6`** | **拒否した `auth_req_id` も同じ**（CIBA Core §11） |
+| **`RT-483.7`** | **別のクライアントが自分の資格情報で出した `refresh_token` は 400 の `invalid_grant` で断り、出されたクライアントは、その後も更新できる**（RFC 6749 §6・§10.4、#421 と同じ考え） |
+| **`RT-483.8`** | **`/end_session` でログアウトした後の `prompt=none` は、`id_token_hint`（ログアウトの前の ID トークン）を添えても、redirect_uri へ `login_required`**（OIDC Core §3.1.2.1・§3.1.2.6） |
+| **`RT-483.9`** | **届かない受け口（閉じたポート）を登録した RP があっても、`/end_session` はログアウトを終え、受け口のある RP（`TestClient_26`）に `logout_token` を届ける**（Back-Channel Logout 1.0 §2.6・§2.8） |
+| **`RT-483.10`** | **期限を過ぎた `device_code` は 400 の `expired_token`**（RFC 8628 §3.5。**`-ShortLifetimes` の回だけ**） |
+| **`RT-483.11`** | **期限を過ぎた `auth_req_id` は 400 の `expired_token`**（CIBA Core §11。**`-ShortLifetimes` の回だけ**） |
+
+- **同時に 2 回は、`mem`・`sql`・`ora`・`npg` で回した**（使い切りの判定はストアの書き込みに依る）。`npg` は net10.0 版だけ
+- **`RT-483.9` は受信箱を使うので `RT-310.*` と同じコレクション**、**CIBA を使うものは CIBA のコレクション**に入れ、クラスを分けた（`StateTransitionTests`・`StateTransitionBackChannelTests`・`StateTransitionLifetimeTests`）
+- **`RT-483.10`・`.11` はクラス名に `LifetimeTests` を含むので、ふだんの通しから外れる**（`RT-188.*` と同じ。`TESTCASES.md` に載らない）。`-ShortLifetimes` は `DeviceAuthZExpireTimeSpanFromSeconds`・`CibaExpireTimeSpanFromSeconds` も 2 秒にする
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **PAR の同じ `request_uri` を同時に送ること** | **net10.0 版で認可コードが 5〜8 回出た**（RFC 9126 §4・§7.3 に合わない）ので、テストに入れずに **#520** を起票した。**#520 で直し、`RT-520.1` で測る** |
+| **鍵の入れ替えの最中に重なった要求** | ファイルの置き換えの瞬間を E2E で作れない。単体テスト `SigningJwkSetTests`（#407）が受け持つ |
+| **DPoP の証明の寿命（`iat` の窓）** | 仕様が値を定めない |
+| **`RT-483.9` で、届かない RP に先に送ったこと** | 送る順は外から見えない（トークンを出した順と見て、届かない RP を先に出している） |
+
+##### id_token を暗号化する RSA の鍵の長さ（`RT-482.*`。#482）
+
+| | 測ること |
+|---|---|
+| **`RT-482.1`** | **暗号化の RSA の鍵が 1024 ビットの fapi2 の登録は、認可コードの引き換えで 400（`unauthorized_client`。`error_description` に 2048）になり、トークンを出さない。2048 ビットの鍵なら、暗号化した id_token（JWE。5 つの部分）を出す** |
+
+- **登録は管理画面で作る**（動的登録は `client_mode` を `normal` に決める）。**認証は EC の鍵（ES256 の `client_assertion`）** — 短い RSA の鍵は認証に使えない（#477）。**EC の鍵の欄は画面に無いが、追加のときは送れば保存される**
+- **鍵はテストの中で作る**（短い鍵を構成ファイルに置かない。#477 と同じ）
+- **判定は `CheckClientMode` の 1 か所**で、認可エンドポイント（Implicit・Hybrid）とトークン エンドポイントのすべての経路が通る
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **認可コードの引き換え以外の経路（更新・client_credentials・JWT Bearer・Implicit・Hybrid）** | **判定は同じ 1 か所**（`CheckClientMode`）なので、引き換えで代表させた。**id_token を出さない経路（client_credentials など）も断る**（人の決め。`13_CONFIGURATION.md`）。CIBA（`fapi_ciba`）は暗号化の鍵を読まないので当たらない |
+| **mTLS で認証する登録** | net48 版は `-NetFxMtls` の準備が要る。**判定は認証の方法によらない** |
 
 ##### 長い要求の認可コード・refresh_token（`RT-514.*`。#514）
 
@@ -5737,10 +5937,10 @@ E2E で 2 件測っている。
 > **実測 2026/11/24（#431）** : **6 成功 / 失敗 0 / Skip 0**（`mem`。net10.0 版・net48 版の両方）。
 > **直す前のコードでは、両版とも `RT-431.1` の既定の経路が 500 で落ちた**（ほかは 404 で通った）。
 
-### 有効期限（`RT-188`）と `-ShortLifetimes`
+### 有効期限（`RT-188`・`RT-483.10`・`.11`）と `-ShortLifetimes`
 
-**既定の寿命（認可コード 600 秒・Request Object 300 秒・refresh_token 14 日）を待つのは現実的でない。**
-そこで `-ShortLifetimes` が、寿命をごく短くしてサイトを起動する（#188）。
+**既定の寿命（認可コード 600 秒・Request Object 300 秒・refresh_token 14 日・device_code と auth_req_id 600 秒）を待つのは現実的でない。**
+そこで `-ShortLifetimes` が、寿命をごく短くしてサイトを起動する（#188。device_code・auth_req_id は #483 で足した）。
 
 ```powershell
 .\2_RunAllTests.ps1 -Launch -ShortLifetimes -Filter "FullyQualifiedName~LifetimeTests"
@@ -5753,7 +5953,9 @@ E2E で 2 件測っている。
   （#388 で `CibaRequestLifetimeTests` と名付け、`-Filter` で回しても 0 件になった。`CibaRequestExpiryTests` に改めた）
 - そのため **`RT-188` は `TESTCASES.md`（原本）に載らない。**
   原本は通しの結果から作るので、`-ShortLifetimes` の実行で `-UpdateTestCases` を付けないこと
-  （付けると、その 6 件だけの原本に置き換わる）
+  （付けると、その 10 件だけの原本に置き換わる）
+
+> **実測 2026/12/10（#483）** : **10 成功 / 失敗 0 / Skip 0**（`mem`。`RT-188.*` の 6 件と `RT-483.10`・`.11` の 4 件）。
 
 > **実測 2026/09/29（#245 の段階 3）** : **6 成功 / 失敗 0 / Skip 0**（`mem`）。
 > **net48 版も 44302 で起動した。** 以前に見られた起動待ちの時間切れは、**再現しなかった**。

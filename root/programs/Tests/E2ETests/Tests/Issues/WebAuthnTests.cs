@@ -30,8 +30,10 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/07  玄人 幸道         新規（#137）
 //*  2026/10/30  玄人 幸道         RT-294.69（資格情報の登録はパスワードを確かめる）を足した（#294）
+//*  2026/12/11  玄人 幸道         RT-488.21（FIDO2 の登録は、読めない attestation で落ちない）を足した（#488）
 //**********************************************************************************
 
+using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -370,6 +372,57 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     + "**「未認証のリダイレクト」と見分けがつかなくなる**（#272 で踏んだ）。"
                     + "**net10.0 版は 500 になる**ので、**封筒に入れて 200 で返す。**");
 
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-488.21 FIDO2 の登録は、読めない attestation で落ちない</summary>
+        /// <param name="targetKey">core</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(CoreOnly))]
+        public async Task RT48821_FIDO2の登録は読めないattestationで落ちない(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-488.21",
+                    "FIDO2 の登録（段階 1）: 70000 文字・NUL を含む・配列・JSON でない attestation と、sequenceNo が数でない送信で、500 にも例外のエラー画面にもならない",
+                    "**読めない attestation は、封筒の `status` を `error` にして画面で返す**（RT-137.3 と同じ形）。受けてよいかは見ない。",
+                    "#488 / WebAuthn Level 2 §7.1 / #137");
+
+                UnreadableInput u = new UnreadableInput(r, client.Target);
+
+                r.Target("POST /Manage/AddWebAuthnData（サインイン済み）");
+
+                foreach (KeyValuePair<string, KeyValuePair<string, string>> value in new Dictionary<string, KeyValuePair<string, string>>()
+                {
+                    { "attestation が 70000 文字", new KeyValuePair<string, string>("1", "{\"id\":\"" + new string('a', 70000) + "\"}") },
+                    { "attestation に NUL", new KeyValuePair<string, string>("1", "{\"id\":\"a\u0000b\"}") },
+                    { "attestation が配列", new KeyValuePair<string, string>("1", "[1,2]") },
+                    { "attestation が JSON でない", new KeyValuePair<string, string>("1", "not-json") },
+                    { "sequenceNo が数でない", new KeyValuePair<string, string>("abc", "{\"id\":\"x\"}") }
+                })
+                {
+                    string step0 = await client.WebAuthnCreationOptionsAsync(TestEnv.TestUserName(targetKey));
+
+                    Assert.NotNull(step0);
+
+                    Dictionary<string, string> hidden = Html.HiddenInputs(step0);
+                    Dictionary<string, string> form = new Dictionary<string, string>()
+                    {
+                        { "sequenceNo", value.Value.Key },
+                        { "fido2Data", value.Value.Value }
+                    };
+
+                    if (hidden.ContainsKey("__RequestVerificationToken"))
+                    {
+                        form.Add("__RequestVerificationToken", hidden["__RequestVerificationToken"]);
+                    }
+
+                    await u.SendScreenAsync(value.Key, client.PostFormAsync("/Manage/AddWebAuthnData", form));
+                }
+
+                u.Report("FIDO2 の登録は、読めない attestation で落ちない");
                 r.Done();
             }
         }
