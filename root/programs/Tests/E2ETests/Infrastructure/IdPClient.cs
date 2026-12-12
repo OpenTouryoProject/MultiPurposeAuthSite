@@ -69,6 +69,7 @@
 //*  2026/12/09  玄人 幸道         自己テストの FAPI2 の PAR のボタンから、認可へ進む URL を取り出す口（StartFapi2ParSelfTestAsync）を足した（#497）
 //*  2026/12/11  玄人 幸道         本文とヘッダを指定して送る口（SendRawAsync）を足した（#488）
 //*  2026/12/13  玄人 幸道         ID 連携の途中の状態の Cookie の値を読む口（IdFederationStateCookie）を足した（#533）
+//*  2026/12/13  玄人 幸道         すべての応答の SAML2 の自動送信フォームに、形の規則（Saml2ResponseShape）を当てる（#484）
 //**********************************************************************************
 
 using System;
@@ -101,6 +102,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
         private readonly HttpClientHandler _handler;
         private readonly HttpClient _http;
+
+        /// <summary>応答を見る中継（SAML2 の形の規則を当てる。#484）</summary>
+        private readonly Saml2ShapeHandler _shape;
 
         /// <summary>テスト対象</summary>
         public TargetInfo Target { get; }
@@ -233,7 +237,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             this._handler.ServerCertificateCustomValidationCallback =
                 HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
 
-            this._http = new HttpClient(this._handler);
+            this._shape = new Saml2ShapeHandler(this._handler);
+            this._http = new HttpClient(this._shape, false);
             this._http.Timeout = TimeSpan.FromSeconds(60);
             IdPClient.UseJapanese(this._http);
         }
@@ -255,6 +260,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         public void Dispose()
         {
             this._http.Dispose();
+            this._shape.Dispose();
             this._handler.Dispose();
         }
 
@@ -297,6 +303,41 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         }
 
         #endregion
+
+        /// <summary>
+        /// 応答を見る中継。**HTML の応答に SAML2 の自動送信フォームが在れば、形の規則を当てる**（#484。`ResponseShape.CheckSaml2Form`）。
+        /// </summary>
+        /// <remarks>
+        /// **IdP が `<Response>` を返す口は、`/saml2request` だけではない**（サインインの後の続き（#448）・ReturnUrl の戻りなど）ので、
+        /// 口ではなく、すべての応答で見る。本文は読み直せるよう、先に溜める。
+        /// </remarks>
+        private sealed class Saml2ShapeHandler : DelegatingHandler
+        {
+            /// <summary>コンストラクタ</summary>
+            /// <param name="inner">HttpClientHandler（Cookie を持つ）</param>
+            public Saml2ShapeHandler(HttpMessageHandler inner) : base(inner)
+            {
+            }
+
+            /// <summary>SendAsync</summary>
+            /// <param name="request">要求</param>
+            /// <param name="cancellationToken">CancellationToken</param>
+            /// <returns>応答</returns>
+            protected override async Task<HttpResponseMessage> SendAsync(
+                HttpRequestMessage request, System.Threading.CancellationToken cancellationToken)
+            {
+                HttpResponseMessage res = await base.SendAsync(request, cancellationToken);
+
+                if (res.Content != null && res.Content.Headers.ContentType != null
+                    && res.Content.Headers.ContentType.MediaType == "text/html")
+                {
+                    await res.Content.LoadIntoBufferAsync();
+                    ResponseShape.CheckSaml2Form(request.RequestUri, await res.Content.ReadAsStringAsync());
+                }
+
+                return res;
+            }
+        }
 
         #region 素のHTTP
 
@@ -367,7 +408,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         public async Task<HttpResponseMessage> PostFormAsync(
             string pathOrUrl, IDictionary<string, string> form, TimeSpan timeout)
         {
-            using (HttpClient http = new HttpClient(this._handler, false))
+            using (HttpClient http = new HttpClient(this._shape, false))
             {
                 http.Timeout = timeout;
                 IdPClient.UseJapanese(http);

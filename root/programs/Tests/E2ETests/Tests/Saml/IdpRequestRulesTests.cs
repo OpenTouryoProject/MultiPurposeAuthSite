@@ -1,0 +1,625 @@
+﻿//**********************************************************************************
+//* Copyright (C) 2026 Hitachi Solutions,Ltd.
+//**********************************************************************************
+
+#region Apache License
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+#endregion
+
+//**********************************************************************************
+//* クラス名        ：IdpRequestRulesTests
+//* クラス日本語名  ：RT-484 SAML2 の IdP の役が、要求の署名・属性・要素を、仕様どおりに扱う（要求の一覧の隙間）
+//*
+//* 作成日時        ：－
+//* 作成者          ：－
+//* 更新履歴        ：－
+//*
+//*  日時        更新者            内容
+//*  ----------  ----------------  -------------------------------------------------
+//*  2026/12/13  玄人 幸道         新規（#484）
+//**********************************************************************************
+
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Xml;
+
+using MultiPurposeAuthSite.Tests.E2E.Infrastructure;
+
+using Xunit;
+using Xunit.Abstractions;
+
+namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
+{
+    /// <summary>
+    /// RT-484. **SAML2 の IdP の役（`/saml2request`）が、要求の署名・属性・要素を、仕様どおりに扱う**（#484 の要求の一覧の隙間）。
+    /// </summary>
+    /// <remarks>
+    /// **偽の要求は、テスト自身が SP の振りをして作る**（`Saml2.BuildAuthnRequest` を書き換え、SP の鍵 `SpRp_RsaPfxFilePath` で署名する）。
+    /// **要求の XML の検証そのもの（署名・構造）は Open棟梁 の部品**で、部品の判定は OpenTouryo#756 が測る。**ここでは、MPAS が断るか・何を返すか**を測る。
+    ///
+    /// | | 測ること | 要求の一覧（`ANALYSIS-IdP.requirement.md` 5.2 節） |
+    /// |---|---|---|
+    /// | **`RT-484.1`** | 署名の組（Binding × 署名 × SP の鍵）で、確かめられない要求を断る。失敗を HTTP のエラーの状態コードで示さない | REQ-SAML-CORE-3.2.1-2・REQ-SAML-BIND-3.5.5.2-4・REQ-SAML-PROF-4.1.6-1・REQ-SAML-BIND-3.4.6-1 |
+    /// | **`RT-484.2`** | `Issuer` の無い要求を断る。`Format` の違う `Issuer`・古い `IssueInstant`・同じ `ID` の送り直しは観測 | REQ-SAML-PROF-4.1.4.1-2 |
+    /// | **`RT-484.3`** | Redirect の署名を、受けたままの URL 符号化（小文字の `%2f`）で確かめる | REQ-SAML-BIND-3.4.4.1-1 |
+    /// | **`RT-484.4`** | 応答の `Destination`・bearer の `SubjectConfirmationData` の `InResponseTo`・メタデータの `protocolSupportEnumeration` | REQ-SAML-BIND-3.5.5.2-5・REQ-SAML-PROF-4.1.4.2-4・REQ-SAML-META-2.4.1-1 |
+    /// | **`RT-484.5`** | **未修正の不適合を観測する**（`ForceAuthn`（#535）・`IsPassive`（#536）・`Subject`（#537）・`NameIDPolicy`（#538）・メタデータの `validUntil`（OpenTouryo#793）） | 不適合の行 |
+    ///
+    /// - **`RT-484.5` は観測**である。**直したら、その Issue で検証に上げる**（`RT-485.2` の (8) と同じ扱い）
+    /// - **IdP が出すすべての SAML2 の応答の形**は、共通の規則（`Saml2ResponseShape`）が、どのテストでも見る
+    /// </remarks>
+    public class IdpRequestRulesTests : TargetTestBase
+    {
+        /// <summary>エラー画面の文言</summary>
+        private const string ErrorScreen = "エラーが発生しました";
+
+        /// <summary>コンストラクタ</summary>
+        /// <param name="output">ITestOutputHelper</param>
+        public IdpRequestRulesTests(ITestOutputHelper output) : base(output)
+        {
+        }
+
+        #region RT-484.1
+
+        /// <summary>RT-484.1 署名の組（Binding × 署名 × SP の鍵）で、確かめられない要求を断る</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48401_署名を確かめられない要求をBindingと鍵の組で断る(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-484.1",
+                    "SAML2 の IdP の役は、署名を確かめられない要求を、Binding（Redirect・POST）と SP の鍵の有無によらず断る（サインイン済みでも）",
+                    "**要求の署名が在れば確かめ、合わなければ中身に頼らない**（SAML Core 3.2.1）。**メタデータで WantAuthnRequestsSigned を広告しているので、署名の無い要求も受けない**（#400）。"
+                    + "**署名した HTTP-POST の要求の Destination も、受けた口と照らす**（SAML Bindings §3.5.5.2）。"
+                    + "**失敗を HTTP のエラーの状態コードで示さない**（SAML Bindings §3.4.6・§3.5.6）。"
+                    + "**#484 の前は、POST の署名の無い要求・サインイン済みの POST の壊れた署名・鍵の無い SP の署名した要求を、測っていなかった。**",
+                    "SAML Core 3.2.1 / SAML Bindings §3.5.5.2 / SAML Bindings §3.4.6 / #400 / #484");
+
+                string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
+                string keyless = KnownClients.SeededClientId(KnownClients.TestClient_23);
+
+                Assert.False(string.IsNullOrEmpty(keyless), "前提: " + KnownClients.TestClient_23 + " の client_id が分かること（種データ）");
+
+                keyless = "http://" + keyless;
+                string endpoint = Saml2.RequestEndpointOf(client);
+
+                r.Target("GET・POST /saml2request（TestClient は jwk_rsa_publickey を登録している。TestClient_23 は登録していない）");
+
+                using (X509Certificate2 cert = JwsSigner.LoadCertificate(client, "SpRp_RsaPfxFilePath", "SpRp_RsaPfxPassword"))
+                {
+                    r.Step("(1) 対照：鍵を登録した SP の、署名した POST の要求は、Success");
+
+                    await IdpRequestRulesTests.VerifyStatusAsync(r, "(1)",
+                        await IdpRequestRulesTests.PostAsync(client, Saml2XmlSigner.SignRequest(IdpRequestRulesTests.Request(keyed, endpoint), cert)),
+                        Saml2.StatusSuccess);
+
+                    r.Step("(2) 鍵を登録した SP の、署名の無い POST の要求は、Requester");
+
+                    await IdpRequestRulesTests.VerifyStatusAsync(r, "(2)",
+                        await IdpRequestRulesTests.PostAsync(client, IdpRequestRulesTests.Request(keyed, endpoint)),
+                        Saml2.StatusRequester);
+
+                    r.Step("(3) 鍵を登録していない SP の、署名の無い POST の要求は、Requester");
+
+                    await IdpRequestRulesTests.VerifyStatusAsync(r, "(3)",
+                        await IdpRequestRulesTests.PostAsync(client, IdpRequestRulesTests.Request(keyless, endpoint)),
+                        Saml2.StatusRequester);
+
+                    r.Step("(4) 鍵を登録した SP の、署名の後に ACS URL を足した POST の要求は、Requester（サインイン済み）");
+
+                    string tampered = Saml2XmlSigner.SignRequest(IdpRequestRulesTests.Request(keyed, endpoint), cert)
+                        .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest AssertionConsumerServiceURL=\"https://evil.e2e.example/acs\" ");
+
+                    await IdpRequestRulesTests.VerifyStatusAsync(r, "(4)",
+                        await IdpRequestRulesTests.PostAsync(client, tampered), Saml2.StatusRequester);
+
+                    r.Step("(5) 鍵を登録していない SP の、署名した要求（Redirect・POST）は、確かめる鍵が無いので Requester");
+
+                    using (RSA rsa = cert.GetRSAPrivateKey())
+                    {
+                        await IdpRequestRulesTests.VerifyStatusAsync(r, "(5) Redirect",
+                            await client.GetAsync("/saml2request?" + Saml2.ToSignedRedirectQuery(IdpRequestRulesTests.Request(keyless, endpoint), rsa)),
+                            Saml2.StatusRequester);
+                    }
+
+                    await IdpRequestRulesTests.VerifyStatusAsync(r, "(5) POST",
+                        await IdpRequestRulesTests.PostAsync(client, Saml2XmlSigner.SignRequest(IdpRequestRulesTests.Request(keyless, endpoint), cert)),
+                        Saml2.StatusRequester);
+
+                    r.Step("(6) 鍵を登録した SP の、Signature の値を壊した Redirect の要求は、Requester（サインイン済み）");
+
+                    string query = Saml2.SignedRequestQuery(client, IdpRequestRulesTests.Request(keyed, endpoint));
+
+                    await IdpRequestRulesTests.VerifyStatusAsync(r, "(6)",
+                        await client.GetAsync("/saml2request?" + IdpRequestRulesTests.BreakSignature(query)), Saml2.StatusRequester);
+
+                    r.Step("(7) 鍵を登録した SP の、署名した POST の要求で、Destination が受けた口と違えば、捨てる（SP へ応答を返さない）");
+
+                    await IdpRequestRulesTests.VerifyDiscardedAsync(r, "(7)",
+                        await IdpRequestRulesTests.PostAsync(client,
+                            Saml2XmlSigner.SignRequest(IdpRequestRulesTests.Request(keyed, "https://idp.e2e.example/saml2request"), cert)));
+                }
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-484.2
+
+        /// <summary>RT-484.2 Issuer の無い要求を断る。Issuer の Format・古い IssueInstant・同じ ID の送り直しを観測する</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48402_Issuerの無い要求を断りIssuerの形と古さと送り直しを観測する(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-484.2",
+                    "SAML2 の IdP の役は、Issuer の無い要求に Assertion を返さない。Issuer の Format・古い IssueInstant・同じ ID の送り直しの扱いを記録する",
+                    "**Web Browser SSO の AuthnRequest には、SP の識別子の Issuer が要る**（Format は省くか entity。SAML Profiles §4.1.4.1）。"
+                    + "**IssueInstant の古さと、要求の ID の送り直しは、IdP の役の MUST に無い**ので、受けるかを観測する。",
+                    "SAML Profiles §4.1.4.1 / #484");
+
+                string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
+                string endpoint = Saml2.RequestEndpointOf(client);
+
+                r.Target("GET /saml2request（TestClient。SpRp_RsaPfxFilePath の鍵で署名する）");
+
+                r.Step("(1) Issuer の無い要求（署名して送る）は、Assertion を返さない（登録を引けない）");
+
+                string noIssuer = Regex.Replace(IdpRequestRulesTests.Request(keyed, endpoint), "<saml:Issuer>[^<]*</saml:Issuer>", "");
+                Outcome o1 = await IdpRequestRulesTests.SendSignedAsync(client, noIssuer);
+
+                r.Verify("(1) 500 にしない", o1.Status != 500, "500 でない", "HTTP " + o1.Status);
+                r.Verify("(1) Assertion を返さない", o1.Response == null || !o1.Response.HasAssertion,
+                    "返さない", (o1.Response != null && o1.Response.HasAssertion) ? "**返した**" : o1.Describe());
+
+                r.Step("(2) Issuer の Format を emailAddress にした要求（署名して送る）");
+
+                Outcome o2 = await IdpRequestRulesTests.SendSignedAsync(client,
+                    IdpRequestRulesTests.Request(keyed, endpoint).Replace("<saml:Issuer>",
+                        "<saml:Issuer Format=\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\">"));
+
+                r.Observe("(2) Issuer の Format が entity でない要求", o2.Describe(),
+                    "SAML Profiles §4.1.4.1 は、Format を省くか entity にすることを SP に求める（IdP が断るかは決めていない）");
+
+                r.Step("(3) IssueInstant が 2000 年の要求（署名して送る）");
+
+                Outcome o3 = await IdpRequestRulesTests.SendSignedAsync(client,
+                    Regex.Replace(IdpRequestRulesTests.Request(keyed, endpoint), "IssueInstant=\"[^\"]*\"", "IssueInstant=\"2000-01-01T00:00:00Z\""));
+
+                r.Observe("(3) 古い IssueInstant の要求", o3.Describe(), "IdP の役の MUST に無い");
+
+                r.Step("(4) 同じ要求（同じ ID）を 2 回送る");
+
+                string same = Saml2.SignedRequestQuery(client, IdpRequestRulesTests.Request(keyed, endpoint));
+                Outcome first = await IdpRequestRulesTests.ReadAsync(await client.GetAsync("/saml2request?" + same));
+                Outcome second = await IdpRequestRulesTests.ReadAsync(await client.GetAsync("/saml2request?" + same));
+
+                r.VerifyEqual("(4) 1 回目の StatusCode", Saml2.StatusSuccess, first.StatusCode);
+                r.Observe("(4) 同じ ID の 2 回目", second.Describe(), "IdP の役の MUST に無い（SP の側が InResponseTo で 1 回だけにする）");
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-484.3
+
+        /// <summary>RT-484.3 Redirect の署名を、受けたままの URL 符号化で確かめる</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48403_Redirectの署名を受けたままのURL符号化で確かめる(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-484.3",
+                    "SAML2 の IdP の役は、Redirect の署名を、受けたままの URL 符号化の値（小文字の %2f など）で確かめる",
+                    "**URL 符号化は 1 通りに決まらない**ので、**受け手は、受けたままの値で署名を確かめる**（組み直してはならない。SAML Bindings §3.4.4.1）。"
+                    + "**#294 で直した**（以前は組み直した URL から取っていた）が、**符号化の違う要求を送るテストは無かった。**",
+                    "SAML Bindings §3.4.4.1 / #294 / #484");
+
+                string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
+                string xml = IdpRequestRulesTests.Request(keyed, Saml2.RequestEndpointOf(client));
+
+                r.Target("GET /saml2request（TestClient。SAMLRequest・SigAlg の %XX を小文字にしてから署名する）");
+
+                string value = Regex.Replace(
+                    Uri.EscapeDataString(Convert.ToBase64String(IdpRequestRulesTests.Deflate(xml))),
+                    "%[0-9A-F]{2}", m => m.Value.ToLowerInvariant());
+                string sigAlg = Regex.Replace(
+                    Uri.EscapeDataString("http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"),
+                    "%[0-9A-F]{2}", m => m.Value.ToLowerInvariant());
+
+                Assert.Contains("%3a", sigAlg);
+
+                string signedOctets = "SAMLRequest=" + value + "&SigAlg=" + sigAlg;
+
+                using (X509Certificate2 cert = JwsSigner.LoadCertificate(client, "SpRp_RsaPfxFilePath", "SpRp_RsaPfxPassword"))
+                using (RSA rsa = cert.GetRSAPrivateKey())
+                {
+                    byte[] sig = rsa.SignData(Encoding.ASCII.GetBytes(signedOctets), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                    string query = signedOctets + "&Signature=" + Uri.EscapeDataString(Convert.ToBase64String(sig));
+
+                    r.Step("(1) 小文字の %XX で符号化し、そのまま署名した要求は、Success");
+
+                    await IdpRequestRulesTests.VerifyStatusAsync(r, "(1)", await client.GetAsync("/saml2request?" + query), Saml2.StatusSuccess);
+                }
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-484.4
+
+        /// <summary>RT-484.4 応答の Destination・SubjectConfirmationData の InResponseTo・Issuer、メタデータの protocolSupportEnumeration</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48404_応答のDestinationとInResponseToとメタデータの形(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-484.4",
+                    "SAML2 の IdP の役の Success の応答で、Destination は送り先（ACS）の URL、bearer の SubjectConfirmationData の InResponseTo は要求の ID、Issuer はメタデータの entityID。メタデータは SAML 2.0 のプロトコルを広告する",
+                    "**署名した HTTP-POST の応答の Destination には、送り先の URL を入れる**（SAML Bindings §3.5.5.2）。"
+                    + "**要求への応答なら、bearer の SubjectConfirmationData の InResponseTo は要求の ID と一致する。Issuer は IdP の識別子**（SAML Profiles §4.1.4.2）。"
+                    + "**IDPSSODescriptor の protocolSupportEnumeration は urn:oasis:names:tc:SAML:2.0:protocol を含む**（SAML Metadata §2.4.1）。",
+                    "SAML Bindings §3.5.5.2 / SAML Profiles §4.1.4.2 / SAML Metadata §2.4.1 / #484");
+
+                string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
+                string id = Saml2.NewId();
+
+                r.Target("GET /saml2request（TestClient。署名して送る）・GET /samlmetadata");
+
+                r.Step("(1) 署名した要求を送り、Success の応答を読む");
+
+                HttpResponseMessage res = await client.GetAsync("/saml2request?" + Saml2.SignedRequestQuery(client,
+                    Saml2.BuildAuthnRequest(id, keyed, Saml2.FormatUnspecified, Saml2.BindingPost)));
+                string body = await res.Content.ReadAsStringAsync();
+                Outcome o = await IdpRequestRulesTests.ReadAsync(res);
+
+                Assert.True(o.StatusCode == Saml2.StatusSuccess, "前提: Success の応答が返ること（" + o.Describe() + "）");
+
+                string action = WebUtility.HtmlDecode(Html.FormAttribute(body, "action") ?? "");
+
+                r.VerifyEqual("(1) 応答の Destination（自動送信フォームの送り先）", action, o.Response.Destination);
+                r.VerifyEqual("(1) 応答の Destination と、SubjectConfirmationData の Recipient", o.Response.Destination, o.Response.Recipient);
+                r.VerifyEqual("(1) bearer の SubjectConfirmationData の InResponseTo（要求の ID）", id,
+                    IdpRequestRulesTests.SubjectConfirmationInResponseTo(o.Response.Xml));
+
+                r.Step("(2) メタデータの entityID と、応答の Issuer");
+
+                XmlDocument md = IdpRequestRulesTests.LoadXml(await (await client.GetAsync("/samlmetadata")).Content.ReadAsStringAsync());
+
+                r.VerifyEqual("(2) 応答の Issuer（メタデータの entityID）", md.DocumentElement.GetAttribute("entityID"), o.Response.Issuer);
+
+                r.Step("(3) メタデータの IDPSSODescriptor の protocolSupportEnumeration");
+
+                XmlElement idp = md.GetElementsByTagName("IDPSSODescriptor", "urn:oasis:names:tc:SAML:2.0:metadata")[0] as XmlElement;
+
+                Assert.NotNull(idp);
+
+                string pse = idp.GetAttribute("protocolSupportEnumeration");
+                bool hasProtocol = Array.IndexOf(pse.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries),
+                    "urn:oasis:names:tc:SAML:2.0:protocol") >= 0;
+
+                r.Verify("(3) protocolSupportEnumeration が urn:oasis:names:tc:SAML:2.0:protocol を含む", hasProtocol,
+                    "含む", hasProtocol ? "含む" : "**含まない**（" + pse + "）");
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-484.5
+
+        /// <summary>RT-484.5 未修正の不適合（ForceAuthn・IsPassive・Subject・NameIDPolicy・メタデータの validUntil）を観測する</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48405_未修正の不適合を観測する(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-484.5",
+                    "SAML2 の IdP の役の未修正の不適合（ForceAuthn・IsPassive・Subject・受けられない NameIDPolicy・メタデータの validUntil）を記録する",
+                    "**#484 の要求の一覧で見つけ、起票した**（#535〜#538・OpenTouryo#793）。**直したら、その Issue で検証に上げる。**"
+                    + "**500 にしないことと、対照（何も足さない要求が Success）だけを検証する。**",
+                    "SAML Core 3.4.1 / SAML Core 3.4.1.1 / SAML Profiles §4.1.4.1 / SAML Metadata §2.3.2 / #484");
+
+                string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
+                string endpoint = Saml2.RequestEndpointOf(client);
+
+                r.Target("GET /saml2request（TestClient。署名して送る）・GET /samlmetadata");
+
+                r.Step("(1) 対照：何も足さない要求は、Success");
+
+                Outcome control = await IdpRequestRulesTests.SendSignedAsync(client, IdpRequestRulesTests.Request(keyed, endpoint));
+
+                r.VerifyEqual("(1) StatusCode", Saml2.StatusSuccess, control.StatusCode);
+
+                r.Step("(2) ForceAuthn=\"true\"（サインイン済み）");
+
+                Outcome force = await IdpRequestRulesTests.SendSignedAsync(client, IdpRequestRulesTests.Request(keyed, endpoint)
+                    .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest ForceAuthn=\"true\" "));
+
+                r.Verify("(2) 500 にしない", force.Status != 500, "500 でない", "HTTP " + force.Status);
+                r.Observe("(2) ForceAuthn の要求", force.Describe(),
+                    "#535。期待は、認証し直す（サインインの画面へ送る）。SAML Core 3.4.1");
+
+                r.Step("(3) 別の利用者を名指しした Subject（サインイン済み）");
+
+                Outcome subject = await IdpRequestRulesTests.SendSignedAsync(client, IdpRequestRulesTests.Request(keyed, endpoint)
+                    .Replace("</saml:Issuer>", "</saml:Issuer><saml:Subject><saml:NameID Format=\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\">nobody-484@example.org</saml:NameID></saml:Subject>"));
+
+                r.Verify("(3) 500 にしない", subject.Status != 500, "500 でない", "HTTP " + subject.Status);
+                r.Observe("(3) 別の利用者の Subject の要求", subject.Describe(),
+                    "#537。期待は、エラーの応答で Assertion を入れない。SAML Profiles §4.1.4.1");
+
+                r.Step("(4) 知らない NameIDPolicy の形式・encrypted の形式");
+
+                Outcome unknown = await IdpRequestRulesTests.SendSignedAsync(client,
+                    Saml2.BuildAuthnRequest(Saml2.NewId(), keyed, "urn:example:e2e484:unknown", Saml2.BindingPost, destination: endpoint));
+                Outcome encrypted = await IdpRequestRulesTests.SendSignedAsync(client,
+                    Saml2.BuildAuthnRequest(Saml2.NewId(), keyed, "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted", Saml2.BindingPost, destination: endpoint));
+
+                r.Verify("(4) 500 にしない", unknown.Status != 500 && encrypted.Status != 500, "500 でない",
+                    "HTTP " + unknown.Status + " / " + encrypted.Status);
+                r.Observe("(4) 知らない NameIDPolicy の形式", unknown.Describe(),
+                    "#538。期待は、エラーの応答（InvalidNameIDPolicy）。SAML Core 3.4.1.1");
+                r.Observe("(4) encrypted の NameIDPolicy の形式", encrypted.Describe(),
+                    "#538。期待は、EncryptedID を返すか、エラーの応答。SAML Core 3.4.1.1");
+
+                r.Step("(5) メタデータの根の要素の validUntil・cacheDuration");
+
+                XmlDocument md = IdpRequestRulesTests.LoadXml(await (await client.GetAsync("/samlmetadata")).Content.ReadAsStringAsync());
+                bool hasValidity = md.DocumentElement.HasAttribute("validUntil") || md.DocumentElement.HasAttribute("cacheDuration");
+
+                r.Observe("(5) validUntil・cacheDuration", hasValidity ? "在る" : "無い",
+                    "OpenTouryo#793。期待は、どちらかが在る。SAML Metadata §2.3.2");
+
+                r.Step("(6) IsPassive=\"true\"（サインインしていないブラウザ）");
+
+                using (IdPClient anon = this.Client(targetKey))
+                {
+                    Outcome passive = await IdpRequestRulesTests.SendSignedAsync(anon, IdpRequestRulesTests.Request(keyed, endpoint)
+                        .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest IsPassive=\"true\" "));
+
+                    r.Verify("(6) 500 にしない", passive.Status != 500, "500 でない", "HTTP " + passive.Status);
+                    r.Observe("(6) IsPassive の要求（未サインイン）", passive.Describe(),
+                        "#536。期待は、画面を出さず、Responder／NoPassive の応答。SAML Core 3.4.1");
+                }
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region 補助
+
+        /// <summary>要求の XML（応答は POST Binding で受ける）</summary>
+        /// <param name="issuer">Issuer</param>
+        /// <param name="destination">Destination</param>
+        /// <returns>XML</returns>
+        private static string Request(string issuer, string destination)
+        {
+            return Saml2.BuildAuthnRequest(Saml2.NewId(), issuer, Saml2.FormatUnspecified, Saml2.BindingPost, destination: destination);
+        }
+
+        /// <summary>要求を HTTP-POST Binding で送る</summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="xml">要求の XML（署名は呼び出し側で）</param>
+        /// <returns>応答</returns>
+        private static Task<HttpResponseMessage> PostAsync(IdPClient client, string xml)
+        {
+            return client.PostFormAsync("/saml2request", new Dictionary<string, string>() { { "SAMLRequest", Saml2.ToPostValue(xml) } });
+        }
+
+        /// <summary>要求を SP の鍵で署名し、Redirect Binding で送って、結果を読む</summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="xml">要求の XML</param>
+        /// <returns>結果</returns>
+        private static async Task<Outcome> SendSignedAsync(IdPClient client, string xml)
+        {
+            return await IdpRequestRulesTests.ReadAsync(await client.GetAsync("/saml2request?" + Saml2.SignedRequestQuery(client, xml)));
+        }
+
+        /// <summary>Signature の値の 1 文字を替える</summary>
+        /// <param name="query">署名したクエリ</param>
+        /// <returns>壊したクエリ</returns>
+        private static string BreakSignature(string query)
+        {
+            string sig = Uri.UnescapeDataString(Saml2.QueryValue(query, "Signature"));
+            char c = (sig[10] == 'A') ? 'B' : 'A';
+            string broken = sig.Substring(0, 10) + c + sig.Substring(11);
+
+            return Saml2.ReplaceQueryValue(query, "Signature", Uri.EscapeDataString(broken));
+        }
+
+        /// <summary>応答を読む</summary>
+        /// <param name="res">応答</param>
+        /// <returns>結果</returns>
+        private static async Task<Outcome> ReadAsync(HttpResponseMessage res)
+        {
+            string body = await res.Content.ReadAsStringAsync();
+            Dictionary<string, string> hidden = Html.HiddenInputs(body);
+            Outcome o = new Outcome()
+            {
+                Status = (int)res.StatusCode,
+                Location = (res.Headers.Location == null) ? ""
+                    : (res.Headers.Location.IsAbsoluteUri ? res.Headers.Location.AbsolutePath : res.Headers.Location.OriginalString.Split('?')[0]),
+                ErrorScreen = WebUtility.HtmlDecode(body).Contains(IdpRequestRulesTests.ErrorScreen)
+            };
+
+            if (hidden.ContainsKey("SAMLResponse") && !string.IsNullOrEmpty(hidden["SAMLResponse"]))
+            {
+                o.Response = Saml2.ReadResponse(Saml2.FromPostValue(hidden["SAMLResponse"]));
+            }
+
+            return o;
+        }
+
+        /// <summary>StatusCode を確かめる（SP へ応答を返し、HTTP のエラーの状態コードを使わない）</summary>
+        /// <param name="r">TestReport</param>
+        /// <param name="step">段</param>
+        /// <param name="res">応答</param>
+        /// <param name="expected">期待する StatusCode</param>
+        /// <returns>Task</returns>
+        private static async Task VerifyStatusAsync(TestReport r, string step, HttpResponseMessage res, string expected)
+        {
+            Outcome o = await IdpRequestRulesTests.ReadAsync(res);
+
+            r.Verify(step + " HTTP のエラーの状態コードで示さない", o.Status < 400, "400 未満", "HTTP " + o.Status);
+            r.VerifyEqual(step + " StatusCode", expected, o.StatusCode);
+
+            if (expected != Saml2.StatusSuccess)
+            {
+                r.Verify(step + " Assertion を入れない", o.Response == null || !o.Response.HasAssertion,
+                    "入れない", (o.Response != null && o.Response.HasAssertion) ? "**入れている**" : "入れない");
+            }
+        }
+
+        /// <summary>要求を捨て、SP へ応答を返さず、エラー画面にすることを確かめる</summary>
+        /// <param name="r">TestReport</param>
+        /// <param name="step">段</param>
+        /// <param name="res">応答</param>
+        /// <returns>Task</returns>
+        private static async Task VerifyDiscardedAsync(TestReport r, string step, HttpResponseMessage res)
+        {
+            Outcome o = await IdpRequestRulesTests.ReadAsync(res);
+
+            r.Verify(step + " HTTP のエラーの状態コードで示さない", o.Status < 400, "400 未満", "HTTP " + o.Status);
+            r.Verify(step + " SP へ応答を返さない（捨てる）", o.Response == null,
+                "返さない", (o.Response == null) ? "返さない" : "**返している**（" + o.StatusCode + "）");
+            r.Verify(step + " エラー画面が開く", o.ErrorScreen,
+                "エラー画面", o.ErrorScreen ? "エラー画面" : "**別の画面**（" + o.Describe() + "）");
+        }
+
+        /// <summary>bearer の SubjectConfirmationData の InResponseTo</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <returns>値（無ければ「（無い）」）</returns>
+        private static string SubjectConfirmationInResponseTo(string responseXml)
+        {
+            XmlDocument doc = IdpRequestRulesTests.LoadXml(responseXml);
+            XmlNamespaceManager ns = new XmlNamespaceManager(doc.NameTable);
+            ns.AddNamespace("saml", "urn:oasis:names:tc:SAML:2.0:assertion");
+
+            XmlElement scd = doc.SelectSingleNode(
+                "//saml:Assertion/saml:Subject/saml:SubjectConfirmation[@Method='urn:oasis:names:tc:SAML:2.0:cm:bearer']/saml:SubjectConfirmationData",
+                ns) as XmlElement;
+
+            return (scd == null || !scd.HasAttribute("InResponseTo")) ? "（無い）" : scd.GetAttribute("InResponseTo");
+        }
+
+        /// <summary>XML を読む（DTD は受けない）</summary>
+        /// <param name="xml">XML</param>
+        /// <returns>XmlDocument</returns>
+        private static XmlDocument LoadXml(string xml)
+        {
+            XmlDocument doc = new XmlDocument() { XmlResolver = null };
+
+            using (XmlReader reader = XmlReader.Create(new System.IO.StringReader(xml),
+                new XmlReaderSettings() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null }))
+            {
+                doc.Load(reader);
+            }
+
+            return doc;
+        }
+
+        /// <summary>DEFLATE（生。zlib のヘッダを付けない）</summary>
+        /// <param name="xml">XML</param>
+        /// <returns>圧縮した値</returns>
+        private static byte[] Deflate(string xml)
+        {
+            using (System.IO.MemoryStream ms = new System.IO.MemoryStream())
+            {
+                using (System.IO.Compression.DeflateStream ds = new System.IO.Compression.DeflateStream(
+                    ms, System.IO.Compression.CompressionLevel.Optimal, true))
+                {
+                    byte[] b = Encoding.UTF8.GetBytes(xml);
+                    ds.Write(b, 0, b.Length);
+                }
+
+                return ms.ToArray();
+            }
+        }
+
+        /// <summary>要求の結果</summary>
+        private sealed class Outcome
+        {
+            /// <summary>HTTP の状態コード</summary>
+            public int Status { get; set; }
+
+            /// <summary>リダイレクトの先（パスまで）</summary>
+            public string Location { get; set; }
+
+            /// <summary>エラー画面か</summary>
+            public bool ErrorScreen { get; set; }
+
+            /// <summary>SP へ返す応答（無ければ null）</summary>
+            public Saml2Response Response { get; set; }
+
+            /// <summary>StatusCode（応答が無ければ空）</summary>
+            public string StatusCode
+            {
+                get { return (this.Response == null) ? "" : this.Response.StatusCode; }
+            }
+
+            /// <summary>報告に書く要約（値は伏せる）</summary>
+            /// <returns>要約</returns>
+            public string Describe()
+            {
+                if (this.Response != null)
+                {
+                    return "HTTP " + this.Status + " / 応答 " + this.Response.StatusCode
+                        + (this.Response.HasAssertion ? "（Assertion あり。NameID の形式 " + this.Response.NameIdFormat + "）" : "（Assertion なし）");
+                }
+
+                if (!string.IsNullOrEmpty(this.Location))
+                {
+                    return "HTTP " + this.Status + " / " + this.Location + " へ送る";
+                }
+
+                return "HTTP " + this.Status + (this.ErrorScreen ? " / エラー画面" : " / 応答なし");
+            }
+        }
+
+        #endregion
+    }
+}

@@ -33,6 +33,7 @@
 //*  2026/12/05  玄人 幸道         照会の exp・iat・nbf を直したので、Known から #473 を外した（#473）
 //*  2026/12/06  玄人 幸道         error_description の地域化を直したので、Known から #474 を外した（#474）
 //*  2026/12/08  玄人 幸道         構成ファイルが無い対象（Linux の net48 版）は、対象の判定で飛ばす（#494）
+//*  2026/12/13  玄人 幸道         IdP が出す SAML2 の応答（HTTP-POST の自動送信フォーム）にも、形の規則（Saml2ResponseShape）を当てる（#484）
 //**********************************************************************************
 
 using System;
@@ -132,6 +133,51 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             }
 
             Report(path, InspectRedirect(res));
+        }
+
+        /// <summary>
+        /// IdP が返した HTTP-POST の自動送信フォームの `SAMLResponse` に、SAML2 の形の規則（`Saml2ResponseShape`）を当てる（#484）。
+        /// </summary>
+        /// <param name="requestUri">要求の URL</param>
+        /// <param name="html">応答の本文（HTML）</param>
+        /// <remarks>
+        /// **テスト対象への要求の応答だけ**に当てる（ID 連携の上流・Keycloak の応答は、テスト対象が出したものではない）。
+        /// **テストが書き換えて送る応答は、要求であって応答ではない**ので当たらない（`RT-485.*` など）。
+        /// </remarks>
+        public static void CheckSaml2Form(Uri requestUri, string html)
+        {
+            if (requestUri == null || string.IsNullOrEmpty(html) || html.IndexOf("SAMLResponse", StringComparison.Ordinal) < 0)
+            {
+                return;
+            }
+
+            string path = TargetPath(requestUri);
+
+            if (path == null)
+            {
+                return;
+            }
+
+            string value;
+
+            if (!Html.HiddenInputs(html).TryGetValue("SAMLResponse", out value) || string.IsNullOrEmpty(value))
+            {
+                return;
+            }
+
+            string xml;
+
+            try
+            {
+                xml = Saml2.FromPostValue(value);
+            }
+            catch (FormatException)
+            {
+                Report(path, new List<string[]>() { new[] { "SH-SAML-1", "SAML Bindings §3.5.4", "SAMLResponse を base64 から戻せない" } });
+                return;
+            }
+
+            Report(path, Saml2ResponseShape.Inspect(xml));
         }
 
         /// <summary>外れた規則を、いまのテストの報告に書く（既知でなければ落とす）</summary>
