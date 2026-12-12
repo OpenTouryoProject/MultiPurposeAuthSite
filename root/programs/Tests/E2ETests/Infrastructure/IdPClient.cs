@@ -68,6 +68,7 @@
 //*  2026/12/08  玄人 幸道         client_assertion で /ciba_authz を呼ぶ口（CibaAuthorizeWithClientAssertionAsync）と ClientAssertion を足した（#501）
 //*  2026/12/09  玄人 幸道         自己テストの FAPI2 の PAR のボタンから、認可へ進む URL を取り出す口（StartFapi2ParSelfTestAsync）を足した（#497）
 //*  2026/12/11  玄人 幸道         本文とヘッダを指定して送る口（SendRawAsync）を足した（#488）
+//*  2026/12/13  玄人 幸道         ID 連携の途中の状態の Cookie の値を読む口（IdFederationStateCookie）を足した（#533）
 //**********************************************************************************
 
 using System;
@@ -185,6 +186,28 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             foreach (Cookie cookie in this._handler.CookieContainer.GetCookies(new Uri(this.Target.BaseUrl)))
             {
                 if (cookie.Name.EndsWith("test_code_verifier", StringComparison.Ordinal))
+                {
+                    return cookie.Value ?? "";
+                }
+            }
+
+            return "";
+        }
+
+        /// <summary>
+        /// ID 連携を始めたときに、下流が書いた途中の状態の Cookie（`id_federation_state`）の値を読む（#533）。
+        /// </summary>
+        /// <returns>値（無ければ空）</returns>
+        /// <remarks>
+        /// **同じ応答の送り直しを、Cookie ごと写して測る**ために在る（SAML Profiles §4.1.4.5。`RT-533.1`）。
+        /// 戻りの ACS は、最初に読んだときにこの Cookie をブラウザから消す（値を写した別のブラウザは、まだ送れる）。
+        /// 写した値を別のブラウザに入れるのは `OverwriteCookie`。**ほかの Cookie の値は読ませない**（`SelfTestCodeVerifier` と同じ考え）。
+        /// </remarks>
+        public string IdFederationStateCookie()
+        {
+            foreach (Cookie cookie in this._handler.CookieContainer.GetCookies(new Uri(this.Target.BaseUrl)))
+            {
+                if (cookie.Name.EndsWith("id_federation_state", StringComparison.Ordinal))
                 {
                     return cookie.Value ?? "";
                 }

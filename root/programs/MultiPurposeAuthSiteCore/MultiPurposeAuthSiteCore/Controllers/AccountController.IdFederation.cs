@@ -30,6 +30,7 @@
 //*  2026/12/03  玄人 幸道         IdToken.Verify を、必須のハッシュ・クレームを受ける版にし、None を明示した（トークン エンドポイントの ID トークンでは任意。OpenTouryo#734。#459）
 //*  2026/12/10  玄人 幸道         ID 連携・外部ログインで、256 文字を超えるメアドと、画面の上限（64 文字）に収まらない利用者名を、理由の画面で断るようにした（#516）
 //*  2026/12/10  玄人 幸道         ID 連携・外部ログインで、外部ログインの行に入らない長さの連携の鍵（sub・NameID・外部ログインの鍵）を、理由の画面で断るようにした（#518）
+//*  2026/12/13  玄人 幸道         SAML2 の ID 連携の ACS で、検証に通った応答を 1 回だけ使わせる（送った要求の ID を記録する。SAML Profiles §4.1.4.5。#533）
 //**********************************************************************************
 
 /*
@@ -966,6 +967,18 @@ namespace MultiPurposeAuthSite.Controllers
                     "The SAML2 ID federation was not accepted. (reason: {0})",
                     SamlProviders.CmnSaml2Response.ReasonOf(
                         result, upstream.Issuer, SamlProviders.IdFederationSaml2Request.IssuerOf(upstream), Config.IdFederationSaml2ResponseEndpoint, requestId)));
+
+                return View("Error");
+            }
+
+            //  **検証に通った応答を、1 回だけ使わせる**（SAML Profiles §4.1.4.5。#533）。
+            //    **以前は、開始の状態の Cookie をブラウザから消すだけで、写した Cookie と応答の組は、Cookie の期限まで何度でも通った。**
+            //    **記録するのは、送った要求の ID**（部品が `InResponseTo` と照合した値。理由は `IdFederationSaml2Replay`）。
+            //    **検証の後に記録する**（壊れた応答で記録を焼かせない）。**記録できないときも断る**（使い回しを止められない）。
+            if (!SamlProviders.IdFederationSaml2Replay.TryUseOnce(requestId, result.NotOnOrAfter, DateTime.UtcNow))
+            {
+                Logging.MyOperationTrace(
+                    "The SAML2 ID federation was not accepted. (the response was already used, or its use could not be recorded)");
 
                 return View("Error");
             }
