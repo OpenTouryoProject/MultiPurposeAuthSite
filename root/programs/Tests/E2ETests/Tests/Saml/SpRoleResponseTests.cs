@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/12  玄人 幸道         新規（#485）
+//*  2026/12/12  玄人 幸道         上流を Keycloak にしたケースを足した（#485）
 //**********************************************************************************
 
 using System;
@@ -60,6 +61,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// **上流の本物の POST の応答を、テストの中で書き換えて ACS へ POST する**（`RT-529.1` と同じ中継。コンテナは足さない）。
     /// 値を替えたものは、**上流の鍵で署名し直す**（`Saml2XmlSigner`）。**署名が合わないから断った、にしない**ためである。
     ///
+    /// | 上流 | 応答の得方 | 署名の鍵 | 応答の形 |
+    /// |---|---|---|---|
+    /// | MPAS（E2E のコンテナ） | 上流にサインインしてから、連携を始める | `SHA256RSA_Upstream.pfx` | Response だけを署名。属性 `mail`・`uid`・`email_verified` |
+    /// | Keycloak（#470） | 管理画面で上流に足し（終わったら消す）、連携を始めて、Keycloak のサインインの画面に HttpClient で入れる | `SHA256RSA_Client.pfx`（レルムの鍵） | Response と Assertion の両方を署名。属性なし（メアドは email の形式の NameID） |
+    ///
+    /// **Keycloak のケースは、`RT-470.*` と同じコレクションで流す**（`RT-470.3` がレルムの署名の鍵を入れ替える）。
+    ///
     /// **狙われる利用者**は、下流の 2 人目のテスト利用者（`tanaka`＋接尾辞。上流には居ない）。
     /// 書き換えた応答が、その利用者のメアド・NameID を主張しても、**その利用者でサインインしない**ことを見る。
     ///
@@ -73,8 +81,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | 使った応答の送り直し（SAML Profiles §4.1.4.5） | #533 で直し、回帰テストもそこで足す |
     /// | `Response` の `Destination` の照合（SAML Bindings §3.5.5.2） | 部品の OpenTouryo#792。それまで `RT-485.2` の (7) は観測（直ったら検証に上げる） |
     /// </remarks>
+    [Collection(KeycloakIdP.RealmCollection)]
     public class SpRoleResponseTests : TargetTestBase
     {
+        /// <summary>管理画面で足す、Keycloak の上流の鍵</summary>
+        private const string KeycloakUpstreamKey = "kc485saml";
+
         /// <summary>既存のアカウントに結ばなかった理由の画面の文言（`ExternalLoginNeedsVerifiedEmail` の一部。日本語で受ける）</summary>
         private const string NeedsVerifiedEmail = "検証済みと示さなかった";
 
@@ -82,22 +94,33 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
         /// <param name="output">ITestOutputHelper</param>
         public SpRoleResponseTests(ITestOutputHelper output) : base(output) { }
 
+        /// <summary>対象 × 上流（mpas / keycloak）</summary>
+        public static IEnumerable<object[]> UpstreamCases()
+        {
+            foreach (object[] t in TargetTestBase.AllTargets)
+            {
+                yield return new object[] { t[0], "mpas" };
+                yield return new object[] { t[0], "keycloak" };
+            }
+        }
+
         #region RT-485.1
 
         /// <summary>RT-485.1 ID 連携の ACS が、書き換えた上流の応答で、署名していない値の利用者や、検証済みでないメアドの既存の利用者でサインインしない</summary>
         /// <param name="targetKey">core / netfx</param>
+        /// <param name="upstreamKind">上流（mpas / keycloak）</param>
         /// <returns>Task</returns>
         [SkippableTheory]
-        [MemberData(nameof(AllTargets))]
-        public async Task RT485_1_ID連携のACSが書き換えた応答で別の利用者でサインインしない(string targetKey)
+        [MemberData(nameof(UpstreamCases))]
+        public async Task RT485_1_ID連携のACSが書き換えた応答で別の利用者でサインインしない(string targetKey, string upstreamKind)
         {
             using (IdPClient probe = this.Client(targetKey))
             {
-                string upstream = await Saml2Federation.SkipIfNotAvailableAsync(probe);
+                await using Upstream upstream = await this.OpenUpstreamAsync(probe, upstreamKind);
                 string victim = SpRoleResponseTests.VictimEmail(targetKey);
 
                 TestReport r = this.Report("RT-485.1",
-                    "ID 連携の ACS が、書き換えた上流の応答で、署名していない値の利用者や、検証済みでないメアドの既存の利用者でサインインしない",
+                    "ID 連携の ACS が、書き換えた上流の応答で、署名していない値の利用者や、検証済みでないメアドの既存の利用者でサインインしない（上流：" + upstream.Name + "）",
                     "**利用者を決めるのは、署名を確かめた Assertion の NameID・属性だけ。**"
                     + "NameID の中のコメント（C14N は落とすので署名は合ったまま）で値を短く読ませる、署名の無い Assertion を置く・署名した Response を包む"
                     + "（XML Signature Wrapping）、では、その値の利用者（下流の既存の利用者）でサインインしない。"
@@ -197,17 +220,18 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
         /// <summary>RT-485.2 ID 連携の ACS が、宛先・期限・発行者の違う応答、InResponseTo の無い応答を受けない</summary>
         /// <param name="targetKey">core / netfx</param>
+        /// <param name="upstreamKind">上流（mpas / keycloak）</param>
         /// <returns>Task</returns>
         [SkippableTheory]
-        [MemberData(nameof(AllTargets))]
-        public async Task RT485_2_ID連携のACSが宛先や期限の違う応答を受けない(string targetKey)
+        [MemberData(nameof(UpstreamCases))]
+        public async Task RT485_2_ID連携のACSが宛先や期限の違う応答を受けない(string targetKey, string upstreamKind)
         {
             using (IdPClient probe = this.Client(targetKey))
             {
-                string upstream = await Saml2Federation.SkipIfNotAvailableAsync(probe);
+                await using Upstream upstream = await this.OpenUpstreamAsync(probe, upstreamKind);
 
                 TestReport r = this.Report("RT-485.2",
-                    "ID 連携の ACS が、宛先（Audience・Recipient）・期限・発行者の違う応答、InResponseTo の無い応答を受けない",
+                    "ID 連携の ACS が、宛先（Audience・Recipient）・期限・発行者の違う応答、InResponseTo の無い応答を受けない（上流：" + upstream.Name + "）",
                     "**期待値（上流の Issuer・SP の entityID・ACS の URL・送った要求の ID）を部品に渡すのは MPAS。**"
                     + "値を替えて上流の鍵で署名し直した応答（署名は合う）を受けない。"
                     + "**IdP から始まる応答（InResponseTo が無い）は受けない**（ID 連携は SP から始める）",
@@ -289,16 +313,16 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
         /// <summary>新しいブラウザで ID 連携を始め、上流の POST の応答を書き換えて ACS へ POST する</summary>
         /// <param name="r">TestReport（500 になっていないかを確かめる）</param>
         /// <param name="targetKey">core / netfx</param>
-        /// <param name="upstream">上流のオリジン</param>
+        /// <param name="upstream">上流</param>
         /// <param name="transform">応答の XML を書き換える（XML・上流の証明書）</param>
         /// <returns>ACS の結果</returns>
         private async Task<Acs> PostTransformedAsync(
-            TestReport r, string targetKey, string upstream, Func<string, X509Certificate2, string> transform)
+            TestReport r, string targetKey, Upstream upstream, Func<string, X509Certificate2, string> transform)
         {
             using (IdPClient client = this.Client(targetKey))
-            using (X509Certificate2 cert = Saml2.LoadIdPCertificate(client, "SHA256RSA_Upstream.pfx"))
+            using (X509Certificate2 cert = Saml2.LoadIdPCertificate(client, upstream.PfxFileName))
             {
-                Saml2FederationResult fed = await SpRoleResponseTests.UpstreamResponseAsync(client, upstream);
+                Saml2FederationResult fed = await upstream.ResponseAsync(client);
 
                 Dictionary<string, string> form = new Dictionary<string, string>(fed.AcsForm);
                 form["SAMLResponse"] = Saml2.ToPostValue(transform(Saml2.FromPostValue(fed.AcsForm["SAMLResponse"]), cert));
@@ -307,8 +331,111 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
             }
         }
 
-        /// <summary>上流にサインインし、下流で連携を始め、上流の POST の応答を得る（ACS へは送らない）</summary>
-        private static async Task<Saml2FederationResult> UpstreamResponseAsync(IdPClient client, string upstream)
+        /// <summary>上流</summary>
+        private sealed class Upstream : IAsyncDisposable
+        {
+            /// <summary>名前（報告に出す）</summary>
+            public string Name { get; set; }
+
+            /// <summary>オリジン</summary>
+            public string Origin { get; set; }
+
+            /// <summary>上流の署名の鍵（`RsaPfxFilePath` と同じフォルダのファイル名）</summary>
+            public string PfxFileName { get; set; }
+
+            /// <summary>新しいブラウザで、上流の POST の応答を得る（ACS へは送らない）</summary>
+            public Func<IdPClient, Task<Saml2FederationResult>> ResponseAsync { get; set; }
+
+            /// <summary>後始末</summary>
+            public Func<Task> Cleanup { get; set; }
+
+            /// <summary>報告に出す形</summary>
+            /// <returns>名前とオリジン</returns>
+            public override string ToString()
+            {
+                return this.Name + " " + this.Origin;
+            }
+
+            /// <summary>後始末する</summary>
+            /// <returns>ValueTask</returns>
+            public async ValueTask DisposeAsync()
+            {
+                if (this.Cleanup != null)
+                {
+                    await this.Cleanup();
+                }
+            }
+        }
+
+        /// <summary>上流を用意する（起動していなければ Skip する。Keycloak は、測る下流の管理画面で上流に足す）</summary>
+        /// <param name="probe">IdPClient（下流）</param>
+        /// <param name="kind">mpas / keycloak</param>
+        /// <returns>上流</returns>
+        private async Task<Upstream> OpenUpstreamAsync(IdPClient probe, string kind)
+        {
+            if (kind == "mpas")
+            {
+                string origin = await Saml2Federation.SkipIfNotAvailableAsync(probe);
+
+                return new Upstream()
+                {
+                    Name = "MPAS",
+                    Origin = origin,
+                    PfxFileName = "SHA256RSA_Upstream.pfx",
+                    ResponseAsync = client => SpRoleResponseTests.MpasResponseAsync(client, origin)
+                };
+            }
+
+            string kc = await KeycloakIdP.SkipIfDownAsync();
+            IdPClient admin = this.Client(probe.Target.Key);
+
+            try
+            {
+                await KeycloakIdP.RegisterAsUpstreamAsync(admin, SpRoleResponseTests.KeycloakUpstreamKey, "saml2");
+            }
+            catch
+            {
+                admin.Dispose();
+                throw;
+            }
+
+            return new Upstream()
+            {
+                Name = "Keycloak",
+                Origin = kc,
+                PfxFileName = KeycloakIdP.SamlSigningPfxFileName,
+                ResponseAsync = SpRoleResponseTests.KeycloakResponseAsync,
+                Cleanup = async () =>
+                {
+                    try
+                    {
+                        await IdFederationAdmin.DeleteAsync(admin, SpRoleResponseTests.KeycloakUpstreamKey);
+                    }
+                    finally
+                    {
+                        admin.Dispose();
+                    }
+                }
+            };
+        }
+
+        /// <summary>下流で Keycloak との連携を始め、Keycloak にサインインして、POST の応答を得る（ACS へは送らない）</summary>
+        private static async Task<Saml2FederationResult> KeycloakResponseAsync(IdPClient client)
+        {
+            Saml2FederationResult start = await Saml2Federation.StartAsync(client, SpRoleResponseTests.KeycloakUpstreamKey);
+
+            Assert.False(string.IsNullOrEmpty(start.SsoUrl), "前提: Keycloak へ送られること");
+
+            Saml2FederationResult fed = await KeycloakIdP.SamlResponseAsync(client, start.SsoUrl);
+
+            Assert.True(fed.AcsForm != null && fed.AcsForm.ContainsKey("SAMLResponse"),
+                "前提: Keycloak が POST の応答を返すこと（着いた先 " + fed.LandedOn + "）");
+
+            return fed;
+        }
+
+        /// <summary>上流の MPAS にサインインし、下流で連携を始め、上流の POST の応答を得る（ACS へは送らない）</summary>
+        private static async Task<Saml2FederationResult> MpasResponseAsync(IdPClient client, string upstream)
         {
             Assert.True(await IdFederation.SignInUpstreamAsync(client, upstream), "前提: 上流にサインインできること");
 

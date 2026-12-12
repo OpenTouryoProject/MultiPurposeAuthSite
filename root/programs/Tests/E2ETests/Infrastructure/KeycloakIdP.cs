@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/08  玄人 幸道         新規（#470）
+//*  2026/12/12  玄人 幸道         上流の登録（RegisterAsUpstreamAsync。KeycloakInteropTests から移した）、HttpClient での SAML2 のサインイン（SamlResponseAsync）、レルムを使うテストのコレクションを足した（#485）
 //**********************************************************************************
 
 using System;
@@ -99,6 +100,16 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
         /// <summary>上流の MPAS（SAML2）の、Keycloak の IdP の別名</summary>
         public const string SamlAlias = "mpas-saml";
+
+        /// <summary>レルムを使うテストのコレクション（#485）</summary>
+        /// <remarks>
+        /// **`RT-470.3` は、レルムの署名の鍵を入れ替える**（入れ替えている間は、新しい鍵で署名する）。
+        /// **Keycloak の応答を署名の鍵で署名し直すテスト（`RT-485.*`）が、同時に走らないようにする。**
+        /// </remarks>
+        public const string RealmCollection = "Keycloak のレルムを使うテスト";
+
+        /// <summary>レルムの SAML2 の署名の鍵（`components` の `e2e-client-key`。テストが署名し直すときに使う。#485）</summary>
+        public const string SamlSigningPfxFileName = "SHA256RSA_Client.pfx";
 
         /// <summary>読んだ値（起動していなければ、理由）</summary>
         private static readonly Lazy<State> _state = new Lazy<State>(KeycloakIdP.Load);
@@ -174,6 +185,121 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 + "（container\\E2E\\2_DockerComposeUp.bat。#470）。");
 
             return s.Origin;
+        }
+
+        /// <summary>下流の管理画面で、Keycloak を上流に足す（前の実行の残りは消してから。#470）</summary>
+        /// <param name="admin">IdPClient（下流）</param>
+        /// <param name="upstreamKey">上流の鍵（管理画面の行）</param>
+        /// <param name="protocol">oidc / saml2</param>
+        /// <returns>Task</returns>
+        /// <remarks>**終わったら `IdFederationAdmin.DeleteAsync` で消す**（構成ファイルを変えない）。</remarks>
+        public static async Task RegisterAsUpstreamAsync(IdPClient admin, string upstreamKey, string protocol)
+        {
+            await admin.SignInAsAdministratorAsync();
+
+            string index = await IdFederationAdmin.SkipIfLockedDownAsync(admin);
+
+            if (IdFederationAdmin.Contains(index, upstreamKey))
+            {
+                await IdFederationAdmin.DeleteAsync(admin, upstreamKey);
+            }
+
+            string issuer = KeycloakIdP.Issuer;
+            Dictionary<string, string> extra;
+
+            if (protocol == "oidc")
+            {
+                extra = new Dictionary<string, string>()
+                {
+                    { "ClientID", KeycloakIdP.OidcClientId },
+                    { "ClientSecret", KeycloakIdP.ClientSecret(KeycloakIdP.OidcClientId) },
+                    { "DiscoveryUrl", issuer + "/.well-known/openid-configuration" },
+                    { "JwkSetUri", issuer + "/protocol/openid-connect/certs" },
+                    { "AuthorizeEndpoint", issuer + "/protocol/openid-connect/auth" },
+                    { "TokenEndpoint", issuer + "/protocol/openid-connect/token" },
+                    { "UserInfoEndpoint", issuer + "/protocol/openid-connect/userinfo" }
+                };
+            }
+            else
+            {
+                //  **AuthnRequest の署名は、下流の共通設定の鍵**（*_Client.pfx）。**Keycloak のクライアントに、その証明書を登録してある**（mpas-realm.json）。
+                extra = new Dictionary<string, string>()
+                {
+                    { "ClientID", KeycloakIdP.SamlClientId(admin.Target.Key) },
+                    { "MetadataUrl", issuer + "/protocol/saml/descriptor" },
+                    { "SsoEndpoint", issuer + "/protocol/saml" }
+                };
+            }
+
+            HttpResponseMessage create = await IdFederationAdmin.CreateAsync(
+                admin, upstreamKey, protocol, "Keycloak (" + protocol + ")", issuer, extra);
+
+            bool created = create.StatusCode == HttpStatusCode.Found
+                || create.StatusCode == HttpStatusCode.Redirect
+                || create.StatusCode == HttpStatusCode.SeeOther;
+
+            Assert.True(created, "前提: 管理画面で Keycloak を上流に足せること（" + (int)create.StatusCode + "）");
+        }
+
+        /// <summary>下流が送った SAML2 の要求で Keycloak にサインインし、下流の ACS へ送る POST の応答を得る（ACS へは送らない。#485）</summary>
+        /// <param name="client">IdPClient（下流。上流の Cookie も同じ入れ物に持つ）</param>
+        /// <param name="ssoUrl">Keycloak の SSO の URL（`Saml2Federation.StartAsync` が得た、`SAMLRequest` を含むもの）</param>
+        /// <returns>結果（`AcsUrl`・`AcsForm`。得られなければ `AcsForm` が null）</returns>
+        /// <remarks>
+        /// **ブラウザがすることを、HttpClient で行う**（Keycloak のサインインの画面のフォームに、レルムの利用者を入れて送る）。
+        /// 応答は、下流の ACS へ POST する自動送信のフォーム（POST Binding。mpas-realm.json の `saml.force.post.binding`）で返る。
+        /// </remarks>
+        public static async Task<Saml2FederationResult> SamlResponseAsync(IdPClient client, string ssoUrl)
+        {
+            Saml2FederationResult result = new Saml2FederationResult() { SsoUrl = ssoUrl };
+            string url = ssoUrl;
+            HttpResponseMessage res = await client.GetAsync(url);
+            bool posted = false;
+
+            for (int i = 0; i < 8; i++)
+            {
+                if (res.Headers.Location != null)
+                {
+                    url = res.Headers.Location.IsAbsoluteUri
+                        ? res.Headers.Location.ToString()
+                        : new Uri(new Uri(url), res.Headers.Location).ToString();
+                    res = await client.GetAsync(url);
+                    continue;
+                }
+
+                string body = await res.Content.ReadAsStringAsync();
+                Dictionary<string, string> hidden = Html.HiddenInputs(body);
+                string action = Html.FormAttribute(body, "action");
+
+                if (hidden.ContainsKey("SAMLResponse") && !string.IsNullOrEmpty(action))
+                {
+                    result.AcsUrl = action;
+                    result.AcsForm = hidden;
+                    return result;
+                }
+
+                string login = Html.FormAttributeContaining(body, "name=\"username\"", "action");
+
+                if (posted || string.IsNullOrEmpty(login))
+                {
+                    result.SsoBody = body;
+                    result.LandedOn = url;
+                    return result;
+                }
+
+                //  **Keycloak のサインインの画面**（`#kc-form-login`）。
+                posted = true;
+                url = login;
+                res = await client.PostFormAsync(login, new Dictionary<string, string>()
+                {
+                    { "username", KeycloakIdP.UserName },
+                    { "password", KeycloakIdP.UserPassword },
+                    { "credentialId", "" }
+                });
+            }
+
+            result.LandedOn = url;
+            return result;
         }
 
         /// <summary>Keycloak へ送る HttpClient（自己署名の証明書を許す。リダイレクトを追わない）</summary>
