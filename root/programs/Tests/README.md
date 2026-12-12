@@ -522,6 +522,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 | `Tests/Saml/RequestDestinationCheckTests.cs` | `RT-392` | **SAML2 の IdP は、要求の `Destination` を受けた口の URL と照合し、合わなければ捨てる**（#392。SAML Core 3.2.1・SAML Bindings §3.4.5.2）。署名の無い要求の違う `Destination`（`RT-392.1`）、署名した要求の無い・違う `Destination`（`RT-392.2`。テストの側で SP の鍵で署名する） |
 | `Tests/Issues/Saml2AudienceEntityIdTests.cs` | `RT-389` | **SAML2 の応答の `Audience` は、SP の entityID（要求の `Issuer`）**（#389。SAML Profiles §4.1.4.2）。ACS URL ではない。`Recipient` は ACS URL（`RT-389.1`。Redirect Binding は `RT-389.2`） |
 | `Tests/Saml/AssertionSignatureTests.cs` | `RT-529.1` | **ID 連携の ACS は、`Assertion` だけを署名した応答・`Response` の `Issuer` が無い応答を受ける**（OpenTouryo#769・#777。#529）。上流の応答を、上流の鍵で署名し直して渡す（`Saml2XmlSigner`）。署名の外の値の食い違い・署名の無い `Assertion` の挿し込み（XML Signature Wrapping）・書き換え・署名なしでは、サインインしない |
+| `Tests/Saml/SpRoleResponseTests.cs` | `RT-485` | **ID 連携の ACS（SP の役）は、書き換えた上流の SAML の応答で、別の利用者でサインインせず、宛先・期限・発行者の違う応答を受けない**（#485。14_TESTING.md「ID 連携の ACS（SP の役）は、書き換えた…」）。NameID の中のコメント・署名の無い Assertion・Advice・包み（XML Signature Wrapping）、検証済みでないメアド（`RT-485.1`）、`Audience`・`Recipient`・期限・`Issuer`・`InResponseTo`（`RT-485.2`。`Destination` は OpenTouryo#792 まで観測）。**上流を MPAS と Keycloak の両方にして**、上流の鍵で署名し直す（`Saml2XmlSigner`）。上流・Keycloak が無ければ Skip する |
 | `Tests/Saml/XmlDtdTests.cs` | `RT-529.2`・`.3` | **DTD を含む SAML の XML を、500 にせず断る**（OpenTouryo#770。#529）。IdP の役の `/saml2request`（Redirect・POST）と自己テストの ACS（理由は「応答を読めなかった」）が `RT-529.2`、ID 連携の ACS が `RT-529.3`（上流が無ければ Skip） |
 | `Tests/Saml/ResponseBindingTests.cs` | `RT-445` | **SAML2 の IdP は、`<Response>` を HTTP-POST だけで返す**（#445。SAML Profiles §4.1.2 の手順 5 の MUST NOT）。**`ProtocolBinding` が HTTP-Redirect でも、無くても、自動送信フォームで返し、署名は XML の中**（`RT-445.1`） |
 | `Tests/Issues/JwksUriTests.cs` | `RT-374` | **動的登録の `request_uris`**（`RT-374.1`）と、**登録した外部の `request_uri` を取りに行って使う**（`RT-374.2`。登録していない・署名の無い・取れないものは断る）（#374。OIDC Core 1.0 §6.2） |
@@ -623,7 +624,7 @@ RT が混ざっている。**対照は近くに置いたほうが読めるので
 | `RequestObject.cs` | Request Object（CIBA の認証リクエストを含む）の組み立てと PAR への登録 |
 | `JwtBearerAssertion.cs` | JWT Bearer グラント（RFC 7523）の assertion の組み立て |
 | `JwsSigner.cs` | RS256 / ES256 の署名（Request Object・assertion・CIBA の要求で共用） |
-| `Saml2XmlSigner.cs` | **SAML2 の XML 署名**（enveloped・Exclusive C14N・RSA-SHA256。.NET の `System.Security.Cryptography.Xml`）と、応答の書き換え（`Response` の `Issuer` を外す・`InResponseTo`・NameID・`Assertion` の挿し込み・DTD）。#529 |
+| `Saml2XmlSigner.cs` | **SAML2 の XML 署名**（enveloped・Exclusive C14N・RSA-SHA256。.NET の `System.Security.Cryptography.Xml`）と、応答の書き換え（`Response` の `Issuer` を外す・`InResponseTo`・NameID・`Assertion` の挿し込み・DTD。#529。NameID の中のコメント・属性・`Audience`・`Recipient`・`Destination`・`Issuer`・期限・Advice・`Response` の包み。#485） |
 | `Jwt.cs` | JWT のデコード（検証はしない）と、c_hash / at_hash の計算 |
 | `Base64Url.cs` | BASE64URL の変換 |
 | `Jwks.cs` | JWK Set での署名検証、alg:none 化・改竄（テスト用） |

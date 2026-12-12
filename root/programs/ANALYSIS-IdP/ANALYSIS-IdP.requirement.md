@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.requirement.md — 仕様の要求の一覧と、測るテスト
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役） / 最終更新: 2026-12-04（#469 で作成）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-12（#469 で作成。#485 で SAML 2.0 の SP の役を足した）
 
 **仕様の MUST・MUST NOT・SHALL を 1 行 1 要求で抜き出し、それぞれを測るテストを対応させる。**
 [`ANALYSIS-IdP.function.md`](ANALYSIS-IdP.function.md) は**標準からのズレ**の側から書くので、ズレていないと思っている所の漏れは見えない。本書は、仕様の文面の側から漏れを探す。
@@ -361,7 +361,44 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 
 ---
 
-## 5. 集計（2026-12-09）
+## 5. SAML 2.0
+
+原典：OASIS の SAML 2.0（2005-03-15）の Core <https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf>・Bindings <https://docs.oasis-open.org/security/saml/v2.0/saml-bindings-2.0-os.pdf>・Profiles <https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf>、
+**Errata 05**（2012-05-01）<https://docs.oasis-open.org/security/saml/v2.0/sstc-saml-approved-errata-2.0.pdf> で直った文面で読む（Profiles §4.1.4.2・§4.1.4.3・§4.1.4.5 は、Errata 05 の E26 の「New」の文面）。
+**適合性テストは無い**ので、列を「確かめる所」に替える（**MPAS のコードか、Open棟梁 の部品**（`SAML2Client.VerifyResponseWithReason` などか）。部品の判定そのものは OpenTouryo#753 が測り、E2E では重ねて測らない）。
+ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`。
+
+### 5.1 SP の役（ID 連携の ACS。Hybrid-IdP の下流。#485）
+
+**MPAS が SP の役で、上流の IdP の `<Response>` を受ける所**（`/Account/IDFederationAssertionConsumerService`）。
+**上流を MPAS（E2E のコンテナ）と Keycloak（#470）の両方にして測る**（`RT-485.*`）。応答の書き換えは、テストの中で行い、上流の鍵で署名し直す（`Saml2XmlSigner`。署名が合わないから断った、にしない）。
+**部品で確かめる行でも、期待値（上流の Issuer・SP の entityID・ACS の URL・送った要求の ID・`RelayState`）を渡すのは MPAS** なので、E2E で測る。
+
+| ID | 要求 | 確かめる所 | E2E・単体 | 判定 |
+|---|---|---|---|---|
+| REQ-SAML-PROF-4.1.4.3-1 | 応答・Assertion に在る署名を確かめる | 部品 | `SA-6.1`・`RT-529.1`（Assertion だけを署名した応答）・`RT-485.1`（署名の無い Assertion・包み）、OpenTouryo#753 | 測る |
+| REQ-SAML-PROF-4.1.4.3-2 | bearer の `SubjectConfirmationData` の `Recipient` が、応答を受けた ACS の URL と一致することを確かめる | 部品（ACS の URL を渡すのは MPAS） | `RT-485.2`（(3)） | 測る |
+| REQ-SAML-PROF-4.1.4.3-3 | bearer の `SubjectConfirmationData` の `NotOnOrAfter` が過ぎていないことを確かめる | 部品 | `RT-485.2`（(4)。`SubjectConfirmationData` の期限だけを替える） | 測る |
+| REQ-SAML-PROF-4.1.4.3-4 | `InResponseTo` が、送った `AuthnRequest` の ID と一致することを確かめる（求めていない応答なら、在ってはならない） | 部品（送った要求の ID を控えて渡すのは MPAS） | `RT-449.3`（別の開始の応答）・`RT-485.2`（(7) `InResponseTo` の無い応答） | 測る（**求めていない応答（IdP から始まる応答。§4.1.5）は受けない**。§4.1.5 は IdP に送ってよいとするだけで、SP に受けることを求めない） |
+| REQ-SAML-PROF-4.1.4.3-5 | 頼る Assertion が、ほかの点でも妥当であることを確かめる。Assertion が複数なら、1 つずつ評価する | 部品（利用者を、確かめた Assertion の値で決めるのは MPAS） | `RT-485.1`（NameID の中のコメント・後ろに置いた署名の無い Assertion・Advice へ移した署名した Assertion・包んだ Response）・`RT-529.1` | 測る |
+| REQ-SAML-PROF-4.1.4.2-1 | 応答の `Issuer` は（在れば）、各 Assertion の `Issuer` は、応答した IdP の識別子。すべての Assertion は同じ発行者（SP は、上流の識別子と照らす） | 部品（上流の Issuer を渡すのは MPAS） | `RT-485.2`（(6) 別の発行者）・`RT-529.1`（応答の `Issuer` が無い応答を受ける） | 測る |
+| REQ-SAML-CORE-2.5.1.1-1 | 条件（`Conditions`）で Invalid・Indeterminate になった Assertion は捨てる（`AudienceRestriction` に SP の識別子が無い、`NotBefore`・`NotOnOrAfter` の外、知らない条件） | 部品（SP の entityID を渡すのは MPAS） | `RT-485.2`（(2) `Audience`・(5) `Conditions` の期限）・`RT-453.2`（`NotBefore`。自己テストの ACS） | 一部（知らない条件で Indeterminate になる Assertion を捨てることは、E2E で測っていない。OpenTouryo#753 の範囲） |
+| REQ-SAML-PROF-4.1.4.5-1 | HTTP-POST Binding で受けた応答の Assertion は、署名で守られている（Assertion か Response の署名） | 部品 | `RT-529.1`・`RT-485.1`（(4)・(5) 署名の無い Assertion） | 測る |
+| REQ-SAML-PROF-4.1.4.5-2 | bearer の Assertion の送り直しを防ぐ（使った ID を、`NotOnOrAfter` までの間、控える） | MPAS | — | 不適合（#533） |
+| REQ-SAML-CORE-3.2.2-1 | 応答に `Destination` が在れば、受けた口の URL と照らし、違えば捨てる | 部品 | `RT-485.2`（(8)。観測） | 不適合（OpenTouryo#792。部品が照らしていない。直ったら `RT-485.2` の (8) を検証に上げる） |
+| REQ-SAML-BIND-3.5.5.2-2 | 署名したメッセージ（HTTP-POST）の受け手は、`Destination` が受けた口の URL と一致することを確かめる | 部品 | `RT-485.2`（(8)。観測） | 不適合（OpenTouryo#792。REQ-SAML-CORE-3.2.2-1 と同じ） |
+| REQ-SAML-CORE-5.4.2-1 | 署名は、署名する要素（Assertion・応答）の根の `ID` への同じ文書の参照を 1 つだけ持つ | 部品 | OpenTouryo#753・`RT-485.1`（(5)・(6) 署名した要素を別の場所へ移す） | 測る |
+| REQ-SAML-BIND-3.5.5.2-3 | `RelayState` に、ほかの手立て（SAML のメッセージの値との突き合わせ）なしに、守るべき状態を結び付けない | MPAS | `RT-449.3`（`RelayState` の書き換え・別のブラウザ） | 測る（`RelayState` は、開始で控えた値と照らす。#449） |
+| REQ-SAML-BIND-3.4.3-1 | 送る `RelayState` は 80 バイト以下 | MPAS | — | 測らない（コードの設計で決まる。連携の `state`（32 文字）を入れる） |
+| REQ-SAML-PROF-4.1.4.1-1 | 送る `AuthnRequest` に、SP の識別子の `Issuer` を入れる | MPAS | `SA-6.1`・`RT-470.1`（他の実装（Keycloak）が受ける） | 測る |
+| REQ-SAML-BIND-3.4.5.2-1 | 署名して送る要求（HTTP-Redirect）の `Destination` に、送り先の URL を入れる（HTTP-POST は §3.5.5.2） | MPAS | `RT-391.1`・`SA-6.1` | 測る |
+
+- **IdP の役の行は #484 で埋める。**
+- **MPAS のコードが、確かめた後の値で利用者を決める所**（属性の `mail`・`email_verified` で既存のアカウントに結ぶか）は、仕様の MUST ではない（#140 の設計）ので、本書には書かない。`RT-485.1` の (7)・(8) が測る（function.md の ID 連携の行）
+
+---
+
+## 6. 集計（2026-12-12）
 
 | 仕様 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -369,7 +406,8 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | FAPI 2.0 Message Signing | 7 | 5 | 1 | 0 | 0 | 0 | 1 |
 | CIBA Core 1.0 | 36 | 25 | 0 | 0 | 0 | 0 | 11 |
 | OpenID Connect Core 1.0 | 132 | 89 | 14 | 0 | 0 | 1 | 28 |
+| SAML 2.0（SP の役） | 16 | 11 | 1 | 0 | 0 | 3 | 1 |
 
 - **次は PAR（RFC 9126）・DPoP（RFC 9449）・JARM・RFC 9700・FAPI-CIBA**（#469 の後）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）
+- 不適合：SAML 2.0 の SP の役は #533（送り直し）と OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）

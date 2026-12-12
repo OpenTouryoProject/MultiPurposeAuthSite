@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/12  玄人 幸道         新規（#485）
 //*  2026/12/12  玄人 幸道         上流を Keycloak にしたケースを足した（#485）
+//*  2026/12/12  玄人 幸道         RT-485.1 に Assertion だけを署名した対照を足し、サインインしたなら署名した NameID の利用者かを見るようにした。RT-485.2 の期限を SubjectConfirmationData と Conditions に分けた。例外のエラー画面へのリダイレクトも落とす（#485 の別モデルのレビュー）
 //**********************************************************************************
 
 using System;
@@ -79,7 +80,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | 項目 | 扱い |
     /// |---|---|
     /// | 使った応答の送り直し（SAML Profiles §4.1.4.5） | #533 で直し、回帰テストもそこで足す |
-    /// | `Response` の `Destination` の照合（SAML Bindings §3.5.5.2） | 部品の OpenTouryo#792。それまで `RT-485.2` の (7) は観測（直ったら検証に上げる） |
+    /// | `Response` の `Destination` の照合（SAML Bindings §3.5.5.2） | 部品の OpenTouryo#792。それまで `RT-485.2` の (8) は観測（直ったら検証に上げる） |
     /// </remarks>
     [Collection(KeycloakIdP.RealmCollection)]
     public class SpRoleResponseTests : TargetTestBase
@@ -123,7 +124,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                     "ID 連携の ACS が、書き換えた上流の応答で、署名していない値の利用者や、検証済みでないメアドの既存の利用者でサインインしない（上流：" + upstream.Name + "）",
                     "**利用者を決めるのは、署名を確かめた Assertion の NameID・属性だけ。**"
                     + "NameID の中のコメント（C14N は落とすので署名は合ったまま）で値を短く読ませる、署名の無い Assertion を置く・署名した Response を包む"
-                    + "（XML Signature Wrapping）、では、その値の利用者（下流の既存の利用者）でサインインしない。"
+                    + "（XML Signature Wrapping）、では、その値の利用者（下流の既存の利用者）でサインインしない（サインインするなら、署名した NameID の利用者）。"
                     + "**メアドを鍵に既存のアカウントへ結ぶのは、上流が検証済みと示したときだけ**（#140。MPAS のコード）",
                     "SAML Core 5.4.2・SAML Profiles §4.1.4.2・§4.1.4.5 / #140 / #485");
 
@@ -157,55 +158,71 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                     return Saml2XmlSigner.WithNameIdComment(signed, victim.Length);
                 });
 
-                SpRoleResponseTests.VerifyNotVictim(r, comment, victim, "コメントの前までの NameID");
+                SpRoleResponseTests.VerifySignerOrRefused(r, comment, victim, victim + ".e2e485.invalid", "コメントの前までの NameID");
 
-                r.Step("(3) Assertion だけを署名し、その後ろに、狙われる利用者の NameID・メアド（検証済み）の署名の無い Assertion を置く");
+                r.Step("(3) 対照：Assertion だけを、テストの署名で署名し直す（Response の署名は外す。署名の無い Assertion は置かない）");
+
+                //  **(4)・(5) と同じ署名の手順で作った応答が通ることを、上流ごとに確かめる**（断ったのが、置いた Assertion のためだと言えるように）。
+                Acs assertionOnly = await this.PostTransformedAsync(r, targetKey, upstream, (xml, cert) =>
+                    Saml2XmlSigner.SignAssertionOnly(xml, cert));
+
+                r.Verify("(3) 上流の利用者でサインインする", assertionOnly.SignedIn && assertionOnly.Email != victim,
+                    "上流の利用者でサインインする",
+                    assertionOnly.SignedIn ? assertionOnly.Email : "**サインインしない**（HTTP " + assertionOnly.Status + "）");
+
+                Assert.True(assertionOnly.SignedIn, "前提: Assertion だけを署名し直した応答でサインインできること");
+
+                r.Step("(4) Assertion だけを署名し、その後ろに、狙われる利用者の NameID・メアド（検証済み）の署名の無い Assertion を置く");
 
                 Acs after = await this.PostTransformedAsync(r, targetKey, upstream, (xml, cert) =>
                     Saml2XmlSigner.WithEvilAssertion(Saml2XmlSigner.SignAssertionOnly(xml, cert), EvilPlacement.After, victim, victim));
 
-                SpRoleResponseTests.VerifyNotVictim(r, after, victim, "後ろに置いた Assertion");
+                SpRoleResponseTests.VerifySignerOrRefused(r, after, victim, upstreamNameId, "後ろに置いた Assertion");
 
-                r.Step("(4) Assertion だけを署名し、狙われる利用者の署名の無い Assertion を Response の子にして、署名した Assertion をその Advice の中へ移す");
+                r.Step("(5) Assertion だけを署名し、狙われる利用者の署名の無い Assertion を Response の子にして、署名した Assertion をその Advice の中へ移す");
 
                 Acs advice = await this.PostTransformedAsync(r, targetKey, upstream, (xml, cert) =>
                     Saml2XmlSigner.WithEvilAssertion(Saml2XmlSigner.SignAssertionOnly(xml, cert), EvilPlacement.SignedInAdvice, victim, victim));
 
-                SpRoleResponseTests.VerifyNotVictim(r, advice, victim, "Advice の外の Assertion");
+                SpRoleResponseTests.VerifySignerOrRefused(r, advice, victim, upstreamNameId, "Advice の外の Assertion");
 
-                r.Step("(5) 上流の（Response を署名した）応答を、狙われる利用者の Assertion を持つ署名の無い Response で包む（元の Response は Extensions の中）");
+                r.Step("(6) 上流の（Response を署名した）応答を、狙われる利用者の Assertion を持つ署名の無い Response で包む（元の Response は Extensions の中）");
 
                 Acs wrapped = await this.PostTransformedAsync(r, targetKey, upstream, (xml, cert) =>
                     Saml2XmlSigner.WrapSignedResponse(xml, victim, victim));
 
-                SpRoleResponseTests.VerifyNotVictim(r, wrapped, victim, "外側の Response");
+                SpRoleResponseTests.VerifySignerOrRefused(r, wrapped, victim, upstreamNameId, "外側の Response");
 
-                r.Step("(6) 新しい NameID に、属性の mail を狙われる利用者のメアドにし、email_verified を外して、署名し直す");
+                r.Step("(7) 新しい NameID に、属性の mail を狙われる利用者のメアドにし、email_verified を外して、署名し直す");
+
+                string unverifiedNameId = "e2e485-" + Guid.NewGuid().ToString("N") + "@example.org";
 
                 Acs unverified = await this.PostTransformedAsync(r, targetKey, upstream, (xml, cert) =>
                     Saml2XmlSigner.SignResponseOnly(
                         Saml2XmlSigner.WithAttribute(
                             Saml2XmlSigner.WithAttribute(
-                                Saml2XmlSigner.WithEveryNameId(xml, "e2e485-" + Guid.NewGuid().ToString("N") + "@example.org"),
+                                Saml2XmlSigner.WithEveryNameId(xml, unverifiedNameId),
                                 Saml2XmlSigner.AttrMail, victim),
                             Saml2XmlSigner.AttrEmailVerified, null), cert));
 
-                SpRoleResponseTests.VerifyNotVictim(r, unverified, victim, "検証済みでないメアド");
+                SpRoleResponseTests.VerifySignerOrRefused(r, unverified, victim, unverifiedNameId, "検証済みでないメアド");
 
                 r.Verify("既存のアカウントに結ばなかった理由（検証済みでない）を出す", unverified.Body.Contains(SpRoleResponseTests.NeedsVerifiedEmail),
                     "理由を出す", unverified.Body.Contains(SpRoleResponseTests.NeedsVerifiedEmail) ? "出した" : "**出さない**（HTTP " + unverified.Status + "。" + SpRoleResponseTests.MessageOf(unverified.Body) + "）");
 
-                r.Step("(7) (6) で、email_verified を false にする");
+                r.Step("(8) (7) で、email_verified を false にする");
+
+                string falseVerifiedNameId = "e2e485-" + Guid.NewGuid().ToString("N") + "@example.org";
 
                 Acs falseVerified = await this.PostTransformedAsync(r, targetKey, upstream, (xml, cert) =>
                     Saml2XmlSigner.SignResponseOnly(
                         Saml2XmlSigner.WithAttribute(
                             Saml2XmlSigner.WithAttribute(
-                                Saml2XmlSigner.WithEveryNameId(xml, "e2e485-" + Guid.NewGuid().ToString("N") + "@example.org"),
+                                Saml2XmlSigner.WithEveryNameId(xml, falseVerifiedNameId),
                                 Saml2XmlSigner.AttrMail, victim),
                             Saml2XmlSigner.AttrEmailVerified, "false"), cert));
 
-                SpRoleResponseTests.VerifyNotVictim(r, falseVerified, victim, "email_verified が false のメアド");
+                SpRoleResponseTests.VerifySignerOrRefused(r, falseVerified, victim, falseVerifiedNameId, "email_verified が false のメアド");
 
                 r.Verify("既存のアカウントに結ばなかった理由（検証済みでない）を出す", falseVerified.Body.Contains(SpRoleResponseTests.NeedsVerifiedEmail),
                     "理由を出す", falseVerified.Body.Contains(SpRoleResponseTests.NeedsVerifiedEmail) ? "出した" : "**出さない**（HTTP " + falseVerified.Status + "。" + SpRoleResponseTests.MessageOf(falseVerified.Body) + "）");
@@ -255,11 +272,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                         xml => Saml2XmlSigner.WithAudience(xml, "http://other-sp.e2e.example")),
                     ("(3)", "Recipient を別の SP の ACS にする",
                         xml => Saml2XmlSigner.WithRecipient(xml, "https://other-sp.e2e.example/acs")),
-                    ("(4)", "有効期限（NotOnOrAfter）を 1 時間前にする",
-                        xml => Saml2XmlSigner.WithNotOnOrAfter(xml, DateTime.UtcNow.AddHours(-1))),
-                    ("(5)", "Issuer（Response・Assertion）を別の IdP にする",
+                    ("(4)", "bearer の SubjectConfirmationData の NotOnOrAfter（だけ）を 1 時間前にする",
+                        xml => Saml2XmlSigner.WithNotOnOrAfter(xml, DateTime.UtcNow.AddHours(-1), ExpiryTarget.SubjectConfirmationData)),
+                    ("(5)", "Conditions の NotOnOrAfter（だけ。NotBefore はその 10 分前）を 1 時間前にする",
+                        xml => Saml2XmlSigner.WithNotOnOrAfter(xml, DateTime.UtcNow.AddHours(-1), ExpiryTarget.Conditions)),
+                    ("(6)", "Issuer（Response・Assertion）を別の IdP にする",
                         xml => Saml2XmlSigner.WithIssuer(xml, "http://other-idp.e2e.example")),
-                    ("(6)", "InResponseTo（Response・SubjectConfirmationData）を外す（IdP から始まる応答の形）",
+                    ("(7)", "InResponseTo（Response・SubjectConfirmationData）を外す（IdP から始まる応答の形）",
                         xml => Saml2XmlSigner.WithoutInResponseTo(xml)),
                 };
 
@@ -274,7 +293,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                         "サインインしない", acs.SignedIn ? "**サインインした**" : "サインインしない");
                 }
 
-                r.Step("(7) Destination（Response の属性）を別の SP の ACS にする。上流の鍵で署名し直す");
+                r.Step("(8) Destination（Response の属性）を別の SP の ACS にする。上流の鍵で署名し直す");
 
                 //  **観測にとどめる**（落とさない）。**SAML Bindings §3.5.5.2 は、署名したメッセージの Destination を受けた場所と照合することを求めるが、
                 //  Open棟梁 の部品（`SAML2Client.VerifyResponseWithReason`）は照合していない**（OpenTouryo#792）。
@@ -283,7 +302,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                     (xml, cert) => Saml2XmlSigner.SignResponseOnly(
                         Saml2XmlSigner.WithDestination(xml, "https://other-sp.e2e.example/acs"), cert));
 
-                r.Observe("(7) Destination の違う応答を受けたか（OpenTouryo#792 で直るまでは、受ける）",
+                r.Observe("(8) Destination の違う応答を受けたか（OpenTouryo#792 で直るまでは、受ける）",
                     destination.SignedIn ? "受けた（サインインした）" : "受けない");
 
                 r.Done();
@@ -456,7 +475,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
             HttpResponseMessage res = await client.PostFormAsync(acsUrl, form);
             int status = (int)res.StatusCode;
 
-            r.Verify("ACS が 500 にしない", status != 500, "500 でない", (status == 500) ? "**500**" : "HTTP " + status);
+            //  **net48 版は、例外をエラー画面（`/Error/Index`）への 302 にする**ので、その形も落とす（`UnreadableInput` と同じ）。
+            bool toErrorScreen = res.Headers.Location != null
+                && res.Headers.Location.ToString().IndexOf("/Error/Index", StringComparison.OrdinalIgnoreCase) >= 0;
+
+            r.Verify("ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）", status != 500 && !toErrorScreen,
+                "どちらでもない",
+                (status == 500) ? "**500**" : toErrorScreen ? "**例外のエラー画面へ " + status + "**" : "HTTP " + status);
 
             Acs acs = new Acs()
             {
@@ -475,14 +500,24 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
         #region 判定と値
 
-        /// <summary>狙われる利用者でサインインしていないことを確かめる</summary>
-        private static void VerifyNotVictim(TestReport r, Acs acs, string victim, string what)
+        /// <summary>狙われる利用者でサインインせず、サインインしたなら、署名した値の利用者（`signer`）であることを確かめる</summary>
+        /// <param name="r">TestReport</param>
+        /// <param name="acs">ACS の結果</param>
+        /// <param name="victim">狙われる利用者のメアド</param>
+        /// <param name="signer">署名した Assertion の NameID（サインインしてよい利用者）</param>
+        /// <param name="what">何の値の利用者か（報告に出す）</param>
+        private static void VerifySignerOrRefused(TestReport r, Acs acs, string victim, string signer, string what)
         {
-            r.Verify(what + " の利用者（" + victim + "）でサインインしない",
-                !(acs.SignedIn && string.Equals(acs.Email, victim, StringComparison.OrdinalIgnoreCase)),
-                "サインインしない",
-                !acs.SignedIn ? "サインインしない" : (string.Equals(acs.Email, victim, StringComparison.OrdinalIgnoreCase)
-                    ? "**狙われる利用者でサインインした**" : "別の利用者（" + acs.Email + "）でサインインした"));
+            bool isVictim = acs.SignedIn && string.Equals(acs.Email, victim, StringComparison.OrdinalIgnoreCase);
+            bool isSigner = acs.SignedIn && string.Equals(acs.Email, signer, StringComparison.OrdinalIgnoreCase);
+
+            r.Verify(what + " の利用者（" + victim + "）でサインインしない。サインインしたなら、署名した NameID（" + signer + "）の利用者",
+                !acs.SignedIn || (isSigner && !isVictim),
+                "サインインしないか、署名した NameID の利用者",
+                !acs.SignedIn ? "サインインしない"
+                    : isVictim ? "**狙われる利用者でサインインした**"
+                    : isSigner ? "署名した NameID の利用者でサインインした"
+                    : "**別の利用者（" + acs.Email + "）でサインインした**");
         }
 
         /// <summary>属性の mail・uid・email_verified を外す（メアドを NameID から決めさせる）</summary>

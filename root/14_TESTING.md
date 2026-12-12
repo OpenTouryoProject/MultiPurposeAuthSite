@@ -366,7 +366,7 @@ docker compose up -d upstream
 
 **自前の上流・下流どうしでは、同じ仕様の読み違いを共有する**ので、**他の実装（Keycloak）を、ID 連携の上流・下流に入れて一巡を回す**
 （[`ANALYSIS-IdP.testcase.md`](programs/ANALYSIS-IdP/ANALYSIS-IdP.testcase.md) の「受けるべき要求を断る」）。
-**`2_DockerComposeUp.bat` が、ほかの IdP と一緒に起動する。** **起動していなければ `RT-470.*` は Skip になる。**
+**`2_DockerComposeUp.bat` が、ほかの IdP と一緒に起動する。** **起動していなければ `RT-470.*` と、`RT-485.*` の上流を Keycloak にしたケースは Skip になる。**
 
 | ID | 並び | 何を測るか |
 |---|---|---|
@@ -1667,6 +1667,34 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **自己テストの ACS に、`Assertion` だけを署名した応答・`Issuer` の無い応答を渡すこと** | 検証は ID 連携の ACS と同じ部品（`VerifyResponseWithReason`）。ID 連携の ACS で測った |
 | **Redirect Binding の、DTD を含む応答** | Redirect の応答は署名がクエリに在り、XML の読み方は POST と同じ部品 |
 | **外部の実体（`SYSTEM`）を参照する DTD・展開を重ねる DTD（XML 爆弾そのもの）** | 部品は DTD が在るだけで断る。**害のある DTD を、通しでサイトへ送らない** |
+
+##### ID 連携の ACS（SP の役）は、書き換えた上流の SAML の応答で、別の利用者でサインインせず、宛先・期限・発行者の違う応答を受けない（`RT-485.*`。#485）
+
+**XML の検証そのもの（署名・付け替えの対策）は Open棟梁 の部品**（`SAML2Client.VerifyResponseWithReason`）にあり、その判定は OpenTouryo#753 が測る。
+**ここでは、MPAS のコードが受け持つ所**（部品に期待値を渡す・部品が確かめた値で利用者を決める・開始で控えた状態を使う）**を、ACS の結果（サインインしたか・誰で）で測る。**
+要求の一覧（`ANALYSIS-IdP.requirement.md` の 5 節）の SP の役の行から引く。
+
+| | 測ること |
+|---|---|
+| **`RT-485.1`** | **上流の本物の POST の応答を書き換えても、狙った利用者（下流の 2 人目のテスト利用者。上流には居ない）でサインインしない**（サインインするなら、署名した NameID の利用者）**。** NameID の中にコメントを挟む（Exclusive C14N はコメントを落とすので、署名は合ったまま。値を短く読ませない）・Assertion だけを署名して、後ろに署名の無い Assertion を置く・署名した Assertion を Advice の中へ移す・署名した Response を署名の無い Response で包む（XML Signature Wrapping）。**Assertion だけを署名し直した応答（置く Assertion なし）でサインインすることを、上流ごとに対照にする**（断ったのが、置いた Assertion のためだと言えるように）。**属性の `mail` が既存の利用者のメアドでも、`email_verified` が無い・`false` なら、既存のアカウントに結ばず、理由の画面を出す**（#140）。対照（署名し直さずに NameID の途中へコメントを挟んだもの）は、受けたなら上流の利用者（NameID の全体）でサインインすることを見る |
+| **`RT-485.2`** | **`Audience`・`Recipient`・期限（bearer の `SubjectConfirmationData` の `NotOnOrAfter` だけ、`Conditions` の `NotOnOrAfter` だけ、の 2 通り）・`Issuer` を替えて上流の鍵で署名し直した応答、`InResponseTo` の無い応答（IdP から始まる形）を受けない**（SAML Profiles §4.1.4.3・SAML Core 2.5.1.1）。対照（署名し直しただけの応答）でサインインする。**`Destination` を替えた応答を受けるかは観測**（部品が照らしていない。OpenTouryo#792 で直ったら検証に上げる） |
+
+- **上流を MPAS（E2E のコンテナ）と Keycloak（#470）の両方にして、両版で流す**（2 × 2 × 2 件）。**書き換えた応答は、上流の鍵で署名し直す**（MPAS は `SHA256RSA_Upstream.pfx`、Keycloak はレルムの鍵 `SHA256RSA_Client.pfx`。`Saml2XmlSigner`）。署名が合わないから断った、にしない
+- **Keycloak は、測る下流の管理画面で上流に足し（終わったら消す）、下流で連携を始めて、Keycloak のサインインの画面に HttpClient でレルムの利用者を入れ、ACS へ送る POST の応答を得る**（`KeycloakIdP.SamlResponseAsync`）。**Keycloak は Response と Assertion の両方を署名し、属性を返さない**（メアドは email の形式の NameID）が、どのケースも上流が MPAS のときと同じ結果だった
+- **`RT-470.3` がレルムの署名の鍵を入れ替える**ので、`KeycloakInteropTests` と同じコレクション（`KeycloakIdP.RealmCollection`）に入れ、同時に走らないようにした
+- **断ったことは、サインインしたか（保護された画面が開くか）と、誰でサインインしたかで見る。** **ACS が例外にしないことは、500 と、例外のエラー画面（`/Error/Index`。net48 版は例外を 302 にする）へのリダイレクトで見る。** ID 連携の ACS の理由は操作ログにだけ出る（`RT-529.1` と同じ）ので、理由の文言では測らない（`email_verified` の理由の画面だけは、文言を見る）
+- **製品のコードは変えていない**
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **使った応答の送り直し**（SAML Profiles §4.1.4.5） | **受けていた。#533 に起票した**（回帰テストは #533 で足す） |
+| **`Destination` の照合**（SAML Core 3.2.2・SAML Bindings §3.5.5.2） | **部品が照らしていない。OpenTouryo#792 に起票した**（`RT-485.2` の (8) は観測） |
+| **別のブラウザで始めた連携の応答・`RelayState` の書き換え・別の開始の応答（`InResponseTo`）** | `RT-449.3` が測っている |
+| **別のサイトからの戻り** | `RT-449.1`・`RT-457.1`・`RT-470.1` が測っている（ここでは HttpClient で送る） |
+| **知らない条件（`Conditions`）で Indeterminate になる Assertion** | 部品の判定（OpenTouryo#753 の範囲） |
+| **MPAS 単体の IdP の役への攻撃** | #484 |
 
 ##### CIBA・Device のトークン要求は、`auth_req_id`・`device_code` を出したクライアントと照合する（`RT-387.*`。#387）
 

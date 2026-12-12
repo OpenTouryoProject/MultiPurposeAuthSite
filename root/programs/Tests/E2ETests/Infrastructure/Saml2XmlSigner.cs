@@ -428,27 +428,39 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             });
         }
 
-        /// <summary>Assertion の有効期限（Conditions・SubjectConfirmationData の NotOnOrAfter）を替え、NotBefore・発行の時刻をその前にする</summary>
+        /// <summary>Assertion の有効期限（bearer の SubjectConfirmationData か、Conditions の NotOnOrAfter）だけを替える</summary>
         /// <param name="responseXml">応答の XML</param>
         /// <param name="notOnOrAfter">NotOnOrAfter（UTC）</param>
+        /// <param name="target">替える所</param>
         /// <returns>書き換えた応答（**署名は合わなくなる**。署名し直して使う）</returns>
-        public static string WithNotOnOrAfter(string responseXml, DateTime notOnOrAfter)
+        /// <remarks>
+        /// **替える所を 1 つに絞る**（SAML Profiles §4.1.4.3 の SubjectConfirmationData の期限と、SAML Core 2.5.1.2 の Conditions の期限を、別々に測るため）。
+        /// Conditions は NotBefore もその 10 分前にする（NotBefore は NotOnOrAfter より前。SAML Core 2.5.1.2）。
+        /// SubjectConfirmationData には NotBefore を足さない（bearer では持たない。SAML Profiles §4.1.4.2）。発行の時刻は替えない。
+        /// </remarks>
+        public static string WithNotOnOrAfter(string responseXml, DateTime notOnOrAfter, ExpiryTarget target)
         {
             string after = notOnOrAfter.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
             string before = notOnOrAfter.ToUniversalTime().AddMinutes(-10).ToString("yyyy-MM-ddTHH:mm:ssZ");
+            string xpath = target == ExpiryTarget.Conditions ? "//saml:Conditions" : "//saml:SubjectConfirmationData";
 
             return Saml2XmlSigner.Edit(responseXml, (doc, ns) =>
             {
-                foreach (XmlElement e in doc.SelectNodes("//saml:Conditions | //saml:SubjectConfirmationData", ns))
+                XmlNodeList nodes = doc.SelectNodes(xpath, ns);
+
+                if (nodes.Count == 0)
                 {
-                    if (e.HasAttribute("NotOnOrAfter")) e.SetAttribute("NotOnOrAfter", after);
-                    if (e.HasAttribute("NotBefore")) e.SetAttribute("NotBefore", before);
+                    throw new InvalidOperationException("応答に " + target + " がありません。");
                 }
 
-                foreach (XmlElement e in doc.SelectNodes("/samlp:Response | //saml:Assertion | //saml:AuthnStatement", ns))
+                foreach (XmlElement e in nodes)
                 {
-                    if (e.HasAttribute("IssueInstant")) e.SetAttribute("IssueInstant", before);
-                    if (e.HasAttribute("AuthnInstant")) e.SetAttribute("AuthnInstant", before);
+                    e.SetAttribute("NotOnOrAfter", after);
+
+                    if (target == ExpiryTarget.Conditions && e.HasAttribute("NotBefore"))
+                    {
+                        e.SetAttribute("NotBefore", before);
+                    }
                 }
             });
         }
@@ -700,6 +712,16 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         }
 
         #endregion
+    }
+
+    /// <summary>有効期限を替える所（`Saml2XmlSigner.WithNotOnOrAfter`。#485）</summary>
+    public enum ExpiryTarget
+    {
+        /// <summary>bearer の SubjectConfirmationData の NotOnOrAfter</summary>
+        SubjectConfirmationData,
+
+        /// <summary>Conditions の NotOnOrAfter（と NotBefore）</summary>
+        Conditions
     }
 
     /// <summary>署名の無い Assertion の置き方（`Saml2XmlSigner.WithEvilAssertion`。#485）</summary>
