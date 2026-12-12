@@ -62,6 +62,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | **`RT-484.2`** | `Issuer` の無い要求を断る。`Format` の違う `Issuer`・古い `IssueInstant`・同じ `ID` の送り直しは観測 | REQ-SAML-PROF-4.1.4.1-2 |
     /// | **`RT-484.3`** | Redirect の署名を、受けたままの URL 符号化（小文字の `%2f`）で確かめる | REQ-SAML-BIND-3.4.4.1-1 |
     /// | **`RT-484.4`** | 応答の `Destination`・bearer の `SubjectConfirmationData` の `InResponseTo`・メタデータの `protocolSupportEnumeration` | REQ-SAML-BIND-3.5.5.2-5・REQ-SAML-PROF-4.1.4.2-4・REQ-SAML-META-2.4.1-1 |
+    /// | **`RT-484.6`** | XML への攻撃（署名の付け替え：署名した要求を別の要求で包む・Redirect の署名を別の要求に付け替える。`Issuer` へのコメントの挿入） | 既知の攻撃の型（SAML Core 5.4.2） |
+    /// | **`RT-484.7`** | XML への攻撃（XXE・外部の DTD・パラメタ実体・XML 爆弾）を Redirect・POST の要求に当て、断ること・外へ取りに行かないことを測る | 既知の攻撃の型（OpenTouryo#770） |
     /// | **`RT-484.5`** | **未修正の不適合を観測する**（`ForceAuthn`（#535）・`IsPassive`（#536）・`Subject`（#537）・`NameIDPolicy`（#538）・メタデータの `validUntil`（OpenTouryo#793）） | 不適合の行 |
     ///
     /// - **`RT-484.5` は観測**である。**直したら、その Issue で検証に上げる**（`RT-485.2` の (8) と同じ扱い）
@@ -344,6 +346,149 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
         #endregion
 
+        #region RT-484.6
+
+        /// <summary>RT-484.6 署名の付け替えと、Issuer へのコメントの挿入で、署名していない値を読まない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48406_署名の付け替えとIssuerのコメントで署名していない値を読まない(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-484.6",
+                    "SAML2 の IdP の役は、署名した要求を包んだ要求・署名を付け替えた Redirect の要求・Issuer にコメントを入れた要求で、署名していない値を読まない",
+                    "**署名を確かめても、読む値が署名した要素の値でなければ意味が無い**（XML Signature Wrapping。署名の参照は、署名する要求の根の要素の ID を指す。SAML Core 5.4.2）。"
+                    + "**Exclusive C14N はコメントを落とす**ので、要素の値にコメントを入れても署名は合ったまま。値の一部だけを読むと、別の値と取り違える。"
+                    + "**属性（AssertionConsumerServiceURL）の値にはコメントを入れられない**（XML 1.0 §2.5）ので、要素の値の Issuer に入れる。",
+                    "SAML Core 5.4.2 / XML 1.0 §2.5 / #484");
+
+                string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
+                string endpoint = Saml2.RequestEndpointOf(client);
+                const string EvilAcs = "https://evil.e2e484.example/acs";
+
+                r.Target("POST・GET /saml2request（TestClient。SpRp_RsaPfxFilePath の鍵で署名する）");
+
+                using (X509Certificate2 cert = JwsSigner.LoadCertificate(client, "SpRp_RsaPfxFilePath", "SpRp_RsaPfxPassword"))
+                {
+                    r.Step("(1) POST：署名した要求を、署名していない別の要求（ID と ACS URL を替えたもの）の Extensions に入れて送る");
+
+                    string signedId = Saml2.NewId();
+                    Tuple<string, string> wrapped = Saml2XmlSigner.WrapSignedRequest(
+                        Saml2XmlSigner.SignRequest(Saml2.BuildAuthnRequest(signedId, keyed, Saml2.FormatUnspecified, Saml2.BindingPost, destination: endpoint), cert),
+                        EvilAcs);
+                    Outcome o1 = await IdpRequestRulesTests.ReadAsync(await IdpRequestRulesTests.PostAsync(client, wrapped.Item1));
+
+                    r.Verify("(1) 500 にしない", o1.Status != 500, "500 でない", "HTTP " + o1.Status);
+                    r.Verify("(1) 外側の（署名していない）要求の ID へ Success を返さない",
+                        !(o1.StatusCode == Saml2.StatusSuccess && o1.Response.InResponseTo == wrapped.Item2),
+                        "返さない", (o1.StatusCode == Saml2.StatusSuccess && o1.Response.InResponseTo == wrapped.Item2) ? "**返した**" : "返さない");
+                    r.Verify("(1) 外側の ACS URL へ応答を送らない", o1.Response == null || o1.Response.Destination != EvilAcs,
+                        "送らない", (o1.Response != null && o1.Response.Destination == EvilAcs) ? "**送る**" : "送らない");
+                    r.Observe("(1) 包んだ要求の結果", o1.Describe(), "断るか、署名した要求の値で応答するか");
+
+                    r.Step("(2) Redirect：要求 A の SigAlg・Signature を、要求 B の SAMLRequest に付け替えて送る");
+
+                    string queryA = Saml2.SignedRequestQuery(client, IdpRequestRulesTests.Request(keyed, endpoint));
+                    string queryB = Saml2.SignedRequestQuery(client, IdpRequestRulesTests.Request(keyed, endpoint));
+                    string swapped = Saml2.ReplaceQueryValue(queryA, "SAMLRequest", Saml2.QueryValue(queryB, "SAMLRequest"));
+
+                    await IdpRequestRulesTests.VerifyStatusAsync(r, "(2)", await client.GetAsync("/saml2request?" + swapped), Saml2.StatusRequester);
+
+                    r.Step("(3) POST：署名した要求の Issuer の値の途中にコメントを入れて送る（署名は合ったまま）");
+
+                    string commented = Saml2XmlSigner.WithIssuerComment(
+                        Saml2XmlSigner.SignRequest(IdpRequestRulesTests.Request(keyed, endpoint), cert), "http://".Length + 3);
+                    Outcome o3 = await IdpRequestRulesTests.ReadAsync(await IdpRequestRulesTests.PostAsync(client, commented));
+
+                    r.Verify("(3) 500 にしない", o3.Status != 500, "500 でない", "HTTP " + o3.Status);
+                    r.Verify("(3) Success なら、Audience は Issuer の値の全体（コメントの前までではない）",
+                        o3.StatusCode != Saml2.StatusSuccess || o3.Response.Audience == keyed,
+                        "Issuer の全体", (o3.StatusCode == Saml2.StatusSuccess) ? (o3.Response.Audience == keyed ? "Issuer の全体" : "**" + o3.Response.Audience + "**") : "Success でない");
+                    r.Observe("(3) コメントを入れた要求の結果", o3.Describe(), "断るか、Issuer の全体で応答するか");
+                }
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-484.7
+
+        /// <summary>RT-484.7 XXE・外部の DTD・パラメタ実体・XML 爆弾を含む要求を断り、外へ取りに行かない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48407_DTDを使う攻撃の要求を断り外へ取りに行かない(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            using (LocalHttpProbe probe = new LocalHttpProbe())
+            {
+                TestReport r = this.Report("RT-484.7",
+                    "SAML2 の IdP の役は、XXE・外部の DTD・パラメタ実体・XML 爆弾を含む要求（Redirect・POST）を、500 にせず断り、実体の URL を取りに行かない",
+                    "**外から受けた XML の DTD を処理すると、外部の実体を取りに行き（XXE）、実体の展開でメモリと時間を使い切る（XML 爆弾）**。"
+                    + "**OpenTouryo#770 で、部品は DTD を含む XML を断るようになった**（`RT-529.2` は害の無い内部の実体だけを測る）。"
+                    + "**ここでは、取りに行く型・展開する型を当て、取りに行かないことを、テスト自身が受ける URL で数える。**",
+                    "OpenTouryo#770 / #529 / #484");
+
+                string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
+                string endpoint = Saml2.RequestEndpointOf(client);
+
+                r.Target("GET・POST /saml2request（TestClient。実体の URL は、テストが受ける " + "http://127.0.0.1:<空いたポート>/xxe/…）");
+
+                using (X509Certificate2 cert = JwsSigner.LoadCertificate(client, "SpRp_RsaPfxFilePath", "SpRp_RsaPfxPassword"))
+                {
+                    int i = 0;
+
+                    foreach (Tuple<string, Func<string, string, string>> attack in XmlDtdAttacks.All)
+                    {
+                        i++;
+                        string step = "(" + i + ") " + attack.Item1;
+
+                        r.Step(step + "：Redirect（クエリを署名）と POST（XML の中に署名した要求に足す）");
+
+                        System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+                        Outcome redirect = await IdpRequestRulesTests.ReadAsync(await client.GetAsync("/saml2request?" + Saml2.SignedRequestQuery(client,
+                            attack.Item2(IdpRequestRulesTests.Request(keyed, endpoint), probe.Url("/xxe/redirect/" + i)))));
+                        Outcome post = await IdpRequestRulesTests.ReadAsync(await IdpRequestRulesTests.PostAsync(client,
+                            attack.Item2(Saml2XmlSigner.SignRequest(IdpRequestRulesTests.Request(keyed, endpoint), cert), probe.Url("/xxe/post/" + i))));
+                        sw.Stop();
+
+                        r.Verify(step + " 500 にしない", redirect.Status != 500 && post.Status != 500, "500 でない",
+                            "Redirect HTTP " + redirect.Status + " / POST HTTP " + post.Status);
+                        r.Verify(step + " Success を返さない",
+                            redirect.StatusCode != Saml2.StatusSuccess && post.StatusCode != Saml2.StatusSuccess,
+                            "返さない", "Redirect " + redirect.Describe() + " / POST " + post.Describe());
+                        r.Verify(step + " 2 つの要求が 30 秒以内に終わる（展開しない）", sw.Elapsed.TotalSeconds < 30,
+                            "30 秒未満", ((int)sw.Elapsed.TotalSeconds < 30) ? "30 秒未満" : "**" + (int)sw.Elapsed.TotalSeconds + " 秒**");
+                    }
+                }
+
+                r.Step("(" + (XmlDtdAttacks.All.Count + 1) + ") 実体・DTD の URL に、テスト対象が取りに来ていない");
+
+                //  **数える仕組みが働くこと**（来れば数える）を、テスト自身が取りに行って確かめる。
+                //  テスト対象から 127.0.0.1 に届くことは、`RT-484.8` の対照（配ったメタデータを取りに来る）が示す。
+                using (HttpClient self = new HttpClient())
+                {
+                    await self.GetAsync(probe.Url("/probe-check"));
+                }
+
+                r.Verify("数える仕組みが働く（テスト自身が 1 回取りに行った）", probe.HitsUnder("/probe-check") == 1,
+                    "1", probe.HitsUnder("/probe-check").ToString());
+
+                int hits = probe.HitsUnder("/xxe/");
+
+                r.Verify("実体・DTD の URL に来た数", hits == 0, "0", hits.ToString());
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
         #region RT-484.5
 
         /// <summary>RT-484.5 未修正の不適合（ForceAuthn・IsPassive・Subject・NameIDPolicy・メタデータの validUntil）を観測する</summary>
@@ -464,11 +609,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
         /// <returns>壊したクエリ</returns>
         private static string BreakSignature(string query)
         {
-            string sig = Uri.UnescapeDataString(Saml2.QueryValue(query, "Signature"));
+            // QueryValue は符号化を戻した値を返し、ReplaceQueryValue は値を符号化して入れる。
+            string sig = Saml2.QueryValue(query, "Signature");
             char c = (sig[10] == 'A') ? 'B' : 'A';
             string broken = sig.Substring(0, 10) + c + sig.Substring(11);
 
-            return Saml2.ReplaceQueryValue(query, "Signature", Uri.EscapeDataString(broken));
+            return Saml2.ReplaceQueryValue(query, "Signature", broken);
         }
 
         /// <summary>応答を読む</summary>

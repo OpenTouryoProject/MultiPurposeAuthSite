@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/12  玄人 幸道         新規（Assertion だけを署名した応答・Response の Issuer が無い応答・DTD を含む XML を作る。#529）
 //*  2026/12/12  玄人 幸道         ID 連携の ACS（SP の役）への攻撃の書き換えを足した（NameID のコメント・属性・宛先・期限・InResponseTo・XML Signature Wrapping の型。#485）
+//*  2026/12/13  玄人 幸道         IdP の役（/saml2request）への攻撃の書き換えを足した（署名した要求を包む・Issuer のコメント。#484）
 //**********************************************************************************
 
 using System;
@@ -566,6 +567,76 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             extensions.AppendChild(original);
 
             return doc.OuterXml;
+        }
+
+        /// <summary>署名した AuthnRequest を、署名の無い別の AuthnRequest で包む（XML Signature Wrapping の型。#484）</summary>
+        /// <param name="requestXml">要求の XML（AuthnRequest を署名したもの）</param>
+        /// <param name="acsUrl">外側の要求の `AssertionConsumerServiceURL`</param>
+        /// <returns>書き換えた要求と、外側の要求の ID</returns>
+        /// <remarks>
+        /// **外側の AuthnRequest は、元の要求の写しから署名を外し、ID と `AssertionConsumerServiceURL` を替えたもの。**
+        /// **元の（署名した）要求は、外側の `Extensions` の中へ移す**（署名の参照 `#ID` は、元の要求を指したまま）。
+        /// 検証する側が、署名の参照先が文書の要素（ルート）かを確かめないと、外側の値（ID・戻り先）で応答を作る。
+        /// </remarks>
+        public static Tuple<string, string> WrapSignedRequest(string requestXml, string acsUrl)
+        {
+            XmlDocument doc = Saml2XmlSigner.Load(requestXml);
+            XmlElement original = doc.DocumentElement;
+
+            if (original["Signature", Saml2XmlSigner.UrnDSig] == null)
+            {
+                throw new InvalidOperationException("要求に署名がありません。");
+            }
+
+            string outerId = Saml2.NewId();
+            XmlElement outer = (XmlElement)original.CloneNode(true);
+            outer.RemoveChild(outer["Signature", Saml2XmlSigner.UrnDSig]);
+            outer.SetAttribute("ID", outerId);
+            outer.SetAttribute("AssertionConsumerServiceURL", acsUrl);
+
+            XmlElement extensions = doc.CreateElement("samlp", "Extensions", Saml2XmlSigner.UrnProtocol);
+            XmlElement issuer = outer["Issuer", Saml2XmlSigner.UrnAssertion];
+
+            if (issuer != null)
+            {
+                outer.InsertAfter(extensions, issuer);
+            }
+            else
+            {
+                outer.PrependChild(extensions);
+            }
+
+            doc.ReplaceChild(outer, original);
+            extensions.AppendChild(original);
+
+            return Tuple.Create(doc.OuterXml, outerId);
+        }
+
+        /// <summary>ルートの直下の Issuer の値の途中に、コメントを入れる（#484）</summary>
+        /// <param name="xml">要求の XML</param>
+        /// <param name="at">コメントを入れる位置（値の先頭からの文字数。0 より大きく、値の長さより小さい）</param>
+        /// <returns>書き換えた要求（**XML の中の署名はそのまま合う**。`WithNameIdComment` と同じ理由）</returns>
+        /// <remarks>
+        /// **属性（`AssertionConsumerServiceURL`）の値にはコメントを入れられない**（XML 1.0 §2.5。コメントはマークアップの外にしか置けない）ので、
+        /// 要素の文字列で値を運ぶ `Issuer` に入れる。値を読む側が最初の文字列のノードだけを読むと、コメントの前までを SP の識別子と取り違える。
+        /// </remarks>
+        public static string WithIssuerComment(string xml, int at)
+        {
+            return Saml2XmlSigner.Edit(xml, (doc, ns) =>
+            {
+                XmlElement issuer = doc.DocumentElement["Issuer", Saml2XmlSigner.UrnAssertion];
+
+                if (issuer == null || at <= 0 || issuer.InnerText.Length <= at)
+                {
+                    throw new InvalidOperationException("Issuer の値の途中ではありません（" + at + "）。");
+                }
+
+                string value = issuer.InnerText;
+                issuer.InnerText = "";
+                issuer.AppendChild(doc.CreateTextNode(value.Substring(0, at)));
+                issuer.AppendChild(doc.CreateComment(""));
+                issuer.AppendChild(doc.CreateTextNode(value.Substring(at)));
+            });
         }
 
         /// <summary>Assertion の写しから署名を外し、ID・NameID・属性を替える</summary>
