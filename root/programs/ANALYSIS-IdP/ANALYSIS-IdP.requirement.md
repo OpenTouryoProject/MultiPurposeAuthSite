@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.requirement.md — 仕様の要求の一覧と、測るテスト
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-12（#469 で作成。#485 で SAML 2.0 の SP の役を足した）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-13（#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役を足した）
 
 **仕様の MUST・MUST NOT・SHALL を 1 行 1 要求で抜き出し、それぞれを測るテストを対応させる。**
 [`ANALYSIS-IdP.function.md`](ANALYSIS-IdP.function.md) は**標準からのズレ**の側から書くので、ズレていないと思っている所の漏れは見えない。本書は、仕様の文面の側から漏れを探す。
@@ -464,7 +464,8 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`。
 | CIBA Core 1.0 | 36 | 25 | 0 | 0 | 0 | 0 | 11 |
 | OpenID Connect Core 1.0 | 132 | 89 | 14 | 0 | 0 | 1 | 28 |
 | SAML 2.0（SP の役） | 16 | 12 | 1 | 0 | 0 | 2 | 1 |
+| SAML 2.0（IdP の役） | 31 | 24 | 0 | 0 | 0 | 5 | 2 |
 
 - **次は PAR（RFC 9126）・DPoP（RFC 9449）・JARM・RFC 9700・FAPI-CIBA**（#469 の後）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：SAML 2.0 の SP の役は OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）
+- 不適合：SAML 2.0 の SP の役は OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）。SAML 2.0 の IdP の役は #535（`ForceAuthn`）・#536（`IsPassive`）・#537（要求の `Subject`）・#538（受けられない `NameIDPolicy`）・OpenTouryo#793（メタデータの `validUntil`・`cacheDuration`。部品の雛形）で、どれも今の振る舞いを `RT-484.5` で観測する（2026-12-13）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）

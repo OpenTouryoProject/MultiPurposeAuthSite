@@ -1694,7 +1694,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **別のブラウザで始めた連携の応答・`RelayState` の書き換え・別の開始の応答（`InResponseTo`）** | `RT-449.3` が測っている |
 | **別のサイトからの戻り** | `RT-449.1`・`RT-457.1`・`RT-470.1` が測っている（ここでは HttpClient で送る） |
 | **知らない条件（`Conditions`）で Indeterminate になる Assertion** | 部品の判定（OpenTouryo#753 の範囲） |
-| **MPAS 単体の IdP の役への攻撃** | #484 |
+| **MPAS 単体の IdP の役への攻撃** | 下の節（`RT-484.*`。#484） |
 
 ##### ID 連携の ACS（SP の役）は、使った上流の SAML の応答を、2 回受けない（`RT-533.1`。#533）
 
@@ -1708,6 +1708,39 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **同じブラウザでは測れない**（1 回目で Cookie が消え、2 回目は「開始の状態が無い」で断られる）ので、Cookie ごと別のブラウザに写して測る
 - **直す前に落ちることを確かめた**：直したところを一時的に外すと、4 件とも送り直しでサインインした
 - **`mem` は記録がプロセスごと**（複数のサーバで止めるのは DB のストアのとき）。**OIDC の ID 連携には当てていない**（上流が認可コードを 1 回だけ引き換える）
+
+##### SAML2 の IdP の役（`/saml2request`）は、確かめられない要求・攻撃する要求を断り、署名した値で応答する（`RT-484.*`。#484）
+
+**要求の一覧（`ANALYSIS-IdP.requirement.md` の 5.2 節）の IdP の役の行で、測るテストが無かった所と、XML への攻撃**を測る。**偽の要求は、テスト自身が SP の振りをして作る**（SP の鍵 `SpRp_RsaPfxFilePath` で署名する）。
+**要求の XML の検証そのもの（署名・構造）は Open棟梁 の部品**で、ここでは **MPAS が断るか・何を返すか**を、自動送信フォームの `SAMLResponse` とエラー画面で測る。
+
+| | 測ること |
+|---|---|
+| **`RT-484.1`** | **署名を確かめられない要求を、Binding と SP の鍵の有無によらず断る**（SAML Core 3.2.1）：POST の署名の無い要求（鍵あり・鍵なし）、サインイン済みの POST の署名の後の書き換え、鍵の無い SP の署名した要求（Redirect・POST）、Redirect の壊れた署名は `Requester`。**署名した POST の要求の `Destination` が違えば捨てて、エラー画面**（SAML Bindings §3.5.5.2）。**どれも HTTP のエラーの状態コードにしない**（SAML Bindings §3.4.6） |
+| **`RT-484.2`** | **`Issuer` の無い要求に Assertion を返さない**（SAML Profiles §4.1.4.1）。`Format` が `entity` でない `Issuer`・古い `IssueInstant`・同じ `ID` の送り直しは観測（IdP の役の MUST に無い。今は受ける） |
+| **`RT-484.3`** | **小文字の `%XX` で符号化して署名した Redirect の要求を受ける**（受けたままの値で確かめる。SAML Bindings §3.4.4.1。#294） |
+| **`RT-484.4`** | **Success の応答の `Destination` が送り先、bearer の `SubjectConfirmationData` の `InResponseTo` が要求の `ID`、`Issuer` がメタデータの `entityID`**（SAML Bindings §3.5.5.2・SAML Profiles §4.1.4.2）。**メタデータの `protocolSupportEnumeration` が SAML 2.0 を含む**（SAML Metadata §2.4.1） |
+| **`RT-484.5`** | **未修正の不適合の、今の振る舞いを観測する**：`ForceAuthn`（#535）・別の利用者の `Subject`（#537）・知らない／`encrypted` の `NameIDPolicy`（#538）・メタデータの `validUntil`・`cacheDuration`（OpenTouryo#793）・未サインインの `IsPassive`（#536）。**500 にしないことと、対照だけを検証する。直したら、その Issue で検証に上げる** |
+| **`RT-484.6`** | **署名していない値を読まない**：署名した要求を、署名していない別の要求（ID と ACS URL を替えたもの）の `Extensions` に入れて包む（SAML Core 5.4.2）・Redirect の `SigAlg`・`Signature` を別の要求に付け替える・署名した要求の `Issuer` の値の途中にコメントを入れる（Exclusive C14N はコメントを落とすので、署名は合ったまま。XML 1.0 §2.5）。**今は、包んだ要求・付け替えた要求を `Requester` で断り、コメントを入れた要求には `Issuer` の全体を `Audience` にして応答する** |
+| **`RT-484.7`** | **XXE・外部の DTD・パラメタ実体・XML 爆弾を含む要求（Redirect・POST）を、500 にせず断り、30 秒以内に終わり、実体の URL を取りに行かない**（OpenTouryo#770。`RT-529.2` は害の無い内部の実体だけ） |
+| **`RT-484.8`** | **ID 連携の上流のメタデータが同じ 4 つの型を含むと、そのメタデータを使わずに登録の倒れ先（`sso_endpoint`）へ送り、実体の URL を取りに行かない**。対照（DTD の無いメタデータ）は、メタデータの SSO の口へ送る |
+
+- **IdP が出すすべての SAML2 の応答に、要求を知らなくても決まる形の規則を当てる**（`Saml2ResponseShape`。`SH-SAML-1`〜`7`：根の要素・`Status`、エラーなら Assertion なし、発行者がそろう・`Format`、bearer の `SubjectConfirmationData`、`AuthnStatement`・`AudienceRestriction`、`Response` か `Assertion` の署名、署名した応答の `Destination`）。**`IdPClient` の中継が、テスト対象の HTML の応答の自動送信フォームを見る**ので、`RT-484.*` に限らず、どのテストの応答でも外れたら落ちる（JSON の `ResponseShape` と同じ。#469）
+- **実体の URL を取りに行かないことは、テスト自身が `http://127.0.0.1:<空いたポート>` で受けて数える**（`LocalHttpProbe`）。**テスト対象から届くことは `RT-484.8` の対照（配ったメタデータを取りに来る）が示し、数える仕組みが働くことは `RT-484.7` がテスト自身で取りに行って確かめる**
+- **`RT-484.7` で断った理由が DTD だと言えるのは Redirect の側**（攻撃を足してからクエリを署名するので、署名は合う）。**POST の側は、XML の中の署名の後に実体の参照を足す型があり、署名が合わないことでも断られうる**ので、取りに行かないこと（数）が主な検証になる。**数えるのは要求の行を読めた接続だけ**（接続してすぐ切る取りに行き方は数えない）。**XML 爆弾を展開してしまうと、検証ではなく要求の待ち時間切れ（60 秒）の例外で落ちる**
+- **IdP の役には SP のメタデータを読む口が無い**（#534）ので、**この配備が XML のメタデータを読む唯一の口（ID 連携の上流のメタデータ。`IdFederationSaml2Metadata`）に、XML への攻撃を当てる**（`RT-484.8`。上流の行は管理画面で足し、終わったら消す。管理画面を閉じた配備では Skip）。**メタデータは URL ごとに 1 時間キャッシュされる**ので、型ごと・実行ごとに URL を変える
+- **攻撃する入力の部品**：`XmlDtdAttacks`（DTD を使う 4 つの型）・`Saml2XmlSigner.WrapSignedRequest`・`WithIssuerComment`（要求の書き換え）
+- **製品のコードは変えていない**（見つけた不適合は起票した）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **SP のメタデータの読み込み**（SAML Profiles §4.1.6） | **読み込む口が無い**（#534。口ができたら、XML への攻撃を当てる） |
+| **`ForceAuthn`・`IsPassive`・要求の `Subject`・受けられない `NameIDPolicy` で断ること** | **不適合**（#535〜#538）。今は `RT-484.5` で観測する |
+| **メタデータの `validUntil`・`cacheDuration`** | **部品の雛形に無い**（OpenTouryo#793）。今は `RT-484.5` で観測する |
+| **Single Logout**（SAML Profiles §4.1.4.2 の `SessionIndex`） | 持たない（`ANALYSIS-IdP.function.md` の 4 節） |
+| **要求の検証の判定そのもの**（部品の XML の扱い） | 部品の判定は OpenTouryo#756 が測る |
 
 ##### CIBA・Device のトークン要求は、`auth_req_id`・`device_code` を出したクライアントと照合する（`RT-387.*`。#387）
 

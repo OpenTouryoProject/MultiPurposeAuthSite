@@ -16081,6 +16081,255 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - **受信箱を空にしてから測る**（前のケースの通知が混ざらないように）。
 - **送る順は、トークンを出した順と見て、届かない RP を先に出している**（送る側は直列に送る。`BackChannelLogout.SendAsync`）。**順は外から確かめていない。**
 
+## RT-484.1 SAML2 の IdP の役は、署名を確かめられない要求を、Binding（Redirect・POST）と SP の鍵の有無によらず断る（サインイン済みでも）
+
+| | |
+|---|---|
+| 観点 | **要求の署名が在れば確かめ、合わなければ中身に頼らない**（SAML Core 3.2.1）。**メタデータで WantAuthnRequestsSigned を広告しているので、署名の無い要求も受けない**（#400）。**署名した HTTP-POST の要求の Destination も、受けた口と照らす**（SAML Bindings §3.5.5.2）。**失敗を HTTP のエラーの状態コードで示さない**（SAML Bindings §3.4.6・§3.5.6）。**#484 の前は、POST の署名の無い要求・サインイン済みの POST の壊れた署名・鍵の無い SP の署名した要求を、測っていなかった。** |
+| 根拠 | SAML Core 3.2.1 / SAML Bindings §3.5.5.2 / SAML Bindings §3.4.6 / #400 / #484 |
+| テスト | `RT48401_署名を確かめられない要求をBindingと鍵の組で断る` |
+
+**手順**
+
+1. 対照：鍵を登録した SP の、署名した POST の要求は、Success
+1. 鍵を登録した SP の、署名の無い POST の要求は、Requester
+1. 鍵を登録していない SP の、署名の無い POST の要求は、Requester
+1. 鍵を登録した SP の、署名の後に ACS URL を足した POST の要求は、Requester（サインイン済み）
+1. 鍵を登録していない SP の、署名した要求（Redirect・POST）は、確かめる鍵が無いので Requester
+1. 鍵を登録した SP の、Signature の値を壊した Redirect の要求は、Requester（サインイン済み）
+1. 鍵を登録した SP の、署名した POST の要求で、Destination が受けた口と違えば、捨てる（SP へ応答を返さない）
+
+**検証（合否を判定する）**
+
+- (1) HTTP のエラーの状態コードで示さない
+- (1) StatusCode
+- (2) HTTP のエラーの状態コードで示さない
+- (2) StatusCode
+- (2) Assertion を入れない
+- (3) HTTP のエラーの状態コードで示さない
+- (3) StatusCode
+- (3) Assertion を入れない
+- (4) HTTP のエラーの状態コードで示さない
+- (4) StatusCode
+- (4) Assertion を入れない
+- (5) Redirect HTTP のエラーの状態コードで示さない
+- (5) Redirect StatusCode
+- (5) Redirect Assertion を入れない
+- (5) POST HTTP のエラーの状態コードで示さない
+- (5) POST StatusCode
+- (5) POST Assertion を入れない
+- (6) HTTP のエラーの状態コードで示さない
+- (6) StatusCode
+- (6) Assertion を入れない
+- (7) HTTP のエラーの状態コードで示さない
+- (7) SP へ応答を返さない（捨てる）
+- (7) エラー画面が開く
+
+## RT-484.2 SAML2 の IdP の役は、Issuer の無い要求に Assertion を返さない。Issuer の Format・古い IssueInstant・同じ ID の送り直しの扱いを記録する
+
+| | |
+|---|---|
+| 観点 | **Web Browser SSO の AuthnRequest には、SP の識別子の Issuer が要る**（Format は省くか entity。SAML Profiles §4.1.4.1）。**IssueInstant の古さと、要求の ID の送り直しは、IdP の役の MUST に無い**ので、受けるかを観測する。 |
+| 根拠 | SAML Profiles §4.1.4.1 / #484 |
+| テスト | `RT48402_Issuerの無い要求を断りIssuerの形と古さと送り直しを観測する` |
+
+**手順**
+
+1. Issuer の無い要求（署名して送る）は、Assertion を返さない（登録を引けない）
+1. Issuer の Format を emailAddress にした要求（署名して送る）
+1. IssueInstant が 2000 年の要求（署名して送る）
+1. 同じ要求（同じ ID）を 2 回送る
+
+**検証（合否を判定する）**
+
+- (1) 500 にしない
+- (1) Assertion を返さない
+- (4) 1 回目の StatusCode
+
+**観測（判定しない）**
+
+- (2) Issuer の Format が entity でない要求
+  - SAML Profiles §4.1.4.1 は、Format を省くか entity にすることを SP に求める（IdP が断るかは決めていない）
+- (3) 古い IssueInstant の要求
+  - IdP の役の MUST に無い
+- (4) 同じ ID の 2 回目
+  - IdP の役の MUST に無い（SP の側が InResponseTo で 1 回だけにする）
+
+## RT-484.3 SAML2 の IdP の役は、Redirect の署名を、受けたままの URL 符号化の値（小文字の %2f など）で確かめる
+
+| | |
+|---|---|
+| 観点 | **URL 符号化は 1 通りに決まらない**ので、**受け手は、受けたままの値で署名を確かめる**（組み直してはならない。SAML Bindings §3.4.4.1）。**#294 で直した**（以前は組み直した URL から取っていた）が、**符号化の違う要求を送るテストは無かった。** |
+| 根拠 | SAML Bindings §3.4.4.1 / #294 / #484 |
+| テスト | `RT48403_Redirectの署名を受けたままのURL符号化で確かめる` |
+
+**手順**
+
+1. 小文字の %XX で符号化し、そのまま署名した要求は、Success
+
+**検証（合否を判定する）**
+
+- (1) HTTP のエラーの状態コードで示さない
+- (1) StatusCode
+
+## RT-484.4 SAML2 の IdP の役の Success の応答で、Destination は送り先（ACS）の URL、bearer の SubjectConfirmationData の InResponseTo は要求の ID、Issuer はメタデータの entityID。メタデータは SAML 2.0 のプロトコルを広告する
+
+| | |
+|---|---|
+| 観点 | **署名した HTTP-POST の応答の Destination には、送り先の URL を入れる**（SAML Bindings §3.5.5.2）。**要求への応答なら、bearer の SubjectConfirmationData の InResponseTo は要求の ID と一致する。Issuer は IdP の識別子**（SAML Profiles §4.1.4.2）。**IDPSSODescriptor の protocolSupportEnumeration は urn:oasis:names:tc:SAML:2.0:protocol を含む**（SAML Metadata §2.4.1）。 |
+| 根拠 | SAML Bindings §3.5.5.2 / SAML Profiles §4.1.4.2 / SAML Metadata §2.4.1 / #484 |
+| テスト | `RT48404_応答のDestinationとInResponseToとメタデータの形` |
+
+**手順**
+
+1. 署名した要求を送り、Success の応答を読む
+1. メタデータの entityID と、応答の Issuer
+1. メタデータの IDPSSODescriptor の protocolSupportEnumeration
+
+**検証（合否を判定する）**
+
+- (1) 応答の Destination（自動送信フォームの送り先）
+- (1) 応答の Destination と、SubjectConfirmationData の Recipient
+- (1) bearer の SubjectConfirmationData の InResponseTo（要求の ID）
+- (2) 応答の Issuer（メタデータの entityID）
+- (3) protocolSupportEnumeration が urn:oasis:names:tc:SAML:2.0:protocol を含む
+
+## RT-484.5 SAML2 の IdP の役の未修正の不適合（ForceAuthn・IsPassive・Subject・受けられない NameIDPolicy・メタデータの validUntil）を記録する
+
+| | |
+|---|---|
+| 観点 | **#484 の要求の一覧で見つけ、起票した**（#535〜#538・OpenTouryo#793）。**直したら、その Issue で検証に上げる。****500 にしないことと、対照（何も足さない要求が Success）だけを検証する。** |
+| 根拠 | SAML Core 3.4.1 / SAML Core 3.4.1.1 / SAML Profiles §4.1.4.1 / SAML Metadata §2.3.2 / #484 |
+| テスト | `RT48405_未修正の不適合を観測する` |
+
+**手順**
+
+1. 対照：何も足さない要求は、Success
+1. ForceAuthn="true"（サインイン済み）
+1. 別の利用者を名指しした Subject（サインイン済み）
+1. 知らない NameIDPolicy の形式・encrypted の形式
+1. メタデータの根の要素の validUntil・cacheDuration
+1. IsPassive="true"（サインインしていないブラウザ）
+
+**検証（合否を判定する）**
+
+- (1) StatusCode
+- (2) 500 にしない
+- (3) 500 にしない
+- (4) 500 にしない
+- (6) 500 にしない
+
+**観測（判定しない）**
+
+- (2) ForceAuthn の要求
+  - #535。期待は、認証し直す（サインインの画面へ送る）。SAML Core 3.4.1
+- (3) 別の利用者の Subject の要求
+  - #537。期待は、エラーの応答で Assertion を入れない。SAML Profiles §4.1.4.1
+- (4) 知らない NameIDPolicy の形式
+  - #538。期待は、エラーの応答（InvalidNameIDPolicy）。SAML Core 3.4.1.1
+- (4) encrypted の NameIDPolicy の形式
+  - #538。期待は、EncryptedID を返すか、エラーの応答。SAML Core 3.4.1.1
+- (5) validUntil・cacheDuration
+  - OpenTouryo#793。期待は、どちらかが在る。SAML Metadata §2.3.2
+- (6) IsPassive の要求（未サインイン）
+  - #536。期待は、画面を出さず、Responder／NoPassive の応答。SAML Core 3.4.1
+
+## RT-484.6 SAML2 の IdP の役は、署名した要求を包んだ要求・署名を付け替えた Redirect の要求・Issuer にコメントを入れた要求で、署名していない値を読まない
+
+| | |
+|---|---|
+| 観点 | **署名を確かめても、読む値が署名した要素の値でなければ意味が無い**（XML Signature Wrapping。署名の参照は、署名する要求の根の要素の ID を指す。SAML Core 5.4.2）。**Exclusive C14N はコメントを落とす**ので、要素の値にコメントを入れても署名は合ったまま。値の一部だけを読むと、別の値と取り違える。**属性（AssertionConsumerServiceURL）の値にはコメントを入れられない**（XML 1.0 §2.5）ので、要素の値の Issuer に入れる。 |
+| 根拠 | SAML Core 5.4.2 / XML 1.0 §2.5 / #484 |
+| テスト | `RT48406_署名の付け替えとIssuerのコメントで署名していない値を読まない` |
+
+**手順**
+
+1. POST：署名した要求を、署名していない別の要求（ID と ACS URL を替えたもの）の Extensions に入れて送る
+1. Redirect：要求 A の SigAlg・Signature を、要求 B の SAMLRequest に付け替えて送る
+1. POST：署名した要求の Issuer の値の途中にコメントを入れて送る（署名は合ったまま）
+
+**検証（合否を判定する）**
+
+- (1) 500 にしない
+- (1) 外側の（署名していない）要求の ID へ Success を返さない
+- (1) 外側の ACS URL へ応答を送らない
+- (2) HTTP のエラーの状態コードで示さない
+- (2) StatusCode
+- (2) Assertion を入れない
+- (3) 500 にしない
+- (3) Success なら、Audience は Issuer の値の全体（コメントの前までではない）
+
+**観測（判定しない）**
+
+- (1) 包んだ要求の結果
+  - 断るか、署名した要求の値で応答するか
+- (3) コメントを入れた要求の結果
+  - 断るか、Issuer の全体で応答するか
+
+## RT-484.7 SAML2 の IdP の役は、XXE・外部の DTD・パラメタ実体・XML 爆弾を含む要求（Redirect・POST）を、500 にせず断り、実体の URL を取りに行かない
+
+| | |
+|---|---|
+| 観点 | **外から受けた XML の DTD を処理すると、外部の実体を取りに行き（XXE）、実体の展開でメモリと時間を使い切る（XML 爆弾）**。**OpenTouryo#770 で、部品は DTD を含む XML を断るようになった**（`RT-529.2` は害の無い内部の実体だけを測る）。**ここでは、取りに行く型・展開する型を当て、取りに行かないことを、テスト自身が受ける URL で数える。** |
+| 根拠 | OpenTouryo#770 / #529 / #484 |
+| テスト | `RT48407_DTDを使う攻撃の要求を断り外へ取りに行かない` |
+
+**手順**
+
+1. 外部の一般実体（XXE）：Redirect（クエリを署名）と POST（XML の中に署名した要求に足す）
+1. 外部の DTD：Redirect（クエリを署名）と POST（XML の中に署名した要求に足す）
+1. 外部のパラメタ実体：Redirect（クエリを署名）と POST（XML の中に署名した要求に足す）
+1. 実体の展開を重ねたもの（XML 爆弾）：Redirect（クエリを署名）と POST（XML の中に署名した要求に足す）
+1. 実体・DTD の URL に、テスト対象が取りに来ていない
+
+**検証（合否を判定する）**
+
+- (1) 外部の一般実体（XXE） 500 にしない
+- (1) 外部の一般実体（XXE） Success を返さない
+- (1) 外部の一般実体（XXE） 2 つの要求が 30 秒以内に終わる（展開しない）
+- (2) 外部の DTD 500 にしない
+- (2) 外部の DTD Success を返さない
+- (2) 外部の DTD 2 つの要求が 30 秒以内に終わる（展開しない）
+- (3) 外部のパラメタ実体 500 にしない
+- (3) 外部のパラメタ実体 Success を返さない
+- (3) 外部のパラメタ実体 2 つの要求が 30 秒以内に終わる（展開しない）
+- (4) 実体の展開を重ねたもの（XML 爆弾） 500 にしない
+- (4) 実体の展開を重ねたもの（XML 爆弾） Success を返さない
+- (4) 実体の展開を重ねたもの（XML 爆弾） 2 つの要求が 30 秒以内に終わる（展開しない）
+- 数える仕組みが働く（テスト自身が 1 回取りに行った）
+- 実体・DTD の URL に来た数
+
+## RT-484.8 ID 連携（SAML2）の上流のメタデータが XXE・外部の DTD・パラメタ実体・XML 爆弾を含むと、そのメタデータを使わず（登録の倒れ先へ送り）、実体の URL を取りに行かない
+
+| | |
+|---|---|
+| 観点 | **メタデータは外から取りに行く XML**なので、DTD を処理すると XXE・XML 爆弾が当たる。**Open棟梁 の `SAML2Metadata.Parse` は DTD を処理せずに読み、DTD を含むメタデータを読めないものとして扱う**（OpenTouryo#770 と同じ読み方）。**読めなければ、登録の倒れ先（`sso_endpoint`）を使う**（`IdFederationSaml2Metadata.GetSsoUrlAsync`）。**IdP の役には SP のメタデータを読む口が無い（#534）ので、この口に当てる。** |
+| 根拠 | OpenTouryo#770 / #291 / #484 |
+| テスト | `RT48408_上流のメタデータのDTDを使う攻撃でメタデータを使わず外へ取りに行かない` |
+
+**手順**
+
+1. 対照：DTD の無いメタデータを配る上流は、メタデータの SSO の口へ送る
+1. 外部の一般実体（XXE）を含むメタデータを配る上流は、登録の倒れ先へ送る
+1. 外部の DTDを含むメタデータを配る上流は、登録の倒れ先へ送る
+1. 外部のパラメタ実体を含むメタデータを配る上流は、登録の倒れ先へ送る
+1. 実体の展開を重ねたもの（XML 爆弾）を含むメタデータを配る上流は、登録の倒れ先へ送る
+1. 実体・DTD の URL に、テスト対象が取りに来ていない
+
+**検証（合否を判定する）**
+
+- (1) 送り先（メタデータの SSO の口）
+- (1) テスト対象が、配ったメタデータを取りに来た
+- (2) 外部の一般実体（XXE） 送り先（登録の倒れ先）
+- (2) 外部の一般実体（XXE） 30 秒以内に終わる（展開しない）
+- (3) 外部の DTD 送り先（登録の倒れ先）
+- (3) 外部の DTD 30 秒以内に終わる（展開しない）
+- (4) 外部のパラメタ実体 送り先（登録の倒れ先）
+- (4) 外部のパラメタ実体 30 秒以内に終わる（展開しない）
+- (5) 実体の展開を重ねたもの（XML 爆弾） 送り先（登録の倒れ先）
+- (5) 実体の展開を重ねたもの（XML 爆弾） 30 秒以内に終わる（展開しない）
+- 実体・DTD の URL に来た数
+
 ## RT-485.1 ID 連携の ACS が、書き換えた上流の応答で、署名していない値の利用者や、検証済みでないメアドの既存の利用者でサインインしない（上流：Keycloak）
 
 | | |

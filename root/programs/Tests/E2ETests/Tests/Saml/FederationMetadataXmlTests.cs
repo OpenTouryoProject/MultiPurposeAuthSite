@@ -186,11 +186,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                     { "SsoEndpoint", FederationMetadataXmlTests.FallbackSso }
                 });
 
+            //  **確かめる前に控える**（足せていて Assert で抜けても、finally で消す）。
+            keys.Add(key);
+
             Assert.True(
                 create.StatusCode == HttpStatusCode.Found || create.StatusCode == HttpStatusCode.Redirect || create.StatusCode == HttpStatusCode.SeeOther,
                 "前提: 上流の行を足せること（HTTP " + (int)create.StatusCode + "）");
-
-            keys.Add(key);
 
             Saml2FederationResult start = await Saml2Federation.StartAsync(client, key);
 

@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.testcase.md — テストの役割と、足りないテスト
 
-対象: `root/programs/Tests`（E2E・単体テスト）と `container/CTS`（適合性テスト） / 最終更新: 2026-12-13（#533）
+対象: `root/programs/Tests`（E2E・単体テスト）と `container/CTS`（適合性テスト） / 最終更新: 2026-12-13（#484）
 
 **どのテストが何を受け持ち、どこに足りないところがあるか**を書く。
 テストの構成・回し方は [`../Tests/README.md`](../Tests/README.md) と [`../../14_TESTING.md`](../../14_TESTING.md)、個々のケースは [`../Tests/TESTCASES.md`](../Tests/TESTCASES.md)（生成物）が一次情報である。
@@ -91,8 +91,8 @@
 
 | 不具合の種類 | 技法 | 受け持つテスト | 判定の基準 |
 |---|---|---|---|
-| **断るべき要求を受ける** | **要求ごとの否定のテスト**：MUST・MUST NOT 1 つに違反 1 つを入れた要求を送り、断ることと断る理由を確かめる。プロファイル（none・fapi1・fapi2・CIBA）× 違反の決定表で作る。**広告していない機能（適合性テストでは SKIPPED）を断ることも、ここで測る** | E2E の否定のテスト（#469 で足す）。適合性テストのモジュールで測れている要求は、適合性テスト | **要求の一覧**（5 節。仕様の文面から 1 行 1 要求で抜き出したもの） |
-| **出力の形が仕様と違う** | **すべての応答の形の判定**：必須の欄・JSON の型・値の無い欄を出さない・alg と kid・ヘッダを、テストごとではなく、すべての応答で確かめる | E2E の共通の部品 `Tests/E2ETests/Infrastructure/ResponseShape.cs`（#469）。**すべての JSON の応答**に口ごとの規則（ID `SH-…`）を当て、外れたらそのテストを落とす。起票済みの不適合は、Issue 番号を付けて除外の一覧（`Known`）で外す（直ったら消す）。**リダイレクトの応答（認可エンドポイントのエラー・JARM）と、ID トークンの `alg`・`kid` は、まだ見ていない** | **仕様が定める形**（RFC・OIDC の節） |
+| **断るべき要求を受ける** | **要求ごとの否定のテスト**：MUST・MUST NOT 1 つに違反 1 つを入れた要求を送り、断ることと断る理由を確かめる。プロファイル（none・fapi1・fapi2・CIBA）× 違反の決定表で作る。**広告していない機能（適合性テストでは SKIPPED）を断ることも、ここで測る** | E2E の否定のテスト（#469 で足す）。適合性テストのモジュールで測れている要求は、適合性テスト。**SAML の XML への攻撃**（署名の付け替え・XXE・外部の DTD・パラメタ実体・XML 爆弾・コメントの挿入）は、IdP の役の `/saml2request` に `RT-484.6`・`.7`、ID 連携の上流のメタデータに `RT-484.8`、SP の役の ACS に `RT-485.1`・`RT-529.*`（#484） | **要求の一覧**（5 節。仕様の文面から 1 行 1 要求で抜き出したもの）。**XML への攻撃は MUST の一覧から出ないので、既知の攻撃の型**（署名の参照先は SAML Core 5.4.2、DTD は OpenTouryo#770）：**断ること・読んだ値が署名した要素の値であること・500 にならないこと・実体の URL を取りに行かないこと**（テストが受ける URL で数える。`LocalHttpProbe`） |
+| **出力の形が仕様と違う** | **すべての応答の形の判定**：必須の欄・JSON の型・値の無い欄を出さない・alg と kid・ヘッダを、テストごとではなく、すべての応答で確かめる | E2E の共通の部品 `Tests/E2ETests/Infrastructure/ResponseShape.cs`（#469）。**すべての JSON の応答**に口ごとの規則（ID `SH-…`）を当て、外れたらそのテストを落とす。起票済みの不適合は、Issue 番号を付けて除外の一覧（`Known`）で外す（直ったら消す）。**リダイレクトの応答（認可エンドポイントのエラー・JARM）と、ID トークンの `alg`・`kid` は、まだ見ていない**。**IdP が出す SAML2 の応答**（HTTP-POST の自動送信フォーム）には、要求を知らなくても決まる形の規則（`Saml2ResponseShape.cs`。`SH-SAML-1`〜`7`。#484）を当てる（要求・登録との照合は個別のテスト） | **仕様が定める形**（RFC・OIDC・SAML の節） |
 | **受けるべき要求を断る** | **相互運用**：他の実装（IdP・RP のライブラリ）を相手に一巡を回す | **Keycloak を ID 連携の上流・下流に入れた一巡**（`RT-470.*`。`Tests/WebUI/KeycloakInteropTests.cs`。#470）：MPAS（下流）が Keycloak（上流）の OIDC・SAML2 の応答を受けること（別のサイトからも）、Keycloak（下流）が MPAS（上流）の応答を受けること、Keycloak の鍵の入れ替えの後も受けること。**RP のライブラリ（他の実装の RP）を相手にするのは OpenTouryo#752**。適合性テストの正常のモジュール | **他の実装**（その実装が通ること） |
 | **機能・組み合わせの不足** | **ペアワイズ**：プロファイル × 署名の alg × クライアント認証 × 送信者の拘束 × response_mode の組み合わせを、2 つずつの組がすべて現れるように選ぶ | FA を広げる。適合性テストのプランのバリアント | **要求の一覧**（5 節） |
 | **状態遷移・並行の誤り** | **状態遷移のテスト**：使い切りの値（`code`・`refresh_token`・`request_uri`・`auth_req_id`・`device_code`）を、発行 → 使用 → 再使用 → 期限切れ → 別のクライアント、と遷移させる。同時の要求も | E2E（EX・RT）。**状態 × 出来事の表は 2.3 節**（#483） | **仕様の状態の定め**（RFC 6749 §4.1.2・RFC 9126 §7.3 など） |
@@ -173,7 +173,7 @@
 | **ログアウト**（`/end_session`。`id_token_hint`・`post_logout_redirect_uri`・`state`・`client_id`） | — クエリの値は文字列だけ | ✅ `RT-488.11`（`id_token_hint` が JWT でない・payload が JSON でない・配列） | ✅ `RT-488.11`（`state`・`client_id` に NUL） | ✅ `RT-488.11`（`post_logout_redirect_uri` の 2000 文字・2001 文字。**`/end_session` は保管しないので、列の幅には当たらない**。net48 版は IIS のクエリ文字列の上限（2048）で、MPAS に届く前に断る） | ✅ `RT-488.11`（`id_token_hint` を 2 回） |
 | **UserInfo**（`/userinfo`。`Authorization` ヘッダ・`DPoP` ヘッダ） | — | ✅ `RT-488.8`（`Bearer` だけ・空白が 2 つ・JWT でない値・区切りが 2 つ・base64url でない部分・知らない方式・証明の無い `DPoP`） | — ASCII でないヘッダの値は、テストの HttpClient が送れない | — ヘッダの長さはサーバの上限で決まる | — ヘッダは 1 つ |
 | **動的登録**（`/register`・`/register/{client_id}`。本文の JSON） | ✅ `RT-430.4`（`client_name` が文字列でない）・`RT-364.3`・`RT-488.7`（`redirect_uris` が文字列・`grant_types` がオブジェクト・`token_endpoint_auth_method` が配列） | ✅ `RT-307.19`（壊れた `software_statement`）・`RT-488.7`（JSON でない本文・閉じていない JSON・空の本文・配列の本文） | ✅ `RT-430.4`（制御文字）・`RT-488.7`（NUL の `client_name`、NUL を含むパス） | ✅ `RT-269.1`（2000 文字を超える登録）・`RT-488.7`（本文 70000 文字・**パスの `client_id` の 257 文字**。net48 版は IIS の `maxUrlLength` が MPAS に届く前に断る） | ✅ `RT-488.7`（同じキーを 2 回持つ JSON） |
-| **SAML**（`/saml2request`。`SAMLRequest`・`RelayState`・`SigAlg`・`Signature`） | — 値は文字列だけ（XML の中は #484） | ✅ `SA-5.3`（壊れた `SAMLRequest`）・`RT-488.20`（base64 でない・deflate で戻せない・XML でない・閉じていない XML。HTTP-Redirect と HTTP-POST） | ✅ `RT-488.20`（`RelayState`・`SigAlg` に NUL） | ✅ `RT-488.20`（`RelayState` の本文 70000 文字（POST）） | ✅ `RT-488.20`（`SAMLRequest` を 2 回） |
+| **SAML**（`/saml2request`。`SAMLRequest`・`RelayState`・`SigAlg`・`Signature`） | — 値は文字列だけ（XML の中の攻撃は `RT-484.6`・`.7`。#484） | ✅ `SA-5.3`（壊れた `SAMLRequest`）・`RT-488.20`（base64 でない・deflate で戻せない・XML でない・閉じていない XML。HTTP-Redirect と HTTP-POST） | ✅ `RT-488.20`（`RelayState`・`SigAlg` に NUL） | ✅ `RT-488.20`（`RelayState` の本文 70000 文字（POST）） | ✅ `RT-488.20`（`SAMLRequest` を 2 回） |
 | **通知の受け口**（`/SetDeviceToken`・`/ciba_result`・`/2fa_result`） | — フォームの値は文字列だけ | ✅ `RT-488.9`（必須の値が無い、`result` が真偽でない） | ✅ `RT-488.9`（NUL） | ✅ `RT-488.9`（70000 文字）。✅ `RT-522.1`（`device_token` は列の幅 2000 文字を超えたら 400、`auth_req_id` は列の幅 800 文字を超えたら無い要求として 400。以前は Oracle・PostgreSQL で 500 だった。#522） | ✅ `RT-488.9`（2 回） |
 | **Discovery・`jwks_uri`・SAML のメタデータ** | — 外から値を受けない | — | — | — | — |
 
@@ -259,7 +259,7 @@
 - 各要求に、**適合性テストのモジュール・E2E・単体テスト・測らない（理由）**のどれかを対応させる
 - **SKIPPED になるモジュールの要求は、適合性テストで測っていない**として扱う（4 節）
 - 「無い」となった要求は、今の振る舞いが仕様どおりなら否定のテストを足し（2.2 節）、不適合なら起票する
-- **SAML 2.0 は、適合性テストが無い**ので、列を「確かめる所」（MPAS のコードか、Open棟梁 の部品か）に替える。**部品で確かめる行は、部品の判定を OpenTouryo#753 が測り、MPAS が期待値を渡す所を E2E（`RT-485.*`）で測る**（#485。SP の役。IdP の役は #484）
+- **SAML 2.0 は、適合性テストが無い**ので、列を「確かめる所」（MPAS のコードか、Open棟梁 の部品か）に替える。**部品で確かめる行は、部品の判定を OpenTouryo#753 が測り、MPAS が期待値を渡す所を E2E（`RT-485.*`）で測る**（#485。SP の役）。**IdP の役は、E2E（`RT-484.*`）と、すべての応答に当てる形の規則（`Saml2ResponseShape`）で測る**（#484。未修正の不適合 #535〜#538・OpenTouryo#793 は `RT-484.5` で観測する）
 
 ---
 
@@ -312,13 +312,14 @@
 | **SAML2 の応答の `NotBefore`**（SP の役。OpenTouryo#733） | **`RT-453.2`**（自己テストの ACS に、`NotBefore` を未来にして署名し直した Redirect の応答を渡す） | 在る。**#453 で足した**（断るのは Open棟梁 の部品。MPAS は理由の表示を測る）。ID 連携の ACS は測っていない（判定は同じ部品） |
 | **SAML2 の `NameIDPolicy` の無い要求**（SAML Core 3.4.1 の任意の要素。OpenTouryo#763） | **`RT-510.1`**（`unspecified` で応答する。署名の正規化の方式は観測） | 在る。**#510 で足した**（以前は部品が必須にして断っていた） |
 | **SP の役で、`Assertion` だけを署名した応答・`Response` の `Issuer` が無い応答**（SAML Profiles §4.1.4.5・SAML Core 3.2.2。OpenTouryo#769・#777） | **`RT-529.1`**（ID 連携の ACS。上流の応答を上流の鍵で署名し直す。署名の外の値の食い違い・署名の無い `Assertion` の挿し込みでは、サインインしない） | 在る。**#529 で足した**（以前は部品が断っていた。上流の MPAS は `Response` だけを署名するので、通しでは踏まない） |
-| **DTD を含む SAML の要求・応答**（XML 爆弾・XXE。OpenTouryo#770） | **`RT-529.2`**（IdP の役の `/saml2request` の Redirect・POST、自己テストの ACS）・**`RT-529.3`**（ID 連携の ACS） | 在る。**#529 で足した**（以前は部品が DTD を処理して読んでいた。500 にせず断る） |
+| **DTD を含む SAML の要求・応答**（XML 爆弾・XXE。OpenTouryo#770） | **`RT-529.2`**（IdP の役の `/saml2request` の Redirect・POST、自己テストの ACS）・**`RT-529.3`**（ID 連携の ACS）・**`RT-484.7`**（`/saml2request` に、外部の実体・外部の DTD・パラメタ実体・XML 爆弾。取りに行かないことを数える）・**`RT-484.8`**（ID 連携の上流のメタデータ） | 在る。**#529 で足した**（以前は部品が DTD を処理して読んでいた。500 にせず断る）。**取りに行く型・展開する型は #484 で足した** |
 | **id_token の at_hash・c_hash・s_hash のハッシュ**（alg ごと） | **`RT-453.1`**（RS256 を対照に、RS512・PS384・PS512・ES384・ES512）、`EX-5.1`・`EX-5.3`・`RT-360.*`（RS256） | 在る。**#453 で直した**（history の A-19。以前は alg によらず SHA-256。RS384 のクライアントは E2E に無いので測っていない。**暗号化した id_token（fapi2）の中の JWS が 384・512 の場合も測っていない**（ハッシュは JWS・JWE の分岐の前に、中の JWS と同じ alg から作る。中の JWS の alg は `RT-355.1` が PS256 で測っている）） |
 | **未サインインの利用者への SAML2 の POST の要求**（#448） | **`RT-448.1`**（自己テストで作った署名した要求を、別の未サインインのブラウザで送る。サインインの後の応答と、2 回目に応答しないこと） | 在る。**#448 で直した**（以前はサインインの後に要求が消えていた） |
 | **SP のサイトから POST で届く SAML2 の要求で、サインイン済みの利用者に SSO する**（#456） | **`RT-456.1`**（ブラウザで、別のサイトのページから POST する。同じサイトを対照に） | 在る。**#456 で直した**（history の A-21。以前は認証 Cookie が付かず、net10.0 版はパスワードを求めた。`RT-448.1` は HttpClient なので測れていなかった）。**net48 は、Chrome の Lax+POST の例外（2 分）を外すため、テストの中で Cookie を `SameSite=Lax` の明示に置き換えて測る。** Chrome 以外のブラウザは測っていない |
 | **ID 連携の戻りの状態**（#449） | **`RT-449.1`**（ブラウザで、別のサイトからの戻り）・**`RT-449.2`・`.3`**（連携を始めていないブラウザ・別の開始の応答・書き換えた `RelayState`） | 在る。**#449 で直した**（以前は状態をセッションに置き、上流が別のサイトだと戻りで読めず、状態が無い戻りの照合を飛ばしていた） |
 | **RP のサイトから POST した `/end_session`**（#455） | **`RT-455.1`**（ブラウザで、別のサイトのページから POST する。同じサイトを対照に）・**`RT-455.2`**（送り直しのページ） | 在る。**#455 で直した**（history の A-20。以前は認証 Cookie が付かず、ログアウトせずに RP へ戻していた。`RT-232.3` は HttpClient なので測れていなかった）。**net48 は、Chrome の Lax+POST の例外（2 分）を外すため、テストの中で Cookie を `SameSite=Lax` の明示に置き換えて測る。** Chrome 以外のブラウザは測っていない |
 | **ID 連携の ACS が受ける、書き換えた上流の SAML の応答**（SP の役。#485） | **`RT-485.1`**（NameID の中のコメント・署名の無い Assertion・Advice へ移した署名した Assertion・包んだ Response、検証済みでないメアドで既存のアカウントに結ばない）・**`RT-485.2`**（`Audience`・`Recipient`・期限・`Issuer` を替えて署名し直した応答、`InResponseTo` の無い応答。`Destination` は観測）。**上流を MPAS と Keycloak の両方にして、両版で流す** | 在る。**#485 で足した。** 使った応答の送り直しを受ける（#533。`RT-533.1` を足して直した）、`Destination` を照らさない（OpenTouryo#792。部品）を起票した。別のサイトからの戻り・別のブラウザの開始は `RT-449.*`・`RT-457.1`・`RT-470.1` が測る |
+| **IdP の役の `/saml2request` が受ける、書き換えた・攻撃する SAML の要求**（#484） | **`RT-484.1`**（署名の組：POST の署名の無い要求・サインイン済みの POST の書き換え・Redirect の壊れた署名・鍵の無い SP の署名した要求・POST の `Destination` の違い）・**`RT-484.2`**（`Issuer` の無い要求）・**`RT-484.3`**（符号化の違う Redirect の要求）・**`RT-484.4`**（応答の `Destination`・`InResponseTo`・`Issuer`、メタデータ）・**`RT-484.6`**（署名した要求を包む・Redirect の署名の付け替え・`Issuer` のコメント）・**`RT-484.7`**（DTD を使う攻撃） | 在る。**#484 で足した**。**`ForceAuthn`・`IsPassive`・`Subject`・受けられない `NameIDPolicy` は不適合**（#535〜#538。`RT-484.5` で観測）。**SP のメタデータを読む口は無い**（#534） |
 | **下流 IdP（Hybrid-IdP）の一巡**（RP・SP → 下流 → 上流 → 下流 → RP・SP。#457） | **`RT-457.1`**（ブラウザで、一巡の始まりと上流からの戻りを別のサイトから送る。両版 × 下流が受ける要求（OIDC・SAML2 の POST）× 上流との連携（OIDC・SAML2）の 8 件と、同じサイトの対照 2 件） | 在る。**#457 で足した**（不具合は無かった。ID 連携の状態の Cookie を `Lax` にすると落ちることを確かめた）。上流のサイトそのものは `localhost` のままで、自動送信のページだけを別のサイトから返す |
 | **Front-Channel Logout の iframe を、ブラウザが開く**（#457） | **`RT-457.2`**（ブラウザで `/end_session` を開き、iframe の中で `frontchannel_logout_uri` を `iss`・`sid` 付きで開くこと、その後に戻り先へ進むこと） | 在る。**#457 で足した**（`RT-310.8` は HttpClient で、画面から URL を取り出して自分で叩いていた）。RP は同じサイトにあるので、RP の側の Cookie が iframe の中で付くか（サードパーティ Cookie）は測っていない |
 | **RP の iframe の中の `prompt=none`（サイレント認証）**（#457） | **`RT-457.3`**（観測。判定しない） | 在る。**別のサイトの iframe では認証 Cookie（`Lax`）が付かず、サインイン済みでも `login_required` を返す**（両版。同じサイトの iframe では `code`）。function.md の 2.1 節 |
