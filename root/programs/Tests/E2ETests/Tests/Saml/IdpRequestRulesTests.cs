@@ -31,9 +31,11 @@
 //*  2026/12/13  玄人 幸道         新規（#484）
 //*  2026/12/13  玄人 幸道         要求の Subject を照らすこと（RT-537.1）を足し、RT-484.5 の (3) の観測を外した（#537）
 //*  2026/12/13  玄人 幸道         ForceAuthn の再認証（RT-535.1〜.5）を足し、RT-484.5 の (2) の観測を外した（#535）
+//*  2026/12/13  玄人 幸道         IsPassive（RT-536.1〜.3）を足し、RT-535.5 をエラーの応答の検証に上げ、RT-484.5 の (4) の観測を外した（#536）
 //**********************************************************************************
 
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
@@ -66,8 +68,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | **`RT-484.4`** | 応答の `Destination`・bearer の `SubjectConfirmationData` の `InResponseTo`・メタデータの `protocolSupportEnumeration` | REQ-SAML-BIND-3.5.5.2-5・REQ-SAML-PROF-4.1.4.2-4・REQ-SAML-META-2.4.1-1 |
     /// | **`RT-484.6`** | XML への攻撃（署名の付け替え：署名した要求を別の要求で包む・Redirect の署名を別の要求に付け替える。`Issuer` へのコメントの挿入） | 既知の攻撃の型（SAML Core 5.4.2） |
     /// | **`RT-484.7`** | XML への攻撃（XXE・外部の DTD・パラメタ実体・XML 爆弾）を Redirect・POST の要求に当て、断ること・外へ取りに行かないことを測る | 既知の攻撃の型（OpenTouryo#770） |
-    /// | **`RT-484.5`** | **未修正の不適合を観測する**（`IsPassive`（#536）・`NameIDPolicy`（#538）・メタデータの `validUntil`（OpenTouryo#793）） | 不適合の行 |
-    /// | **`RT-535.1`〜`.5`** | **`ForceAuthn="true"` の要求は、サインイン済みでも再認証を求め（Redirect・POST・認証 Cookie の付かない POST）、再認証の後に応答する。未サインインで来たなら、1 回のサインインで応答する。`IsPassive="true"` も付いていれば、サインアウトさせない**（#535 で直した。`RT-484.5` の観測から移した） | REQ-SAML-CORE-3.4.1-1 |
+    /// | **`RT-484.5`** | **未修正の不適合を観測する**（`NameIDPolicy`（#538）・メタデータの `validUntil`（OpenTouryo#793）） | 不適合の行 |
+    /// | **`RT-535.1`〜`.5`** | **`ForceAuthn="true"` の要求は、サインイン済みでも再認証を求め（Redirect・POST・認証 Cookie の付かない POST）、再認証の後に応答する。未サインインで来たなら、1 回のサインインで応答する。`IsPassive="true"` も付いていれば、サインアウトさせずにエラーの応答で断る**（#535 で直した。`RT-484.5` の観測から移した） | REQ-SAML-CORE-3.4.1-1 |
+    /// | **`RT-536.1`〜`.3`** | **`IsPassive="true"` の要求は、画面を出さずに認証できない（未サインイン）なら、サインインの画面へ送らず、エラーの応答（Responder）を返す。POST は続きの口で決める。サインイン済みなら今までどおり応答する**（#536 で直した。`RT-484.5` の観測から移した） | REQ-SAML-CORE-3.4.1-2 |
     /// | **`RT-537.1`** | **要求の `Subject` が今の利用者と強く一致しなければ、エラーの応答で Assertion を入れない**（#537 で直した。`RT-484.5` の観測から移した） | REQ-SAML-PROF-4.1.4.1-5 |
     ///
     /// - **`RT-484.5` は観測**である。**直したら、その Issue で検証に上げる**（`RT-485.2` の (8) と同じ扱い）
@@ -505,8 +508,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-484.5",
-                    "SAML2 の IdP の役の未修正の不適合（IsPassive・受けられない NameIDPolicy・メタデータの validUntil）を記録する",
-                    "**#484 の要求の一覧で見つけ、起票した**（#536・#538・OpenTouryo#793。#537 は直して RT-537.1 に、#535 は直して RT-535.* にした）。**直したら、その Issue で検証に上げる。**"
+                    "SAML2 の IdP の役の未修正の不適合（受けられない NameIDPolicy・メタデータの validUntil）を記録する",
+                    "**#484 の要求の一覧で見つけ、起票した**（#538・OpenTouryo#793。#537 は直して RT-537.1 に、#535 は直して RT-535.* に、#536 は直して RT-536.* にした）。**直したら、その Issue で検証に上げる。**"
                     + "**500 にしないことと、対照（何も足さない要求が Success）だけを検証する。**",
                     "SAML Core 3.4.1 / SAML Core 3.4.1.1 / SAML Metadata §2.3.2 / #484");
 
@@ -542,18 +545,6 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
                 r.Observe("(3) validUntil・cacheDuration", hasValidity ? "在る" : "無い",
                     "OpenTouryo#793。期待は、どちらかが在る。SAML Metadata §2.3.2");
-
-                r.Step("(4) IsPassive=\"true\"（サインインしていないブラウザ）");
-
-                using (IdPClient anon = this.Client(targetKey))
-                {
-                    Outcome passive = await IdpRequestRulesTests.SendSignedAsync(anon, IdpRequestRulesTests.Request(keyed, endpoint)
-                        .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest IsPassive=\"true\" "));
-
-                    r.Verify("(4) 500 にしない", passive.Status != 500, "500 でない", "HTTP " + passive.Status);
-                    r.Observe("(4) IsPassive の要求（未サインイン）", passive.Describe(),
-                        "#536。期待は、画面を出さず、Responder／NoPassive の応答。SAML Core 3.4.1");
-                }
 
                 r.Done();
             }
@@ -1023,9 +1014,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-535.5",
-                    "SAML2 の IdP の役は、ForceAuthn と IsPassive の両方が true の要求で、サインイン済みの利用者をサインアウトさせず、画面を出さない",
-                    "**両方が true なら、IdP は（IsPassive を守れないかぎり）認証し直してはならない。** 画面を出して認証し直す ForceAuthn の再認証は見送る。"
-                    + "**応答の中身（今は Success。NoPassive で断るかどうか）は #536 で決める**ので、観測に留める。",
+                    "SAML2 の IdP の役は、ForceAuthn と IsPassive の両方が true の要求で、サインイン済みの利用者をサインアウトさせず、画面を出さず、エラーの応答で断る",
+                    "**両方が true なら、IdP は（IsPassive を守れないかぎり）認証し直してはならない。** 画面を出して認証し直す ForceAuthn の再認証はできず、"
+                    + "**前のセッションに頼って Success を返すこともできない**（ForceAuthn の MUST）ので、**エラーの応答（Responder）で断り、Assertion を入れない**（#536 で決めた）。"
+                    + "**#535 では、再認証を見送って Success を返していた**（観測していた）。",
                     "SAML Core 3.4.1 / #535 / #536");
 
                 string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
@@ -1033,14 +1025,16 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
                 r.Target("GET /saml2request（TestClient。SP の鍵で署名して Redirect Binding で送る。既定のテスト利用者でサインイン済み）");
 
-                r.Step("(1) ForceAuthn=\"true\" IsPassive=\"true\" の要求は、SP へ応答を返す（サインアウトして同じ口へ戻さない）");
+                r.Step("(1) ForceAuthn=\"true\" IsPassive=\"true\" の要求は、SP へエラーの応答を返す（サインアウトして同じ口へ戻さない）");
 
                 Outcome passive = await IdpRequestRulesTests.SendSignedAsync(client, IdpRequestRulesTests.ForceAuthnRequest(keyed, endpoint)
                     .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest IsPassive=\"true\" "));
 
                 r.Verify("(1) SP へ応答を返す（画面を出さない）", passive.Response != null,
                     "返す", passive.Describe());
-                r.Observe("(1) 応答", passive.Describe(), "NoPassive で断るかどうかは #536 で決める");
+                r.VerifyEqual("(1) StatusCode", Saml2.StatusResponder, passive.StatusCode);
+                r.Verify("(1) Assertion を入れない", passive.Response != null && !passive.Response.HasAssertion,
+                    "入れない", passive.Describe());
 
                 r.Step("(2) サインインしたまま（対照の要求が Success）");
 
@@ -1059,6 +1053,171 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
         {
             return IdpRequestRulesTests.Request(issuer, destination)
                 .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest ForceAuthn=\"true\" ");
+        }
+
+        #endregion
+
+        #region RT-536
+
+        /// <summary>RT-536.1 未サインインで来た IsPassive="true" の Redirect の要求には、サインインの画面へ送らず、エラーの応答を返す</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT53601_未サインインのIsPassiveのRedirectの要求にはエラーの応答を返す(string targetKey)
+        {
+            using (IdPClient owner = await this.SignedInClientAsync(targetKey))
+            using (IdPClient client = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-536.1",
+                    "SAML2 の IdP の役は、未サインインで来た IsPassive=\"true\" の Redirect の要求に、サインインの画面へ送らず、エラーの応答（Responder）を返す",
+                    "**IsPassive=\"true\" なら、IdP もブラウザも、画面を出して利用者とやり取りしてはならない。** 画面を出さずに認証できないなら、エラーの応答を返す。"
+                    + "**状態コードは Responder だけ**（2 段目の NoPassive は、Open棟梁 の部品が書けない。2 段目は任意。#536 で決めた）。"
+                    + "**以前はサインインの画面へ送っていた。** IsPassive でない要求は、今までどおりサインインへ送る。",
+                    "SAML Core 3.4.1 / SAML Core 3.4.1.4 / SAML Core 3.2.2.2 / #536");
+
+                string keyed = "http://" + Flows.Registration(owner, KnownClients.TestClient).ClientId;
+                string endpoint = Saml2.RequestEndpointOf(owner);
+
+                r.Target("GET /saml2request（TestClient。SP の鍵で署名して Redirect Binding で送る。サインインしていないブラウザ）");
+
+                r.Step("(1) 対照：IsPassive でない要求は、サインインの画面へ送る");
+
+                Outcome control = await IdpRequestRulesTests.SendSignedAsync(client, IdpRequestRulesTests.Request(keyed, endpoint));
+                r.Verify("(1) サインインの画面へ送る", control.Response == null && control.Location.Contains("/Account/Login"),
+                    "/Account/Login へ", control.Describe());
+
+                r.Step("(2) IsPassive=\"true\" の要求は、サインインの画面へ送らず、SP へエラーの応答を返す");
+
+                string requestId = Saml2.NewId();
+                string xml = Saml2.BuildAuthnRequest(requestId, keyed, Saml2.FormatUnspecified, Saml2.BindingPost, destination: endpoint)
+                    .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest IsPassive=\"true\" ");
+                Outcome passive = await IdpRequestRulesTests.SendSignedAsync(client, xml);
+
+                r.Verify("(2) サインインの画面へ送らない", !(passive.Location ?? "").Contains("/Account/Login"),
+                    "送らない", passive.Describe());
+                r.Verify("(2) SP へ応答を返す", passive.Response != null, "返す", passive.Describe());
+                r.VerifyEqual("(2) StatusCode", Saml2.StatusResponder, passive.StatusCode);
+                r.Verify("(2) Assertion を入れない", passive.Response != null && !passive.Response.HasAssertion, "入れない", passive.Describe());
+                r.VerifyEqual("(2) InResponseTo（要求の ID）", requestId, (passive.Response == null) ? "" : passive.Response.InResponseTo);
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-536.2 SP のサイトからの POST（認証 Cookie が付かない）の IsPassive="true" の要求は、続きの口で、未サインインならエラーの応答を返す</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT53602_認証Cookieの付かないPOSTのIsPassiveの要求は続きの口で判断する(string targetKey)
+        {
+            using (IdPClient owner = await this.SignedInClientAsync(targetKey))
+            using (IdPClient client = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-536.2",
+                    "SAML2 の IdP の役は、POST の IsPassive=\"true\" の要求を、未サインインと決めずに続きの口へ送り、続きの口で未サインインなら、エラーの応答（Responder）を返す",
+                    "**SP のサイトからの POST には認証 Cookie が付かない**ので、POST の口ではサインイン済みかが分からない（#456）。**断らずに預けて続きの口（GET）へ送る**（画面は出さない）。サインイン済みのブラウザなら、続きの口で Success を返す。"
+                    + "**続きの口で未サインインなら、サインインの画面へ送らず、エラーの応答を返す。** 預けた要求は 1 回だけ使う（#448）。",
+                    "SAML Core 3.4.1 / SAML Core 3.4.1.4 / #536 / #456");
+
+                string keyed = "http://" + Flows.Registration(owner, KnownClients.TestClient).ClientId;
+                string endpoint = Saml2.RequestEndpointOf(owner);
+
+                r.Target("POST /saml2request（TestClient。SP の鍵で署名して HTTP-POST Binding で送る。サインインしていないブラウザ）→ 続きの口");
+
+                r.Step("(1) POST の IsPassive の要求は、続きの口へ送る（ここでは断らない）");
+
+                HttpResponseMessage posted;
+
+                using (X509Certificate2 cert = JwsSigner.LoadCertificate(owner, "SpRp_RsaPfxFilePath", "SpRp_RsaPfxPassword"))
+                {
+                    posted = await IdpRequestRulesTests.PostAsync(client, Saml2XmlSigner.SignRequest(
+                        IdpRequestRulesTests.Request(keyed, endpoint).Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest IsPassive=\"true\" "), cert));
+                }
+
+                string resume = (posted.Headers.Location == null) ? "" : posted.Headers.Location.OriginalString;
+
+                r.Verify("(1) 続きの口（saml2_resume）へ送る", resume.Contains("saml2_resume=1"),
+                    "続きの口へ", string.IsNullOrEmpty(resume) ? "**移らない**（HTTP " + (int)posted.StatusCode + "）" : resume.Split('?')[0]);
+
+                r.Step("(2) 続きの口は、未サインインなので、サインインの画面へ送らず、SP へエラーの応答を返す");
+
+                Outcome passive = await IdpRequestRulesTests.ReadAsync(await client.GetAsync(resume));
+
+                r.Verify("(2) サインインの画面へ送らない", !(passive.Location ?? "").Contains("/Account/Login"),
+                    "送らない", passive.Describe());
+                r.VerifyEqual("(2) StatusCode", Saml2.StatusResponder, passive.StatusCode);
+                r.Verify("(2) Assertion を入れない", passive.Response != null && !passive.Response.HasAssertion, "入れない", passive.Describe());
+
+                r.Step("(3) 預けた要求は 1 回だけ使う（もう一度続きの口へ行っても、応答を返さない）");
+
+                Outcome again = await IdpRequestRulesTests.ReadAsync(await client.GetAsync(resume));
+
+                r.Verify("(3) SP へ応答を返さない", again.Response == null, "返さない", again.Describe());
+
+                r.Step("(4) その POST の応答が書いた Cookie をすべて持つ、サインイン済みのブラウザの続きの口は、Success を返す（POST の口で未サインインと決めていない）");
+
+                HttpResponseMessage postedAgain;
+
+                using (X509Certificate2 cert = JwsSigner.LoadCertificate(owner, "SpRp_RsaPfxFilePath", "SpRp_RsaPfxPassword"))
+                {
+                    postedAgain = await IdpRequestRulesTests.PostAsync(client, Saml2XmlSigner.SignRequest(
+                        IdpRequestRulesTests.Request(keyed, endpoint).Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest IsPassive=\"true\" "), cert));
+                }
+
+                string resumeAgain = (postedAgain.Headers.Location == null) ? "" : postedAgain.Headers.Location.OriginalString;
+                owner.CopyCookiesFrom(client);
+
+                Outcome signedIn = await IdpRequestRulesTests.ReadAsync(await owner.GetAsync(resumeAgain));
+
+                r.VerifyEqual("(4) StatusCode", Saml2.StatusSuccess, signedIn.StatusCode);
+                r.Verify("(4) Assertion を返す", signedIn.Response != null && signedIn.Response.HasAssertion, "返す", signedIn.Describe());
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-536.3 サインイン済みなら IsPassive="true" の要求に今までどおり応答し、未サインインで ForceAuthn も付いた要求には、印を残さずにエラーの応答を返す</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT53603_サインイン済みならIsPassiveの要求に応答する(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            using (IdPClient anon = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-536.3",
+                    "SAML2 の IdP の役は、サインイン済みなら IsPassive=\"true\" の要求に今までどおり Success を返し、未サインインで ForceAuthn も付いた要求には、再認証の印を残さずにエラーの応答を返す",
+                    "**サインイン済みなら、画面を出さずに応答できる**（今のセッションで認証できる）。"
+                    + "**未サインインで ForceAuthn も付いた要求は、サインインへ送らないので、ForceAuthn の印（#535）を残さない**（残すと、後のサインインで別の流れに効きうる）。",
+                    "SAML Core 3.4.1 / #536 / #535");
+
+                string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
+                string endpoint = Saml2.RequestEndpointOf(client);
+
+                r.Target("GET /saml2request（TestClient。SP の鍵で署名して Redirect Binding で送る）");
+
+                r.Step("(1) サインイン済みの IsPassive=\"true\" の要求は、Success");
+
+                Outcome signedIn = await IdpRequestRulesTests.SendSignedAsync(client, IdpRequestRulesTests.Request(keyed, endpoint)
+                    .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest IsPassive=\"true\" "));
+
+                r.VerifyEqual("(1) StatusCode", Saml2.StatusSuccess, signedIn.StatusCode);
+                r.Verify("(1) Assertion を返す", signedIn.Response != null && signedIn.Response.HasAssertion, "返す", signedIn.Describe());
+
+                r.Step("(2) 未サインインで、ForceAuthn と IsPassive の両方が付いた要求は、エラーの応答を返し、再認証の印を残さない");
+
+                Outcome both = await IdpRequestRulesTests.SendSignedAsync(anon, IdpRequestRulesTests.ForceAuthnRequest(keyed, endpoint)
+                    .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest IsPassive=\"true\" "));
+                bool marked = anon.CookieNames.Any(n => n.EndsWith("re_auth_at", StringComparison.Ordinal));
+
+                r.VerifyEqual("(2) StatusCode", Saml2.StatusResponder, both.StatusCode);
+                r.Verify("(2) 再認証の印（re_auth_at）を残さない", !marked, "残さない", marked ? "**残した**" : "残さない");
+
+                r.Done();
+            }
         }
 
         #endregion

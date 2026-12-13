@@ -24,6 +24,7 @@
 //*  2026/11/30  玄人 幸道         未サインインの POST の要求を、確かめてから Cookie に預け、サインインの後に続ける（#448）
 //*  2026/12/03  玄人 幸道         預けた POST の要求の後、サインインの画面ではなく続きの口へ送る（SP のサイトからの POST に認証 Cookie が付かず、SSO が効かなかった。#456）
 //*  2026/12/13  玄人 幸道         ForceAuthn="true" の要求では、この要求の再認証の印が無ければ、印を残してサインアウトし、サインインし直させてから応答する（prompt=login と同じ。SAML Core 3.4.1。#535）
+//*  2026/12/13  玄人 幸道         IsPassive="true" の要求で、画面を出さずに認証できない（未サインイン・ForceAuthn も付いている）なら、サインインへ送らずにエラーの応答（Responder）を返す（SAML Core 3.4.1。#536）
 //**********************************************************************************
 
 /*
@@ -94,12 +95,18 @@ namespace MultiPurposeAuthSite.Controllers
             bool isPost = (Request.Method.ToLower() == "post");
             bool isResume = !isPost && Request.Query.ContainsKey(Const.Saml2Resume);
 
+            //  **ブラウザのトップレベルの GET（Redirect Binding・続きの口）か**。**認証 Cookie が付く**ので、未サインインなら本当に未サインイン（#456）。
+            bool topLevelGet = !isPost;
+
             if (!signedIn && !isPost)
             {
                 //  **GET（Redirect Binding・続きの口）は、従来どおりサインインへ**（#448。以前のクラスの `[Authorize]` と同じ）。
                 //  **ForceAuthn の要求なら、サインインへ送る前に印を残す**（#535。サインインの後に、もう一度サインアウトさせないため）。
-                this.MarkSaml2ForceAuthnBeforeSignIn(isResume, samlRequest, relayState);
-                return Challenge();
+                //  **IsPassive="true" の要求は、サインインへ送らない**（#536。画面を出してはならない）。**下で確かめ直して、エラーの応答を返す。**
+                if (!this.PeekSaml2RequestBeforeSignIn(isResume, samlRequest, relayState))
+                {
+                    return Challenge();
+                }
             }
 
             if (isResume)
@@ -163,18 +170,40 @@ namespace MultiPurposeAuthSite.Controllers
                     //  **未サインインの POST の要求は、預けてサインインへ**（#448）。
                     //    **ForceAuthn の印は、ここでは残さない**（#535）。**SP のサイトからの POST には認証 Cookie が付かない**ので、
                     //    **サインイン済みかどうかが分からない**（#456）。**続きの口（GET）で、Cookie を見て決める。**
-                    if (!signedIn)
+                    if (!signedIn && !topLevelGet)
                     {
                         return this.PendSaml2Request(samlRequest, relayState);
+                    }
+
+                    //  **IsPassive="true"**（#536。SAML Core 3.4.1：IdP もブラウザも、画面を出して利用者とやり取りしてはならない）。
+                    //    **画面を出さずに認証できないなら、エラーの応答を返し、Assertion を入れない**（3.4.1.4）。当たるのは次の 2 つ。
+                    //    - **未サインイン**（トップレベルの GET。サインインの画面へ送らない。**以前はサインインへ送っていた**）
+                    //    - **ForceAuthn="true" も付いている**（直に認証し直すには画面が要る。**サインイン済みでも断る**。#536 で決めた）
+                    //    **状態コードは Responder だけ**（2 段目の NoPassive は、Open棟梁 の部品が書けない。3.2.2.2 で任意。#536 で決めた）。**部品が書けるようになったら（OpenTouryo#794）、NoPassive を足す。**
+                    bool passive = Saml.CmnEndpoints.IsPassive(samlRequest2);
+
+                    if (!signedIn && !passive)
+                    {
+                        //  **ここへは来ない**（IsPassive でない未サインインの GET は、上でサインインへ送っている）。
+                        return Challenge();
+                    }
+
+                    if (passive && (!signedIn || Saml.CmnEndpoints.IsForceAuthn(samlRequest2)))
+                    {
+                        Logging.MyOperationTrace(string.Format(
+                            "The SAML2 request asked for passive authentication (IsPassive), but the presenter cannot be authenticated passively. (issuer: {0}, signed in: {1}, ForceAuthn: {2})",
+                            LogSanitizer.Sanitize(iss), signedIn, Saml.CmnEndpoints.IsForceAuthn(samlRequest2)));
+
+                        return this.CreateSaml2Response(
+                            identity, SAML2Enum.StatusCode.Responder, iss, relayState, id, samlRequest2, samlNsMgr);
                     }
 
                     //  **ForceAuthn="true"**（#535。SAML Core 3.4.1：前のセキュリティ コンテキストに頼らず、利用者を直に認証する）。
                     //    **OIDC の prompt=login と同じく、この要求の印が無ければ、印を残してサインアウトし、サインインし直させる**（#535 で決めた）。
                     //    **印は、この要求（SAMLRequest と RelayState）に結び付ける**（別の要求の ForceAuthn には効かない）。
                     //    **以前は読んでおらず、今のセッションのまま Assertion を返していた。**
-                    //    **IsPassive="true" も付いていれば、再認証しない**（両方が true なら、画面を出して認証し直してはならない。SAML Core 3.4.1）。
-                    //    **サインアウトさせず、今までどおり応答する**（`NoPassive` で断るのは #536）。
-                    if (Saml.CmnEndpoints.IsForceAuthn(samlRequest2) && !Saml.CmnEndpoints.IsPassive(samlRequest2))
+                    //    **IsPassive="true" も付いた要求は、上で断っている**（#536）。
+                    if (Saml.CmnEndpoints.IsForceAuthn(samlRequest2))
                     {
                         string reAuthKey = AccountController.Saml2ReAuthRequestKey(samlRequest, relayState);
 
@@ -266,7 +295,7 @@ namespace MultiPurposeAuthSite.Controllers
                 AuthTimeCookie.ProtectReAuthenticatedAt(DateTime.UtcNow, reAuthKey));
         }
 
-        /// <summary>未サインインの GET で、ForceAuthn の要求なら、サインインへ送る前に印を残す</summary>
+        /// <summary>未サインインの GET で、要求を確かめて読み、IsPassive の要求か答える。ForceAuthn の要求なら、サインインへ送る前に印を残す</summary>
         /// <param name="isResume">続きの口か（預けた POST の要求を、消さずに読む）</param>
         /// <param name="samlRequest">`SAMLRequest`（Redirect のクエリの値）</param>
         /// <param name="relayState">`RelayState`</param>
@@ -274,8 +303,10 @@ namespace MultiPurposeAuthSite.Controllers
         /// **トップレベルの GET には認証 Cookie が付く**ので、**ここで未サインインなら、本当に未サインイン**である。
         /// **これからサインインするので、ForceAuthn は満たされる**（印が無いと、サインインの後にもう一度サインアウトさせることになる）。
         /// **確かめられない要求には残さない**（応答はサインインの後に、従来どおり確かめて返す）。**読めなくても、サインインへは送る。**
+        /// **IsPassive の要求には残さない**（サインインへ送らず、エラーの応答を返すので。#536）。
         /// </remarks>
-        private void MarkSaml2ForceAuthnBeforeSignIn(bool isResume, string samlRequest, string relayState)
+        /// <returns>**確かめられた IsPassive="true" の要求か**（true なら、サインインへ送らない。#536）</returns>
+        private bool PeekSaml2RequestBeforeSignIn(bool isResume, string samlRequest, string relayState)
         {
             try
             {
@@ -289,7 +320,7 @@ namespace MultiPurposeAuthSite.Controllers
                     //  **預けた要求は、消さずに読む**（サインインの後に、続きの口が引き出す）。
                     if (!Saml2PendingRequestCookie.Unprotect(Request.Cookies[Config.Saml2PendingRequestCookieName], DateTime.UtcNow, out samlRequest, out relayState))
                     {
-                        return;
+                        return false;
                     }
 
                     verified = Saml.CmnEndpoints.VerifySamlRequest("", samlRequest, out iss, out id, out doc, out discard);
@@ -299,7 +330,17 @@ namespace MultiPurposeAuthSite.Controllers
                     verified = Saml.CmnEndpoints.VerifySamlRequest((Request.QueryString.Value ?? "").TrimStart('?'), "", out iss, out id, out doc, out discard);
                 }
 
-                if (verified && !discard && Saml.CmnEndpoints.IsForceAuthn(doc))
+                if (!verified || discard)
+                {
+                    return false;
+                }
+
+                if (Saml.CmnEndpoints.IsPassive(doc))
+                {
+                    return true;
+                }
+
+                if (Saml.CmnEndpoints.IsForceAuthn(doc))
                 {
                     string reAuthKey = AccountController.Saml2ReAuthRequestKey(samlRequest, relayState);
 
@@ -308,12 +349,15 @@ namespace MultiPurposeAuthSite.Controllers
                         this.SetSaml2ReAuthMark(reAuthKey);
                     }
                 }
+
+                return false;
             }
             catch (Exception ex)
             {
                 //  **印を残せなくても、サインインへは送る**（サインインの後に、もう一度再認証を求めるだけ）。
                 Logging.MyOperationTrace(string.Format(Resources.Diagnostics.LogSaml2RequestFailed,
                     "", LogSanitizer.Sanitize(ex.Message, Const.LogDetailMaxLength)));
+                return false;
             }
         }
 

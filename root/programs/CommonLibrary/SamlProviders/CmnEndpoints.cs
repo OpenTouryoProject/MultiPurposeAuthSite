@@ -188,8 +188,7 @@ namespace MultiPurposeAuthSite.SamlProviders
         /// <param name="samlRequest">XmlDocument（読めていなければ null）</param>
         /// <returns>true か</returns>
         /// <remarks>
-        /// **`ForceAuthn` と両方が true なら、画面を出して認証し直してはならない**（SAML Core 3.4.1）ので、`ForceAuthn` の再認証を見送るために読む。
-        /// **`IsPassive` そのものの扱い（`NoPassive` の応答）は #536。**
+        /// **true なら、画面を出して利用者とやり取りしてはならない**（SAML Core 3.4.1）。**画面を出さずに認証できない**（未サインイン・`ForceAuthn` も true）**なら、エラーの応答を返す**（#536。コントローラが読む）。
         /// </remarks>
         public static bool IsPassive(XmlDocument samlRequest)
         {
