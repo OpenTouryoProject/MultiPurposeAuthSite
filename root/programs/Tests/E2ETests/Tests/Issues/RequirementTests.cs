@@ -31,6 +31,7 @@
 //*  2026/12/04  玄人 幸道         新規（#469 の作業 5）
 //*  2026/12/05  玄人 幸道         RT-469.2 の観点を、ヘッダを付けるのがグローバルなフィルタになったことに合わせた（#475）
 //*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
+//*  2026/12/13  玄人 幸道         RT-487.1（PAR は、登録に無い redirect_uri を、認証したクライアントからも受けない）を足した（#487）
 //**********************************************************************************
 
 using System;
@@ -63,6 +64,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | **`RT-469.5`** | `REQ-OIDC-12.2-3`・`12.2-4` | **更新で出す ID トークンの `auth_time`・`nonce` は、元の ID トークンと同じ** |
     /// | **`RT-469.7`** | `REQ-FAPI2-SP-5.3.2.2-12` | **fapi2 の登録の PAR の `expires_in` は 600 秒未満** |
     /// | **`RT-469.8`** | `REQ-FAPI2-MS-5.3.1-5` | **ヘッダの `typ` が `oauth-authz-req+jwt` の Request Object を受ける**（fapi2 の PAR） |
+    /// | **`RT-487.1`** | `REQ-PAR-7.2-1` | **PAR は、登録に無い `redirect_uri` を、認証したクライアントからも、秘密を持たないクライアントからも受けない**（#487） |
     /// | **`RT-469.6`** | `REQ-CIBA-7.2-4` | **CIBA の認証要求の知らないパラメタは無視する**（`RequirementCibaTests`。認証デバイスのテストと順に流す） |
     ///
     /// **仕様と合わないと分かった要求は、ここに入れずに起票する**（#469 で決めた。直す Issue で `RT-<Issue>` として入れる）。
@@ -432,6 +434,101 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 { "client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" },
                 { "client_assertion", assertion }
             });
+        }
+
+        #endregion
+
+        #region RT-487.1
+
+        /// <summary>RT-487.1 PAR は、登録に無い redirect_uri を受けない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48701_PARは登録に無いredirect_uriを受けない(string targetKey)
+        {
+            using (IdPClient client = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-487.1",
+                    "PAR は、登録に無い redirect_uri を、認証したクライアントからも、秘密を持たないクライアントからも受けない（400 ＋ invalid_request。request_uri を返さない）",
+                    "**RFC 9126 §7.2 は、PAR で新しい redirect URI を受けるなら、認証したクライアントからだけにすることを求める**"
+                    + "（§2.4 の、要求ごとの redirect URI は MAY）。**MPAS は要求ごとの redirect URI を受けず、登録との完全一致だけを通す**"
+                    + "（`CheckRedirectUri`）ので、認証したクライアントの要求も断る。"
+                    + "**適合性テストの `par-attempt-invalid-redirect_uri` は、net10.0 版の fapi1 の登録だけを測る**ので、両版の normal の登録と、秘密を持たないクライアント（#507）を測る。",
+                    "RFC 9126 §7.2 / RFC 9126 §2.1 / RFC 9126 §2.3 / #487");
+
+                ClientRegistration confidential = Flows.Registration(client, KnownClients.TestClient);
+                ClientRegistration pub = Flows.Registration(client, KnownClients.AuthenticationDeviceWeb);
+                const string unregistered = "https://attacker.e2e.example/cb";
+
+                r.Target("POST /par（秘密を持つ " + KnownClients.TestClient + " は client_secret_basic、秘密を持たない "
+                    + KnownClients.AuthenticationDeviceWeb + " は client_id と PKCE。redirect_uri=" + unregistered + "）");
+
+                r.Step("(1) 秘密を持つクライアントが、登録した redirect_uri で預ける（対照）");
+
+                JsonResponse ok = await client.PostJsonWithBasicAuthAsync(
+                    "/par", RequirementTests.ParForm(confidential, confidential.RedirectUri, false),
+                    confidential.ClientId, confidential.ClientSecret);
+
+                r.VerifyEqual("(1) HTTP 201", "201", ((int)ok.StatusCode).ToString());
+
+                r.Step("(2) 同じクライアントが、登録に無い redirect_uri で預ける（クライアント認証は通る）");
+
+                JsonResponse ng = await client.PostJsonWithBasicAuthAsync(
+                    "/par", RequirementTests.ParForm(confidential, unregistered, false),
+                    confidential.ClientId, confidential.ClientSecret);
+
+                RequirementTests.VerifyParRefused(r, "(2)", ng);
+
+                r.Step("(3) 秘密を持たないクライアントが、登録に無い redirect_uri で預ける（PKCE 付き）");
+
+                JsonResponse pubNg = await client.PostJsonAsync("/par", RequirementTests.ParForm(pub, unregistered, true));
+
+                RequirementTests.VerifyParRefused(r, "(3)", pubNg);
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-487.1 の PAR のフォーム</summary>
+        /// <param name="reg">クライアント</param>
+        /// <param name="redirectUri">redirect_uri</param>
+        /// <param name="pkce">PKCE（S256）を付けるか（秘密を持たないクライアントは要る。#507）</param>
+        /// <returns>フォーム</returns>
+        private static Dictionary<string, string> ParForm(ClientRegistration reg, string redirectUri, bool pkce)
+        {
+            Dictionary<string, string> form = new Dictionary<string, string>()
+            {
+                { "response_type", "code" },
+                { "client_id", reg.ClientId },
+                { "redirect_uri", redirectUri },
+                { "scope", "openid" },
+                { "state", "state-rt487" },
+                { "nonce", "nonce-rt487" }
+            };
+
+            if (pkce)
+            {
+                //  RFC 7636 Appendix B の値（引き換えないので、検証子は使わない）
+                form["code_challenge"] = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+                form["code_challenge_method"] = "S256";
+            }
+
+            return form;
+        }
+
+        /// <summary>PAR が 400 ＋ invalid_request で断り、request_uri を返さないこと</summary>
+        /// <param name="r">TestReport</param>
+        /// <param name="label">段の名前</param>
+        /// <param name="res">PAR の応答</param>
+        private static void VerifyParRefused(TestReport r, string label, JsonResponse res)
+        {
+            string requestUri = res.IsJson ? res.String("request_uri") : null;
+
+            r.VerifyEqual(label + " HTTP 400", "400", ((int)res.StatusCode).ToString());
+            r.VerifyEqual(label + " invalid_request", "invalid_request", res.Error ?? "（無い）");
+            r.Verify(label + " request_uri を返さない", string.IsNullOrEmpty(requestUri),
+                "返さない", "request_uri = " + (requestUri ?? "（無い）"));
         }
 
         #endregion
