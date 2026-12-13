@@ -16401,6 +16401,143 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
 - (9) サインインしない（署名した応答の Destination が、受けた ACS の URL と一致しない。OpenTouryo#792）
 
+## RT-487.1 PAR は、登録に無い redirect_uri を、認証したクライアントからも、秘密を持たないクライアントからも受けない（400 ＋ invalid_request。request_uri を返さない）
+
+| | |
+|---|---|
+| 観点 | **RFC 9126 §7.2 は、PAR で新しい redirect URI を受けるなら、認証したクライアントからだけにすることを求める**（§2.4 の、要求ごとの redirect URI は MAY）。**MPAS は要求ごとの redirect URI を受けず、登録との完全一致だけを通す**（`CheckRedirectUri`）ので、認証したクライアントの要求も断る。**適合性テストの `par-attempt-invalid-redirect_uri` は、net10.0 版の fapi1 の登録だけを測る**ので、両版の normal の登録と、秘密を持たないクライアント（#507）を測る。 |
+| 根拠 | RFC 9126 §7.2 / RFC 9126 §2.1 / RFC 9126 §2.3 / #487 |
+| テスト | `RT48701_PARは登録に無いredirect_uriを受けない` |
+
+**手順**
+
+1. 秘密を持つクライアントが、登録した redirect_uri で預ける（対照）
+1. 同じクライアントが、登録に無い redirect_uri で預ける（クライアント認証は通る）
+1. 秘密を持たないクライアントが、登録に無い redirect_uri で預ける（PKCE 付き）
+
+**検証（合否を判定する）**
+
+- (1) HTTP 201
+- (2) HTTP 400
+- (2) invalid_request
+- (2) request_uri を返さない
+- (3) HTTP 400
+- (3) invalid_request
+- (3) request_uri を返さない
+
+## RT-487.2 トークンを含む応答（Hybrid）は、暗号化しない query.jwt では返さず（invalid_request。code・id_token を返さない）、response_mode=jwt は fragment.jwt で返す（JWT の expires_in の型は観測）
+
+| | |
+|---|---|
+| 観点 | **JARM §2.3.1 は、暗号化しない JWT の `query.jwt` を、`token`・`id_token` を含む response_type に使うことを禁じる**（URL からトークンが漏れる。**MPAS は JARM を暗号化しない**）。**§2.3.4 の `jwt` は、`code` なら `query.jwt`、それ以外は `fragment.jwt`**（`code` は `RT-379.1`）。**§2.1 は、JWT の中の数値（`expires_in`）を JSON の数値で入れることを求める。****JARM のテストは `code` か、Hybrid のエラーだけを測っていた**（`EX-6.3`・`RT-294.19`）。 |
+| 根拠 | JARM §2.3.1 / JARM §2.3.4 / JARM §2.1 / #487 |
+| テスト | `RT48702_トークンを含む応答のJARMはquery_jwtで返さない` |
+
+**手順**
+
+1. response_type=code id_token ＋ response_mode=query.jwt
+1. response_type=code id_token ＋ response_mode=jwt
+1. response_type=code token ＋ response_mode=fragment.jwt
+
+**検証（合否を判定する）**
+
+- invalid_request で断る
+- クエリで返さない
+- code も id_token も返さない
+- フラグメントに response（JWT）が返る（fragment.jwt）
+- JWT に code と id_token が入る
+- JWT に access_token が入る
+- token_type は JSON の文字列
+
+**観測（判定しない）**
+
+- expires_in の JSON の型（JARM §2.1 は数値。未修正の不適合）
+
+## RT-487.3 署名の alg を登録していない fapi_ciba の登録に、CIBA で出す access_token と id_token は、PS256 か ES256 で署名する
+
+| | |
+|---|---|
+| 観点 | **FAPI-CIBA §7.10 は、認可サーバの JWS を PS256 か ES256 に限り、`none` を使わないことを求める**（§7.6 は FAPI 1.0 Advanced §8.6 の規定に従うこととする）。**fapi1 の登録の既定は `RT-394.1` が、CIBA の署名した要求の alg は `RT-395.2` が測るが、fapi_ciba の登録が出すトークンの alg は測っていなかった。****種データの fapi_ciba の登録は、署名の alg を登録していない**（既定の alg を測る）。 |
+| 根拠 | FAPI-CIBA ID1 §7.10 / FAPI-CIBA ID1 §7.6 / #487 |
+| テスト | `RT48703_fapi_cibaのトークンはPS256かES256で署名する` |
+
+**手順**
+
+1. 認証デバイスを登録し、CIBA の要求を送り、認証デバイスで許可する
+1. DPoP の証明を添えて、トークンを要求する
+
+**検証（合否を判定する）**
+
+- 端末の登録 : HTTP 200
+- 端末の登録 : 本文は OK
+- プッシュ通知が送られる（auth_req_id を載せて）
+- 宛先は、登録した端末
+- access_token の alg は PS256 か ES256
+- id_token の alg は PS256 か ES256
+
+## RT-487.4 動的登録は、authorization_signed_response_alg の none を invalid_client_metadata（400）で断る
+
+| | |
+|---|---|
+| 観点 | **JARM §3 は、認可応答の署名の alg に `none` を認めない**（§2.2 は、JWT を署名するか、署名してから暗号化する）。**登録は、扱える alg（`JwsFactory.SupportedAlgs`）でなければ断る**（#370）が、`none` を測るテストが無かった。 |
+| 根拠 | JARM §3 / JARM §2.2 / #487 |
+| テスト | `RT48704_JARMの署名algにnoneを登録させない` |
+
+**検証（合否を判定する）**
+
+- HTTP の状態は 400（署名しない JARM の応答は認めない）
+- error は invalid_client_metadata
+
+**観測（判定しない）**
+
+- error_description
+
+## RT-487.5 code_challenge を送らなかった認可の code に、トークン要求で code_verifier を送ると、invalid_grant で断る（秘密を持つクライアントも、秘密を持たないクライアントも）
+
+| | |
+|---|---|
+| 観点 | **RFC 9700 §4.8.2 は、認可要求に code_challenge が無かったなら、code_verifier を含むトークン要求を断ることを求める**（PKCE のダウングレードを防ぐ）。**逆向き（code_challenge を送ったのに code_verifier が無い）は `RT-245.3` が測る。**(3) の対照（code_verifier を送らなければ引き換えられる）が無いと、code_challenge の無い code がそもそも引き換えられない状態と区別できない。 |
+| 根拠 | RFC 9700 §4.8.2 / RFC 9700 §2.1.1 / RFC 7636 §4.6 / #487 |
+| テスト | `RT48705_code_challengeの無い認可のcodeにcode_verifierを送ると断る` |
+
+**手順**
+
+1. 秘密を持つクライアントが、code_challenge を送らずに取った code を、client_secret と code_verifier で引き換える
+1. 秘密を持たないクライアントが、code_challenge を送らずに取った code を、client_id と code_verifier で引き換える
+1. （対照）秘密を持つクライアントが、code_challenge を送らずに取った code を、code_verifier を送らずに引き換えると、トークンが返る
+
+**検証（合否を判定する）**
+
+- トークンを発行しない
+- エラーは invalid_grant
+- トークンを発行しない
+- エラーは invalid_grant
+- トークンが返る
+
+## RT-487.6 refresh_token の更新の要求に、元の認可に無い scope（profile・phone・address）を足しても、更新で出す access_token の scope は元の範囲のまま
+
+| | |
+|---|---|
+| 観点 | **RFC 9700 §4.14.2 は、refresh_token を、利用者が同意した scope に縛ることを求める**（RFC 6749 §6 も、元の認可に無い scope を求めることを禁じる）。**MPAS は、更新の要求の scope を受けずに、元の範囲で出し直す**（断らない）。**範囲を広げないことを、更新で出した access_token の `scopes` で確かめる**（`EX-1.1` は scope を省いた更新だけを測る）。 |
+| 根拠 | RFC 9700 §4.14.2 / RFC 6749 §6 / #487 |
+| テスト | `RT48706_refresh_tokenの更新で元の認可に無いscopeを足せない` |
+
+**手順**
+
+1. 認可コード フローで、scope=openid email の access_token と refresh_token を得る
+1. 元の認可に無い scope を足して、refresh_token で更新する
+
+**検証（合否を判定する）**
+
+- 元と同じ範囲である（scopes）
+- 足した profile が入らない
+- 足した phone が入らない
+- 足した address が入らない
+
+**観測（判定しない）**
+
+- 更新の応答
+
 ## RT-488.1 /token : 崩れた Basic 認証のヘッダ・NUL と制御文字の値・70000 文字の値・同じ引数の 2 回で、500 にもリダイレクトにもならず、エラー応答の形で返す
 
 | | |

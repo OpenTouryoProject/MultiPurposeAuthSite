@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.testcase.md — テストの役割と、足りないテスト
 
-対象: `root/programs/Tests`（E2E・単体テスト）と `container/CTS`（適合性テスト） / 最終更新: 2026-12-13（#484）
+対象: `root/programs/Tests`（E2E・単体テスト）と `container/CTS`（適合性テスト） / 最終更新: 2026-12-14（#487）
 
 **どのテストが何を受け持ち、どこに足りないところがあるか**を書く。
 テストの構成・回し方は [`../Tests/README.md`](../Tests/README.md) と [`../../14_TESTING.md`](../../14_TESTING.md)、個々のケースは [`../Tests/TESTCASES.md`](../Tests/TESTCASES.md)（生成物）が一次情報である。
@@ -259,6 +259,7 @@
 - 各要求に、**適合性テストのモジュール・E2E・単体テスト・測らない（理由）**のどれかを対応させる
 - **SKIPPED になるモジュールの要求は、適合性テストで測っていない**として扱う（4 節）
 - 「無い」となった要求は、今の振る舞いが仕様どおりなら否定のテストを足し（2.2 節）、不適合なら起票する
+- **#487 で、PAR（RFC 9126）・DPoP（RFC 9449）・JARM・FAPI-CIBA（ID1）・RFC 9700 の MUST を足した**（requirement.md の 6〜10 節。107 行）。**まず適合性テストのモジュール（`fapi2-*-dpop`・`fapi2-ms-*-jarm`・`fapi1-adv-*-par`・`fapi-ciba-id1`）に当て、測れていない行だけを E2E で測った**（`RT-487.1`〜`.6`）。**DPoP の証明の確かめは Open棟梁 の部品に在る**ので、`DPoPProofTests`（OpenTouryo）を指した。**不適合は 9 行・8 件**（#541〜#547・OpenTouryo#797。#541 は 2 行）。**RFC 9700 の 4 件（#544〜#547）は、どれも適合性テストのプランが測らない要求だった**（#546 は、#478 で FAPI の登録と Implicit だけに入れた断りの残り）
 - **SAML 2.0 は、適合性テストが無い**ので、列を「確かめる所」（MPAS のコードか、Open棟梁 の部品か）に替える。**部品で確かめる行は、部品の判定を OpenTouryo#753 が測り、MPAS が期待値を渡す所を E2E（`RT-485.*`）で測る**（#485。SP の役）。**IdP の役は、E2E（`RT-484.*`）と、すべての応答に当てる形の規則（`Saml2ResponseShape`）で測る**（#484。要求の `Subject` は #537、`ForceAuthn` は #535、`IsPassive` は #536、`NameIDPolicy` は #538 で直した（`RT-537.1`・`RT-535.*`・`RT-536.*`・`RT-538.1`）。部品の不適合（メタデータの有効期間 OpenTouryo#793・2 段目の状態コード OpenTouryo#794）は、部品が直り、#539 で `RT-484.5`・`RT-539.2` に測る）
 
 ---
