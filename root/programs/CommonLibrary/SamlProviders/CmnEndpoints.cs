@@ -45,6 +45,7 @@
 //*  2026/12/09  玄人 幸道         NameIDPolicy の無い要求は unspecified として扱うことを、コメントに書いた（OpenTouryo#763。#510）
 //*  2026/12/13  玄人 幸道         要求の ForceAuthn・IsPassive を読む IsForceAuthn・IsPassive を足した（SAML Core 3.4.1。#535）
 //*  2026/12/13  玄人 幸道         要求の Subject を読み、今の利用者と強く一致しなければ Requester のエラー応答にした（SAML Core 3.4.1.4・SAML Profiles §4.1.4.1。#537）
+//*  2026/12/13  玄人 幸道         受けられない NameIDPolicy の形式（知らない形式・encrypted・transient）を unspecified に倒さず、Requester のエラー応答にした（SAML Core 3.4.1.1。#538）
 //**********************************************************************************
 
 #if NETFX
@@ -302,6 +303,30 @@ namespace MultiPurposeAuthSite.SamlProviders
             // 文字列から配列に変換
             SAML2Enum.NameIDFormat? nameIDFormat = null;
             SAML2Enum.StringToEnum(nameIdPolicy, out nameIDFormat);
+
+            //  **受けられない形式は、エラーの応答にする**（#538。SAML Core 3.4.1.1：中身を理解できない・受けられないなら、エラーの `Status` の応答を返さなければならない）。
+            //    **受けるのは unspecified・emailAddress・persistent だけ**（`PPIDExtension.GetSubForSAML2` が作れる形式）。当たるのは次の 3 つ。
+            //    - **知らない形式**（部品の `StringToEnum` が読めない。**以前は unspecified に倒して Success を返していた**）
+            //    - **encrypted**（Assertion に `EncryptedID` を入れなければならない（同じ節の MUST）が、作れない。**以前は平文の unspecified で返していた**）
+            //    - **transient**（使い捨ての識別子を作れない。**以前は、OIDC と同じ変わらない `sub` を、transient の形式として返していた**）
+            //    **状態コードは Requester だけ**（2 段目の `InvalidNameIDPolicy` は、Open棟梁 の部品が書けない。3.2.2.2 で任意。部品が書けるようになったら（OpenTouryo#794）足す）。
+            //    **`NameIDPolicy` や `Format` の無い要求は、今までどおり**（下で unspecified か名指しの形式。#510・#537）。
+            bool unacceptableNameIdPolicy = !string.IsNullOrEmpty(nameIdPolicy)
+                && (!nameIDFormat.HasValue || nameIDFormat.Value == SAML2Enum.NameIDFormat.Transient);
+
+            if (unacceptableNameIdPolicy)
+            {
+                nameIDFormat = null;
+
+                if (statusCode == SAML2Enum.StatusCode.Success)
+                {
+                    Logging.MyOperationTrace(string.Format(
+                        "SAML2 response was not issued: the NameIDPolicy Format ({0}) is not acceptable (client_id: {1}).",
+                        LogSanitizer.Sanitize(nameIdPolicy, Const.LogDetailMaxLength), LogSanitizer.Sanitize(iss)));
+
+                    statusCode = SAML2Enum.StatusCode.Requester;
+                }
+            }
 
             // **要求の `Subject`**（#537）。**在れば、応答の Assertion の `Subject` は、それと強く一致しなければならない**（SAML Core 3.4.1.4・3.3.4）。
             //   **以前は読んでおらず、別の利用者を名指しした要求にも、今の利用者の Assertion を返していた**（SAML Profiles §4.1.4.1 は、エラーの応答を求める）。

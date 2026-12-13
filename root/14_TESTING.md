@@ -1720,7 +1720,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`RT-484.2`** | **`Issuer` の無い要求に Assertion を返さない**（SAML Profiles §4.1.4.1）。`Format` が `entity` でない `Issuer`・古い `IssueInstant`・同じ `ID` の送り直しは観測（IdP の役の MUST に無い。今は受ける） |
 | **`RT-484.3`** | **小文字の `%XX` で符号化して署名した Redirect の要求を受ける**（受けたままの値で確かめる。SAML Bindings §3.4.4.1。#294） |
 | **`RT-484.4`** | **Success の応答の `Destination` が送り先、bearer の `SubjectConfirmationData` の `InResponseTo` が要求の `ID`、`Issuer` がメタデータの `entityID`**（SAML Bindings §3.5.5.2・SAML Profiles §4.1.4.2）。**メタデータの `protocolSupportEnumeration` が SAML 2.0 を含む**（SAML Metadata §2.4.1） |
-| **`RT-484.5`** | **未修正の不適合の、今の振る舞いを観測する**：知らない／`encrypted` の `NameIDPolicy`（#538）・メタデータの `validUntil`・`cacheDuration`（OpenTouryo#793）。**500 にしないことと、対照だけを検証する。直したら、その Issue で検証に上げる** |
+| **`RT-484.5`** | **未修正の不適合の、今の振る舞いを観測する**：メタデータの `validUntil`・`cacheDuration`（OpenTouryo#793）。**500 にしないことと、対照だけを検証する。直したら、その Issue で検証に上げる** |
 | **`RT-484.6`** | **署名していない値を読まない**：署名した要求を、署名していない別の要求（ID と ACS URL を替えたもの）の `Extensions` に入れて包む（SAML Core 5.4.2）・Redirect の `SigAlg`・`Signature` を別の要求に付け替える・署名した要求の `Issuer` の値の途中にコメントを入れる（Exclusive C14N はコメントを落とすので、署名は合ったまま。XML 1.0 §2.5）。**今は、包んだ要求・付け替えた要求を `Requester` で断り、コメントを入れた要求には `Issuer` の全体を `Audience` にして応答する** |
 | **`RT-484.7`** | **XXE・外部の DTD・パラメタ実体・XML 爆弾を含む要求（Redirect・POST）を、500 にせず断り、30 秒以内に終わり、実体の URL を取りに行かない**（OpenTouryo#770。`RT-529.2` は害の無い内部の実体だけ） |
 | **`RT-484.8`** | **ID 連携の上流のメタデータが同じ 4 つの型を含むと、そのメタデータを使わずに登録の倒れ先（`sso_endpoint`）へ送り、実体の URL を取りに行かない**。対照（DTD の無いメタデータ）は、メタデータの SSO の口へ送る |
@@ -1737,10 +1737,21 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | | なぜ |
 |---|---|
 | **SP のメタデータの読み込み**（SAML Profiles §4.1.6） | **読み込む口が無い**（#534。口ができたら、XML への攻撃を当てる） |
-| **受けられない `NameIDPolicy` で断ること** | **不適合**（#538）。今は `RT-484.5` で観測する（要求の `Subject` は #537、`ForceAuthn` は #535、`IsPassive` は #536 で直した。下の節） |
 | **メタデータの `validUntil`・`cacheDuration`** | **部品の雛形に無い**（OpenTouryo#793）。今は `RT-484.5` で観測する |
 | **Single Logout**（SAML Profiles §4.1.4.2 の `SessionIndex`） | 持たない（`ANALYSIS-IdP.function.md` の 4 節） |
 | **要求の検証の判定そのもの**（部品の XML の扱い） | 部品の判定は OpenTouryo#756 が測る |
+
+##### SAML2 の IdP の役は、受けられない `NameIDPolicy` の形式に、エラーの応答で Assertion を入れない（`RT-538.1`。#538）
+
+| | 測ること |
+|---|---|
+| **`RT-538.1`** | **受けられない形式（知らない形式・`encrypted`・`transient`）は、Requester のエラーの応答で、Assertion を入れない**（`InResponseTo` は要求の ID）。**受ける形式（`unspecified`・`emailAddress`・`persistent`）は、その形式の NameID で Success**（SAML Core 3.4.1.1・3.2.2.2） |
+
+- **以前は `unspecified` に倒して Success を返していた**（`encrypted` は平文の NameID で、**`transient` は OIDC と同じ変わらない識別子を、transient の形式として**）。`RT-484.5` で観測していたものを、検証に上げた（`transient` は #538 で見つけて足した）
+- **`encrypted` は `EncryptedID` を入れなければならない**（同じ節の MUST）が、作れないので断る。**`transient` は使い捨ての識別子を作れない**ので断る
+- **状態コードは Requester だけ**（2 段目の `InvalidNameIDPolicy` は、Open棟梁 の部品が書けない。部品の側は OpenTouryo#794）
+- **`NameIDPolicy` や `Format` の無い要求は、今までどおり**（`RT-510.1`。名指しが在れば、その形式。`RT-537.1`）
+- **直す前に落ちることを確かめた**：判定を一時的に外すと、net10.0 版の `RT-538.1` が落ちた（知らない形式に Success）
 
 ##### SAML2 の IdP の役は、`IsPassive="true"` の要求に、画面を出さずに認証できなければ、サインインの画面へ送らずにエラーの応答を返す（`RT-536.*`。#536）
 

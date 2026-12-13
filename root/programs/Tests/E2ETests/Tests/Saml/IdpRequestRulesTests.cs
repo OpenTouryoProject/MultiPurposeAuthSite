@@ -32,6 +32,7 @@
 //*  2026/12/13  玄人 幸道         要求の Subject を照らすこと（RT-537.1）を足し、RT-484.5 の (3) の観測を外した（#537）
 //*  2026/12/13  玄人 幸道         ForceAuthn の再認証（RT-535.1〜.5）を足し、RT-484.5 の (2) の観測を外した（#535）
 //*  2026/12/13  玄人 幸道         IsPassive（RT-536.1〜.3）を足し、RT-535.5 をエラーの応答の検証に上げ、RT-484.5 の (4) の観測を外した（#536）
+//*  2026/12/13  玄人 幸道         受けられない NameIDPolicy の形式（RT-538.1）を足し、RT-484.5 の (2) の観測を外した（#538）
 //**********************************************************************************
 
 using System;
@@ -68,7 +69,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | **`RT-484.4`** | 応答の `Destination`・bearer の `SubjectConfirmationData` の `InResponseTo`・メタデータの `protocolSupportEnumeration` | REQ-SAML-BIND-3.5.5.2-5・REQ-SAML-PROF-4.1.4.2-4・REQ-SAML-META-2.4.1-1 |
     /// | **`RT-484.6`** | XML への攻撃（署名の付け替え：署名した要求を別の要求で包む・Redirect の署名を別の要求に付け替える。`Issuer` へのコメントの挿入） | 既知の攻撃の型（SAML Core 5.4.2） |
     /// | **`RT-484.7`** | XML への攻撃（XXE・外部の DTD・パラメタ実体・XML 爆弾）を Redirect・POST の要求に当て、断ること・外へ取りに行かないことを測る | 既知の攻撃の型（OpenTouryo#770） |
-    /// | **`RT-484.5`** | **未修正の不適合を観測する**（`NameIDPolicy`（#538）・メタデータの `validUntil`（OpenTouryo#793）） | 不適合の行 |
+    /// | **`RT-484.5`** | **未修正の不適合を観測する**（メタデータの `validUntil`（OpenTouryo#793）） | 不適合の行 |
+    /// | **`RT-538.1`** | **受けられない `NameIDPolicy` の形式（知らない形式・`encrypted`・`transient`）には、Requester のエラーの応答で Assertion を入れない。受ける 3 つの形式は、その形式で Success**（#538 で直した。`RT-484.5` の観測から移した） | REQ-SAML-CORE-3.4.1.1-1 |
     /// | **`RT-535.1`〜`.5`** | **`ForceAuthn="true"` の要求は、サインイン済みでも再認証を求め（Redirect・POST・認証 Cookie の付かない POST）、再認証の後に応答する。未サインインで来たなら、1 回のサインインで応答する。`IsPassive="true"` も付いていれば、サインアウトさせずにエラーの応答で断る**（#535 で直した。`RT-484.5` の観測から移した） | REQ-SAML-CORE-3.4.1-1 |
     /// | **`RT-536.1`〜`.3`** | **`IsPassive="true"` の要求は、画面を出さずに認証できない（未サインイン）なら、サインインの画面へ送らず、エラーの応答（Responder）を返す。POST は続きの口で決める。サインイン済みなら今までどおり応答する**（#536 で直した。`RT-484.5` の観測から移した） | REQ-SAML-CORE-3.4.1-2 |
     /// | **`RT-537.1`** | **要求の `Subject` が今の利用者と強く一致しなければ、エラーの応答で Assertion を入れない**（#537 で直した。`RT-484.5` の観測から移した） | REQ-SAML-PROF-4.1.4.1-5 |
@@ -508,8 +510,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-484.5",
-                    "SAML2 の IdP の役の未修正の不適合（受けられない NameIDPolicy・メタデータの validUntil）を記録する",
-                    "**#484 の要求の一覧で見つけ、起票した**（#538・OpenTouryo#793。#537 は直して RT-537.1 に、#535 は直して RT-535.* に、#536 は直して RT-536.* にした）。**直したら、その Issue で検証に上げる。**"
+                    "SAML2 の IdP の役の未修正の不適合（メタデータの validUntil）を記録する",
+                    "**#484 の要求の一覧で見つけ、起票した**（OpenTouryo#793。#537 は直して RT-537.1 に、#535 は直して RT-535.* に、#536 は直して RT-536.* に、#538 は直して RT-538.1 にした）。**直したら、その Issue で検証に上げる。**"
                     + "**500 にしないことと、対照（何も足さない要求が Success）だけを検証する。**",
                     "SAML Core 3.4.1 / SAML Core 3.4.1.1 / SAML Metadata §2.3.2 / #484");
 
@@ -524,27 +526,70 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
                 r.VerifyEqual("(1) StatusCode", Saml2.StatusSuccess, control.StatusCode);
 
-                r.Step("(2) 知らない NameIDPolicy の形式・encrypted の形式");
-
-                Outcome unknown = await IdpRequestRulesTests.SendSignedAsync(client,
-                    Saml2.BuildAuthnRequest(Saml2.NewId(), keyed, "urn:example:e2e484:unknown", Saml2.BindingPost, destination: endpoint));
-                Outcome encrypted = await IdpRequestRulesTests.SendSignedAsync(client,
-                    Saml2.BuildAuthnRequest(Saml2.NewId(), keyed, "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted", Saml2.BindingPost, destination: endpoint));
-
-                r.Verify("(2) 500 にしない", unknown.Status != 500 && encrypted.Status != 500, "500 でない",
-                    "HTTP " + unknown.Status + " / " + encrypted.Status);
-                r.Observe("(2) 知らない NameIDPolicy の形式", unknown.Describe(),
-                    "#538。期待は、エラーの応答（InvalidNameIDPolicy）。SAML Core 3.4.1.1");
-                r.Observe("(2) encrypted の NameIDPolicy の形式", encrypted.Describe(),
-                    "#538。期待は、EncryptedID を返すか、エラーの応答。SAML Core 3.4.1.1");
-
-                r.Step("(3) メタデータの根の要素の validUntil・cacheDuration");
+                r.Step("(2) メタデータの根の要素の validUntil・cacheDuration");
 
                 XmlDocument md = IdpRequestRulesTests.LoadXml(await (await client.GetAsync("/samlmetadata")).Content.ReadAsStringAsync());
                 bool hasValidity = md.DocumentElement.HasAttribute("validUntil") || md.DocumentElement.HasAttribute("cacheDuration");
 
-                r.Observe("(3) validUntil・cacheDuration", hasValidity ? "在る" : "無い",
+                r.Observe("(2) validUntil・cacheDuration", hasValidity ? "在る" : "無い",
                     "OpenTouryo#793。期待は、どちらかが在る。SAML Metadata §2.3.2");
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-538.1
+
+        /// <summary>RT-538.1 受けられない NameIDPolicy の形式には、エラーの応答で Assertion を入れない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT53801_受けられないNameIDPolicyの形式にはエラーの応答を返す(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-538.1",
+                    "SAML2 の IdP の役は、受けられない NameIDPolicy の形式（知らない形式・encrypted・transient）に、Requester のエラーの応答を返し、Assertion を入れない",
+                    "**NameIDPolicy の中身を理解できない・受けられないなら、エラーの Status の応答を返さなければならない。** encrypted は EncryptedID を入れなければならないが、作れない。"
+                    + "transient は使い捨ての識別子を作れない。**以前は unspecified に倒して Success を返していた**（encrypted は平文で、transient は変わらない識別子で）。"
+                    + "**状態コードは Requester だけ**（2 段目の InvalidNameIDPolicy は、Open棟梁 の部品が書けない。OpenTouryo#794）。受ける 3 つの形式は、その形式で Success。",
+                    "SAML Core 3.4.1.1 / SAML Core 3.2.2.2 / #538");
+
+                string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
+                string endpoint = Saml2.RequestEndpointOf(client);
+
+                r.Target("GET /saml2request（TestClient。SP の鍵で署名して Redirect Binding で送る。既定のテスト利用者でサインイン済み）");
+
+                r.Step("(1) 対照：受ける形式（unspecified・emailAddress・persistent）は、その形式で Success");
+
+                foreach (string format in new[] { Saml2.FormatUnspecified, Saml2.FormatEmailAddress, Saml2.FormatPersistent })
+                {
+                    Outcome ok = await IdpRequestRulesTests.SendSignedAsync(client,
+                        Saml2.BuildAuthnRequest(Saml2.NewId(), keyed, format, Saml2.BindingPost, destination: endpoint));
+
+                    r.VerifyEqual("(1) StatusCode（" + format + "）", Saml2.StatusSuccess, ok.StatusCode);
+                    r.VerifyEqual("(1) NameID の形式（" + format + "）", format, (ok.Response == null) ? "" : ok.Response.NameIdFormat);
+                }
+
+                r.Step("(2) 受けられない形式は、Requester のエラーの応答で、Assertion を入れない");
+
+                foreach (string format in new[] {
+                    "urn:example:e2e538:unknown",
+                    "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted",
+                    "urn:oasis:names:tc:SAML:2.0:nameid-format:transient" })
+                {
+                    string requestId = Saml2.NewId();
+                    Outcome refused = await IdpRequestRulesTests.SendSignedAsync(client,
+                        Saml2.BuildAuthnRequest(requestId, keyed, format, Saml2.BindingPost, destination: endpoint));
+
+                    r.VerifyEqual("(2) StatusCode（" + format + "）", Saml2.StatusRequester, refused.StatusCode);
+                    r.Verify("(2) Assertion を入れない（" + format + "）", refused.Response != null && !refused.Response.HasAssertion,
+                        "入れない", refused.Describe());
+                    r.VerifyEqual("(2) InResponseTo（" + format + "）", requestId, (refused.Response == null) ? "" : refused.Response.InResponseTo);
+                }
 
                 r.Done();
             }

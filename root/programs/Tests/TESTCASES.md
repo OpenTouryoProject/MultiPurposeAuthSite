@@ -16194,32 +16194,26 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (2) 応答の Issuer（メタデータの entityID）
 - (3) protocolSupportEnumeration が urn:oasis:names:tc:SAML:2.0:protocol を含む
 
-## RT-484.5 SAML2 の IdP の役の未修正の不適合（受けられない NameIDPolicy・メタデータの validUntil）を記録する
+## RT-484.5 SAML2 の IdP の役の未修正の不適合（メタデータの validUntil）を記録する
 
 | | |
 |---|---|
-| 観点 | **#484 の要求の一覧で見つけ、起票した**（#538・OpenTouryo#793。#537 は直して RT-537.1 に、#535 は直して RT-535.* に、#536 は直して RT-536.* にした）。**直したら、その Issue で検証に上げる。****500 にしないことと、対照（何も足さない要求が Success）だけを検証する。** |
+| 観点 | **#484 の要求の一覧で見つけ、起票した**（OpenTouryo#793。#537 は直して RT-537.1 に、#535 は直して RT-535.* に、#536 は直して RT-536.* に、#538 は直して RT-538.1 にした）。**直したら、その Issue で検証に上げる。****500 にしないことと、対照（何も足さない要求が Success）だけを検証する。** |
 | 根拠 | SAML Core 3.4.1 / SAML Core 3.4.1.1 / SAML Metadata §2.3.2 / #484 |
 | テスト | `RT48405_未修正の不適合を観測する` |
 
 **手順**
 
 1. 対照：何も足さない要求は、Success
-1. 知らない NameIDPolicy の形式・encrypted の形式
 1. メタデータの根の要素の validUntil・cacheDuration
 
 **検証（合否を判定する）**
 
 - (1) StatusCode
-- (2) 500 にしない
 
 **観測（判定しない）**
 
-- (2) 知らない NameIDPolicy の形式
-  - #538。期待は、エラーの応答（InvalidNameIDPolicy）。SAML Core 3.4.1.1
-- (2) encrypted の NameIDPolicy の形式
-  - #538。期待は、EncryptedID を返すか、エラーの応答。SAML Core 3.4.1.1
-- (3) validUntil・cacheDuration
+- (2) validUntil・cacheDuration
   - OpenTouryo#793。期待は、どちらかが在る。SAML Metadata §2.3.2
 
 ## RT-484.6 SAML2 の IdP の役は、署名した要求を包んだ要求・署名を付け替えた Redirect の要求・Issuer にコメントを入れた要求で、署名していない値を読まない
@@ -18174,6 +18168,37 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (10) 中身を持つ bearer の SubjectConfirmation HTTP のエラーの状態コードで示さない
 - (10) 中身を持つ bearer の SubjectConfirmation StatusCode
 - (10) 中身を持つ bearer の SubjectConfirmation Assertion を入れない
+
+## RT-538.1 SAML2 の IdP の役は、受けられない NameIDPolicy の形式（知らない形式・encrypted・transient）に、Requester のエラーの応答を返し、Assertion を入れない
+
+| | |
+|---|---|
+| 観点 | **NameIDPolicy の中身を理解できない・受けられないなら、エラーの Status の応答を返さなければならない。** encrypted は EncryptedID を入れなければならないが、作れない。transient は使い捨ての識別子を作れない。**以前は unspecified に倒して Success を返していた**（encrypted は平文で、transient は変わらない識別子で）。**状態コードは Requester だけ**（2 段目の InvalidNameIDPolicy は、Open棟梁 の部品が書けない。OpenTouryo#794）。受ける 3 つの形式は、その形式で Success。 |
+| 根拠 | SAML Core 3.4.1.1 / SAML Core 3.2.2.2 / #538 |
+| テスト | `RT53801_受けられないNameIDPolicyの形式にはエラーの応答を返す` |
+
+**手順**
+
+1. 対照：受ける形式（unspecified・emailAddress・persistent）は、その形式で Success
+1. 受けられない形式は、Requester のエラーの応答で、Assertion を入れない
+
+**検証（合否を判定する）**
+
+- (1) StatusCode（urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified）
+- (1) NameID の形式（urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified）
+- (1) StatusCode（urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress）
+- (1) NameID の形式（urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress）
+- (1) StatusCode（urn:oasis:names:tc:SAML:2.0:nameid-format:persistent）
+- (1) NameID の形式（urn:oasis:names:tc:SAML:2.0:nameid-format:persistent）
+- (2) StatusCode（urn:example:e2e538:unknown）
+- (2) Assertion を入れない（urn:example:e2e538:unknown）
+- (2) InResponseTo（urn:example:e2e538:unknown）
+- (2) StatusCode（urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted）
+- (2) Assertion を入れない（urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted）
+- (2) InResponseTo（urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted）
+- (2) StatusCode（urn:oasis:names:tc:SAML:2.0:nameid-format:transient）
+- (2) Assertion を入れない（urn:oasis:names:tc:SAML:2.0:nameid-format:transient）
+- (2) InResponseTo（urn:oasis:names:tc:SAML:2.0:nameid-format:transient）
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 
