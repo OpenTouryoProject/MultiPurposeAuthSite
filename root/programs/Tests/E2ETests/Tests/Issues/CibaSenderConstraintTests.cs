@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/08  玄人 幸道         新規（#502）
 //*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
+//*  2026/12/13  玄人 幸道         RT-487.3（fapi_ciba の登録の CIBA で出す access_token・id_token は PS256 か ES256 で署名する）を足した（#487）
 //**********************************************************************************
 
 using System;
@@ -121,6 +122,70 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.VerifyEqual("HTTP 200（断られた auth_req_id は使っていない）", "200", ((int)token.StatusCode).ToString());
                 r.VerifyEqual("token_type が DPoP", "DPoP", token.String("token_type") ?? "（無し）");
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-487.3
+
+        /// <summary>RT-487.3 fapi_ciba の登録の CIBA で出すトークンの署名の alg</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48703_fapi_cibaのトークンはPS256かES256で署名する(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                FcmOutbox.SkipIfUnavailable(client.Target);
+
+                TestReport r = this.Report("RT-487.3",
+                    "署名の alg を登録していない fapi_ciba の登録に、CIBA で出す access_token と id_token は、PS256 か ES256 で署名する",
+                    "**FAPI-CIBA §7.10 は、認可サーバの JWS を PS256 か ES256 に限り、`none` を使わないことを求める**"
+                    + "（§7.6 は FAPI 1.0 Advanced §8.6 の規定に従うこととする）。"
+                    + "**fapi1 の登録の既定は `RT-394.1` が、CIBA の署名した要求の alg は `RT-395.2` が測るが、fapi_ciba の登録が出すトークンの alg は測っていなかった。**"
+                    + "**種データの fapi_ciba の登録は、署名の alg を登録していない**（既定の alg を測る）。",
+                    "FAPI-CIBA ID1 §7.10 / FAPI-CIBA ID1 §7.6 / #487");
+
+                ClientRegistration reg = Flows.Registration(client, KnownClients.FapiCibaClient);
+
+                r.Target("POST /token（grant_type=ciba。client_name=" + KnownClients.FapiCibaClient + "。fapi_ciba）");
+
+                r.Step("(1) 認証デバイスを登録し、CIBA の要求を送り、認証デバイスで許可する");
+
+                (string AccessToken, string DeviceToken) device = await CibaTests.RegisterDeviceAsync(r, client);
+
+                JsonResponse start = await CibaTests.StartAsync(client, reg, "E2E-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                string authReqId = start.String("auth_req_id");
+
+                Assert.False(string.IsNullOrEmpty(authReqId), "前提: auth_req_id が返ること（" + start.ToString() + "）");
+
+                await CibaTests.ReceivePushAsync(r, client, authReqId, device.DeviceToken);
+
+                JsonResponse answer = await client.CibaPushResultAsync(device.AccessToken, authReqId, "true");
+
+                Assert.Equal(200, (int)answer.StatusCode);
+
+                r.Step("(2) DPoP の証明を添えて、トークンを要求する");
+
+                JsonResponse token = await client.TokenWithDPoPAsync(CibaSenderConstraintTests.TokenForm(client, reg, authReqId));
+
+                Assert.False(string.IsNullOrEmpty(token.AccessToken), "前提: access_token が返ること（" + token.ToString() + "）");
+
+                string idToken = token.String("id_token");
+
+                Assert.False(string.IsNullOrEmpty(idToken), "前提: id_token が返ること（scope に openid が在る）");
+
+                string atAlg = Jwt.Header(token.AccessToken).GetProperty("alg").GetString();
+                string idAlg = Jwt.Header(idToken).GetProperty("alg").GetString();
+
+                r.Verify("access_token の alg は PS256 か ES256", atAlg == "PS256" || atAlg == "ES256",
+                    "PS256 か ES256", atAlg ?? "（無い）");
+                r.Verify("id_token の alg は PS256 か ES256", idAlg == "PS256" || idAlg == "ES256",
+                    "PS256 か ES256", idAlg ?? "（無い）");
 
                 r.Done();
             }

@@ -51,6 +51,7 @@
 //*  2026/12/11  玄人 幸道         RT-488.7（動的登録の口は、読めない本文・長い本文・長いパスで落ちない）を足した（#488）
 //*  2026/12/11  玄人 幸道         RT-488.22（software_statement の中の型の違う値で落ちない）を足した（#488）
 //*  2026/12/11  玄人 幸道         RT-526.1（software_statement の aud が文字列でなければ断る）を足し、RT-488.22 に aud がオブジェクトの値を戻した（#526）
+//*  2026/12/13  玄人 幸道         RT-487.4（authorization_signed_response_alg に none を登録させない）を足した（#487）
 //**********************************************************************************
 
 using System;
@@ -4003,6 +4004,38 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
             return html != null
                 && html.Contains("name=\"clientId\" value=\"" + clientId + "\"");
+        }
+
+        #endregion
+
+        #region RT-487.4
+
+        /// <summary>RT-487.4 authorization_signed_response_alg に none を登録させない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48704_JARMの署名algにnoneを登録させない(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-487.4",
+                    "動的登録は、authorization_signed_response_alg の none を invalid_client_metadata（400）で断る",
+                    "**JARM §3 は、認可応答の署名の alg に `none` を認めない**（§2.2 は、JWT を署名するか、署名してから暗号化する）。"
+                    + "**登録は、扱える alg（`JwsFactory.SupportedAlgs`）でなければ断る**（#370）が、`none` を測るテストが無かった。",
+                    "JARM §3 / JARM §2.2 / #487");
+
+                r.Target("POST /register（authorization_signed_response_alg=none）");
+
+                await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token, ctx) =>
+                {
+                    await this.VerifyRegistrationErrorAsync(r, client, endpoint, token,
+                        "{\"redirect_uris\":[\"" + UriA + "\"],\"authorization_signed_response_alg\":\"none\"}",
+                        "署名しない JARM の応答は認めない");
+                });
+
+                r.Done();
+            }
         }
 
         #endregion

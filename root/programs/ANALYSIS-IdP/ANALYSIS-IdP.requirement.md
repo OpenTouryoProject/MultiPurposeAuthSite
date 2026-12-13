@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.requirement.md — 仕様の要求の一覧と、測るテスト
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-13（#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役、#487 で PAR・DPoP を足した）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-13（#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役、#487 で PAR・DPoP・JARM・FAPI-CIBA を足した）
 
 **仕様の MUST・MUST NOT・SHALL を 1 行 1 要求で抜き出し、それぞれを測るテストを対応させる。**
 [`ANALYSIS-IdP.function.md`](ANALYSIS-IdP.function.md) は**標準からのズレ**の側から書くので、ズレていないと思っている所の漏れは見えない。本書は、仕様の文面の側から漏れを探す。
@@ -134,7 +134,7 @@ MPAS の資源サーバの役は `/userinfo` などの保護された口。
 
 原典：OpenID Connect Client-Initiated Backchannel Authentication Flow - Core 1.0（Final。2021-09-01）<https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html>。
 **MPAS は poll だけを扱う**（Discovery の `backchannel_token_delivery_modes_supported`）。ping・push だけの要求は「測らない（対応しない）」とした。
-FAPI-CIBA（ID1）の要求は、次の範囲で足す。
+**FAPI-CIBA（ID1）の要求は 9 節**に置く。
 
 | ID | 要求 | 適合性テスト | E2E・単体 | 判定 |
 |---|---|---|---|---|
@@ -535,7 +535,59 @@ ID の `<仕様>` は `DPOP`。**§6・§7.1・§11（Security Considerations）
 
 ---
 
-## 8. 集計（2026-12-13）
+## 8. JARM
+
+原典：JWT Secured Authorization Response Mode for OAuth 2.0 (JARM)（Final。2022-11-08）<https://openid.net/specs/oauth-v2-jarm-final.html>。
+**MPAS は JARM の応答を署名するだけで、暗号化しない**（`authorization_encrypted_response_alg`・`_enc` は、知らない登録の項目として無視する。RFC 7591 §3.2.1）。
+**応答の組み立ては Open棟梁 の部品**（`ResponseObject.Create`）で、MPAS（`CmnResponseObject`）は署名の鍵・alg と値の無いパラメタの省き方を持つ。
+§2.4（クライアントの処理）と §5.1 はクライアントの義務なので、行にしない（MPAS が RP・自己テストの役で確かめるのは、Open棟梁 の `ResponseObject.Verify`。OpenTouryo#644）。ID の `<仕様>` は `JARM`。
+
+| ID | 要求 | 適合性テスト | E2E・単体 | 判定 |
+|---|---|---|---|---|
+| REQ-JARM-2.1-1 | JWT は、成功でもエラーでも `iss`・`aud`（client_id）・`exp` を持つ | fapi2-ms-*-jarm のプランの happy-flow（fapi2-ms-signed-jarm 他） | `EX-6.3`・`EX-6.4`（`exp` は数値）・`RT-294.19`（エラー） | 測る |
+| REQ-JARM-2.1-2 | JWT は、その response_type の認可応答のパラメタを、エラーの応答でも持つ | 同上 | `EX-6.3`・`RT-294.19`・`RT-378.1`（`state`）・`RT-487.2`（Hybrid の `code`・`id_token`・`access_token`） | 測る |
+| REQ-JARM-2.1-3 | パラメタの名前と文字列の値は JSON の文字列、数値（`expires_in` など）は JSON の数値で入れる | — | `RT-487.2` の (3)（`expires_in` の型。観測） | 不適合（OpenTouryo#797。部品の `ResponseObject.Create` が、すべての値を文字列で入れる） |
+| REQ-JARM-2.2-1 | JWT は署名する（署名の無い JWT を返さない） | fapi2-ms-*-jarm のプランの happy-flow | `EX-6.3`（署名を確かめる）・`RT-370.5`・`RT-394.1` | 測る |
+| REQ-JARM-2.2-2 | 署名して暗号化するなら、署名してから暗号化する（Nested JWT） | — | — | 測らない（JARM の暗号化に対応しない） |
+| REQ-JARM-2.3.1-1 | `token`・`id_token` を含む response_type に、暗号化しない JWT の `query.jwt` を使わない | — | `RT-487.2` の (1)（`invalid_request`。クエリで返さない） | 測る |
+| REQ-JARM-2.3.1-2 | `query.jwt` は、JWT を `response` パラメタに入れ、redirect URI のクエリに `application/x-www-form-urlencoded` で足す | fapi2-ms-*-jarm のプランの happy-flow | `EX-6.3` | 測る |
+| REQ-JARM-2.3.2-1 | `fragment.jwt` は、JWT を `response` パラメタに入れ、redirect URI のフラグメントに足す | — | `RT-294.19`・`RT-487.2` の (2)・(3) | 測る |
+| REQ-JARM-2.3.3-1 | `form_post.jwt` は、JWT を `response` という HTML のフォームの値にして、利用者のブラウザから POST で送らせる | — | `RT-231.6` | 測る |
+| REQ-JARM-2.3.4-1 | `jwt` は、`code` なら `query.jwt`、`token` と OIDC の response_type（`none` を除く）は `fragment.jwt` | — | `RT-379.1`（`code`）・`RT-487.2` の (2)（`code id_token`） | 測る |
+| REQ-JARM-3-0 | `authorization_signed_response_alg` を登録したなら、その alg で署名する | — | `RT-370.5`（PS256） | 測る |
+| REQ-JARM-3-1 | `authorization_signed_response_alg` に `none` を認めない | — | `RT-487.4`（動的登録の `invalid_client_metadata`） | 測る |
+| REQ-JARM-3-2 | `authorization_signed_response_alg` の登録が無ければ RS256 で署名する | — | `RT-370.5`（FAPI でない登録） | 測る（FAPI の登録は、FAPI の規定で ES256。`RT-394.1`） |
+| REQ-JARM-3-3 | `authorization_encrypted_response_enc` を登録するなら、`authorization_encrypted_response_alg` も登録する | — | — | 測らない（JARM の暗号化に対応しない。登録の暗号化の項目は受けずに無視し、登録の応答にも返さない） |
+
+---
+
+## 9. FAPI-CIBA（Implementer's Draft 1）
+
+原典：Financial-grade API: Client Initiated Backchannel Authentication Profile（Implementer's Draft 1。2019-08）<https://openid.net/specs/openid-financial-api-ciba-ID1.html>。**Final は無い**ので、適合性テスト（`fapi-ciba-id1` のプラン）と同じ版を使う（この URL の本文の表示は「Draft-02」・2019-08-15）。
+§7.7（認証デバイスの強い方法。小文字の must）は `REQ-FCIBA-5.2.2-7` と、§7.8（push を許さない）は `REQ-FCIBA-5.2.2-4` と同じなので、行にしない。
+**認可サーバの要求（§5.2.2）と、認可サーバにも当たるセキュリティの要求（§7）だけを置く。** §5.2.3・§6.2 はクライアントの義務。
+**`fapi_ciba` の登録の規定**で、CIBA Core の行（3 節）は全部の登録に当たる。適合性テストのモジュールは、接頭辞 `fapi-ciba-id1-` を省いて書く。ID の `<仕様>` は `FCIBA`。
+
+| ID | 要求 | 適合性テスト | E2E・単体 | 判定 |
+|---|---|---|---|---|
+| REQ-FCIBA-5.2.2-1 | FAPI Part 1・Part 2（FAPI 1.0 Baseline・Advanced）の §5.2.2 の認可サーバの規定を満たす | fapi-ciba-id1 のプラン | `RT-499.*`・`RT-501.*`・`RT-502.1`・`RT-504.*`（FAPI 1.0 Advanced §5.2.2 の 5・14・16） | 一部（この一覧は FAPI 1.0 の要求を持たない。登録種別ごとの表は `ANALYSIS-IdP.profile.md`） |
+| REQ-FCIBA-5.2.2-2 | CIBA には、秘密を持つクライアント（Confidential Client）だけを受ける | ensure-without-client-assertion-in-token-endpoint-request | `RT-234.4`（認証の無い要求は `invalid_client`）・`RT-501.1`〜`.3`（MTLS か `private_key_jwt`） | 測る |
+| REQ-FCIBA-5.2.2-3 | 認可要求に一意の認可の文脈があることを確かめるか、`binding_message` を求める | ensure-authorization-request-with-binding-message-succeeds | `RT-294.56`（fapi_ciba の登録の、`binding_message` の無い要求を受ける）・`RT-523.1` | 不適合（#543。一意の認可の文脈を確かめず、`binding_message` も求めない） |
+| REQ-FCIBA-5.2.2-4 | CIBA の push を扱わない | discovery-end-point-verification | `RT-189.2`（Discovery） | 測らない（push の実装が無い。Discovery は poll だけを広告する。`REQ-CIBA-11-3` と同じ） |
+| REQ-FCIBA-5.2.2-5 | CIBA の poll を扱う | fapi-ciba-id1（happy-flow）・multiple-call-to-token-endpoint | `EX-8.1`・`RT-294.43` | 測る |
+| REQ-FCIBA-5.2.2-6 | バックチャネル認証の口の要求に、署名（CIBA Core §7.1.1）を求める | ensure-unsigned-backchannel-authorization-request-fails | `RT-233.4`・`RT-233.3` | 測る（登録種別によらず求める） |
+| REQ-FCIBA-5.2.2-7 | クライアントに認める操作に見合う水準で、利用者を認証する | — | — | 測らない（配備で決まる。認証デバイスでの認証の方法） |
+| REQ-FCIBA-5.2.2-8 | `acr` に対応し、クライアントが求めたなら、ID トークンに `acr` を返す | — | — | 測らない（`acr` に対応しない。`REQ-OIDC-5.5.1.1-1` と同じ） |
+| REQ-FCIBA-5.2.2-9 | 署名した要求に `nbf` と `exp` を求め、寿命を 60 分までに限る | ensure-request-object-missing-nbf-fails・ensure-request-object-missing-exp-fails・ensure-request-object-exp-is-70-minutes-in-future-fails・ensure-request-object-nbf-is-70-minutes-in-past-fails | `RT-388.1`・`RT-388.2`・`RT-336.5` | 測る |
+| REQ-FCIBA-7.6-1 | JWT の署名と暗号化の alg は、FAPI Part 2 の §8.6・§8.6.1 に従う | `REQ-FCIBA-7.10-1`・`7.10-2`・`7.11-1` の行 | 同じ | 測る（§7.10・§7.11 と同じ規定） |
+| REQ-FCIBA-7.9-1 | すべてのやりとりを TLS で暗号化し、BCP 195 に従う（1.2 以上。1.3 未満は 4 つの暗号スイートだけで、DHE は 2048 ビット以上の鍵。サーバ証明書を RFC 6125 で確かめる） | — | — | 測らない（配備で決まる。`1.1` 節（FAPI 2.0 の TLS）と同じ扱い） |
+| REQ-FCIBA-7.10-1 | JWS は PS256 か ES256 を使う | ensure-request-object-signature-algorithm-is-bad-fails・ensure-request-object-signature-algorithm-is-RS256-fails（SKIPPED）・ensure-client-assertion-signature-algorithm-in-token-endpoint-request-is-RS256-fails（SKIPPED） | `RT-487.3`（出すトークン）・`RT-395.2`（署名した要求の RS256 を断る） | 一部（fapi_ciba の登録の `client_assertion` の RS256 を断ることは、E2E では fapi2 の登録（`RT-395.1`）だけを測る。判定は同じ `IsFapiProfileClient`） |
+| REQ-FCIBA-7.10-2 | JWS に `none` を使わない | ensure-request-object-signature-algorithm-is-none-fails | `RT-487.3`・`TC-6.4`・`EX-7.3` | 測る |
+| REQ-FCIBA-7.11-1 | JWE に RSA1_5 を使わない | — | — | 測らない（コードで決まる。暗号化は RSA-OAEP と A256GCM の 1 組だけ。Discovery の `id_token_encryption_alg_values_supported`） |
+
+---
+
+## 10. 集計（2026-12-13）
 
 | 仕様 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -547,7 +599,9 @@ ID の `<仕様>` は `DPOP`。**§6・§7.1・§11（Security Considerations）
 | SAML 2.0（IdP の役） | 31 | 29 | 0 | 0 | 0 | 0 | 2 |
 | PAR（RFC 9126・RFC 10070 §5） | 17 | 13 | 0 | 0 | 0 | 2 | 2 |
 | DPoP（RFC 9449） | 37 | 34 | 0 | 0 | 0 | 1 | 2 |
+| JARM | 14 | 11 | 0 | 0 | 0 | 1 | 2 |
+| FAPI-CIBA（ID1） | 14 | 6 | 2 | 0 | 0 | 1 | 5 |
 
-- **#487 で、PAR（RFC 9126）・DPoP（RFC 9449）・JARM・FAPI-CIBA・RFC 9700 の MUST を足している**（PAR は 6 節、DPoP は 7 節）
+- **#487 で、PAR（RFC 9126）・DPoP（RFC 9449）・JARM・FAPI-CIBA・RFC 9700 の MUST を足している**（PAR は 6 節、DPoP は 7 節、JARM は 8 節、FAPI-CIBA は 9 節）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：DPoP の #542（照会の `token_type`）。PAR の #541（`request_uri` の乱数が 122 ビット。2 行（§2.2 と §7.1）が同じ不具合）。SAML 2.0 の SP の役の OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）と、IdP の役の OpenTouryo#793（メタデータの `validUntil`・`cacheDuration`。部品の雛形）は、部品が直り、#539 で検証に上げた（`RT-485.2`・`RT-539.1`・`RT-484.5`。2026-12-13）。#537（要求の `Subject`）・#535（`ForceAuthn`）・#536（`IsPassive`）・#538（受けられない `NameIDPolicy`）は、2026-12-13 に直した（`RT-537.1`・`RT-535.*`・`RT-536.*`・`RT-538.1`）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）
+- 不適合：FAPI-CIBA の #543（`binding_message` を求めない）。JARM の OpenTouryo#797（`expires_in` が文字列。部品）。DPoP の #542（照会の `token_type`）。PAR の #541（`request_uri` の乱数が 122 ビット。2 行（§2.2 と §7.1）が同じ不具合）。SAML 2.0 の SP の役の OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）と、IdP の役の OpenTouryo#793（メタデータの `validUntil`・`cacheDuration`。部品の雛形）は、部品が直り、#539 で検証に上げた（`RT-485.2`・`RT-539.1`・`RT-484.5`。2026-12-13）。#537（要求の `Subject`）・#535（`ForceAuthn`）・#536（`IsPassive`）・#538（受けられない `NameIDPolicy`）は、2026-12-13 に直した（`RT-537.1`・`RT-535.*`・`RT-536.*`・`RT-538.1`）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）

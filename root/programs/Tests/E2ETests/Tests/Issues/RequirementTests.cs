@@ -32,6 +32,7 @@
 //*  2026/12/05  玄人 幸道         RT-469.2 の観点を、ヘッダを付けるのがグローバルなフィルタになったことに合わせた（#475）
 //*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //*  2026/12/13  玄人 幸道         RT-487.1（PAR は、登録に無い redirect_uri を、認証したクライアントからも受けない）を足した（#487）
+//*  2026/12/13  玄人 幸道         RT-487.2（JARM の response_mode とトークンを含む応答：query.jwt を断る・jwt は fragment・expires_in は数値）を足した（#487）
 //**********************************************************************************
 
 using System;
@@ -65,6 +66,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | **`RT-469.7`** | `REQ-FAPI2-SP-5.3.2.2-12` | **fapi2 の登録の PAR の `expires_in` は 600 秒未満** |
     /// | **`RT-469.8`** | `REQ-FAPI2-MS-5.3.1-5` | **ヘッダの `typ` が `oauth-authz-req+jwt` の Request Object を受ける**（fapi2 の PAR） |
     /// | **`RT-487.1`** | `REQ-PAR-7.2-1` | **PAR は、登録に無い `redirect_uri` を、認証したクライアントからも、秘密を持たないクライアントからも受けない**（#487） |
+    /// | **`RT-487.2`** | `REQ-JARM-2.3.1-1`・`REQ-JARM-2.3.4-1`・`REQ-JARM-2.1-3` | **トークンを含む応答（Hybrid）は、暗号化しない `query.jwt` で返さず、`jwt` は `fragment.jwt` で返し、JWT の `expires_in` の型は観測**（未修正の不適合 OpenTouryo#797。#487） |
     /// | **`RT-469.6`** | `REQ-CIBA-7.2-4` | **CIBA の認証要求の知らないパラメタは無視する**（`RequirementCibaTests`。認証デバイスのテストと順に流す） |
     ///
     /// **仕様と合わないと分かった要求は、ここに入れずに起票する**（#469 で決めた。直す Issue で `RT-<Issue>` として入れる）。
@@ -529,6 +531,122 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             r.VerifyEqual(label + " invalid_request", "invalid_request", res.Error ?? "（無い）");
             r.Verify(label + " request_uri を返さない", string.IsNullOrEmpty(requestUri),
                 "返さない", "request_uri = " + (requestUri ?? "（無い）"));
+        }
+
+        #endregion
+
+        #region RT-487.2
+
+        /// <summary>RT-487.2 JARM の response_mode と、トークンを含む応答</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48702_トークンを含む応答のJARMはquery_jwtで返さない(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-487.2",
+                    "トークンを含む応答（Hybrid）は、暗号化しない query.jwt では返さず（invalid_request。code・id_token を返さない）、"
+                    + "response_mode=jwt は fragment.jwt で返す（JWT の expires_in の型は観測）",
+                    "**JARM §2.3.1 は、暗号化しない JWT の `query.jwt` を、`token`・`id_token` を含む response_type に使うことを禁じる**"
+                    + "（URL からトークンが漏れる。**MPAS は JARM を暗号化しない**）。"
+                    + "**§2.3.4 の `jwt` は、`code` なら `query.jwt`、それ以外は `fragment.jwt`**（`code` は `RT-379.1`）。"
+                    + "**§2.1 は、JWT の中の数値（`expires_in`）を JSON の数値で入れることを求める。**"
+                    + "**JARM のテストは `code` か、Hybrid のエラーだけを測っていた**（`EX-6.3`・`RT-294.19`）。",
+                    "JARM §2.3.1 / JARM §2.3.4 / JARM §2.1 / #487");
+
+                ClientRegistration reg = Flows.Registration(client, KnownClients.TestClient);
+
+                r.Target("client_name=" + KnownClients.TestClient + " / response_type=code id_token・code token");
+
+                await Flows.EnsureConsentAsync(client, reg);
+
+                r.Step("(1) response_type=code id_token ＋ response_mode=query.jwt");
+
+                AuthZResponse denied = await client.AuthorizeAsync(
+                    RequirementTests.JarmHybridParameters(reg, "code id_token", "query.jwt", "state-rt48702-1"));
+
+                string deniedJwt = denied.Get("response");
+                string error = denied.Error
+                    ?? (string.IsNullOrEmpty(deniedJwt) ? null : Jwt.String(Jwt.Payload(deniedJwt), "error"));
+
+                r.VerifyEqual("invalid_request で断る", "invalid_request", error ?? "（error 無し）");
+
+                r.Verify("クエリで返さない", denied.Where != ParameterLocation.Query,
+                    "クエリでない", denied.Where.ToString());
+
+                bool leaked = !string.IsNullOrEmpty(denied.Code) || !string.IsNullOrEmpty(denied.Get("id_token"))
+                    || (!string.IsNullOrEmpty(deniedJwt)
+                        && (Jwt.Has(Jwt.Payload(deniedJwt), "code") || Jwt.Has(Jwt.Payload(deniedJwt), "id_token")));
+
+                r.Verify("code も id_token も返さない", !leaked, "返さない", leaked ? "**返した**" : "返さない");
+
+                r.Step("(2) response_type=code id_token ＋ response_mode=jwt");
+
+                AuthZResponse hybrid = await client.AuthorizeAsync(
+                    RequirementTests.JarmHybridParameters(reg, "code id_token", "jwt", "state-rt48702-2"));
+
+                string hybridJwt = hybrid.Get("response");
+
+                r.Verify("フラグメントに response（JWT）が返る（fragment.jwt）",
+                    hybrid.Where == ParameterLocation.Fragment && !string.IsNullOrEmpty(hybridJwt),
+                    "Fragment ＋ response", hybrid.ToString());
+
+                Assert.False(string.IsNullOrEmpty(hybridJwt), "前提: response が返ること");
+
+                JsonElement p2 = Jwt.Payload(hybridJwt);
+
+                r.Verify("JWT に code と id_token が入る",
+                    Jwt.Has(p2, "code") && Jwt.Has(p2, "id_token"),
+                    "両方", (Jwt.Has(p2, "code") ? "code " : "") + (Jwt.Has(p2, "id_token") ? "id_token" : ""));
+
+                r.Step("(3) response_type=code token ＋ response_mode=fragment.jwt");
+
+                AuthZResponse token = await client.AuthorizeAsync(
+                    RequirementTests.JarmHybridParameters(reg, "code token", "fragment.jwt", "state-rt48702-3"));
+
+                string tokenJwt = token.Get("response");
+
+                Assert.False(string.IsNullOrEmpty(tokenJwt), "前提: response が返ること（" + token.ToString() + "）");
+
+                JsonElement p3 = Jwt.Payload(tokenJwt);
+
+                r.Verify("JWT に access_token が入る", Jwt.Has(p3, "access_token"),
+                    "あり", Jwt.Has(p3, "access_token") ? "あり" : "**無し**");
+
+                //  **未修正の不適合**（Open棟梁 の `ResponseObject.Create` が、応答のパラメタを文字列で入れる。OpenTouryo#797）。
+                //    **部品が直ったら、検証に上げる。**
+                r.Observe("expires_in の JSON の型（JARM §2.1 は数値。未修正の不適合）", Jwt.KindOf(p3, "expires_in").ToString());
+
+                r.Verify("token_type は JSON の文字列", Jwt.KindOf(p3, "token_type") == JsonValueKind.String,
+                    "String", Jwt.KindOf(p3, "token_type").ToString());
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-487.2 の認可要求</summary>
+        /// <param name="reg">登録</param>
+        /// <param name="responseType">response_type</param>
+        /// <param name="responseMode">response_mode</param>
+        /// <param name="state">state</param>
+        /// <returns>パラメタ</returns>
+        private static Dictionary<string, string> JarmHybridParameters(
+            ClientRegistration reg, string responseType, string responseMode, string state)
+        {
+            return new Dictionary<string, string>()
+            {
+                { "client_id", reg.ClientId },
+                { "response_type", responseType },
+                //  **トークンを含む応答は、トークン用の redirect_uri へ返す**（HybridFlowTests と同じ）。
+                { "redirect_uri", reg.RedirectUriToken },
+                { "scope", "openid" },
+                { "state", state },
+                { "nonce", "nonce-" + state },
+                { "prompt", "none" },
+                { "response_mode", responseMode }
+            };
         }
 
         #endregion
