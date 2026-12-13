@@ -33,6 +33,7 @@
 //*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //*  2026/12/13  玄人 幸道         RT-487.1（PAR は、登録に無い redirect_uri を、認証したクライアントからも受けない）を足した（#487）
 //*  2026/12/13  玄人 幸道         RT-487.2（JARM の response_mode とトークンを含む応答：query.jwt を断る・jwt は fragment・expires_in は数値）を足した（#487）
+//*  2026/12/14  玄人 幸道         RT-487.5（PKCE のダウングレード：code_challenge の無い code に code_verifier を送ると断る）・RT-487.6（refresh_token の更新で scope を広げない）を足した（#487）
 //**********************************************************************************
 
 using System;
@@ -67,6 +68,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | **`RT-469.8`** | `REQ-FAPI2-MS-5.3.1-5` | **ヘッダの `typ` が `oauth-authz-req+jwt` の Request Object を受ける**（fapi2 の PAR） |
     /// | **`RT-487.1`** | `REQ-PAR-7.2-1` | **PAR は、登録に無い `redirect_uri` を、認証したクライアントからも、秘密を持たないクライアントからも受けない**（#487） |
     /// | **`RT-487.2`** | `REQ-JARM-2.3.1-1`・`REQ-JARM-2.3.4-1`・`REQ-JARM-2.1-3` | **トークンを含む応答（Hybrid）は、暗号化しない `query.jwt` で返さず、`jwt` は `fragment.jwt` で返し、JWT の `expires_in` の型は観測**（未修正の不適合 OpenTouryo#797。#487） |
+    /// | **`RT-487.5`** | `REQ-RFC9700-2.1.1-3` | **code_challenge を送らなかった認可の code に、code_verifier を送るトークン要求は `invalid_grant` で断る**（PKCE のダウングレード。#487） |
+    /// | **`RT-487.6`** | `REQ-RFC9700-4.14.2-2` | **refresh_token の更新の要求に scope を足しても、元の範囲で出す**（#487） |
     /// | **`RT-469.6`** | `REQ-CIBA-7.2-4` | **CIBA の認証要求の知らないパラメタは無視する**（`RequirementCibaTests`。認証デバイスのテストと順に流す） |
     ///
     /// **仕様と合わないと分かった要求は、ここに入れずに起票する**（#469 で決めた。直す Issue で `RT-<Issue>` として入れる）。
@@ -647,6 +650,161 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 { "prompt", "none" },
                 { "response_mode", responseMode }
             };
+        }
+
+        #endregion
+
+        #region RT-487.5
+
+        /// <summary>RFC 7636 附録 B の例（code_verifier）</summary>
+        private const string PkceVerifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+
+        /// <summary>RT-487.5 code_challenge の無い認可の code に code_verifier を送ると断る（PKCE のダウングレード）</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48705_code_challengeの無い認可のcodeにcode_verifierを送ると断る(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-487.5",
+                    "code_challenge を送らなかった認可の code に、トークン要求で code_verifier を送ると、invalid_grant で断る（秘密を持つクライアントも、秘密を持たないクライアントも）",
+                    "**RFC 9700 §4.8.2 は、認可要求に code_challenge が無かったなら、code_verifier を含むトークン要求を断ることを求める**（PKCE のダウングレードを防ぐ）。"
+                    + "**逆向き（code_challenge を送ったのに code_verifier が無い）は `RT-245.3` が測る。**"
+                    + "(3) の対照（code_verifier を送らなければ引き換えられる）が無いと、code_challenge の無い code がそもそも引き換えられない状態と区別できない。",
+                    "RFC 9700 §4.8.2 / RFC 9700 §2.1.1 / RFC 7636 §4.6 / #487");
+
+                ClientRegistration confidential = Flows.Registration(client, KnownClients.TestClient);
+                ClientRegistration pub = Flows.Registration(client, KnownClients.DeviceClient);
+
+                r.Target("POST /token（秘密を持つ " + KnownClients.TestClient + " は client_secret、秘密を持たない "
+                    + KnownClients.DeviceClient + " は client_id と code_verifier）");
+
+                r.Step("(1) 秘密を持つクライアントが、code_challenge を送らずに取った code を、client_secret と code_verifier で引き換える");
+
+                AuthZResponse authz = await Flows.AuthorizeCodeAsync(
+                    client, confidential, redirectUri: confidential.RedirectUri, state: "state-rt4875a");
+
+                Assert.False(string.IsNullOrEmpty(authz.Code), "前提: 認可コードが返ること（" + authz.ToString() + "）");
+
+                JsonResponse withVerifier = await Flows.ExchangeCodeAsync(
+                    client, confidential, authz.Code, redirectUri: confidential.RedirectUri,
+                    extra: new Dictionary<string, string>()
+                    {
+                        { "code_verifier", RequirementTests.PkceVerifier }
+                    });
+
+                r.Verify("トークンを発行しない", string.IsNullOrEmpty(withVerifier.AccessToken),
+                    "発行しない", string.IsNullOrEmpty(withVerifier.AccessToken) ? "発行しない" : "**発行した**");
+
+                r.VerifyEqual("エラーは invalid_grant", "invalid_grant", withVerifier.Error ?? "（無し）");
+
+                r.Step("(2) 秘密を持たないクライアントが、code_challenge を送らずに取った code を、client_id と code_verifier で引き換える");
+
+                AuthZResponse publicAuthZ = await Flows.AuthorizeCodeAsync(
+                    client, pub, redirectUri: pub.RedirectUri, state: "state-rt4875b");
+
+                Assert.False(string.IsNullOrEmpty(publicAuthZ.Code), "前提: 認可コードが返ること（" + publicAuthZ.ToString() + "）");
+
+                JsonResponse publicWithVerifier = await client.TokenAsync(new Dictionary<string, string>()
+                {
+                    { "grant_type", "authorization_code" },
+                    { "code", publicAuthZ.Code },
+                    { "client_id", pub.ClientId },
+                    { "redirect_uri", pub.RedirectUri },
+                    { "code_verifier", RequirementTests.PkceVerifier }
+                });
+
+                r.Verify("トークンを発行しない", string.IsNullOrEmpty(publicWithVerifier.AccessToken),
+                    "発行しない", string.IsNullOrEmpty(publicWithVerifier.AccessToken) ? "発行しない" : "**発行した**");
+
+                r.VerifyEqual("エラーは invalid_grant", "invalid_grant", publicWithVerifier.Error ?? "（無し）");
+
+                r.Step("(3)（対照）秘密を持つクライアントが、code_challenge を送らずに取った code を、code_verifier を送らずに引き換えると、トークンが返る");
+
+                AuthZResponse again = await Flows.AuthorizeCodeAsync(
+                    client, confidential, redirectUri: confidential.RedirectUri, state: "state-rt4875c");
+
+                Assert.False(string.IsNullOrEmpty(again.Code), "前提: 2 回目の認可コードが返ること（" + again.ToString() + "）");
+
+                JsonResponse ok = await Flows.ExchangeCodeAsync(
+                    client, confidential, again.Code, redirectUri: confidential.RedirectUri);
+
+                r.Verify("トークンが返る", !string.IsNullOrEmpty(ok.AccessToken),
+                    "返る", string.IsNullOrEmpty(ok.AccessToken) ? "**返らない**（" + ok.ToString() + "）" : "返った");
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-487.6
+
+        /// <summary>RT-487.6 refresh_token の更新で、元の認可に無い scope を足せない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48706_refresh_tokenの更新で元の認可に無いscopeを足せない(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-487.6",
+                    "refresh_token の更新の要求に、元の認可に無い scope（profile・phone・address）を足しても、更新で出す access_token の scope は元の範囲のまま",
+                    "**RFC 9700 §4.14.2 は、refresh_token を、利用者が同意した scope に縛ることを求める**（RFC 6749 §6 も、元の認可に無い scope を求めることを禁じる）。"
+                    + "**MPAS は、更新の要求の scope を受けずに、元の範囲で出し直す**（断らない）。"
+                    + "**範囲を広げないことを、更新で出した access_token の `scopes` で確かめる**（`EX-1.1` は scope を省いた更新だけを測る）。",
+                    "RFC 9700 §4.14.2 / RFC 6749 §6 / #487");
+
+                ClientRegistration reg = Flows.Registration(client, KnownClients.MvcSample);
+
+                r.Target("client_name=" + KnownClients.MvcSample + " / 元の scope=openid email / 更新の scope=openid email profile phone address");
+
+                r.Step("(1) 認可コード フローで、scope=openid email の access_token と refresh_token を得る");
+
+                JsonResponse first = await Flows.RunAuthorizationCodeFlowAsync(
+                    client, KnownClients.MvcSample, "openid email");
+
+                Assert.False(string.IsNullOrEmpty(first.RefreshToken),
+                    "前提: refresh_token が発行されること");
+
+                List<string> before = Jwt.Strings(Jwt.Payload(first.AccessToken), "scopes");
+                before.Sort(StringComparer.Ordinal);
+
+                r.Step("(2) 元の認可に無い scope を足して、refresh_token で更新する");
+
+                JsonResponse second = await client.TokenAsync(new Dictionary<string, string>()
+                {
+                    { "grant_type", "refresh_token" },
+                    { "refresh_token", first.RefreshToken },
+                    { "scope", "openid email profile phone address" },
+                    { "client_id", reg.ClientId },
+                    { "client_secret", reg.ClientSecret }
+                });
+
+                //  **断るか、元の範囲で出すかは、RFC 6749 §6 が決めていない**（どちらでも広がらない）。断ったなら、範囲の確かめは要らない。
+                r.Observe("更新の応答", string.IsNullOrEmpty(second.AccessToken)
+                    ? "断った（error=" + (second.Error ?? "（無し）") + "）" : "出した");
+
+                if (!string.IsNullOrEmpty(second.AccessToken))
+                {
+                    List<string> after = Jwt.Strings(Jwt.Payload(second.AccessToken), "scopes");
+                    after.Sort(StringComparer.Ordinal);
+
+                    r.VerifyEqual("元と同じ範囲である（scopes）",
+                        string.Join(" ", before), string.Join(" ", after));
+
+                    foreach (string added in new[] { "profile", "phone", "address" })
+                    {
+                        r.Verify("足した " + added + " が入らない", !after.Contains(added),
+                            "入らない", after.Contains(added) ? "**入った**" : "入らない");
+                    }
+                }
+
+                r.Done();
+            }
         }
 
         #endregion
