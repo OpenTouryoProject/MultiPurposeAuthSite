@@ -38,6 +38,7 @@
 //*  2026/11/24  玄人 幸道         fapi2 の登録（tls_client_auth 以外）の引き換え・更新に DPoP の証明を添え、縛られた access_token の /userinfo を DPoP で呼ぶ（#429）
 //*  2026/12/08  玄人 幸道         fapi1・fapi_ciba の登録の引き換え・更新・CIBA のトークン要求にも DPoP の証明を添える（fapi1・fapi_ciba の登録も、送信者に縛れないトークン要求を断る。#499・#502）
 //*  2026/12/08  玄人 幸道         CIBA の開始・トークン要求を、登録の方法（private_key_jwt）で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
+//*  2026/12/13  玄人 幸道         使われていない、request_uri を渡す独自の形の CibaAuthZRequestAsync を消した（Open棟梁 の部品から消えた。OpenTouryo#788）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -712,26 +713,6 @@ namespace MultiPurposeAuthSite.Util.Test
         }
 
         #region CIBA
-        /// <summary>
-        /// FAPI CIBA : RequestObjectを使用した認可リクエスト（WebAPI）
-        /// </summary>
-        /// <param name="cibaAuthZUri">Uri</param>
-        /// <param name="requestObjectUri">string</param>
-        /// <returns>結果のJSON文字列</returns>
-        /// <remarks>
-        /// **request_uri を渡す独自拡張の形**（CIBA Core には無い）。
-        /// **クライアント認証もしない**ので、#234 の段階 3 以降は認可サーバに断られる。
-        /// 新しい呼び出しは <see cref="SelfTestWebApi.CibaAuthZRequestAsync(Uri, string, SelfTestClient.ClientCredential)"/> を使う。
-        /// </remarks>
-        public static async Task<string> CibaAuthZRequestAsync(Uri cibaAuthZUri, string requestObjectUri)
-        {
-            // コンテナ化サポート
-            cibaAuthZUri = SelfTestWebApi.ToContainerUri(cibaAuthZUri);
-
-            // WebAPI呼び出し。
-            return await OAuth2AndOIDCClient.CibaAuthZRequestAsync(cibaAuthZUri, requestObjectUri);
-        }
-
         /// <summary>
         /// FAPI CIBA : 署名した認証要求（request）を、クライアント認証を添えて送る（WebAPI）
         /// </summary>
