@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/01  玄人 幸道         新規（#450）
 //*  2026/12/03  玄人 幸道         RT-453.2（NotBefore が未来の応答を断り、理由を出す）を足した（#453）
+//*  2026/12/13  玄人 幸道         RT-539.1（署名した応答の Destination が違う・無い応答を断り、理由を出す。OpenTouryo#792）を足した（#539）
 //**********************************************************************************
 
 using System;
@@ -63,6 +64,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | 署名の後に `RelayState` を書き換えた／`SAMLResponse` を別の応答に替えた／`Signature` を壊した | 受けない（署名が合わない） |
     /// | 別の開始の応答を、正しく署名して渡す | 受けない（`InResponseTo` が合わない。POST の応答と同じ照合が効く） |
     /// | `NotBefore` を未来にして、正しく署名して渡す（RT-453.2） | 受けない。理由に `NotBefore` を出す（OpenTouryo#733） |
+    /// | `Destination` を別の ACS にする・外して、正しく署名して渡す（RT-539.1） | 受けない。理由に `Destination` を出す（OpenTouryo#792） |
     /// </remarks>
     public class AcsRedirectResponseTests : TargetTestBase
     {
@@ -201,6 +203,59 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                     "「まだ始まっていない」と " + expected,
                     html.Contains("署名または XML（スキーマ）の検証で落ちた") ? "**「署名が不正」の理由**"
                         : (html.Contains(expected) ? "理由が違う" : "**NotBefore の値が無い**"));
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-539.1 自己テストの ACS が、署名した応答の Destination が違う・無い応答を断り、その理由を出す</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT539_1_自己テストのACSがDestinationの違う応答を断り理由を出す(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            using (X509Certificate2 cert = Saml2.LoadIdPCertificate(client))
+            using (RSA rsa = cert.GetRSAPrivateKey())
+            {
+                TestReport r = this.Report("RT-539.1",
+                    "自己テストの ACS が、署名した応答の Destination が自分の ACS URL と違う・無い応答を断り、理由に Destination を出す",
+                    "**署名したメッセージの受け手は、Destination が受けた場所と一致することを確かめる**（SAML Bindings §3.4.5.2・§3.5.5.2 の MUST）。"
+                    + "**OpenTouryo#792 から、Open棟梁 の SP 側の検証が照合する**（理由 `DestinationMismatch`。無い・空も断る）。"
+                    + "**理由の表示に場合が無いと、「署名が不正」と出る**。"
+                    + "**IdP の鍵で署名し直した Redirect の応答**（RT-450 の足場）で、Response の Destination だけを替えて渡す",
+                    "SAML Bindings §3.4.5.2 / OpenTouryo#792 / #539");
+
+                r.Target(client.Target.DisplayName + " GET /Account/AssertionConsumerService");
+
+                (string step, string what, Func<string, string> edit, string shown)[] cases = new (string, string, Func<string, string>, string)[]
+                {
+                    ("(1)", "Destination を別の SP の ACS にする",
+                        xml => Saml2XmlSigner.WithDestination(xml, "https://other-sp.e2e.example/acs"), "https://other-sp.e2e.example/acs"),
+                    ("(2)", "Destination を外す",
+                        xml => Saml2XmlSigner.WithoutDestination(xml), "（無し）"),
+                };
+
+                foreach ((string step, string what, Func<string, string> edit, string shown) in cases)
+                {
+                    r.Step(step + " " + what + "。IdP の鍵で署名し直して渡す");
+
+                    SelfTestResponse res = await SelfTestPostResponseAsync(client);
+                    string html = await GetHtmlAsync(client,
+                        res.AcsUrl, Saml2.ToSignedRedirectResponseQuery(edit(res.Xml), rsa, res.RelayState));
+
+                    r.Verify(step + " 受けない（ABNORMAL_END）", !IsNormal(html) && html.Contains("ABNORMAL_END"),
+                        "ABNORMAL_END", Judge(html));
+
+                    bool reason = html.Contains("Destination が自分の ACS URL と違う、または無い")
+                        && System.Net.WebUtility.HtmlDecode(html).Contains(shown)
+                        && !html.Contains("署名または XML（スキーマ）の検証で落ちた");
+
+                    r.Verify(step + " **理由に、Destination の違いと、受けた値を出す**（「署名が不正」ではない）", reason,
+                        "Destination の違いと " + shown,
+                        html.Contains("署名または XML（スキーマ）の検証で落ちた") ? "**「署名が不正」の理由**" : "理由が違う");
+                }
 
                 r.Done();
             }

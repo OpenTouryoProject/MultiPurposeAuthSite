@@ -33,6 +33,7 @@
 //*  2026/12/12  玄人 幸道         RT-485.1 に Assertion だけを署名した対照を足し、サインインしたなら署名した NameID の利用者かを見るようにした。RT-485.2 の期限を SubjectConfirmationData と Conditions に分けた。例外のエラー画面へのリダイレクトも落とす（#485 の別モデルのレビュー）
 //*  2026/12/13  玄人 幸道         RT-533.1（使った応答を、開始の状態の Cookie ごと別のブラウザから送り直す）を足した（#533）
 //*  2026/12/13  玄人 幸道         RT-485.1 の (7)・(8) の検証の文面から、実行ごとに作る NameID を外した（TESTCASES.md が作り直しのたびに変わっていた。#485）
+//*  2026/12/13  玄人 幸道         RT-485.2 の (8)（Destination の違う応答）を観測から検証に上げ、(9)（Destination の無い応答）を足した（部品が照合する。OpenTouryo#792。#539）
 //**********************************************************************************
 
 using System;
@@ -82,7 +83,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | 項目 | 扱い |
     /// |---|---|
     /// | 使った応答の送り直し（SAML Profiles §4.1.4.5） | **#533 で直した**（送った要求の ID を使い切りにする。`IdFederationSaml2Replay`）。`RT-533.1` が測る |
-    /// | `Response` の `Destination` の照合（SAML Bindings §3.5.5.2） | 部品の OpenTouryo#792。それまで `RT-485.2` の (8) は観測（直ったら検証に上げる） |
+    /// | `Response` の `Destination` の照合（SAML Bindings §3.5.5.2） | **部品が OpenTouryo#792 で照合するようになった**。`RT-485.2` の (8)・(9) で検証する（#539。理由の文言は `RT-539.1`） |
     /// </remarks>
     [Collection(KeycloakIdP.RealmCollection)]
     public class SpRoleResponseTests : TargetTestBase
@@ -295,17 +296,27 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                         "サインインしない", acs.SignedIn ? "**サインインした**" : "サインインしない");
                 }
 
-                r.Step("(8) Destination（Response の属性）を別の SP の ACS にする。上流の鍵で署名し直す");
+                //  **SAML Bindings §3.5.5.2 は、署名したメッセージの Destination を受けた場所と照合することを求める**（MUST）。
+                //  **Open棟梁 の部品（`SAML2Client.VerifyResponseWithReason`）が OpenTouryo#792 で照合するようになった**（無い・空も断る）。
+                //  **以前は観測**（部品が照合せず、受けていた。Audience・Recipient は照合しているので、ほかの SP あての応答の流用はできなかった）。#539 で検証に上げた。
+                (string step, string what, Func<string, string> edit)[] destinations = new (string, string, Func<string, string>)[]
+                {
+                    ("(8)", "Destination（Response の属性）を別の SP の ACS にする",
+                        xml => Saml2XmlSigner.WithDestination(xml, "https://other-sp.e2e.example/acs")),
+                    ("(9)", "Destination（Response の属性）を外す",
+                        xml => Saml2XmlSigner.WithoutDestination(xml)),
+                };
 
-                //  **観測にとどめる**（落とさない）。**SAML Bindings §3.5.5.2 は、署名したメッセージの Destination を受けた場所と照合することを求めるが、
-                //  Open棟梁 の部品（`SAML2Client.VerifyResponseWithReason`）は照合していない**（OpenTouryo#792）。
-                //  Audience・Recipient（署名した Assertion の中）は照合しているので、ほかの SP あての応答の流用はできない。**部品が直ったら検証に上げる。**
-                Acs destination = await this.PostTransformedAsync(r, targetKey, upstream,
-                    (xml, cert) => Saml2XmlSigner.SignResponseOnly(
-                        Saml2XmlSigner.WithDestination(xml, "https://other-sp.e2e.example/acs"), cert));
+                foreach ((string step, string what, Func<string, string> edit) in destinations)
+                {
+                    r.Step(step + " " + what + "。上流の鍵で署名し直す");
 
-                r.Observe("(8) Destination の違う応答を受けたか（OpenTouryo#792 で直るまでは、受ける）",
-                    destination.SignedIn ? "受けた（サインインした）" : "受けない");
+                    Acs destination = await this.PostTransformedAsync(r, targetKey, upstream,
+                        (xml, cert) => Saml2XmlSigner.SignResponseOnly(edit(xml), cert));
+
+                    r.Verify(step + " サインインしない（署名した応答の Destination が、受けた ACS の URL と一致しない。OpenTouryo#792）", !destination.SignedIn,
+                        "サインインしない", destination.SignedIn ? "**サインインした**" : "サインインしない");
+                }
 
                 r.Done();
             }

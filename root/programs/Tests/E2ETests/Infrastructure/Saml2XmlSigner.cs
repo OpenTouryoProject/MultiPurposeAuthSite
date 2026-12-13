@@ -31,6 +31,7 @@
 //*  2026/12/12  玄人 幸道         新規（Assertion だけを署名した応答・Response の Issuer が無い応答・DTD を含む XML を作る。#529）
 //*  2026/12/12  玄人 幸道         ID 連携の ACS（SP の役）への攻撃の書き換えを足した（NameID のコメント・属性・宛先・期限・InResponseTo・XML Signature Wrapping の型。#485）
 //*  2026/12/13  玄人 幸道         IdP の役（/saml2request）への攻撃の書き換えを足した（署名した要求を包む・Issuer のコメント。#484）
+//*  2026/12/13  玄人 幸道         Response の Destination を外す WithoutDestination を足した（OpenTouryo#792。#539）
 //**********************************************************************************
 
 using System;
@@ -411,6 +412,22 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 }
 
                 doc.DocumentElement.SetAttribute("Destination", destination);
+            });
+        }
+
+        /// <summary>Response の Destination を外す（OpenTouryo#792。#539）</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <returns>書き換えた応答（**署名は合わなくなる**。署名し直して使う）</returns>
+        public static string WithoutDestination(string responseXml)
+        {
+            return Saml2XmlSigner.Edit(responseXml, (doc, ns) =>
+            {
+                if (!doc.DocumentElement.HasAttribute("Destination"))
+                {
+                    throw new InvalidOperationException("応答の Response に Destination がありません。");
+                }
+
+                doc.DocumentElement.RemoveAttribute("Destination");
             });
         }
 

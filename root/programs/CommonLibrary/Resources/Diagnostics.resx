@@ -153,6 +153,9 @@
   <data name="Saml2RecipientMismatch" xml:space="preserve">
     <value>Recipient differs from this ACS URL: {0} (expected: {1})</value>
   </data>
+  <data name="Saml2DestinationMismatch" xml:space="preserve">
+    <value>Destination of the signed response differs from this ACS URL, or is missing: {0} (expected: {1})</value>
+  </data>
   <data name="Saml2InResponseToMismatch" xml:space="preserve">
     <value>InResponseTo differs from the ID of the sent request: {0} (expected: {1})</value>
   </data>

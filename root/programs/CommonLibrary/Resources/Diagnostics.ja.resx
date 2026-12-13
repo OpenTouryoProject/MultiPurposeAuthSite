@@ -153,6 +153,9 @@
   <data name="Saml2RecipientMismatch" xml:space="preserve">
     <value>Recipient が自分の ACS URL と違う : {0}（期待 : {1}）</value>
   </data>
+  <data name="Saml2DestinationMismatch" xml:space="preserve">
+    <value>署名した応答の Destination が自分の ACS URL と違う、または無い : {0}（期待 : {1}）</value>
+  </data>
   <data name="Saml2InResponseToMismatch" xml:space="preserve">
     <value>InResponseTo が、送った要求の ID と違う : {0}（期待 : {1}）</value>
   </data>

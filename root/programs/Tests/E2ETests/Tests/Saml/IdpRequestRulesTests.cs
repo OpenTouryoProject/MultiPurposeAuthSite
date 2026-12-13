@@ -33,6 +33,7 @@
 //*  2026/12/13  玄人 幸道         ForceAuthn の再認証（RT-535.1〜.5）を足し、RT-484.5 の (2) の観測を外した（#535）
 //*  2026/12/13  玄人 幸道         IsPassive（RT-536.1〜.3）を足し、RT-535.5 をエラーの応答の検証に上げ、RT-484.5 の (4) の観測を外した（#536）
 //*  2026/12/13  玄人 幸道         受けられない NameIDPolicy の形式（RT-538.1）を足し、RT-484.5 の (2) の観測を外した（#538）
+//*  2026/12/13  玄人 幸道         RT-484.5 を、メタデータの根の要素の有効期間（cacheDuration。OpenTouryo#793 で部品が入れる）の検証に上げた（未修正の不適合が無くなった。#539）
 //**********************************************************************************
 
 using System;
@@ -69,13 +70,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | **`RT-484.4`** | 応答の `Destination`・bearer の `SubjectConfirmationData` の `InResponseTo`・メタデータの `protocolSupportEnumeration` | REQ-SAML-BIND-3.5.5.2-5・REQ-SAML-PROF-4.1.4.2-4・REQ-SAML-META-2.4.1-1 |
     /// | **`RT-484.6`** | XML への攻撃（署名の付け替え：署名した要求を別の要求で包む・Redirect の署名を別の要求に付け替える。`Issuer` へのコメントの挿入） | 既知の攻撃の型（SAML Core 5.4.2） |
     /// | **`RT-484.7`** | XML への攻撃（XXE・外部の DTD・パラメタ実体・XML 爆弾）を Redirect・POST の要求に当て、断ること・外へ取りに行かないことを測る | 既知の攻撃の型（OpenTouryo#770） |
-    /// | **`RT-484.5`** | **未修正の不適合を観測する**（メタデータの `validUntil`（OpenTouryo#793）） | 不適合の行 |
+    /// | **`RT-484.5`** | **メタデータの根の要素が、有効期間（`validUntil` か `cacheDuration`）を持つ**（OpenTouryo#793 で部品が `cacheDuration` を入れる。#539 で観測から検証に上げた） | REQ-SAML-META-2.3.2-2 |
     /// | **`RT-538.1`** | **受けられない `NameIDPolicy` の形式（知らない形式・`encrypted`・`transient`）には、Requester のエラーの応答で Assertion を入れない。受ける 3 つの形式は、その形式で Success**（#538 で直した。`RT-484.5` の観測から移した） | REQ-SAML-CORE-3.4.1.1-1 |
     /// | **`RT-535.1`〜`.5`** | **`ForceAuthn="true"` の要求は、サインイン済みでも再認証を求め（Redirect・POST・認証 Cookie の付かない POST）、再認証の後に応答する。未サインインで来たなら、1 回のサインインで応答する。`IsPassive="true"` も付いていれば、サインアウトさせずにエラーの応答で断る**（#535 で直した。`RT-484.5` の観測から移した） | REQ-SAML-CORE-3.4.1-1 |
     /// | **`RT-536.1`〜`.3`** | **`IsPassive="true"` の要求は、画面を出さずに認証できない（未サインイン）なら、サインインの画面へ送らず、エラーの応答（Responder）を返す。POST は続きの口で決める。サインイン済みなら今までどおり応答する**（#536 で直した。`RT-484.5` の観測から移した） | REQ-SAML-CORE-3.4.1-2 |
     /// | **`RT-537.1`** | **要求の `Subject` が今の利用者と強く一致しなければ、エラーの応答で Assertion を入れない**（#537 で直した。`RT-484.5` の観測から移した） | REQ-SAML-PROF-4.1.4.1-5 |
     ///
-    /// - **`RT-484.5` は観測**である。**直したら、その Issue で検証に上げる**（`RT-485.2` の (8) と同じ扱い）
+    /// - **`RT-484.5` は、#484 で見つけた不適合を観測していた**（`ForceAuthn`・`IsPassive`・`Subject`・`NameIDPolicy`・メタデータの有効期間）。**どれも直して、検証に上げた**（#535〜#538・#539）
     /// - **IdP が出すすべての SAML2 の応答の形**は、共通の規則（`Saml2ResponseShape`）が、どのテストでも見る
     /// </remarks>
     public class IdpRequestRulesTests : TargetTestBase
@@ -500,19 +501,20 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
         #region RT-484.5
 
-        /// <summary>RT-484.5 未修正の不適合（ForceAuthn・IsPassive・Subject・NameIDPolicy・メタデータの validUntil）を観測する</summary>
+        /// <summary>RT-484.5 メタデータの根の要素が、有効期間（validUntil か cacheDuration）を持つ</summary>
         /// <param name="targetKey">core / netfx</param>
         /// <returns>Task</returns>
         [SkippableTheory]
         [MemberData(nameof(AllTargets))]
-        public async Task RT48405_未修正の不適合を観測する(string targetKey)
+        public async Task RT48405_メタデータの根の要素が有効期間を持つ(string targetKey)
         {
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-484.5",
-                    "SAML2 の IdP の役の未修正の不適合（メタデータの validUntil）を記録する",
-                    "**#484 の要求の一覧で見つけ、起票した**（OpenTouryo#793。#537 は直して RT-537.1 に、#535 は直して RT-535.* に、#536 は直して RT-536.* に、#538 は直して RT-538.1 にした）。**直したら、その Issue で検証に上げる。**"
-                    + "**500 にしないことと、対照（何も足さない要求が Success）だけを検証する。**",
+                    "SAML2 の IdP の役のメタデータの根の要素が、有効期間（validUntil か cacheDuration）を持つ",
+                    "**#484 の要求の一覧で見つけた不適合を観測していた**（#537 は直して RT-537.1 に、#535 は RT-535.* に、#536 は RT-536.* に、#538 は RT-538.1 にした）。"
+                    + "**メタデータの有効期間は、Open棟梁 の部品の雛形に無かった**（OpenTouryo#793。部品が `cacheDuration` を入れるようになったので、#539 で検証に上げた）。"
+                    + "対照（何も足さない要求が Success）も見る",
                     "SAML Core 3.4.1 / SAML Core 3.4.1.1 / SAML Metadata §2.3.2 / #484");
 
                 string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
@@ -531,8 +533,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                 XmlDocument md = IdpRequestRulesTests.LoadXml(await (await client.GetAsync("/samlmetadata")).Content.ReadAsStringAsync());
                 bool hasValidity = md.DocumentElement.HasAttribute("validUntil") || md.DocumentElement.HasAttribute("cacheDuration");
 
-                r.Observe("(2) validUntil・cacheDuration", hasValidity ? "在る" : "無い",
-                    "OpenTouryo#793。期待は、どちらかが在る。SAML Metadata §2.3.2");
+                r.Verify("(2) validUntil か cacheDuration が在る（SAML Metadata §2.3.2。OpenTouryo#793）", hasValidity,
+                    "在る", hasValidity ? "在る" : "**無い**");
+
+                //  **値は部品の既定（`PT1H`）で、配備ごとに決める項目ではない**ので、観測に留める。
+                r.Observe("(2) cacheDuration の値", md.DocumentElement.HasAttribute("cacheDuration") ? md.DocumentElement.GetAttribute("cacheDuration") : "（無い）");
 
                 r.Done();
             }
