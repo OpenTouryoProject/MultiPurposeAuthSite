@@ -68,6 +68,9 @@
 //*  2026/12/08  玄人 幸道         client_assertion で /ciba_authz を呼ぶ口（CibaAuthorizeWithClientAssertionAsync）と ClientAssertion を足した（#501）
 //*  2026/12/09  玄人 幸道         自己テストの FAPI2 の PAR のボタンから、認可へ進む URL を取り出す口（StartFapi2ParSelfTestAsync）を足した（#497）
 //*  2026/12/11  玄人 幸道         本文とヘッダを指定して送る口（SendRawAsync）を足した（#488）
+//*  2026/12/13  玄人 幸道         ID 連携の途中の状態の Cookie の値を読む口（IdFederationStateCookie）を足した（#533）
+//*  2026/12/13  玄人 幸道         すべての応答の SAML2 の自動送信フォームに、形の規則（Saml2ResponseShape）を当てる（#484）
+//*  2026/12/13  玄人 幸道         ほかのブラウザの Cookie をすべて写す口（CopyCookiesFrom）を足した（#535）
 //**********************************************************************************
 
 using System;
@@ -100,6 +103,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
         private readonly HttpClientHandler _handler;
         private readonly HttpClient _http;
+
+        /// <summary>応答を見る中継（SAML2 の形の規則を当てる。#484）</summary>
+        private readonly Saml2ShapeHandler _shape;
 
         /// <summary>テスト対象</summary>
         public TargetInfo Target { get; }
@@ -193,6 +199,48 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             return "";
         }
 
+        /// <summary>
+        /// ID 連携を始めたときに、下流が書いた途中の状態の Cookie（`id_federation_state`）の値を読む（#533）。
+        /// </summary>
+        /// <returns>値（無ければ空）</returns>
+        /// <remarks>
+        /// **同じ応答の送り直しを、Cookie ごと写して測る**ために在る（SAML Profiles §4.1.4.5。`RT-533.1`）。
+        /// 戻りの ACS は、最初に読んだときにこの Cookie をブラウザから消す（値を写した別のブラウザは、まだ送れる）。
+        /// 写した値を別のブラウザに入れるのは `OverwriteCookie`。**ほかの Cookie の値は読ませない**（`SelfTestCodeVerifier` と同じ考え）。
+        /// </remarks>
+        public string IdFederationStateCookie()
+        {
+            foreach (Cookie cookie in this._handler.CookieContainer.GetCookies(new Uri(this.Target.BaseUrl)))
+            {
+                if (cookie.Name.EndsWith("id_federation_state", StringComparison.Ordinal))
+                {
+                    return cookie.Value ?? "";
+                }
+            }
+
+            return "";
+        }
+
+        /// <summary>
+        /// ほかのブラウザ（IdPClient）が持つ Cookie を、すべてこちらへ写す（同じ名前は上書きする。#535）。
+        /// </summary>
+        /// <param name="other">写す元</param>
+        /// <remarks>
+        /// **SP のサイトからの POST（認証 Cookie が付かない）を、同じブラウザで受けたことをまねる**ために在る（`RT-535.4`）。
+        /// **HttpClient は `SameSite` を見ない**ので、同じブラウザでは「認証 Cookie の付かない POST」を作れない。
+        /// そこで、**Cookie の無いブラウザで POST を送り、その応答が書いた Cookie（預けた要求・再認証の印など）を、すべてサインイン済みのブラウザへ写す**
+        /// （本物のブラウザは、応答が書いた Cookie をすべて持つ。1 つだけ写すと、ほかの Cookie の効き目を測れない）。
+        /// </remarks>
+        public void CopyCookiesFrom(IdPClient other)
+        {
+            Uri uri = new Uri(this.Target.BaseUrl);
+
+            foreach (Cookie cookie in other._handler.CookieContainer.GetCookies(uri))
+            {
+                this._handler.CookieContainer.Add(uri, new Cookie(cookie.Name, cookie.Value, cookie.Path));
+            }
+        }
+
         /// <summary>コンストラクタ</summary>
         /// <param name="target">テスト対象</param>
         public IdPClient(TargetInfo target)
@@ -210,7 +258,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             this._handler.ServerCertificateCustomValidationCallback =
                 HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
 
-            this._http = new HttpClient(this._handler);
+            this._shape = new Saml2ShapeHandler(this._handler);
+            this._http = new HttpClient(this._shape, false);
             this._http.Timeout = TimeSpan.FromSeconds(60);
             IdPClient.UseJapanese(this._http);
         }
@@ -232,6 +281,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         public void Dispose()
         {
             this._http.Dispose();
+            this._shape.Dispose();
             this._handler.Dispose();
         }
 
@@ -274,6 +324,41 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         }
 
         #endregion
+
+        /// <summary>
+        /// 応答を見る中継。**HTML の応答に SAML2 の自動送信フォームが在れば、形の規則を当てる**（#484。`ResponseShape.CheckSaml2Form`）。
+        /// </summary>
+        /// <remarks>
+        /// **IdP が `<Response>` を返す口は、`/saml2request` だけではない**（サインインの後の続き（#448）・ReturnUrl の戻りなど）ので、
+        /// 口ではなく、すべての応答で見る。本文は読み直せるよう、先に溜める。
+        /// </remarks>
+        private sealed class Saml2ShapeHandler : DelegatingHandler
+        {
+            /// <summary>コンストラクタ</summary>
+            /// <param name="inner">HttpClientHandler（Cookie を持つ）</param>
+            public Saml2ShapeHandler(HttpMessageHandler inner) : base(inner)
+            {
+            }
+
+            /// <summary>SendAsync</summary>
+            /// <param name="request">要求</param>
+            /// <param name="cancellationToken">CancellationToken</param>
+            /// <returns>応答</returns>
+            protected override async Task<HttpResponseMessage> SendAsync(
+                HttpRequestMessage request, System.Threading.CancellationToken cancellationToken)
+            {
+                HttpResponseMessage res = await base.SendAsync(request, cancellationToken);
+
+                if (res.Content != null && res.Content.Headers.ContentType != null
+                    && res.Content.Headers.ContentType.MediaType == "text/html")
+                {
+                    await res.Content.LoadIntoBufferAsync();
+                    ResponseShape.CheckSaml2Form(request.RequestUri, await res.Content.ReadAsStringAsync());
+                }
+
+                return res;
+            }
+        }
 
         #region 素のHTTP
 
@@ -344,7 +429,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         public async Task<HttpResponseMessage> PostFormAsync(
             string pathOrUrl, IDictionary<string, string> form, TimeSpan timeout)
         {
-            using (HttpClient http = new HttpClient(this._handler, false))
+            using (HttpClient http = new HttpClient(this._shape, false))
             {
                 http.Timeout = timeout;
                 IdPClient.UseJapanese(http);

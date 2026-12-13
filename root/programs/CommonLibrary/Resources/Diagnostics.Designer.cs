@@ -169,6 +169,15 @@ namespace MultiPurposeAuthSite.Resources {
         }
 
         /// <summary>
+        ///   Destination of the signed response differs from this ACS URL, or is missing: {0} (expected: {1}) に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string Saml2DestinationMismatch {
+            get {
+                return ResourceManager.GetString("Saml2DestinationMismatch", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   InResponseTo differs from the ID of the sent request: {0} (expected: {1}) に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string Saml2InResponseToMismatch {

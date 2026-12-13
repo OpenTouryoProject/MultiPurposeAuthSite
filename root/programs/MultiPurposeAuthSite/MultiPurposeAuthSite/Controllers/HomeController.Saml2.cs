@@ -18,6 +18,7 @@
 //*  2026/10/31  玄人 幸道         新規（HomeController.cs から partial に分割。#294）
 //*  2026/11/14  玄人 幸道         自己テストの SAML2 の要求に、送り先を Destination として入れる（SAML Bindings §3.4.5.2・§3.5.5.2。OpenTouryo#693。#391）
 //*  2026/11/30  玄人 幸道         応答を Redirect で受ける 2 つの組み合わせ（Redirect & Redirect・Post & Redirect）を外した（IdP は応答を POST だけで返す。#445）
+//*  2026/12/13  玄人 幸道         Post & Post の要求を、relayState を受けない CreatePostRequest2 で作る（受けても使っていなかった。要求の中身は変わらない。OpenTouryo#785。#539）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -110,10 +111,11 @@ namespace MultiPurposeAuthSite.Controllers
             this.InitSaml2Params();
 
             string id = "";
-            string samlRequest = SAML2Client.CreatePostRequest(
+            //  **RelayState は要求の中に入らない**（フォームの別の欄で送る）。**以前の `CreatePostRequest` は受けても使っていなかった**（OpenTouryo#785）。
+            string samlRequest = SAML2Client.CreatePostRequest2(
                 SAML2Enum.ProtocolBinding.HttpPost,
                 this.ToNameIDFormat(),
-                this.Issuer, this.RedirectUri, this.Saml2Destination, this.State, out id);
+                this.Issuer, this.RedirectUri, this.Saml2Destination, out id);
 
             // **応答の InResponseTo と照合する**（#276）。
             this.SamlRequestId = id;

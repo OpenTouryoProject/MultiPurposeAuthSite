@@ -34,6 +34,7 @@
 //*  2026/11/16  玄人 幸道         要求に Destination を入れる引数と、署名した Redirect のクエリを作る口を追加（#392）
 //*  2026/11/17  玄人 幸道         SP の鍵で署名し、Destination を補う SignedRequestQuery を追加（IdP は署名の無い要求を断るようになった。#400）
 //*  2026/12/01  玄人 幸道         POST の応答を、署名した Redirect Binding の応答のクエリに作り直す口と、IdP の署名鍵を読む口を追加（#450）
+//*  2026/12/13  玄人 幸道         応答の 2 段目の状態コード（SecondLevelStatusCode）を読み、その値の定数を足した（SAML Core 3.2.2.2。OpenTouryo#794。#539）
 //**********************************************************************************
 
 using System;
@@ -99,6 +100,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
         /// <summary>StatusCode : Responder（応答側の誤り）</summary>
         public const string StatusResponder = "urn:oasis:names:tc:SAML:2.0:status:Responder";
+
+        /// <summary>2 段目の StatusCode : NoPassive（画面を出さずに認証できない。SAML Core 3.2.2.2。#539）</summary>
+        public const string StatusNoPassive = "urn:oasis:names:tc:SAML:2.0:status:NoPassive";
+
+        /// <summary>2 段目の StatusCode : UnknownPrincipal（要求が名指しした利用者を認めない。SAML Core 3.2.2.2。#539）</summary>
+        public const string StatusUnknownPrincipal = "urn:oasis:names:tc:SAML:2.0:status:UnknownPrincipal";
+
+        /// <summary>2 段目の StatusCode : InvalidNameIDPolicy（NameIDPolicy に応じられない。SAML Core 3.2.2.2。#539）</summary>
+        public const string StatusInvalidNameIDPolicy = "urn:oasis:names:tc:SAML:2.0:status:InvalidNameIDPolicy";
 
         #endregion
 
@@ -494,6 +504,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             {
                 Xml = xml,
                 StatusCode = Attr(doc, ns, "/samlp:Response/samlp:Status/samlp:StatusCode", "Value"),
+                SecondLevelStatusCode = Attr(doc, ns, "/samlp:Response/samlp:Status/samlp:StatusCode/samlp:StatusCode", "Value"),
                 Destination = Attr(doc, ns, "/samlp:Response", "Destination"),
                 InResponseTo = Attr(doc, ns, "/samlp:Response", "InResponseTo"),
                 Issuer = Text(doc, ns, "/samlp:Response/saml:Issuer"),
@@ -717,6 +728,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
         /// <summary>StatusCode（urn の全体）</summary>
         public string StatusCode { get; set; }
+
+        /// <summary>2 段目の StatusCode（urn の全体。無ければ null か空。#539）</summary>
+        public string SecondLevelStatusCode { get; set; }
 
         /// <summary>Destination（応答の宛先）</summary>
         public string Destination { get; set; }

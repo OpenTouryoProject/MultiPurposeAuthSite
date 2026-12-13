@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.function.md — 機能ごとの、標準の仕様からのズレ
 
-対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2026-12-08（#496 で FAPI の残っている不適合を足した）
+対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2026-12-13（#484 で SP のメタデータを読まないことを足した）
 
 **機能（OAuth 2.0 / 2.1・OIDC・FAPI・SAML2・ID 連携）ごとに、標準の仕様からどこがズレているかを書く。**
 対応している範囲の一覧ではなく、**RP・SP・運用者が「仕様どおり」と思って当たると困る所**を集める。
@@ -134,6 +134,7 @@
 | **応答の Binding** | **SAML Profiles §4.1.2 の手順 5 は、`<Response>` に HTTP-Redirect Binding を使うことを禁じる**（MUST NOT。HTTP-POST か HTTP-Artifact。§4.1.3.5 も同じ 2 つを挙げる） | **要求の `ProtocolBinding` によらず、HTTP-POST だけで返す**（`SamlProviders/CmnEndpoints.CreateSamlResponse`。Redirect を求める要求も断らない） | **直した（#445）** | 以前は要求の `ProtocolBinding` に従い、無ければ HTTP-Redirect で返していた（#399 で、コードを読んで見つけた）。`RT-445.1` |
 | 未サインインの利用者への POST の要求 | 認証の後に、その要求で応答する（SAML Profiles §4.1.3.4・§4.1.3.5） | **確かめた要求を包んだ Cookie に預け、サインインの後に続ける**（20 分。1 回だけ） | 直した（#448） | 以前は、サインインの画面へ送ると本文の `SAMLRequest` が残らず、サインインの後に要求が消えていた（Redirect Binding はクエリに在るので続いていた） |
 | 返す先（ACS URL） | SAML Core 2.0 §3.4.1（要求の ACS URL は要求者に結び付いていることを確かめる。指定が無ければ既定の場所へ）。SP は複数の ACS を持てる（SAML Metadata 2.0 §2.4.4。既定の印が無ければ先頭が既定。§2.2.3） | **常に事前登録の値。** **登録は空白区切りの n 件**で、要求の ACS URL が登録値のどれかと完全一致すればその値へ、**無ければ先頭へ**、どれとも違えば先頭へ `Requester` を返す | 広げた（#463） | #276。**以前は 1 件しか登録できなかった**（#463） |
+| SP のメタデータ（`<md:SPSSODescriptor>`）の読み込み | 任意（SAML Profiles §4.1.6） | **読まない。** SP は、OAuth2 のクライアント登録に ACS URL（`redirect_uri_saml`）と鍵を手で入れる。**鍵の入れ替えも手で登録し直す** | 未対応 | コードに口が無い（2026-12-13 に grep で確かめた。#484）。機能の追加は #534 |
 | `AssertionConsumerServiceIndex` での ACS の指定 | 任意（SAML Core 2.0 §3.4.1） | 受けない（登録は並びだけで、index を持たない。指定は読まず、既定（先頭）へ返す） | 未対応 | コードに無い（2026-12-04 に確かめた。#463） |
 | `Audience` | SAML Profiles §4.1.4.2 | SP の entityID | — | #389 |
 
@@ -142,6 +143,7 @@
 | 項目 | 標準 | MPAS | 種類 | 根拠・経緯 |
 |---|---|---|---|---|
 | OIDC の上流へのクライアント認証 | 任意の方式 | **`client_secret_post` だけ**（認可コード ＋ PKCE(S256)） | 未対応（一部） | history の 1 節「ID フェデレーション」（#140 の段階 3） |
+| 使った SAML2 の応答の送り直し | 断る（SAML Profiles §4.1.4.5。使った ID を、Assertion が有効な間は控える） | **送った要求の ID（照合済みの `InResponseTo`）を、サーバの側に記録し、2 回目は断る**（`IdFederationSaml2Replay`。記録先は `client_assertion` の表） | 直した（#533） | 以前は、開始の状態の Cookie をブラウザから消すだけで、写した Cookie と応答の組を、Cookie の期限（20 分）まで受けていた。OIDC の ID 連携は、上流が認可コードを 1 回だけ引き換えるので当たらない |
 | 戻りを、開始したブラウザに結び付ける | 結び付ける（RFC 6749 §10.12・SAML Profiles §4.1.4.3） | **途中の状態を、包んだ `SameSite=None; Secure` の Cookie に置き、状態が無い戻りは断る** | 直した（#449） | 以前はセッションに置き、上流が別のサイトだと戻りで読めず、状態が無い戻りの照合（`state`・`RelayState`・`InResponseTo`）を飛ばしていた |
 | RP としての適合性 | OpenID の RP の適合性テスト | **回していない**（Conformance Suite を OP にする仕掛けが要る） | 要確認 | 適合性テストの「足さないもの」 |
 

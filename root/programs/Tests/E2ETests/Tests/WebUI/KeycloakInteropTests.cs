@@ -30,6 +30,8 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/08  玄人 幸道         新規（#470）
 //*  2026/12/10  玄人 幸道         戻りの印をヘッダを控えた後に立て、上流の MPAS のボタンはスクリプトが動いてから押す（送信が出なければ押し直す）ようにした（#509）
+//*  2026/12/12  玄人 幸道         RT-470.2 の RP への code を、横取りに加えて、要求の通知からも読むようにした（Linux の Chromium で横取りされなかった。#532）
+//*  2026/12/12  玄人 幸道         上流の登録を KeycloakIdP.RegisterAsUpstreamAsync に移し、レルムを使うテストのコレクションに入れた（#485）
 //**********************************************************************************
 
 using System;
@@ -65,6 +67,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
     /// - **ホストの MPAS への Keycloak の登録は、テストの中で管理画面（`/IdFederationAdmin`）から足し、終わったら消す**（構成ファイルを変えない）
     /// - **同じクラスに置き、順に流す**（`RT-470.3` がレルムの署名の鍵を入れ替えている間に、ほかのケースが古い鍵を前提にしないように）
     /// </remarks>
+    [Collection(KeycloakIdP.RealmCollection)]
     public class KeycloakInteropTests : TargetTestBase
     {
         /// <summary>待つ上限（秒）</summary>
@@ -139,7 +142,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
             //  **127.0.0.1 の下流は、localhost の下流と別のプロセス**（ストアも別）なので、**測る下流そのものに足す。**
             using (IdPClient admin = this.Client(key))
             {
-                await KeycloakInteropTests.RegisterKeycloakAsync(admin, upstreamKey, protocol);
+                await KeycloakIdP.RegisterAsUpstreamAsync(admin, upstreamKey, protocol);
 
                 try
                 {
@@ -209,13 +212,24 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                     r.Observe("使っているブラウザ", session.Channel);
 
                     string codeUrl = null;
+                    string rpOrigin = new Uri(KeycloakIdP.RpRedirectUri).GetLeftPart(UriPartial.Authority);
 
-                    await context.RouteAsync(new Uri(KeycloakIdP.RpRedirectUri).GetLeftPart(UriPartial.Authority) + "/**", async route =>
+                    //  **RP へ code が返ったことは、要求が出たことの通知（Request）で読む。**
+                    //  Linux の CI の Chromium では、Keycloak からのリダイレクトの先が横取り（RouteAsync）されず、
+                    //  名前を解決できずに終わった（ERR_NAME_NOT_RESOLVED）。要求の通知は、横取りや名前の解決によらず出る（#532）。
+                    void CaptureCode(string url)
                     {
-                        if (codeUrl == null && route.Request.Url.Contains("code="))
+                        if (codeUrl == null && url.StartsWith(rpOrigin + "/") && url.Contains("code="))
                         {
-                            codeUrl = route.Request.Url;
+                            codeUrl = url;
                         }
+                    }
+
+                    context.Request += (_, request) => CaptureCode(request.Url);
+
+                    await context.RouteAsync(rpOrigin + "/**", async route =>
+                    {
+                        CaptureCode(route.Request.Url);
 
                         await route.FulfillAsync(new RouteFulfillOptions() { Status = 200, ContentType = "text/html; charset=utf-8", Body = "<html><body>rp</body></html>" });
                     });
@@ -363,7 +377,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
 
                 r.Step("(1) 下流の管理画面で、Keycloak を上流に足す（oidc）");
 
-                await KeycloakInteropTests.RegisterKeycloakAsync(admin, KeycloakInteropTests.OidcUpstreamKey, "oidc");
+                await KeycloakIdP.RegisterAsUpstreamAsync(admin, KeycloakInteropTests.OidcUpstreamKey, "oidc");
 
                 try
                 {
@@ -445,55 +459,6 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
 
             /// <summary>最後の画面のパス（クエリを除く）</summary>
             public string FinalPath;
-        }
-
-        /// <summary>下流の管理画面で、Keycloak を上流に足す（前の実行の残りは消してから）</summary>
-        private static async Task RegisterKeycloakAsync(IdPClient admin, string upstreamKey, string protocol)
-        {
-            await admin.SignInAsAdministratorAsync();
-
-            string index = await IdFederationAdmin.SkipIfLockedDownAsync(admin);
-
-            if (IdFederationAdmin.Contains(index, upstreamKey))
-            {
-                await IdFederationAdmin.DeleteAsync(admin, upstreamKey);
-            }
-
-            string issuer = KeycloakIdP.Issuer;
-            Dictionary<string, string> extra;
-
-            if (protocol == "oidc")
-            {
-                extra = new Dictionary<string, string>()
-                {
-                    { "ClientID", KeycloakIdP.OidcClientId },
-                    { "ClientSecret", KeycloakIdP.ClientSecret(KeycloakIdP.OidcClientId) },
-                    { "DiscoveryUrl", issuer + "/.well-known/openid-configuration" },
-                    { "JwkSetUri", issuer + "/protocol/openid-connect/certs" },
-                    { "AuthorizeEndpoint", issuer + "/protocol/openid-connect/auth" },
-                    { "TokenEndpoint", issuer + "/protocol/openid-connect/token" },
-                    { "UserInfoEndpoint", issuer + "/protocol/openid-connect/userinfo" }
-                };
-            }
-            else
-            {
-                //  **AuthnRequest の署名は、下流の共通設定の鍵**（*_Client.pfx）。**Keycloak のクライアントに、その証明書を登録してある**（mpas-realm.json）。
-                extra = new Dictionary<string, string>()
-                {
-                    { "ClientID", KeycloakIdP.SamlClientId(admin.Target.Key) },
-                    { "MetadataUrl", issuer + "/protocol/saml/descriptor" },
-                    { "SsoEndpoint", issuer + "/protocol/saml" }
-                };
-            }
-
-            HttpResponseMessage create = await IdFederationAdmin.CreateAsync(
-                admin, upstreamKey, protocol, "Keycloak (" + protocol + ")", issuer, extra);
-
-            bool created = create.StatusCode == System.Net.HttpStatusCode.Found
-                || create.StatusCode == System.Net.HttpStatusCode.Redirect
-                || create.StatusCode == System.Net.HttpStatusCode.SeeOther;
-
-            Assert.True(created, "前提: 管理画面で Keycloak を上流に足せること（" + (int)create.StatusCode + "）");
         }
 
         /// <summary>下流のサインインの画面から、Keycloak の上流でサインインし、下流へ戻る（新しいブラウザの文脈で）</summary>

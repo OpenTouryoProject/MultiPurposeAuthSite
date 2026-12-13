@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.requirement.md — 仕様の要求の一覧と、測るテスト
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役） / 最終更新: 2026-12-04（#469 で作成）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-13（#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役を足した）
 
 **仕様の MUST・MUST NOT・SHALL を 1 行 1 要求で抜き出し、それぞれを測るテストを対応させる。**
 [`ANALYSIS-IdP.function.md`](ANALYSIS-IdP.function.md) は**標準からのズレ**の側から書くので、ズレていないと思っている所の漏れは見えない。本書は、仕様の文面の側から漏れを探す。
@@ -361,7 +361,101 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 
 ---
 
-## 5. 集計（2026-12-09）
+## 5. SAML 2.0
+
+原典：OASIS の SAML 2.0（2005-03-15）の Core <https://docs.oasis-open.org/security/saml/v2.0/saml-core-2.0-os.pdf>・Bindings <https://docs.oasis-open.org/security/saml/v2.0/saml-bindings-2.0-os.pdf>・Profiles <https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf>、
+**Errata 05**（2012-05-01）<https://docs.oasis-open.org/security/saml/v2.0/sstc-saml-approved-errata-2.0.pdf> で直った文面で読む（Profiles §4.1.4.2・§4.1.4.3・§4.1.4.5 は、Errata 05 の E26 の「New」の文面）。
+**適合性テストは無い**ので、列を「確かめる所」に替える（**MPAS のコードか、Open棟梁 の部品**（`SAML2Client.VerifyResponseWithReason` などか）。部品の判定そのものは OpenTouryo#753 が測り、E2E では重ねて測らない）。
+ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`。
+
+### 5.1 SP の役（ID 連携の ACS。Hybrid-IdP の下流。#485）
+
+**MPAS が SP の役で、上流の IdP の `<Response>` を受ける所**（`/Account/IDFederationAssertionConsumerService`）。
+**上流を MPAS（E2E のコンテナ）と Keycloak（#470）の両方にして測る**（`RT-485.*`）。応答の書き換えは、テストの中で行い、上流の鍵で署名し直す（`Saml2XmlSigner`。署名が合わないから断った、にしない）。
+**部品で確かめる行でも、期待値（上流の Issuer・SP の entityID・ACS の URL・送った要求の ID・`RelayState`）を渡すのは MPAS** なので、E2E で測る。
+
+| ID | 要求 | 確かめる所 | E2E・単体 | 判定 |
+|---|---|---|---|---|
+| REQ-SAML-PROF-4.1.4.3-1 | 応答・Assertion に在る署名を確かめる | 部品 | `SA-6.1`・`RT-529.1`（Assertion だけを署名した応答）・`RT-485.1`（署名の無い Assertion・包み）、OpenTouryo#753 | 測る |
+| REQ-SAML-PROF-4.1.4.3-2 | bearer の `SubjectConfirmationData` の `Recipient` が、応答を受けた ACS の URL と一致することを確かめる | 部品（ACS の URL を渡すのは MPAS） | `RT-485.2`（(3)） | 測る |
+| REQ-SAML-PROF-4.1.4.3-3 | bearer の `SubjectConfirmationData` の `NotOnOrAfter` が過ぎていないことを確かめる | 部品 | `RT-485.2`（(4)。`SubjectConfirmationData` の期限だけを替える） | 測る |
+| REQ-SAML-PROF-4.1.4.3-4 | `InResponseTo` が、送った `AuthnRequest` の ID と一致することを確かめる（求めていない応答なら、在ってはならない） | 部品（送った要求の ID を控えて渡すのは MPAS） | `RT-449.3`（別の開始の応答）・`RT-485.2`（(7) `InResponseTo` の無い応答） | 測る（**求めていない応答（IdP から始まる応答。§4.1.5）は受けない**。§4.1.5 は IdP に送ってよいとするだけで、SP に受けることを求めない） |
+| REQ-SAML-PROF-4.1.4.3-5 | 頼る Assertion が、ほかの点でも妥当であることを確かめる。Assertion が複数なら、1 つずつ評価する | 部品（利用者を、確かめた Assertion の値で決めるのは MPAS） | `RT-485.1`（NameID の中のコメント・後ろに置いた署名の無い Assertion・Advice へ移した署名した Assertion・包んだ Response）・`RT-529.1` | 測る |
+| REQ-SAML-PROF-4.1.4.2-1 | 応答の `Issuer` は（在れば）、各 Assertion の `Issuer` は、応答した IdP の識別子。すべての Assertion は同じ発行者（SP は、上流の識別子と照らす） | 部品（上流の Issuer を渡すのは MPAS） | `RT-485.2`（(6) 別の発行者）・`RT-529.1`（応答の `Issuer` が無い応答を受ける） | 測る |
+| REQ-SAML-CORE-2.5.1.1-1 | 条件（`Conditions`）で Invalid・Indeterminate になった Assertion は捨てる（`AudienceRestriction` に SP の識別子が無い、`NotBefore`・`NotOnOrAfter` の外、知らない条件） | 部品（SP の entityID を渡すのは MPAS） | `RT-485.2`（(2) `Audience`・(5) `Conditions` の期限）・`RT-453.2`（`NotBefore`。自己テストの ACS） | 一部（知らない条件で Indeterminate になる Assertion を捨てることは、E2E で測っていない。OpenTouryo#753 の範囲） |
+| REQ-SAML-PROF-4.1.4.5-1 | HTTP-POST Binding で受けた応答の Assertion は、署名で守られている（Assertion か Response の署名） | 部品 | `RT-529.1`・`RT-485.1`（(4)・(5) 署名の無い Assertion） | 測る |
+| REQ-SAML-PROF-4.1.4.5-2 | bearer の Assertion の送り直しを防ぐ（使った ID を、`NotOnOrAfter` までの間、控える） | MPAS | `RT-533.1`（使った応答を、開始の状態の Cookie ごと別のブラウザから送り直す） | 測る（**送った要求の ID**（照合済みの `InResponseTo`）を、Assertion の期限と開始の状態の期限の遅い方まで記録する。IdP から始まる応答は受けないので、これで足りる。#533 で直した） |
+| REQ-SAML-CORE-3.2.2-1 | 応答に `Destination` が在れば、受けた口の URL と照らし、違えば捨てる | 部品 | `RT-485.2`（(8)・(9)）・`RT-539.1`（理由の表示） | 測る（**OpenTouryo#792 で部品が照らすようになり、#539 で検証に上げた**。署名した応答の `Destination` は、無い・空も断る） |
+| REQ-SAML-BIND-3.5.5.2-2 | 署名したメッセージ（HTTP-POST）の受け手は、`Destination` が受けた口の URL と一致することを確かめる | 部品 | `RT-485.2`（(8)・(9)）・`RT-539.1`（Redirect） | 測る（OpenTouryo#792・#539。REQ-SAML-CORE-3.2.2-1 と同じ） |
+| REQ-SAML-CORE-5.4.2-1 | 署名は、署名する要素（Assertion・応答）の根の `ID` への同じ文書の参照を 1 つだけ持つ | 部品 | OpenTouryo#753・`RT-485.1`（(5)・(6) 署名した要素を別の場所へ移す） | 測る |
+| REQ-SAML-BIND-3.5.5.2-3 | `RelayState` に、ほかの手立て（SAML のメッセージの値との突き合わせ）なしに、守るべき状態を結び付けない | MPAS | `RT-449.3`（`RelayState` の書き換え・別のブラウザ） | 測る（`RelayState` は、開始で控えた値と照らす。#449） |
+| REQ-SAML-BIND-3.4.3-1 | 送る `RelayState` は 80 バイト以下 | MPAS | — | 測らない（コードの設計で決まる。連携の `state`（32 文字）を入れる） |
+| REQ-SAML-PROF-4.1.4.1-1 | 送る `AuthnRequest` に、SP の識別子の `Issuer` を入れる | MPAS | `SA-6.1`・`RT-470.1`（他の実装（Keycloak）が受ける） | 測る |
+| REQ-SAML-BIND-3.4.5.2-1 | 署名して送る要求（HTTP-Redirect）の `Destination` に、送り先の URL を入れる（HTTP-POST は §3.5.5.2） | MPAS | `RT-391.1`・`SA-6.1` | 測る |
+
+- **MPAS のコードが、確かめた後の値で利用者を決める所**（属性の `mail`・`email_verified` で既存のアカウントに結ぶか）は、仕様の MUST ではない（#140 の設計）ので、本書には書かない。`RT-485.1` の (7)・(8) が測る（function.md の ID 連携の行）
+
+### 5.2 IdP の役（`/saml2request`。MPAS 単体。#484）
+
+**MPAS が IdP の役で、SP の `<AuthnRequest>` を受け、`<Response>` を返す所**（両版の `AccountController.Saml2Request`・`SamlProviders.CmnEndpoints`）。
+**偽の要求は、E2E のテスト自身が SP の振りをして送る**（Hybrid-IdP の構成は要らない）。**要求の XML の検証そのもの（署名・構造）は Open棟梁 の部品**（`SAML2Client.VerifyRequest`）で、部品の判定は OpenTouryo#756 の単体テストが測る。**ここでは、MPAS が断るか・何を返すかを測る。**
+**応答の形のうち、要求を知らなくても決まるもの**（Issuer・Assertion の必須の要素・bearer の `SubjectConfirmationData`）は、**IdP が出すすべての応答に当てる共通の規則**（E2E の `Saml2ResponseShape`。規則 `SH-SAML-1`〜`7`）で測る（#484）。要求・登録との照合（`InResponseTo`・`Destination`・`Audience`・`Recipient`）は、個別のテストで測る。
+
+#### 要求を受ける
+
+| ID | 要求 | 確かめる所 | E2E・単体 | 判定 |
+|---|---|---|---|---|
+| REQ-SAML-CORE-3.2.1-1 | 要求に `Destination` が在れば、受けた口の URL と照らし、違えば捨てる | MPAS（`CmnEndpoints.VerifySamlRequest`） | `RT-392.1`（署名の無い要求）・`RT-392.2`（署名した要求） | 測る（**捨てる＝SP へ応答を返さず、エラー画面**） |
+| REQ-SAML-BIND-3.4.5.2-2 | 署名した要求（HTTP-Redirect）の受け手は、`Destination` が受けた口の URL と一致することを確かめる | MPAS | `RT-392.2` | 測る |
+| REQ-SAML-BIND-3.5.5.2-4 | 署名した要求（HTTP-POST。XML の中の署名）の受け手は、`Destination` が受けた口の URL と一致することを確かめる | MPAS | `RT-484.1`（(7) POST の署名した要求の `Destination` が違う） | 測る（**捨てる＝SP へ応答を返さず、エラー画面**） |
+| REQ-SAML-CORE-3.2.1-2 | 要求の署名が在れば確かめ、合わなければ中身に頼らない（エラーで応える。SHOULD） | 部品（鍵を引いて渡すのは MPAS） | `SA-1.2`・`SA-1.4`（合う）・`RT-448.2`（POST・未サインインで合わない）・`RT-484.1`（POST の署名の無い要求（鍵あり・鍵なし）・サインイン済みの POST の書き換え・Redirect の壊れた署名・鍵の無い SP の署名した要求） | 測る（**Requester の応答で、Assertion を入れない**） |
+| REQ-SAML-PROF-4.1.4.1-2 | 要求の `Issuer` は在り、SP の識別子である（`Format` は省くか `entity`） | 部品・MPAS（`Issuer` で登録を引く） | `SA-5.2`（未登録の `Issuer`）・`RT-484.2`（`Issuer` の無い要求。`Format` の違う要求は観測） | 測る（**`Issuer` の無い要求に Assertion を返さない**。`Format` が `entity` でない要求は受ける（IdP が断るかは決めていない）ので観測） |
+| REQ-SAML-PROF-4.1.4.1-3 | 署名の有無によらず、要求の `AssertionConsumerServiceURL`・`AssertionConsumerServiceIndex` が、応答を送る SP のものであることを確かめる（認証・完全性の無い要求の中身は、助言としてしか扱わない） | MPAS（`CmnEndpoints.CreateSamlResponse`。返す先は常に事前登録の値） | `SA-5.1`・`RT-463.1`〜`.4` | 測る（`AssertionConsumerServiceIndex` は受けず、既定の ACS へ返す。function.md の 4 節） |
+| REQ-SAML-PROF-4.1.3.5-1 | ACS の場所が SP の管理下にあることを確かめる手立てを持つ | MPAS | `RT-463.3`（登録に無い ACS URL へは返さない） | 測る（事前登録。SP のメタデータは読まない（#534）） |
+| REQ-SAML-PROF-4.1.3.5-2 | SP が要求で示した Binding・ACS に、できるなら従う | MPAS | `RT-445.1`（Binding）・`RT-463.1`（ACS） | 測る（**応答の HTTP-Redirect は §4.1.2 の MUST NOT** なので、Redirect を求められても POST で返す。#445） |
+| REQ-SAML-PROF-4.1.4.1-4 | 応じられない（応じない）要求には、エラーの `Status` の `<Response>` で応える | MPAS | `SA-5.1`・`SA-5.4`・`RT-400.1`・`RT-390.2` | 測る（**例外が 2 つある**：返す先が決まらない要求（未登録の `Issuer`。`SA-5.2`）と、Core 3.2.1 が捨てると決めた要求（`Destination` の違い。`RT-392.*`）は、`<Response>` を返さずエラー画面にする） |
+| REQ-SAML-PROF-4.1.4.1-5 | 要求の `<Subject>` の利用者と、今の利用者が違えば、エラーで応え、Assertion を入れない（Core 3.4.1.4：在れば、Assertion の `Subject` は強く一致） | MPAS | `RT-537.1` | 測る（**#537 で直した**。今の利用者から名指しの形式の NameID を作り、値と Format で比べる。照らせない名指し（修飾子・`EncryptedID`・transient）も断る。2 段目は `UnknownPrincipal`（OpenTouryo#794 の後、#539 で足した）） |
+| REQ-SAML-CORE-3.4.1-1 | `ForceAuthn="true"` なら、前のセッションに頼らず、利用者を直に認証する（Profiles §4.1.3.4） | MPAS | `RT-535.1`〜`.5`・単体テスト `ForceAuthnTests` | 測る（**#535 で直した**。`prompt=login` と同じく、この要求の印を残してサインアウトし、サインインし直させる。Redirect・POST・認証 Cookie の付かない POST。`IsPassive` も付いていれば、サインアウトさせない） |
+| REQ-SAML-CORE-3.4.1-2 | `IsPassive="true"` なら、画面を出さない（利用者と目に見えるやり取りをしない） | MPAS | `RT-536.1`〜`.3`・`RT-535.5` | 測る（**#536 で直した**。画面を出さずに認証できない（未サインイン・`ForceAuthn` も true）なら、サインインへ送らずにエラーの応答（Responder。**2 段目は `NoPassive`**。OpenTouryo#794 の後、#539 で足した。`RT-539.2`）） |
+| REQ-SAML-CORE-3.4.1.1-1 | `<NameIDPolicy>` の中身が分からない・受けられないなら、エラーの `Status` で応える（`InvalidNameIDPolicy`。MAY）。`encrypted` の形式なら `<EncryptedID>` を返す | MPAS | `SA-3.1`〜`.3`（受ける形式）・`RT-510.1`（無い要求）・`RT-538.1`（知らない形式・`encrypted`・`transient`） | 測る（**#538 で直した**。受けられない形式は Requester のエラーの応答。**`EncryptedID` は作れないので `encrypted` も断る。2 段目は `InvalidNameIDPolicy`**（OpenTouryo#794 の後、#539 で足した）） |
+| REQ-SAML-BIND-3.4.4.1-1 | HTTP-Redirect の署名は、受けたままの URL 符号化の値で確かめる（並べ方は署名の規則の順） | MPAS（受けたクエリを渡す）・部品 | `SA-1.2`・`RT-484.3`（小文字の `%XX` で符号化して署名した要求） | 測る（**受けたままの値で確かめる**。#294） |
+| REQ-SAML-BIND-3.4.6-1 | SAML の処理の失敗を、HTTP のエラーの状態コードで示さない（HTTP-POST は §3.5.6） | MPAS | `SA-5.3`（壊れた要求で 500 にしない）・`RT-484.1`（断るときも 400 未満） | 測る（**Requester の応答・エラー画面のどちらも、HTTP のエラーの状態コードで示さない**） |
+| REQ-SAML-PROF-4.1.6-1 | メタデータの `WantAuthnRequestsSigned` を、振る舞いと揃える（広告は MAY。広告したなら署名の無い要求を受けない） | MPAS | `SA-2.1`・`RT-400.1`・`SA-5.4` | 測る（#400） |
+| REQ-SAML-PROF-4.1.6-2 | SP のメタデータ（`<md:SPSSODescriptor>`）で、ACS・鍵を知る（MAY） | — | — | 測らない（**読み込む口が無い**。機能の追加は #534。XML を読む口ができたら、XML への攻撃を当てる。**それまでは、この配備が XML のメタデータを読む唯一の口（ID 連携の上流のメタデータ）に当てる**：`RT-484.8`） |
+
+#### IdP のメタデータ（`/samlmetadata`）
+
+原典：SAML Metadata 2.0（2005-03-15）<https://docs.oasis-open.org/security/saml/v2.0/saml-metadata-2.0-os.pdf>。ID の `<仕様>` は `SAML-META`。
+
+| ID | 要求 | 確かめる所 | E2E・単体 | 判定 |
+|---|---|---|---|---|
+| REQ-SAML-META-2.3.2-1 | `<EntityDescriptor>` は `entityID` を持つ | 部品（`SAML2Bindings.CreateMetadata`。値を渡すのは MPAS） | `SA-2.1` | 測る |
+| REQ-SAML-META-2.3.2-2 | メタデータの根の要素は、`validUntil` か `cacheDuration` を持つ | 部品（`SAML2Bindings.CreateMetadata`） | `RT-484.5` | 測る（**OpenTouryo#793 で部品が `cacheDuration`（既定 `PT1H`）を入れるようになり、#539 で検証に上げた**） |
+| REQ-SAML-META-2.4.1-1 | `<IDPSSODescriptor>` の `protocolSupportEnumeration` は、`urn:oasis:names:tc:SAML:2.0:protocol` を含む | 部品 | `SA-2.1`・`RT-484.4`（`urn:oasis:names:tc:SAML:2.0:protocol` を含む） | 測る |
+| REQ-SAML-META-2.4.3-1 | `<IDPSSODescriptor>` は `<SingleSignOnService>` を 1 つ以上持つ | 部品（口の URL を渡すのは MPAS） | `SA-2.1` | 測る |
+
+#### 応答を返す
+
+| ID | 要求 | 確かめる所 | E2E・単体 | 判定 |
+|---|---|---|---|---|
+| REQ-SAML-PROF-4.1.2-1 | `<Response>` を HTTP-Redirect で返さない | MPAS | `RT-445.1` | 測る（#445） |
+| REQ-SAML-CORE-3.2.1-3 | 応答の `InResponseTo` は、要求の `ID` と一致する | 部品（要求の ID を渡すのは MPAS） | `SA-1.2`・`SA-1.4`（自己テストの ACS が照らす）・`RT-390.1`・`.2`（NCName でない ID を使わない） | 測る |
+| REQ-SAML-PROF-4.1.4.2-2 | エラーを返すなら、Assertion を入れない | MPAS・部品 | `RT-400.1`・`RT-390.3` | 測る |
+| REQ-SAML-PROF-4.1.4.2-3 | 応答の `Issuer` は（在れば）、各 Assertion の `Issuer` は、IdP の識別子（`Format` は省くか `entity`）。すべての Assertion は同じ発行者 | 部品（IdP の識別子を渡すのは MPAS） | `Saml2ResponseShape`（`SH-SAML-3`）・`RT-484.4`（応答の `Issuer` がメタデータの `entityID`） | 測る（**形はすべての応答の形の判定**、値は個別のテスト） |
+| REQ-SAML-PROF-4.1.4.2-4 | Assertion を 1 つ以上入れ、各 Assertion の `<Subject>` に bearer の `<SubjectConfirmation>` を入れる。その `<SubjectConfirmationData>` は、`Recipient`（ACS の URL）と `NotOnOrAfter` を持ち、`NotBefore` を持たない。要求への応答なら、その `InResponseTo` は要求の `ID` と一致する | 部品（ACS の URL を渡すのは MPAS） | `RT-389.1`（`Recipient`）・`Saml2ResponseShape`（`SH-SAML-2`・`SH-SAML-4`）・`RT-484.4`（`InResponseTo` が要求の `ID`・`Recipient` が `Destination`） | 測る（**必須の要素と `NotBefore` が無いことは、すべての応答の形の判定**） |
+| REQ-SAML-PROF-4.1.4.2-5 | bearer の Assertion の組に、`<AuthnStatement>` を 1 つ以上入れる | 部品 | `Saml2ResponseShape`（`SH-SAML-5`） | 測る（すべての応答の形の判定） |
+| REQ-SAML-PROF-4.1.4.2-6 | bearer の Assertion に、SP の識別子を `<Audience>` に持つ `<AudienceRestriction>` を入れる（Core 3.4.1.4 も同じ） | MPAS（要求の `Issuer` を渡す） | `RT-389.1` | 測る（#389） |
+| REQ-SAML-PROF-4.1.3.5-3 | HTTP-POST で返す Assertion は署名する | 部品 | `SA-1.2`・`SA-1.4`（自己テストの ACS が確かめる）・`Saml2ResponseShape`（`SH-SAML-6`） | 測る（**`Response` か各 `Assertion` のどちらかの署名**（Errata 05 の E93）を、すべての応答の形の判定で見る） |
+| REQ-SAML-BIND-3.5.5.2-5 | 署名して HTTP-POST で返す応答の `Destination` に、送り先（ACS）の URL を入れる | 部品（ACS の URL を渡すのは MPAS） | `Saml2ResponseShape`（`SH-SAML-7`）・`RT-484.4`（送り先の URL と一致） | 測る |
+| REQ-SAML-PROF-4.1.4.2-7 | Single Logout を持つなら、`AuthnStatement` に `SessionIndex` を入れる | — | — | 測らない（Single Logout を持たない。function.md の 4 節） |
+
+- **Errata 05 の E26 の文面で読む**（§4.1.4.2。bearer の Assertion を 1 つ以上・すべて同じ発行者）。
+- **IssueInstant の古さ・要求の `ID` の送り直しは、IdP の役の MUST に無い**ので行を作らない（`RT-484.2` で、受けるかを観測する）。
+- **XML への攻撃**（署名の付け替え・XXE・XML 爆弾・コメントの挿入）は、MUST の一覧からは出ない。`/saml2request` に `RT-484.6`（署名の付け替え・`Issuer` のコメント）・`RT-484.7`（XXE・外部の DTD・パラメタ実体・XML 爆弾）、ID 連携の上流のメタデータに `RT-484.8` を当てる（当てた口と判定は testcase.md の 5 節）。
+
+---
+
+## 6. 集計（2026-12-13）
 
 | 仕様 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -369,7 +463,9 @@ FAPI-CIBA（ID1）の要求は、次の範囲で足す。
 | FAPI 2.0 Message Signing | 7 | 5 | 1 | 0 | 0 | 0 | 1 |
 | CIBA Core 1.0 | 36 | 25 | 0 | 0 | 0 | 0 | 11 |
 | OpenID Connect Core 1.0 | 132 | 89 | 14 | 0 | 0 | 1 | 28 |
+| SAML 2.0（SP の役） | 16 | 14 | 1 | 0 | 0 | 0 | 1 |
+| SAML 2.0（IdP の役） | 31 | 29 | 0 | 0 | 0 | 0 | 2 |
 
 - **次は PAR（RFC 9126）・DPoP（RFC 9449）・JARM・RFC 9700・FAPI-CIBA**（#469 の後）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）
+- 不適合：SAML 2.0 の SP の役の OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）と、IdP の役の OpenTouryo#793（メタデータの `validUntil`・`cacheDuration`。部品の雛形）は、部品が直り、#539 で検証に上げた（`RT-485.2`・`RT-539.1`・`RT-484.5`。2026-12-13）。#537（要求の `Subject`）・#535（`ForceAuthn`）・#536（`IsPassive`）・#538（受けられない `NameIDPolicy`）は、2026-12-13 に直した（`RT-537.1`・`RT-535.*`・`RT-536.*`・`RT-538.1`）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）

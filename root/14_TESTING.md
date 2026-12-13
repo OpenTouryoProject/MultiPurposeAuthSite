@@ -366,7 +366,7 @@ docker compose up -d upstream
 
 **自前の上流・下流どうしでは、同じ仕様の読み違いを共有する**ので、**他の実装（Keycloak）を、ID 連携の上流・下流に入れて一巡を回す**
 （[`ANALYSIS-IdP.testcase.md`](programs/ANALYSIS-IdP/ANALYSIS-IdP.testcase.md) の「受けるべき要求を断る」）。
-**`2_DockerComposeUp.bat` が、ほかの IdP と一緒に起動する。** **起動していなければ `RT-470.*` は Skip になる。**
+**`2_DockerComposeUp.bat` が、ほかの IdP と一緒に起動する。** **起動していなければ `RT-470.*` と、`RT-485.*` の上流を Keycloak にしたケースは Skip になる。**
 
 | ID | 並び | 何を測るか |
 |---|---|---|
@@ -1667,6 +1667,148 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **自己テストの ACS に、`Assertion` だけを署名した応答・`Issuer` の無い応答を渡すこと** | 検証は ID 連携の ACS と同じ部品（`VerifyResponseWithReason`）。ID 連携の ACS で測った |
 | **Redirect Binding の、DTD を含む応答** | Redirect の応答は署名がクエリに在り、XML の読み方は POST と同じ部品 |
 | **外部の実体（`SYSTEM`）を参照する DTD・展開を重ねる DTD（XML 爆弾そのもの）** | 部品は DTD が在るだけで断る。**害のある DTD を、通しでサイトへ送らない** |
+
+##### ID 連携の ACS（SP の役）は、書き換えた上流の SAML の応答で、別の利用者でサインインせず、宛先・期限・発行者の違う応答を受けない（`RT-485.*`。#485）
+
+**XML の検証そのもの（署名・付け替えの対策）は Open棟梁 の部品**（`SAML2Client.VerifyResponseWithReason`）にあり、その判定は OpenTouryo#753 が測る。
+**ここでは、MPAS のコードが受け持つ所**（部品に期待値を渡す・部品が確かめた値で利用者を決める・開始で控えた状態を使う）**を、ACS の結果（サインインしたか・誰で）で測る。**
+要求の一覧（`ANALYSIS-IdP.requirement.md` の 5 節）の SP の役の行から引く。
+
+| | 測ること |
+|---|---|
+| **`RT-485.1`** | **上流の本物の POST の応答を書き換えても、狙った利用者（下流の 2 人目のテスト利用者。上流には居ない）でサインインしない**（サインインするなら、署名した NameID の利用者）**。** NameID の中にコメントを挟む（Exclusive C14N はコメントを落とすので、署名は合ったまま。値を短く読ませない）・Assertion だけを署名して、後ろに署名の無い Assertion を置く・署名した Assertion を Advice の中へ移す・署名した Response を署名の無い Response で包む（XML Signature Wrapping）。**Assertion だけを署名し直した応答（置く Assertion なし）でサインインすることを、上流ごとに対照にする**（断ったのが、置いた Assertion のためだと言えるように）。**属性の `mail` が既存の利用者のメアドでも、`email_verified` が無い・`false` なら、既存のアカウントに結ばず、理由の画面を出す**（#140）。対照（署名し直さずに NameID の途中へコメントを挟んだもの）は、受けたなら上流の利用者（NameID の全体）でサインインすることを見る |
+| **`RT-485.2`** | **`Audience`・`Recipient`・期限（bearer の `SubjectConfirmationData` の `NotOnOrAfter` だけ、`Conditions` の `NotOnOrAfter` だけ、の 2 通り）・`Issuer` を替えて上流の鍵で署名し直した応答、`InResponseTo` の無い応答（IdP から始まる形）を受けない**（SAML Profiles §4.1.4.3・SAML Core 2.5.1.1）。対照（署名し直しただけの応答）でサインインする。**`Destination` を替えた・外した応答も受けない**（(8)・(9)。OpenTouryo#792 で部品が照らすようになり、#539 で観測から検証に上げた） |
+
+- **上流を MPAS（E2E のコンテナ）と Keycloak（#470）の両方にして、両版で流す**（2 × 2 × 2 件）。**書き換えた応答は、上流の鍵で署名し直す**（MPAS は `SHA256RSA_Upstream.pfx`、Keycloak はレルムの鍵 `SHA256RSA_Client.pfx`。`Saml2XmlSigner`）。署名が合わないから断った、にしない
+- **Keycloak は、測る下流の管理画面で上流に足し（終わったら消す）、下流で連携を始めて、Keycloak のサインインの画面に HttpClient でレルムの利用者を入れ、ACS へ送る POST の応答を得る**（`KeycloakIdP.SamlResponseAsync`）。**Keycloak は Response と Assertion の両方を署名し、属性を返さない**（メアドは email の形式の NameID）が、どのケースも上流が MPAS のときと同じ結果だった
+- **`RT-470.3` がレルムの署名の鍵を入れ替える**ので、`KeycloakInteropTests` と同じコレクション（`KeycloakIdP.RealmCollection`）に入れ、同時に走らないようにした
+- **断ったことは、サインインしたか（保護された画面が開くか）と、誰でサインインしたかで見る。** **ACS が例外にしないことは、500 と、例外のエラー画面（`/Error/Index`。net48 版は例外を 302 にする）へのリダイレクトで見る。** ID 連携の ACS の理由は操作ログにだけ出る（`RT-529.1` と同じ）ので、理由の文言では測らない（`email_verified` の理由の画面だけは、文言を見る）
+- **製品のコードは変えていない**
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **使った応答の送り直し**（SAML Profiles §4.1.4.5） | **受けていた。#533 で直した**（`RT-533.1`。下の節） |
+| **別のブラウザで始めた連携の応答・`RelayState` の書き換え・別の開始の応答（`InResponseTo`）** | `RT-449.3` が測っている |
+| **別のサイトからの戻り** | `RT-449.1`・`RT-457.1`・`RT-470.1` が測っている（ここでは HttpClient で送る） |
+| **知らない条件（`Conditions`）で Indeterminate になる Assertion** | 部品の判定（OpenTouryo#753 の範囲） |
+| **MPAS 単体の IdP の役への攻撃** | 下の節（`RT-484.*`。#484） |
+
+##### ID 連携の ACS（SP の役）は、使った上流の SAML の応答を、2 回受けない（`RT-533.1`。#533）
+
+| | 測ること |
+|---|---|
+| **`RT-533.1`** | **1 つ目のブラウザで連携を始め、上流の応答と、下流が書いた開始の状態の Cookie（`id_federation_state`）の値を控えてから、その応答でサインインする。** **2 つ目のブラウザで連携を始め、開始の状態の Cookie を控えた値に置き換えて、同じ応答を送り直すと、サインインしない**（SAML Profiles §4.1.4.5）。上流 MPAS・Keycloak × 両版 |
+
+- **以前は、ACS が開始の状態の Cookie をブラウザから消すだけで、サーバの側に記録を残さず**、写した Cookie と応答の組は、Cookie の中の期限（20 分）まで何度でも通った
+- **記録するのは、送った要求の ID**（部品が `InResponseTo` と照合した値）。**IdP から始まる応答（`InResponseTo` の無いもの）は受けない**（`RT-485.2`）ので、受ける応答はどれも開始の要求の ID と照合済みで、その ID を使い切りにすれば足りる。**Assertion の ID は部品の検証の結果に無く**、XML から読み直すと、署名した Assertion とは別の要素の ID を読む（XML Signature Wrapping）危険がある
+- **記録先は、`client_assertion` の使い切りの表**（`ClientAssertionProvider`。#472）を、名前の空間を分けた指紋で使い回す（**DDL は変えていない**）。持つ期限は、Assertion の `NotOnOrAfter` と開始の状態の期限の遅い方の 60 秒後まで。**記録できないとき（表が無いなど）も断る**
+- **同じブラウザでは測れない**（1 回目で Cookie が消え、2 回目は「開始の状態が無い」で断られる）ので、Cookie ごと別のブラウザに写して測る
+- **直す前に落ちることを確かめた**：直したところを一時的に外すと、4 件とも送り直しでサインインした
+- **`mem` は記録がプロセスごと**（複数のサーバで止めるのは DB のストアのとき）。**OIDC の ID 連携には当てていない**（上流が認可コードを 1 回だけ引き換える）
+
+##### SAML2 の IdP の役（`/saml2request`）は、確かめられない要求・攻撃する要求を断り、署名した値で応答する（`RT-484.*`。#484）
+
+**要求の一覧（`ANALYSIS-IdP.requirement.md` の 5.2 節）の IdP の役の行で、測るテストが無かった所と、XML への攻撃**を測る。**偽の要求は、テスト自身が SP の振りをして作る**（SP の鍵 `SpRp_RsaPfxFilePath` で署名する）。
+**要求の XML の検証そのもの（署名・構造）は Open棟梁 の部品**で、ここでは **MPAS が断るか・何を返すか**を、自動送信フォームの `SAMLResponse` とエラー画面で測る。
+
+| | 測ること |
+|---|---|
+| **`RT-484.1`** | **署名を確かめられない要求を、Binding と SP の鍵の有無によらず断る**（SAML Core 3.2.1）：POST の署名の無い要求（鍵あり・鍵なし）、サインイン済みの POST の署名の後の書き換え、鍵の無い SP の署名した要求（Redirect・POST）、Redirect の壊れた署名は `Requester`。**署名した POST の要求の `Destination` が違えば捨てて、エラー画面**（SAML Bindings §3.5.5.2）。**どれも HTTP のエラーの状態コードにしない**（SAML Bindings §3.4.6） |
+| **`RT-484.2`** | **`Issuer` の無い要求に Assertion を返さない**（SAML Profiles §4.1.4.1）。`Format` が `entity` でない `Issuer`・古い `IssueInstant`・同じ `ID` の送り直しは観測（IdP の役の MUST に無い。今は受ける） |
+| **`RT-484.3`** | **小文字の `%XX` で符号化して署名した Redirect の要求を受ける**（受けたままの値で確かめる。SAML Bindings §3.4.4.1。#294） |
+| **`RT-484.4`** | **Success の応答の `Destination` が送り先、bearer の `SubjectConfirmationData` の `InResponseTo` が要求の `ID`、`Issuer` がメタデータの `entityID`**（SAML Bindings §3.5.5.2・SAML Profiles §4.1.4.2）。**メタデータの `protocolSupportEnumeration` が SAML 2.0 を含む**（SAML Metadata §2.4.1） |
+| **`RT-484.5`** | **メタデータの根の要素が、`validUntil` か `cacheDuration` を持つ**（SAML Metadata §2.3.2）。**#484 で見つけた不適合を観測していた**が、どれも直した（#535〜#538、メタデータは OpenTouryo#793 の部品で `cacheDuration` が入り、#539 で検証に上げた） |
+| **`RT-484.6`** | **署名していない値を読まない**：署名した要求を、署名していない別の要求（ID と ACS URL を替えたもの）の `Extensions` に入れて包む（SAML Core 5.4.2）・Redirect の `SigAlg`・`Signature` を別の要求に付け替える・署名した要求の `Issuer` の値の途中にコメントを入れる（Exclusive C14N はコメントを落とすので、署名は合ったまま。XML 1.0 §2.5）。**今は、包んだ要求・付け替えた要求を `Requester` で断り、コメントを入れた要求には `Issuer` の全体を `Audience` にして応答する** |
+| **`RT-484.7`** | **XXE・外部の DTD・パラメタ実体・XML 爆弾を含む要求（Redirect・POST）を、500 にせず断り、30 秒以内に終わり、実体の URL を取りに行かない**（OpenTouryo#770。`RT-529.2` は害の無い内部の実体だけ） |
+| **`RT-484.8`** | **ID 連携の上流のメタデータが同じ 4 つの型を含むと、そのメタデータを使わずに登録の倒れ先（`sso_endpoint`）へ送り、実体の URL を取りに行かない**。対照（DTD の無いメタデータ）は、メタデータの SSO の口へ送る |
+
+- **IdP が出すすべての SAML2 の応答に、要求を知らなくても決まる形の規則を当てる**（`Saml2ResponseShape`。`SH-SAML-1`〜`7`：根の要素・`Status`、エラーなら Assertion なし、発行者がそろう・`Format`、bearer の `SubjectConfirmationData`、`AuthnStatement`・`AudienceRestriction`、`Response` か `Assertion` の署名、署名した応答の `Destination`）。**`IdPClient` の中継が、テスト対象の HTML の応答の自動送信フォームを見る**ので、`RT-484.*` に限らず、どのテストの応答でも外れたら落ちる（JSON の `ResponseShape` と同じ。#469）
+- **実体の URL を取りに行かないことは、テスト自身が `http://127.0.0.1:<空いたポート>` で受けて数える**（`LocalHttpProbe`）。**テスト対象から届くことは `RT-484.8` の対照（配ったメタデータを取りに来る）が示し、数える仕組みが働くことは `RT-484.7` がテスト自身で取りに行って確かめる**
+- **`RT-484.7` で断った理由が DTD だと言えるのは Redirect の側**（攻撃を足してからクエリを署名するので、署名は合う）。**POST の側は、XML の中の署名の後に実体の参照を足す型があり、署名が合わないことでも断られうる**ので、取りに行かないこと（数）が主な検証になる。**数えるのは要求の行を読めた接続だけ**（接続してすぐ切る取りに行き方は数えない）。**XML 爆弾を展開してしまうと、検証ではなく要求の待ち時間切れ（60 秒）の例外で落ちる**
+- **IdP の役には SP のメタデータを読む口が無い**（#534）ので、**この配備が XML のメタデータを読む唯一の口（ID 連携の上流のメタデータ。`IdFederationSaml2Metadata`）に、XML への攻撃を当てる**（`RT-484.8`。上流の行は管理画面で足し、終わったら消す。管理画面を閉じた配備では Skip）。**メタデータは URL ごとに 1 時間キャッシュされる**ので、型ごと・実行ごとに URL を変える
+- **攻撃する入力の部品**：`XmlDtdAttacks`（DTD を使う 4 つの型）・`Saml2XmlSigner.WrapSignedRequest`・`WithIssuerComment`（要求の書き換え）
+- **製品のコードは変えていない**（見つけた不適合は起票し、#535〜#538・#539 で直した）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **SP のメタデータの読み込み**（SAML Profiles §4.1.6） | **読み込む口が無い**（#534。口ができたら、XML への攻撃を当てる） |
+| **Single Logout**（SAML Profiles §4.1.4.2 の `SessionIndex`） | 持たない（`ANALYSIS-IdP.function.md` の 4 節） |
+| **要求の検証の判定そのもの**（部品の XML の扱い） | 部品の判定は OpenTouryo#756 が測る |
+
+##### Open棟梁 の部品（OpenTouryo#795）への追随：`Destination` の照合・メタデータの有効期間・2 段目の状態コード（`RT-539.*`。#539）
+
+| | 測ること |
+|---|---|
+| **`RT-539.1`** | **自己テストの ACS（SP の役）は、署名した応答の `Destination` が自分の ACS URL と違う・無い応答を断り、理由に `Destination` と受けた値を出す**（「署名が不正」ではない。SAML Bindings §3.4.5.2・§3.5.5.2。OpenTouryo#792）。IdP の鍵で署名し直した Redirect の応答（`RT-450` の足場）で測る |
+| **`RT-539.2`** | **IdP の役は、画面を出さずに認証できない要求（サインイン済みで `ForceAuthn`・`IsPassive` の両方）に、Responder と 2 段目の `NoPassive` を返し、自己テストの ACS は、理由に「Responder / NoPassive」と出す**（SAML Core 3.2.2.2。OpenTouryo#794）。**同じ要求の ACS URL が登録と違えば、Requester で 2 段目を書かない。`IsPassive` だけなら Success で 2 段目を書かない**（別モデルのレビューで足した） |
+| **`RT-485.2` の (8)・(9)**（#539 で検証に上げた） | **ID 連携の ACS は、`Destination` の違う・無い応答（上流の鍵で署名し直したもの）でサインインしない**（上流は MPAS・Keycloak） |
+| **`RT-484.5`**（#539 で検証に上げた） | **IdP の役のメタデータの根の要素は、`validUntil` か `cacheDuration` を持つ**（SAML Metadata §2.3.2。OpenTouryo#793 で部品が `cacheDuration="PT1H"` を入れる。値は観測） |
+| **2 段目の状態コード**（`RT-535.5`・`RT-536.*`・`RT-537.1`・`RT-538.1`） | **`IsPassive` で断るときは `NoPassive`（#536）、要求の `Subject` が一致しないときは `UnknownPrincipal`（SAML Core 3.4.1.4。#537）、受けられない `NameIDPolicy` は `InvalidNameIDPolicy`（3.4.1.1。#538）** |
+
+- **以前は、どれも部品が持たなかった**：署名した応答の `Destination` を照らさず（`RT-485.2` の (8) は観測）、メタデータに有効期間が無く（`RT-484.5` は観測）、状態コードは 1 段しか書けなかった（#536〜#538 は最上位だけを返していた）
+- **ID 連携の上流（MPAS・Keycloak）の正しい応答は、新しい `Destination` の照合を通る**（`RT-470.*`・`RT-485.*` の通しで確かめた）
+- **2 段目は、`CmnEndpoints.CreateSamlResponse` の中で状態コードを替えたときに決め直す**（ACS URL の不一致・NameID に埋め込めない文字では書かない）。**Success には書かない**
+- **直す前に落ちることを確かめた**（net10.0 版）：ACS URL の不一致で 2 段目を決め直さないと `RT-539.2` の (3) が落ち、理由の `DestinationMismatch` の場合を外すと `RT-539.1` が「署名が不正」の理由で落ち、IdP の役で 2 段目を渡さないと `RT-535.5`・`RT-536.1`〜`.3`・`RT-537.1`・`RT-538.1`・`RT-539.2` が、SP の役の理由に 2 段目を添えないと `RT-539.2` が落ちた
+- **部品の消えた版（OpenTouryo#788）・`[Obsolete]` の版（OpenTouryo#785）への追随は、振る舞いを変えない**（使われていない CIBA のラッパーを消し、`CreatePostRequest2` に移った）
+
+##### SAML2 の IdP の役は、受けられない `NameIDPolicy` の形式に、エラーの応答で Assertion を入れない（`RT-538.1`。#538）
+
+| | 測ること |
+|---|---|
+| **`RT-538.1`** | **受けられない形式（知らない形式・`encrypted`・`transient`）は、Requester のエラーの応答で、Assertion を入れない**（`InResponseTo` は要求の ID）。**受ける形式（`unspecified`・`emailAddress`・`persistent`）は、その形式の NameID で Success**（SAML Core 3.4.1.1・3.2.2.2） |
+
+- **以前は `unspecified` に倒して Success を返していた**（`encrypted` は平文の NameID で、**`transient` は OIDC と同じ変わらない識別子を、transient の形式として**）。`RT-484.5` で観測していたものを、検証に上げた（`transient` は #538 で見つけて足した）
+- **`encrypted` は `EncryptedID` を入れなければならない**（同じ節の MUST）が、作れないので断る。**`transient` は使い捨ての識別子を作れない**ので断る
+- **状態コードは Requester、2 段目は `InvalidNameIDPolicy`**（#538 では Open棟梁 の部品が書けず Requester だけだった。OpenTouryo#794 の後、#539 で足した）
+- **`NameIDPolicy` や `Format` の無い要求は、今までどおり**（`RT-510.1`。名指しが在れば、その形式。`RT-537.1`）
+- **直す前に落ちることを確かめた**：判定を一時的に外すと、net10.0 版の `RT-538.1` が落ちた（知らない形式に Success）
+
+##### SAML2 の IdP の役は、`IsPassive="true"` の要求に、画面を出さずに認証できなければ、サインインの画面へ送らずにエラーの応答を返す（`RT-536.*`。#536）
+
+| | 測ること |
+|---|---|
+| **`RT-536.1`** | **未サインインで来た `IsPassive="true"` の Redirect の要求は、サインインの画面へ送らず、SP へ Responder の応答を返す**（Assertion なし・`InResponseTo` は要求の ID）。対照（`IsPassive` でない要求）は、今までどおりサインインの画面へ（SAML Core 3.4.1・3.4.1.4・3.2.2.2） |
+| **`RT-536.2`** | **POST の `IsPassive="true"` の要求は、POST の口では断らずに続きの口へ送り、続きの口で未サインインなら Responder の応答を返す。** 預けた要求は 1 回だけ使う（#448・#456）。**サインイン済みのブラウザ（POST の応答が書いた Cookie をすべて写す。`IdPClient.CopyCookiesFrom`）なら、続きの口で Success** |
+| **`RT-536.3`** | **サインイン済みなら、`IsPassive="true"` の要求に Success を返す。** 未サインインで `ForceAuthn` も付いた要求は、Responder で断り、再認証の印（`re_auth_at`。#535）を残さない |
+| **`RT-535.5`**（#536 で検証に上げた） | **サインイン済みでも、`ForceAuthn` と `IsPassive` の両方が付いた要求は、サインアウトさせずに Responder で断る**（直に認証し直すには画面が要る。#536 で決めた。#535 では Success を観測していた） |
+
+- **以前は `IsPassive` を読んでおらず、未サインインの要求をサインインの画面へ送っていた**（`RT-484.5` で観測していたものを、検証に上げた）
+- **状態コードは Responder、2 段目は `NoPassive`**：**#536 では、Open棟梁 の部品（`SAML2Client.CreatePostResponse`）が 1 段の状態コードしか書けず、応答は部品の中で署名される**ので、Responder だけを返していた（OpenTouryo#794 の後、#539 で足した）。2 段目は任意（3.2.2.2）
+- **SP のサイトからの POST には認証 Cookie が付かない**（#456）ので、POST の口では未サインインと決めない。**続きの口への 302 は画面を出さない**ので、IsPassive に反しない
+- **直す前に落ちることを確かめた**：コントローラを #535 の版に戻すと、net10.0 版の `RT-536.1`〜`.3`・`RT-535.5` が落ちた
+
+##### SAML2 の IdP の役は、`ForceAuthn="true"` の要求に、サインイン済みでも再認証を求め、再認証の後に応答する（`RT-535.*`。#535）
+
+| | 測ること |
+|---|---|
+| **`RT-535.1`** | **Redirect の `ForceAuthn="true"` の要求は、サインイン済みでも応答を返さず、同じ口へ戻し（サインアウトされる）、戻った先はサインインの画面。サインインし直すと、同じ要求に Success を返す**（印が効き、繰り返さない）。**別の `ForceAuthn` の要求も、応答を返した要求の送り直しも、また再認証を求める**（印は要求ごと・一度きり）。対照（`ForceAuthn` の無い要求）は Success（SAML Core 3.4.1・SAML Profiles §4.1.3.4） |
+| **`RT-535.2`** | **POST の `ForceAuthn="true"` の要求は、サインイン済みでも応答を返さず、続きの口（`saml2_resume`。#448）へ送り、続きの口はサインインの画面へ送る。サインインし直すと、続きの口が、預けた要求に Success を返す** |
+| **`RT-535.3`** | **未サインインで来た `ForceAuthn="true"` の要求は、サインインの画面へ送り、1 回のサインインで Success を返す**（もう一度サインアウトさせない） |
+| **`RT-535.4`** | **SP のサイトからの POST（認証 Cookie が付かない）の `ForceAuthn="true"` の要求でも、サインイン済みの利用者の続きの口は、応答を返さずに再認証を求める。サインインし直すと Success**（#456） |
+| **`RT-535.5`** | **`ForceAuthn` と `IsPassive` の両方が `true` の要求は、サインイン済みの利用者をサインアウトさせず、SP へ Responder の応答を返す**（両方が true なら、画面を出して認証し直してはならない。SAML Core 3.4.1。**#536 で、観測から検証に上げた**。下の節） |
+| **単体テスト `ForceAuthnTests`** | **`CmnEndpoints.IsForceAuthn`・`IsPassive`**：xs:boolean の `true`・`1`（前後の空白は落とす）だけを真にし、`True`・`false`・`0`・属性なし・読めていない要求は偽（E2E は `"true"` と属性なしだけを送る） |
+
+- **以前は `ForceAuthn` を読んでおらず、今のセッションのまま Assertion を返していた**（`RT-484.5` で観測していたものを、検証に上げた）
+- **OIDC の `prompt=login` と同じ手順**（#535 で決めた）：この要求の印を残し、**OP のセッションを終わらせ**（ほかの RP へログアウトを知らせる）、サインアウトして、同じ要求へ戻す。**印の Cookie と包み方も同じ**（`AuthTimeCookie`）で、指紋の元だけが SAML の要求（`SAMLRequest` と `RelayState`）
+- **印を残すのは、利用者がサインアウトしていると分かっているときだけ**（こちらでサインアウトさせたか、未サインインのトップレベルの GET）。**SP のサイトからの POST には認証 Cookie が付かない**（#456）ので、サインイン済みかが分からず、**そこでは印を残さずに預け、続きの口で決める**（残すと、サインイン済みの利用者が、再認証なしに通る）。**HttpClient の E2E は `SameSite` を見ない**ので、`RT-535.2` は Cookie が付く POST を測り、**`RT-535.4` は、Cookie の無いブラウザで POST を送り、その応答が書いた Cookie をすべてサインイン済みのブラウザに写して**、認証 Cookie の付かない POST をまねる（`IdPClient.CopyCookiesFrom`。**1 つだけ写すと、POST で残した印を測れない**）
+- **直す前に落ちることを確かめた**：`ForceAuthn` を読むところを一時的に外すと、net10.0 版の `RT-535.1`・`.2` が落ちた。**認証 Cookie の付かない POST で印を残す作りにすると、`RT-535.4` が落ちた**（再認証なしに Success）
+- **`IsPassive` の要求の扱いは、下の節（`RT-536.*`。#536）**
+
+##### SAML2 の IdP の役は、要求の `Subject` が今の利用者と強く一致しなければ、エラーの応答で Assertion を入れない（`RT-537.1`。#537）
+
+| | 測ること |
+|---|---|
+| **`RT-537.1`** | **要求の `Subject` の `NameID` が今の利用者と強く一致しなければ（値と `Format`）、Requester のエラーの応答で、Assertion を入れない**（SAML Core 3.4.1.4・3.3.4、SAML Profiles §4.1.4.1）：別の利用者のメアド・別の persistent の値、メアドを unspecified として名指しした要求、修飾子（`SPNameQualifier`）付きの `NameID`・`EncryptedID`・transient・holder-of-key の `SubjectConfirmation`、今の利用者の名指しでも形の崩れたもの（`Subject` が 2 つ・`NameID` が 2 つ・子の要素を持つ `NameID`・前後に空白を足した `NameID`・中身を持つ bearer の `SubjectConfirmation`）。**識別子の無い `Subject`（bearer の `SubjectConfirmation` だけ）は、照らす利用者が無いので Success。** **今の利用者を同じ形式で名指しした要求（emailAddress・persistent・`Format` の無い unspecified、中身の無い bearer の `SubjectConfirmation` を添えたもの）は Success で、名指しの `NameID` を返す。** **`NameIDPolicy` で別の形式を求めたなら、同じ利用者を指せば、求めた形式で返す**（emailAddress で名指しして persistent を求める）。**`NameIDPolicy` が無ければ、名指しの形式で返す** |
+
+- **以前は `Subject` を読まず、別の利用者を名指しした要求にも、今の利用者の Assertion を Success で返していた**（`RT-484.5` で観測していたものを、検証に上げた）
+- **照らし方は、今の利用者から名指しの形式の `NameID` を作り、値で比べる**（受けた値から利用者を引く向きにはしない。emailAddress を引く `FindByEmail` は STS 専用モードで例外を投げる。#537 で決めた）
+- **状態コードは Requester、2 段目は `UnknownPrincipal`**（`UnknownPrincipal` は 2 段目の値で、最上位に置けない。SAML Core 3.2.2.2・3.4.1.4。#537 では部品が 1 段しか出せず Requester だけだった。OpenTouryo#794 の後、#539 で足した）
+- **直す前に落ちることを確かめた**：照らすところを一時的に外すと、net10.0 版で、別の利用者の名指しに Success を返した
+- 未サインインの要求は、今までどおりサインインへ送り、サインインの後に照らす（ほかの利用者でサインインし直させる画面は持たない）
 
 ##### CIBA・Device のトークン要求は、`auth_req_id`・`device_code` を出したクライアントと照合する（`RT-387.*`。#387）
 

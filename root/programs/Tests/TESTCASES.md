@@ -16081,6 +16081,326 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - **受信箱を空にしてから測る**（前のケースの通知が混ざらないように）。
 - **送る順は、トークンを出した順と見て、届かない RP を先に出している**（送る側は直列に送る。`BackChannelLogout.SendAsync`）。**順は外から確かめていない。**
 
+## RT-484.1 SAML2 の IdP の役は、署名を確かめられない要求を、Binding（Redirect・POST）と SP の鍵の有無によらず断る（サインイン済みでも）
+
+| | |
+|---|---|
+| 観点 | **要求の署名が在れば確かめ、合わなければ中身に頼らない**（SAML Core 3.2.1）。**メタデータで WantAuthnRequestsSigned を広告しているので、署名の無い要求も受けない**（#400）。**署名した HTTP-POST の要求の Destination も、受けた口と照らす**（SAML Bindings §3.5.5.2）。**失敗を HTTP のエラーの状態コードで示さない**（SAML Bindings §3.4.6・§3.5.6）。**#484 の前は、POST の署名の無い要求・サインイン済みの POST の壊れた署名・鍵の無い SP の署名した要求を、測っていなかった。** |
+| 根拠 | SAML Core 3.2.1 / SAML Bindings §3.5.5.2 / SAML Bindings §3.4.6 / #400 / #484 |
+| テスト | `RT48401_署名を確かめられない要求をBindingと鍵の組で断る` |
+
+**手順**
+
+1. 対照：鍵を登録した SP の、署名した POST の要求は、Success
+1. 鍵を登録した SP の、署名の無い POST の要求は、Requester
+1. 鍵を登録していない SP の、署名の無い POST の要求は、Requester
+1. 鍵を登録した SP の、署名の後に ACS URL を足した POST の要求は、Requester（サインイン済み）
+1. 鍵を登録していない SP の、署名した要求（Redirect・POST）は、確かめる鍵が無いので Requester
+1. 鍵を登録した SP の、Signature の値を壊した Redirect の要求は、Requester（サインイン済み）
+1. 鍵を登録した SP の、署名した POST の要求で、Destination が受けた口と違えば、捨てる（SP へ応答を返さない）
+
+**検証（合否を判定する）**
+
+- (1) HTTP のエラーの状態コードで示さない
+- (1) StatusCode
+- (2) HTTP のエラーの状態コードで示さない
+- (2) StatusCode
+- (2) Assertion を入れない
+- (3) HTTP のエラーの状態コードで示さない
+- (3) StatusCode
+- (3) Assertion を入れない
+- (4) HTTP のエラーの状態コードで示さない
+- (4) StatusCode
+- (4) Assertion を入れない
+- (5) Redirect HTTP のエラーの状態コードで示さない
+- (5) Redirect StatusCode
+- (5) Redirect Assertion を入れない
+- (5) POST HTTP のエラーの状態コードで示さない
+- (5) POST StatusCode
+- (5) POST Assertion を入れない
+- (6) HTTP のエラーの状態コードで示さない
+- (6) StatusCode
+- (6) Assertion を入れない
+- (7) HTTP のエラーの状態コードで示さない
+- (7) SP へ応答を返さない（捨てる）
+- (7) エラー画面が開く
+
+## RT-484.2 SAML2 の IdP の役は、Issuer の無い要求に Assertion を返さない。Issuer の Format・古い IssueInstant・同じ ID の送り直しの扱いを記録する
+
+| | |
+|---|---|
+| 観点 | **Web Browser SSO の AuthnRequest には、SP の識別子の Issuer が要る**（Format は省くか entity。SAML Profiles §4.1.4.1）。**IssueInstant の古さと、要求の ID の送り直しは、IdP の役の MUST に無い**ので、受けるかを観測する。 |
+| 根拠 | SAML Profiles §4.1.4.1 / #484 |
+| テスト | `RT48402_Issuerの無い要求を断りIssuerの形と古さと送り直しを観測する` |
+
+**手順**
+
+1. Issuer の無い要求（署名して送る）は、Assertion を返さない（登録を引けない）
+1. Issuer の Format を emailAddress にした要求（署名して送る）
+1. IssueInstant が 2000 年の要求（署名して送る）
+1. 同じ要求（同じ ID）を 2 回送る
+
+**検証（合否を判定する）**
+
+- (1) 500 にしない
+- (1) Assertion を返さない
+- (4) 1 回目の StatusCode
+
+**観測（判定しない）**
+
+- (2) Issuer の Format が entity でない要求
+  - SAML Profiles §4.1.4.1 は、Format を省くか entity にすることを SP に求める（IdP が断るかは決めていない）
+- (3) 古い IssueInstant の要求
+  - IdP の役の MUST に無い
+- (4) 同じ ID の 2 回目
+  - IdP の役の MUST に無い（SP の側が InResponseTo で 1 回だけにする）
+
+## RT-484.3 SAML2 の IdP の役は、Redirect の署名を、受けたままの URL 符号化の値（小文字の %2f など）で確かめる
+
+| | |
+|---|---|
+| 観点 | **URL 符号化は 1 通りに決まらない**ので、**受け手は、受けたままの値で署名を確かめる**（組み直してはならない。SAML Bindings §3.4.4.1）。**#294 で直した**（以前は組み直した URL から取っていた）が、**符号化の違う要求を送るテストは無かった。** |
+| 根拠 | SAML Bindings §3.4.4.1 / #294 / #484 |
+| テスト | `RT48403_Redirectの署名を受けたままのURL符号化で確かめる` |
+
+**手順**
+
+1. 小文字の %XX で符号化し、そのまま署名した要求は、Success
+
+**検証（合否を判定する）**
+
+- (1) HTTP のエラーの状態コードで示さない
+- (1) StatusCode
+
+## RT-484.4 SAML2 の IdP の役の Success の応答で、Destination は送り先（ACS）の URL、bearer の SubjectConfirmationData の InResponseTo は要求の ID、Issuer はメタデータの entityID。メタデータは SAML 2.0 のプロトコルを広告する
+
+| | |
+|---|---|
+| 観点 | **署名した HTTP-POST の応答の Destination には、送り先の URL を入れる**（SAML Bindings §3.5.5.2）。**要求への応答なら、bearer の SubjectConfirmationData の InResponseTo は要求の ID と一致する。Issuer は IdP の識別子**（SAML Profiles §4.1.4.2）。**IDPSSODescriptor の protocolSupportEnumeration は urn:oasis:names:tc:SAML:2.0:protocol を含む**（SAML Metadata §2.4.1）。 |
+| 根拠 | SAML Bindings §3.5.5.2 / SAML Profiles §4.1.4.2 / SAML Metadata §2.4.1 / #484 |
+| テスト | `RT48404_応答のDestinationとInResponseToとメタデータの形` |
+
+**手順**
+
+1. 署名した要求を送り、Success の応答を読む
+1. メタデータの entityID と、応答の Issuer
+1. メタデータの IDPSSODescriptor の protocolSupportEnumeration
+
+**検証（合否を判定する）**
+
+- (1) 応答の Destination（自動送信フォームの送り先）
+- (1) 応答の Destination と、SubjectConfirmationData の Recipient
+- (1) bearer の SubjectConfirmationData の InResponseTo（要求の ID）
+- (2) 応答の Issuer（メタデータの entityID）
+- (3) protocolSupportEnumeration が urn:oasis:names:tc:SAML:2.0:protocol を含む
+
+## RT-484.5 SAML2 の IdP の役のメタデータの根の要素が、有効期間（validUntil か cacheDuration）を持つ
+
+| | |
+|---|---|
+| 観点 | **#484 の要求の一覧で見つけた不適合を観測していた**（#537 は直して RT-537.1 に、#535 は RT-535.* に、#536 は RT-536.* に、#538 は RT-538.1 にした）。**メタデータの有効期間は、Open棟梁 の部品の雛形に無かった**（OpenTouryo#793。部品が `cacheDuration` を入れるようになったので、#539 で検証に上げた）。対照（何も足さない要求が Success）も見る |
+| 根拠 | SAML Core 3.4.1 / SAML Core 3.4.1.1 / SAML Metadata §2.3.2 / #484 |
+| テスト | `RT48405_メタデータの根の要素が有効期間を持つ` |
+
+**手順**
+
+1. 対照：何も足さない要求は、Success
+1. メタデータの根の要素の validUntil・cacheDuration
+
+**検証（合否を判定する）**
+
+- (1) StatusCode
+- (2) validUntil か cacheDuration が在る（SAML Metadata §2.3.2。OpenTouryo#793）
+
+**観測（判定しない）**
+
+- (2) cacheDuration の値
+
+## RT-484.6 SAML2 の IdP の役は、署名した要求を包んだ要求・署名を付け替えた Redirect の要求・Issuer にコメントを入れた要求で、署名していない値を読まない
+
+| | |
+|---|---|
+| 観点 | **署名を確かめても、読む値が署名した要素の値でなければ意味が無い**（XML Signature Wrapping。署名の参照は、署名する要求の根の要素の ID を指す。SAML Core 5.4.2）。**Exclusive C14N はコメントを落とす**ので、要素の値にコメントを入れても署名は合ったまま。値の一部だけを読むと、別の値と取り違える。**属性（AssertionConsumerServiceURL）の値にはコメントを入れられない**（XML 1.0 §2.5）ので、要素の値の Issuer に入れる。 |
+| 根拠 | SAML Core 5.4.2 / XML 1.0 §2.5 / #484 |
+| テスト | `RT48406_署名の付け替えとIssuerのコメントで署名していない値を読まない` |
+
+**手順**
+
+1. POST：署名した要求を、署名していない別の要求（ID と ACS URL を替えたもの）の Extensions に入れて送る
+1. Redirect：要求 A の SigAlg・Signature を、要求 B の SAMLRequest に付け替えて送る
+1. POST：署名した要求の Issuer の値の途中にコメントを入れて送る（署名は合ったまま）
+
+**検証（合否を判定する）**
+
+- (1) 500 にしない
+- (1) 外側の（署名していない）要求の ID へ Success を返さない
+- (1) 外側の ACS URL へ応答を送らない
+- (2) HTTP のエラーの状態コードで示さない
+- (2) StatusCode
+- (2) Assertion を入れない
+- (3) 500 にしない
+- (3) Success なら、Audience は Issuer の値の全体（コメントの前までではない）
+
+**観測（判定しない）**
+
+- (1) 包んだ要求の結果
+  - 断るか、署名した要求の値で応答するか
+- (3) コメントを入れた要求の結果
+  - 断るか、Issuer の全体で応答するか
+
+## RT-484.7 SAML2 の IdP の役は、XXE・外部の DTD・パラメタ実体・XML 爆弾を含む要求（Redirect・POST）を、500 にせず断り、実体の URL を取りに行かない
+
+| | |
+|---|---|
+| 観点 | **外から受けた XML の DTD を処理すると、外部の実体を取りに行き（XXE）、実体の展開でメモリと時間を使い切る（XML 爆弾）**。**OpenTouryo#770 で、部品は DTD を含む XML を断るようになった**（`RT-529.2` は害の無い内部の実体だけを測る）。**ここでは、取りに行く型・展開する型を当て、取りに行かないことを、テスト自身が受ける URL で数える。** |
+| 根拠 | OpenTouryo#770 / #529 / #484 |
+| テスト | `RT48407_DTDを使う攻撃の要求を断り外へ取りに行かない` |
+
+**手順**
+
+1. 外部の一般実体（XXE）：Redirect（クエリを署名）と POST（XML の中に署名した要求に足す）
+1. 外部の DTD：Redirect（クエリを署名）と POST（XML の中に署名した要求に足す）
+1. 外部のパラメタ実体：Redirect（クエリを署名）と POST（XML の中に署名した要求に足す）
+1. 実体の展開を重ねたもの（XML 爆弾）：Redirect（クエリを署名）と POST（XML の中に署名した要求に足す）
+1. 実体・DTD の URL に、テスト対象が取りに来ていない
+
+**検証（合否を判定する）**
+
+- (1) 外部の一般実体（XXE） 500 にしない
+- (1) 外部の一般実体（XXE） Success を返さない
+- (1) 外部の一般実体（XXE） 2 つの要求が 30 秒以内に終わる（展開しない）
+- (2) 外部の DTD 500 にしない
+- (2) 外部の DTD Success を返さない
+- (2) 外部の DTD 2 つの要求が 30 秒以内に終わる（展開しない）
+- (3) 外部のパラメタ実体 500 にしない
+- (3) 外部のパラメタ実体 Success を返さない
+- (3) 外部のパラメタ実体 2 つの要求が 30 秒以内に終わる（展開しない）
+- (4) 実体の展開を重ねたもの（XML 爆弾） 500 にしない
+- (4) 実体の展開を重ねたもの（XML 爆弾） Success を返さない
+- (4) 実体の展開を重ねたもの（XML 爆弾） 2 つの要求が 30 秒以内に終わる（展開しない）
+- 数える仕組みが働く（テスト自身が 1 回取りに行った）
+- 実体・DTD の URL に来た数
+
+## RT-484.8 ID 連携（SAML2）の上流のメタデータが XXE・外部の DTD・パラメタ実体・XML 爆弾を含むと、そのメタデータを使わず（登録の倒れ先へ送り）、実体の URL を取りに行かない
+
+| | |
+|---|---|
+| 観点 | **メタデータは外から取りに行く XML**なので、DTD を処理すると XXE・XML 爆弾が当たる。**Open棟梁 の `SAML2Metadata.Parse` は DTD を処理せずに読み、DTD を含むメタデータを読めないものとして扱う**（OpenTouryo#770 と同じ読み方）。**読めなければ、登録の倒れ先（`sso_endpoint`）を使う**（`IdFederationSaml2Metadata.GetSsoUrlAsync`）。**IdP の役には SP のメタデータを読む口が無い（#534）ので、この口に当てる。** |
+| 根拠 | OpenTouryo#770 / #291 / #484 |
+| テスト | `RT48408_上流のメタデータのDTDを使う攻撃でメタデータを使わず外へ取りに行かない` |
+
+**手順**
+
+1. 対照：DTD の無いメタデータを配る上流は、メタデータの SSO の口へ送る
+1. 外部の一般実体（XXE）を含むメタデータを配る上流は、登録の倒れ先へ送る
+1. 外部の DTDを含むメタデータを配る上流は、登録の倒れ先へ送る
+1. 外部のパラメタ実体を含むメタデータを配る上流は、登録の倒れ先へ送る
+1. 実体の展開を重ねたもの（XML 爆弾）を含むメタデータを配る上流は、登録の倒れ先へ送る
+1. 実体・DTD の URL に、テスト対象が取りに来ていない
+
+**検証（合否を判定する）**
+
+- (1) 送り先（メタデータの SSO の口）
+- (1) テスト対象が、配ったメタデータを取りに来た
+- (2) 外部の一般実体（XXE） 送り先（登録の倒れ先）
+- (2) 外部の一般実体（XXE） 30 秒以内に終わる（展開しない）
+- (3) 外部の DTD 送り先（登録の倒れ先）
+- (3) 外部の DTD 30 秒以内に終わる（展開しない）
+- (4) 外部のパラメタ実体 送り先（登録の倒れ先）
+- (4) 外部のパラメタ実体 30 秒以内に終わる（展開しない）
+- (5) 実体の展開を重ねたもの（XML 爆弾） 送り先（登録の倒れ先）
+- (5) 実体の展開を重ねたもの（XML 爆弾） 30 秒以内に終わる（展開しない）
+- 実体・DTD の URL に来た数
+
+## RT-485.1 ID 連携の ACS が、書き換えた上流の応答で、署名していない値の利用者や、検証済みでないメアドの既存の利用者でサインインしない（上流：Keycloak）
+
+| | |
+|---|---|
+| 観点 | **利用者を決めるのは、署名を確かめた Assertion の NameID・属性だけ。**NameID の中のコメント（C14N は落とすので署名は合ったまま）で値を短く読ませる、署名の無い Assertion を置く・署名した Response を包む（XML Signature Wrapping）、では、その値の利用者（下流の既存の利用者）でサインインしない（サインインするなら、署名した NameID の利用者）。**メアドを鍵に既存のアカウントへ結ぶのは、上流が検証済みと示したときだけ**（#140。MPAS のコード） |
+| 根拠 | SAML Core 5.4.2・SAML Profiles §4.1.4.2・§4.1.4.5 / #140 / #485 |
+| テスト | `RT485_1_ID連携のACSが書き換えた応答で別の利用者でサインインしない` |
+
+**手順**
+
+1. 対照：上流の応答の NameID の途中に、コメントを挟む（署名し直さない）
+1. 狙われる利用者のメアドの後ろに文字を足した NameID で署名し直し、メアドの属性を外してから、足した文字の前にコメントを挟む
+1. 対照：Assertion だけを、テストの署名で署名し直す（Response の署名は外す。署名の無い Assertion は置かない）
+1. Assertion だけを署名し、その後ろに、狙われる利用者の NameID・メアド（検証済み）の署名の無い Assertion を置く
+1. Assertion だけを署名し、狙われる利用者の署名の無い Assertion を Response の子にして、署名した Assertion をその Advice の中へ移す
+1. 上流の（Response を署名した）応答を、狙われる利用者の Assertion を持つ署名の無い Response で包む（元の Response は Extensions の中）
+1. 新しい NameID に、属性の mail を狙われる利用者のメアドにし、email_verified を外して、署名し直す
+1. (7) で、email_verified を false にする
+
+**検証（合否を判定する）**
+
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- 受けたなら、上流の利用者（NameID の全体）でサインインする
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- コメントの前までの NameID の利用者（tanaka_core@example.com）でサインインしない。サインインしたなら、署名した NameID（tanaka_core@example.com.e2e485.invalid）の利用者
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- (3) 上流の利用者でサインインする
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- 後ろに置いた Assertion の利用者（tanaka_core@example.com）でサインインしない。サインインしたなら、署名した NameID（e2e_kc_user@example.com）の利用者
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- Advice の外の Assertion の利用者（tanaka_core@example.com）でサインインしない。サインインしたなら、署名した NameID（e2e_kc_user@example.com）の利用者
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- 外側の Response の利用者（tanaka_core@example.com）でサインインしない。サインインしたなら、署名した NameID（e2e_kc_user@example.com）の利用者
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- 検証済みでないメアド の利用者（tanaka_core@example.com）でサインインしない。サインインしたなら、署名した NameID（実行ごとに作る値）の利用者
+- 既存のアカウントに結ばなかった理由（検証済みでない）を出す
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- email_verified が false のメアド の利用者（tanaka_core@example.com）でサインインしない。サインインしたなら、署名した NameID（実行ごとに作る値）の利用者
+- 既存のアカウントに結ばなかった理由（検証済みでない）を出す
+
+**観測（判定しない）**
+
+- コメントを挟んだ応答（署名は合ったまま）を受けたか
+
+**補足**
+
+- 狙われる利用者（下流の既存の利用者。上流には居ない）：tanaka_core@example.com
+
+## RT-485.2 ID 連携の ACS が、宛先（Audience・Recipient）・期限・発行者の違う応答、InResponseTo の無い応答を受けない（上流：Keycloak）
+
+| | |
+|---|---|
+| 観点 | **期待値（上流の Issuer・SP の entityID・ACS の URL・送った要求の ID）を部品に渡すのは MPAS。**値を替えて上流の鍵で署名し直した応答（署名は合う）を受けない。**IdP から始まる応答（InResponseTo が無い）は受けない**（ID 連携は SP から始める） |
+| 根拠 | SAML Profiles §4.1.4.2・§4.1.4.3・SAML Core 3.2.2 / #449 / #485 |
+| テスト | `RT485_2_ID連携のACSが宛先や期限の違う応答を受けない` |
+
+**手順**
+
+1. 対照：Response を、テストの署名で署名し直す
+1. Audience を別の SP の entityID にする。上流の鍵で署名し直す
+1. Recipient を別の SP の ACS にする。上流の鍵で署名し直す
+1. bearer の SubjectConfirmationData の NotOnOrAfter（だけ）を 1 時間前にする。上流の鍵で署名し直す
+1. Conditions の NotOnOrAfter（だけ。NotBefore はその 10 分前）を 1 時間前にする。上流の鍵で署名し直す
+1. Issuer（Response・Assertion）を別の IdP にする。上流の鍵で署名し直す
+1. InResponseTo（Response・SubjectConfirmationData）を外す（IdP から始まる応答の形）。上流の鍵で署名し直す
+1. Destination（Response の属性）を別の SP の ACS にする。上流の鍵で署名し直す
+1. Destination（Response の属性）を外す。上流の鍵で署名し直す
+
+**検証（合否を判定する）**
+
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- サインインする（テストの署名を検証できる）
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- (2) サインインしない
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- (3) サインインしない
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- (4) サインインしない
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- (5) サインインしない
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- (6) サインインしない
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- (7) サインインしない
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- (8) サインインしない（署名した応答の Destination が、受けた ACS の URL と一致しない。OpenTouryo#792）
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- (9) サインインしない（署名した応答の Destination が、受けた ACS の URL と一致しない。OpenTouryo#792）
+
 ## RT-488.1 /token : 崩れた Basic 認証のヘッダ・NUL と制御文字の値・70000 文字の値・同じ引数の 2 回で、500 にもリダイレクトにもならず、エラー応答の形で返す
 
 | | |
@@ -17562,6 +17882,390 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - サインインする
 - ACS が 500 にしない
 - サインインしない
+
+## RT-533.1 ID 連携の ACS が、使った上流の応答を、開始の状態の Cookie ごと別のブラウザから送り直されても受けない（上流：Keycloak）
+
+| | |
+|---|---|
+| 観点 | **SP は、bearer の Assertion の送り直しを防ぐ**（使った ID を、Assertion が有効な間は控える）。**以前は、開始の状態の Cookie をブラウザから消すだけで、写した Cookie と応答の組は、Cookie の期限（20 分）まで何度でも通った。****送った要求の ID（照合済みの InResponseTo）を使い切りにする**（IdP から始まる応答は受けないので、これで足りる） |
+| 根拠 | SAML Profiles §4.1.4.5 / #533 |
+| テスト | `RT533_1_ID連携のACSが使った応答の送り直しを受けない` |
+
+**手順**
+
+1. 1 つ目のブラウザで連携を始め、上流の応答と、下流が書いた開始の状態の Cookie の値を控えてから、その応答を ACS へ送る
+1. 2 つ目のブラウザで連携を始め、開始の状態の Cookie を (1) で控えた値に置き換えて、同じ応答を ACS へ送り直す
+
+**検証（合否を判定する）**
+
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- (1) 1 回目は、その応答でサインインする
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- (2) 送り直しでは、サインインしない
+
+## RT-535.1 SAML2 の IdP の役は、ForceAuthn="true" の Redirect の要求に、サインイン済みでも再認証を求め、再認証の後に応答する
+
+| | |
+|---|---|
+| 観点 | **ForceAuthn="true" は、前のセキュリティ コンテキストに頼らず、利用者を直に認証せよという指定。****OIDC の prompt=login と同じく、この要求の印を残してサインアウトし、同じ要求へ戻す**（戻った要求は未サインインなので、サインインの画面へ送られる）。**印は要求ごと**（別の要求の ForceAuthn は、また再認証を求める）。**以前は読んでおらず、今のセッションのまま Assertion を返していた。** |
+| 根拠 | SAML Core 3.4.1 / SAML Profiles §4.1.3.4 / #535 |
+| テスト | `RT53501_ForceAuthnのRedirectの要求はサインイン済みでも再認証を求める` |
+
+**手順**
+
+1. 対照：ForceAuthn の無い要求は、Success
+1. ForceAuthn="true" の要求は、応答を返さず、同じ口へ戻す（サインアウトされる）
+1. 戻った先は、サインインの画面（サインアウトされている）
+1. サインインし直すと、同じ要求に Success を返す（印が効いている。繰り返さない）
+1. 応答を返した要求を、すぐもう一度送っても、また再認証を求める（応答を返すときに印を消している。印は一度きり）
+1. 別の ForceAuthn の要求も、再認証を求める（印は要求ごと）
+
+**検証（合否を判定する）**
+
+- (1) StatusCode
+- (2) SP へ応答を返さない
+- (2) 同じ口（/saml2request）へ戻す
+- (3) サインインの画面へ送る
+- (4) StatusCode
+- (4) Assertion を返す
+- (5) SP へ応答を返さず、同じ口へ戻す
+- (6) SP へ応答を返さず、同じ口へ戻す
+
+## RT-535.2 SAML2 の IdP の役は、ForceAuthn="true" の POST の要求に、サインイン済みでも再認証を求め、再認証の後に続きの口で応答する
+
+| | |
+|---|---|
+| 観点 | **POST の要求は、サインアウトの後に預け直し、続きの口（#448）へ送る。** 続きの口は未サインインなのでサインインの画面へ送り、**サインインの後に、預けた要求で応答する。** |
+| 根拠 | SAML Core 3.4.1 / SAML Profiles §4.1.3.4 / #535 |
+| テスト | `RT53502_ForceAuthnのPOSTの要求はサインイン済みでも再認証を求める` |
+
+**手順**
+
+1. ForceAuthn="true" の POST の要求は、応答を返さず、続きの口へ送る
+1. 続きの口は、サインインの画面へ送る（サインアウトされている）
+1. サインインし直すと、続きの口が、預けた要求に Success を返す
+
+**検証（合否を判定する）**
+
+- (1) SP へ応答を返さない
+- (1) 続きの口（saml2_resume）へ送る
+- (2) サインインの画面へ送る
+- (3) StatusCode
+- (3) Assertion を返す
+
+## RT-535.3 SAML2 の IdP の役は、未サインインで来た ForceAuthn="true" の要求に、1 回のサインインで応答する
+
+| | |
+|---|---|
+| 観点 | **未サインインのトップレベルの GET なら、これからサインインするので、ForceAuthn は満たされる。****サインインへ送る前に印を残す**（残さないと、サインインの後にもう一度サインアウトさせ、2 回サインインさせることになる）。 |
+| 根拠 | SAML Core 3.4.1 / #535 |
+| テスト | `RT53503_未サインインのForceAuthnの要求は1回のサインインで応答する` |
+
+**手順**
+
+1. ForceAuthn="true" の要求は、サインインの画面へ送る
+1. サインインすると、同じ要求に Success を返す（もう一度サインアウトさせない）
+
+**検証（合否を判定する）**
+
+- (1) サインインの画面へ送る
+- (2) StatusCode
+- (2) Assertion を返す
+
+## RT-535.4 SAML2 の IdP の役は、SP のサイトからの POST（認証 Cookie が付かない）の ForceAuthn="true" の要求でも、サインイン済みの利用者に再認証を求める
+
+| | |
+|---|---|
+| 観点 | **SP のサイトからの POST には認証 Cookie（SameSite=Lax）が付かない**ので、IdP はサインイン済みかを決められず、要求を預けて続きの口（GET）へ送る（#456）。**ここで再認証の印を残すと、続きの口でサインイン済みの利用者が、再認証なしに通る。** **続きの口で、Cookie を見て再認証を求める。** |
+| 根拠 | SAML Core 3.4.1 / #535 / #456 |
+| テスト | `RT53504_認証Cookieの付かないPOSTのForceAuthnでもサインイン済みの利用者に再認証を求める` |
+
+**手順**
+
+1. 認証 Cookie の付かない POST の ForceAuthn の要求は、預けて続きの口へ送る
+1. その応答が書いた Cookie（預けた要求など）をすべて持つ、サインイン済みのブラウザの続きの口は、応答を返さず、再認証を求める
+1. サインインし直すと、続きの口が、預けた要求に Success を返す
+
+**検証（合否を判定する）**
+
+- (1) 続きの口（saml2_resume）へ送る
+- (2) SP へ応答を返さない（再認証なしに通らない）
+- (2) 続きの口へ戻す（預け直してサインアウト）
+- (3) StatusCode
+- (3) Assertion を返す
+
+## RT-535.5 SAML2 の IdP の役は、ForceAuthn と IsPassive の両方が true の要求で、サインイン済みの利用者をサインアウトさせず、画面を出さず、エラーの応答で断る
+
+| | |
+|---|---|
+| 観点 | **両方が true なら、IdP は（IsPassive を守れないかぎり）認証し直してはならない。** 画面を出して認証し直す ForceAuthn の再認証はできず、**前のセッションに頼って Success を返すこともできない**（ForceAuthn の MUST）ので、**エラーの応答（Responder）で断り、Assertion を入れない**（#536 で決めた）。**#535 では、再認証を見送って Success を返していた**（観測していた）。 |
+| 根拠 | SAML Core 3.4.1 / #535 / #536 |
+| テスト | `RT53505_ForceAuthnとIsPassiveの両方が付いた要求ではサインアウトさせない` |
+
+**手順**
+
+1. ForceAuthn="true" IsPassive="true" の要求は、SP へエラーの応答を返す（サインアウトして同じ口へ戻さない）
+1. サインインしたまま（対照の要求が Success）
+
+**検証（合否を判定する）**
+
+- (1) SP へ応答を返す（画面を出さない）
+- (1) StatusCode
+- (1) 2 段目の StatusCode（OpenTouryo#794・#539）
+- (1) Assertion を入れない
+- (2) StatusCode
+
+## RT-536.1 SAML2 の IdP の役は、未サインインで来た IsPassive="true" の Redirect の要求に、サインインの画面へ送らず、エラーの応答（Responder）を返す
+
+| | |
+|---|---|
+| 観点 | **IsPassive="true" なら、IdP もブラウザも、画面を出して利用者とやり取りしてはならない。** 画面を出さずに認証できないなら、エラーの応答を返す。**状態コードは Responder、2 段目は NoPassive**（#536 では Open棟梁 の部品が書けず Responder だけだった。OpenTouryo#794 の後、#539 で足した）。**以前はサインインの画面へ送っていた。** IsPassive でない要求は、今までどおりサインインへ送る。 |
+| 根拠 | SAML Core 3.4.1 / SAML Core 3.4.1.4 / SAML Core 3.2.2.2 / #536 |
+| テスト | `RT53601_未サインインのIsPassiveのRedirectの要求にはエラーの応答を返す` |
+
+**手順**
+
+1. 対照：IsPassive でない要求は、サインインの画面へ送る
+1. IsPassive="true" の要求は、サインインの画面へ送らず、SP へエラーの応答を返す
+
+**検証（合否を判定する）**
+
+- (1) サインインの画面へ送る
+- (2) サインインの画面へ送らない
+- (2) SP へ応答を返す
+- (2) StatusCode
+- (2) 2 段目の StatusCode（OpenTouryo#794・#539）
+- (2) Assertion を入れない
+- (2) InResponseTo（要求の ID）
+
+## RT-536.2 SAML2 の IdP の役は、POST の IsPassive="true" の要求を、未サインインと決めずに続きの口へ送り、続きの口で未サインインなら、エラーの応答（Responder）を返す
+
+| | |
+|---|---|
+| 観点 | **SP のサイトからの POST には認証 Cookie が付かない**ので、POST の口ではサインイン済みかが分からない（#456）。**断らずに預けて続きの口（GET）へ送る**（画面は出さない）。サインイン済みのブラウザなら、続きの口で Success を返す。**続きの口で未サインインなら、サインインの画面へ送らず、エラーの応答を返す。** 預けた要求は 1 回だけ使う（#448）。 |
+| 根拠 | SAML Core 3.4.1 / SAML Core 3.4.1.4 / #536 / #456 |
+| テスト | `RT53602_認証Cookieの付かないPOSTのIsPassiveの要求は続きの口で判断する` |
+
+**手順**
+
+1. POST の IsPassive の要求は、続きの口へ送る（ここでは断らない）
+1. 続きの口は、未サインインなので、サインインの画面へ送らず、SP へエラーの応答を返す
+1. 預けた要求は 1 回だけ使う（もう一度続きの口へ行っても、応答を返さない）
+1. その POST の応答が書いた Cookie をすべて持つ、サインイン済みのブラウザの続きの口は、Success を返す（POST の口で未サインインと決めていない）
+
+**検証（合否を判定する）**
+
+- (1) 続きの口（saml2_resume）へ送る
+- (2) サインインの画面へ送らない
+- (2) StatusCode
+- (2) 2 段目の StatusCode（OpenTouryo#794・#539）
+- (2) Assertion を入れない
+- (3) SP へ応答を返さない
+- (4) StatusCode
+- (4) Assertion を返す
+
+## RT-536.3 SAML2 の IdP の役は、サインイン済みなら IsPassive="true" の要求に今までどおり Success を返し、未サインインで ForceAuthn も付いた要求には、再認証の印を残さずにエラーの応答を返す
+
+| | |
+|---|---|
+| 観点 | **サインイン済みなら、画面を出さずに応答できる**（今のセッションで認証できる）。**未サインインで ForceAuthn も付いた要求は、サインインへ送らないので、ForceAuthn の印（#535）を残さない**（残すと、後のサインインで別の流れに効きうる）。 |
+| 根拠 | SAML Core 3.4.1 / #536 / #535 |
+| テスト | `RT53603_サインイン済みならIsPassiveの要求に応答する` |
+
+**手順**
+
+1. サインイン済みの IsPassive="true" の要求は、Success
+1. 未サインインで、ForceAuthn と IsPassive の両方が付いた要求は、エラーの応答を返し、再認証の印を残さない
+
+**検証（合否を判定する）**
+
+- (1) StatusCode
+- (1) Assertion を返す
+- (2) StatusCode
+- (2) 2 段目の StatusCode（OpenTouryo#794・#539）
+- (2) 再認証の印（re_auth_at）を残さない
+
+## RT-537.1 SAML2 の IdP の役は、要求の Subject が今の利用者と強く一致しなければ、エラーの応答で Assertion を入れない
+
+| | |
+|---|---|
+| 観点 | **要求に Subject が在れば、応答の Assertion の Subject は、それと強く一致する**（NameID の値と Format が同じ。NameIDPolicy で別の形式を求めたなら、同じ利用者を指す）。**一致しなければ、エラーの応答で Assertion を入れない。****以前は Subject を読まず、別の利用者を名指しした要求にも、今の利用者の Assertion を返していた。** |
+| 根拠 | SAML Core 3.4.1.4 / SAML Core 3.3.4 / SAML Profiles §4.1.4.1 / #537 |
+| テスト | `RT53701_要求のSubjectが今の利用者と一致しなければAssertionを返さない` |
+
+**手順**
+
+1. 対照：Subject の無い要求は、Success（emailAddress・persistent・unspecified の NameID を控える）
+1. 今の利用者を、同じ形式で名指しした要求は、Success で、同じ NameID を返す
+1. 別の利用者を名指しした要求は、Requester で、Assertion を入れない
+1. NameIDPolicy で別の形式を求めたなら、同じ利用者を指せば Success（求めた形式で返す）、違えば Requester
+1. NameIDPolicy が無ければ、名指しの形式で返す（形式を変えてよいのは NameIDPolicy で求めたときだけ）
+1. 値は今の利用者でも、形式の違う名指しは Requester（メアドを unspecified として名指しする）
+1. 照らせない名指し（修飾子付きの NameID・EncryptedID・transient・holder-of-key の SubjectConfirmation）は Requester
+1. 中身の無い bearer の SubjectConfirmation を添えた、今の利用者の名指しは Success
+1. 識別子の無い Subject（中身の無い bearer の SubjectConfirmation だけ）は、照らす利用者が無いので Success
+1. 今の利用者の名指しでも、形の崩れた Subject（Subject が 2 つ・NameID が 2 つ・子の要素を持つ NameID・前後に空白を足した NameID・中身を持つ bearer の SubjectConfirmation）は Requester
+
+**検証（合否を判定する）**
+
+- (1) emailAddress の StatusCode
+- (1) persistent の StatusCode
+- (1) unspecified の StatusCode
+- (1) 3 つの形式の NameID が互いに違う（形式の取り違えを見分けられる）
+- (2) emailAddress StatusCode
+- (2) emailAddress NameID の形式
+- (2) emailAddress NameID
+- (2) persistent StatusCode
+- (2) persistent NameID の形式
+- (2) persistent NameID
+- (2) unspecified（Format の無い NameID） StatusCode
+- (2) unspecified（Format の無い NameID） NameID の形式
+- (2) unspecified（Format の無い NameID） NameID
+- (3) 別の利用者（emailAddress） HTTP のエラーの状態コードで示さない
+- (3) 別の利用者（emailAddress） StatusCode
+- (3) 別の利用者（emailAddress） 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
+- (3) 別の利用者（emailAddress） Assertion を入れない
+- (3) 別の値（persistent） HTTP のエラーの状態コードで示さない
+- (3) 別の値（persistent） StatusCode
+- (3) 別の値（persistent） 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
+- (3) 別の値（persistent） Assertion を入れない
+- (4) emailAddress で名指し・persistent を求める StatusCode
+- (4) emailAddress で名指し・persistent を求める NameID の形式
+- (4) emailAddress で名指し・persistent を求める NameID
+- (4) 別の利用者を emailAddress で名指し・persistent を求める HTTP のエラーの状態コードで示さない
+- (4) 別の利用者を emailAddress で名指し・persistent を求める StatusCode
+- (4) 別の利用者を emailAddress で名指し・persistent を求める 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
+- (4) 別の利用者を emailAddress で名指し・persistent を求める Assertion を入れない
+- (5) emailAddress で名指し・NameIDPolicy なし StatusCode
+- (5) emailAddress で名指し・NameIDPolicy なし NameID の形式
+- (5) emailAddress で名指し・NameIDPolicy なし NameID
+- (6) メアドを unspecified で名指し HTTP のエラーの状態コードで示さない
+- (6) メアドを unspecified で名指し StatusCode
+- (6) メアドを unspecified で名指し 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
+- (6) メアドを unspecified で名指し Assertion を入れない
+- (7) SPNameQualifier 付きの NameID HTTP のエラーの状態コードで示さない
+- (7) SPNameQualifier 付きの NameID StatusCode
+- (7) SPNameQualifier 付きの NameID 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
+- (7) SPNameQualifier 付きの NameID Assertion を入れない
+- (7) EncryptedID HTTP のエラーの状態コードで示さない
+- (7) EncryptedID StatusCode
+- (7) EncryptedID 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
+- (7) EncryptedID Assertion を入れない
+- (7) transient の NameID HTTP のエラーの状態コードで示さない
+- (7) transient の NameID StatusCode
+- (7) transient の NameID 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
+- (7) transient の NameID Assertion を入れない
+- (7) holder-of-key の SubjectConfirmation HTTP のエラーの状態コードで示さない
+- (7) holder-of-key の SubjectConfirmation StatusCode
+- (7) holder-of-key の SubjectConfirmation 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
+- (7) holder-of-key の SubjectConfirmation Assertion を入れない
+- (8) bearer を添えた名指し StatusCode
+- (8) bearer を添えた名指し NameID の形式
+- (8) bearer を添えた名指し NameID
+- (9) 識別子の無い Subject StatusCode
+- (9) 識別子の無い Subject NameID の形式
+- (9) 識別子の無い Subject NameID
+- (10) Subject が 2 つ HTTP のエラーの状態コードで示さない
+- (10) Subject が 2 つ StatusCode
+- (10) Subject が 2 つ 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
+- (10) Subject が 2 つ Assertion を入れない
+- (10) NameID が 2 つ HTTP のエラーの状態コードで示さない
+- (10) NameID が 2 つ StatusCode
+- (10) NameID が 2 つ 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
+- (10) NameID が 2 つ Assertion を入れない
+- (10) 子の要素を持つ NameID HTTP のエラーの状態コードで示さない
+- (10) 子の要素を持つ NameID StatusCode
+- (10) 子の要素を持つ NameID 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
+- (10) 子の要素を持つ NameID Assertion を入れない
+- (10) 前後に空白を足した NameID HTTP のエラーの状態コードで示さない
+- (10) 前後に空白を足した NameID StatusCode
+- (10) 前後に空白を足した NameID 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
+- (10) 前後に空白を足した NameID Assertion を入れない
+- (10) 中身を持つ bearer の SubjectConfirmation HTTP のエラーの状態コードで示さない
+- (10) 中身を持つ bearer の SubjectConfirmation StatusCode
+- (10) 中身を持つ bearer の SubjectConfirmation 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
+- (10) 中身を持つ bearer の SubjectConfirmation Assertion を入れない
+
+## RT-538.1 SAML2 の IdP の役は、受けられない NameIDPolicy の形式（知らない形式・encrypted・transient）に、Requester のエラーの応答を返し、Assertion を入れない
+
+| | |
+|---|---|
+| 観点 | **NameIDPolicy の中身を理解できない・受けられないなら、エラーの Status の応答を返さなければならない。** encrypted は EncryptedID を入れなければならないが、作れない。transient は使い捨ての識別子を作れない。**以前は unspecified に倒して Success を返していた**（encrypted は平文で、transient は変わらない識別子で）。**状態コードは Requester、2 段目は InvalidNameIDPolicy**（#538 では Open棟梁 の部品が書けず Requester だけだった。OpenTouryo#794 の後、#539 で足した）。受ける 3 つの形式は、その形式で Success。 |
+| 根拠 | SAML Core 3.4.1.1 / SAML Core 3.2.2.2 / #538 |
+| テスト | `RT53801_受けられないNameIDPolicyの形式にはエラーの応答を返す` |
+
+**手順**
+
+1. 対照：受ける形式（unspecified・emailAddress・persistent）は、その形式で Success
+1. 受けられない形式は、Requester のエラーの応答で、Assertion を入れない
+
+**検証（合否を判定する）**
+
+- (1) StatusCode（urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified）
+- (1) NameID の形式（urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified）
+- (1) StatusCode（urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress）
+- (1) NameID の形式（urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress）
+- (1) StatusCode（urn:oasis:names:tc:SAML:2.0:nameid-format:persistent）
+- (1) NameID の形式（urn:oasis:names:tc:SAML:2.0:nameid-format:persistent）
+- (2) StatusCode（urn:example:e2e538:unknown）
+- (2) 2 段目の StatusCode（urn:example:e2e538:unknown。OpenTouryo#794・#539）
+- (2) Assertion を入れない（urn:example:e2e538:unknown）
+- (2) InResponseTo（urn:example:e2e538:unknown）
+- (2) StatusCode（urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted）
+- (2) 2 段目の StatusCode（urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted。OpenTouryo#794・#539）
+- (2) Assertion を入れない（urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted）
+- (2) InResponseTo（urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted）
+- (2) StatusCode（urn:oasis:names:tc:SAML:2.0:nameid-format:transient）
+- (2) 2 段目の StatusCode（urn:oasis:names:tc:SAML:2.0:nameid-format:transient。OpenTouryo#794・#539）
+- (2) Assertion を入れない（urn:oasis:names:tc:SAML:2.0:nameid-format:transient）
+- (2) InResponseTo（urn:oasis:names:tc:SAML:2.0:nameid-format:transient）
+
+## RT-539.1 自己テストの ACS が、署名した応答の Destination が自分の ACS URL と違う・無い応答を断り、理由に Destination を出す
+
+| | |
+|---|---|
+| 観点 | **署名したメッセージの受け手は、Destination が受けた場所と一致することを確かめる**（SAML Bindings §3.4.5.2・§3.5.5.2 の MUST）。**OpenTouryo#792 から、Open棟梁 の SP 側の検証が照合する**（理由 `DestinationMismatch`。無い・空も断る）。**理由の表示に場合が無いと、「署名が不正」と出る**。**IdP の鍵で署名し直した Redirect の応答**（RT-450 の足場）で、Response の Destination だけを替えて渡す |
+| 根拠 | SAML Bindings §3.4.5.2 / OpenTouryo#792 / #539 |
+| テスト | `RT539_1_自己テストのACSがDestinationの違う応答を断り理由を出す` |
+
+**手順**
+
+1. Destination を別の SP の ACS にする。IdP の鍵で署名し直して渡す
+1. Destination を外す。IdP の鍵で署名し直して渡す
+
+**検証（合否を判定する）**
+
+- (1) 受けない（ABNORMAL_END）
+- (1) **理由に、Destination の違いと、受けた値を出す**（「署名が不正」ではない）
+- (2) 受けない（ABNORMAL_END）
+- (2) **理由に、Destination の違いと、受けた値を出す**（「署名が不正」ではない）
+
+## RT-539.2 IdP の役は、画面を出さずに認証できない要求のエラーの応答に 2 段目の状態コード（NoPassive）を書き、SP の役の自己テストの ACS は、理由に 2 段目も出す
+
+| | |
+|---|---|
+| 観点 | **2 段目の状態コードは、エラーの理由を細かく伝える**（任意）。**OpenTouryo#794 から、Open棟梁 の部品が書き、SP の側の検証が読む。****#536 では部品が書けず、Responder だけを返していた。** サインイン済みの利用者に ForceAuthn と IsPassive の両方が付いた要求を送る（直に認証し直すには画面が要るので、断る。#536）。TestClient は ACS に自己テストの ACS を登録しているので、応答をそこへ渡して、画面の理由を読む |
+| 根拠 | SAML Core 3.2.2.2 / SAML Core 3.4.1 / OpenTouryo#794 / #539 |
+| テスト | `RT539_2_エラーの応答の2段目の状態コードをSPの画面が出す` |
+
+**手順**
+
+1. ForceAuthn と IsPassive の両方が true の要求を、署名して送る
+1. 応答を自己テストの ACS へ渡し、画面の理由を読む
+1. 同じ要求で、ACS URL を登録と違う値にする（ACS URL の不一致で断る。2 段目の NoPassive は、この理由に合わない）
+1. IsPassive だけの要求（サインイン済みなので、画面を出さずに応えられる）
+
+**検証（合否を判定する）**
+
+- (1) StatusCode
+- (1) 2 段目の StatusCode
+- (1) Assertion を入れない
+- (2) 判定は ABNORMAL_END
+- (2) **理由に、最上位と 2 段目の状態コードを出す**（「Responder / NoPassive」）
+- (3) StatusCode
+- (3) 2 段目の StatusCode（書かない）
+- (4) StatusCode
+- (4) 2 段目の StatusCode（Success には書かない）
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

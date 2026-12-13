@@ -30,7 +30,10 @@ jobs:
     timeout-minutes: 30
     env:
       OTR_REPO: OpenTouryoProject/OpenTouryo
-      # OpenTouryo#789 (OpenTouryo#769 / #777: SAML2 responses signed only on the Assertion, or without the Response Issuer, are accepted;
+      # OpenTouryo#795 (OpenTouryo#788: CibaAuthZRequestAsync(Uri, string) removed; #785: CreatePostRequest2;
+      # #792: the SP role checks the Destination of signed responses; #793: cacheDuration in the IdP metadata;
+      # #794: second-level status codes) merged into develop. MPAS #539 needs it. Same tree as b4aa7d1b.
+      # Earlier: OpenTouryo#789 (OpenTouryo#769 / #777: SAML2 responses signed only on the Assertion, or without the Response Issuer, are accepted;
       # OpenTouryo#770: SAML2 XML with a DTD is refused; OpenTouryo#780: RequestObject.Verify / VerifyCiba take the expected client_id)
       # merged into develop. MPAS #529 (RT-529.*) needs it. Same tree as 8b5cbefa, which MPAS #529 was built and tested with.
       # Earlier: OpenTouryo#765 (OpenTouryo#763: NameIDPolicy is optional in AuthnRequest, SAML2 signatures use Exclusive C14N)
@@ -38,7 +41,7 @@ jobs:
       # Earlier: OpenTouryo#759 (fixed OpenTouryo#758) merged into develop. MPAS #470 (RT-470.*) needs it: the PKCE version of
       # GetAccessTokenByCodeAsync now sends client_secret (basic / post), so the Hybrid-IdP can redeem codes at Keycloak.
       # Earlier: OpenTouryo#757 for #490 / #491 (DPoPProof.Verify, JwsFactory.HasAcceptableKeyLength).
-      OTR_REF: c35e9f2e76ebf5bd7a9c0e988d9eceaff372ad97
+      OTR_REF: 0682572bffc78be1381602147ee9b889191dd3c0
 
     steps:
       - name: Checkout

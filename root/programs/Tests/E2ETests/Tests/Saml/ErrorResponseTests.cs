@@ -31,6 +31,7 @@
 //*  2026/10/07  玄人 幸道         新規（#275）
 //*  2026/10/07  玄人 幸道         エラー応答にAssertionを入れないことと、画面の理由を測る（#278）
 //*  2026/11/17  玄人 幸道         要求を署名して送る。SA-5.4 の観点を、鍵の無い要求も断る形に直した（#400）
+//*  2026/12/13  玄人 幸道         RT-539.2（IdP の役のエラーの応答の 2 段目の状態コードを、SP の役の自己テストの ACS が理由に出す。OpenTouryo#794）を足した（#539）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -57,6 +58,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | `SA-5.2` | **未登録の `Issuer`** → **エラー画面**（返す先が決まらない） |
     /// | `SA-5.3` | **壊れた `SAMLRequest`** → **エラー画面。500 にしない** |
     /// | `SA-5.4` | **鍵を登録したクライアントの、署名の無い要求** → `Requester` |
+    /// | `RT-539.2` | **画面を出さずに認証できない要求**（サインイン済みで `ForceAuthn`・`IsPassive` の両方）→ `Responder`・2 段目 `NoPassive`。**SP の役の画面が 2 段目も出す**（OpenTouryo#794。#539）。**同じ要求の ACS URL が登録と違えば Requester で 2 段目なし、`IsPassive` だけなら Success で 2 段目なし** |
     ///
     /// **要求は自前で組み立てる**（`Infrastructure/Saml2`）。
     /// **自己テストのボタンは、どれも正しい値しか送らない**ので、ここは測れない。
@@ -349,6 +351,102 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                     + "**`VerifyByXPath` が `StatusCode` を見るようになり**、"
                     + "**`VerifyResponse` の `out statusCode` が検証の前に設定される**ようになった。"
                     + "**そのため、こちら側に回避を置かずに理由を出せている。**");
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-539.2 エラーの応答の 2 段目の状態コードを、IdP の役が書き、SP の役の画面が出す</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT539_2_エラーの応答の2段目の状態コードをSPの画面が出す(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-539.2",
+                    "IdP の役は、画面を出さずに認証できない要求のエラーの応答に 2 段目の状態コード（NoPassive）を書き、SP の役の自己テストの ACS は、理由に 2 段目も出す",
+                    "**2 段目の状態コードは、エラーの理由を細かく伝える**（任意）。**OpenTouryo#794 から、Open棟梁 の部品が書き、SP の側の検証が読む。**"
+                    + "**#536 では部品が書けず、Responder だけを返していた。** "
+                    + "サインイン済みの利用者に ForceAuthn と IsPassive の両方が付いた要求を送る（直に認証し直すには画面が要るので、断る。#536）。"
+                    + "TestClient は ACS に自己テストの ACS を登録しているので、応答をそこへ渡して、画面の理由を読む",
+                    "SAML Core 3.2.2.2 / SAML Core 3.4.1 / OpenTouryo#794 / #539");
+
+                ClientRegistration reg = Flows.Registration(client, KnownClients.TestClient);
+
+                r.Target("GET /saml2request（TestClient。署名して送る）→ 自己テストの ACS");
+
+                r.Step("(1) ForceAuthn と IsPassive の両方が true の要求を、署名して送る");
+
+                string xml = Saml2.BuildAuthnRequest(
+                    Saml2.NewId(), "http://" + reg.ClientId,
+                    Saml2.FormatUnspecified, Saml2.BindingPost)
+                    .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest ForceAuthn=\"true\" IsPassive=\"true\" ");
+
+                HttpResponseMessage res = await this.SendRedirectAsync(client, xml);
+                string form = await res.Content.ReadAsStringAsync();
+                Dictionary<string, string> hidden = Html.HiddenInputs(form);
+
+                Assert.True(hidden.ContainsKey("SAMLResponse"), "前提: 応答が返ること");
+
+                Saml2Response decoded = Saml2.ReadResponse(Saml2.FromPostValue(hidden["SAMLResponse"]));
+
+                Assert.NotNull(decoded);
+
+                r.VerifyEqual("(1) StatusCode", Saml2.StatusResponder, decoded.StatusCode);
+                r.VerifyEqual("(1) 2 段目の StatusCode", Saml2.StatusNoPassive, decoded.SecondLevelStatusCode ?? "（無い）");
+                r.Verify("(1) Assertion を入れない", !decoded.HasAssertion,
+                    "入れない", decoded.HasAssertion ? "**入っている**" : "入れていない");
+
+                r.Step("(2) 応答を自己テストの ACS へ渡し、画面の理由を読む");
+
+                string action = Html.FormAttribute(form, "action");
+
+                Assert.False(string.IsNullOrEmpty(action), "前提: 自己テストの ACS へ返ること");
+
+                HttpResponseMessage acs = await client.PostFormAsync(client.ToLocalUrl(action), hidden);
+
+                // **net10.0 版の Razor は非 ASCII を数値文字参照で出す**ので、戻してから判定する。
+                string html = System.Net.WebUtility.HtmlDecode(await acs.Content.ReadAsStringAsync());
+
+                r.Verify("(2) 判定は ABNORMAL_END", html.Contains("ABNORMAL_END"),
+                    "ABNORMAL_END", html.Contains("ABNORMAL_END") ? "ABNORMAL_END" : "**NORMAL_END**");
+
+                bool shown = html.Contains("エラー応答である") && html.Contains("Responder / NoPassive");
+
+                r.Verify("(2) **理由に、最上位と 2 段目の状態コードを出す**（「Responder / NoPassive」）", shown,
+                    "Responder / NoPassive",
+                    shown ? "出ている" : (html.Contains("エラー応答である") ? "**2 段目が出ていない**" : "**「エラー応答である」と出ていない**"));
+
+                //  **2 段目は、断った理由に合うときだけ書く**（#539 で決めた）。**IdP の役が状態コードを替えたら、2 段目も決め直す**（別モデルのレビュー）。
+                r.Step("(3) 同じ要求で、ACS URL を登録と違う値にする（ACS URL の不一致で断る。2 段目の NoPassive は、この理由に合わない）");
+
+                string mismatched = Saml2.BuildAuthnRequest(
+                    Saml2.NewId(), "http://" + reg.ClientId,
+                    Saml2.FormatUnspecified, Saml2.BindingPost, acsUrl: "https://attacker.e2e.example/acs")
+                    .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest ForceAuthn=\"true\" IsPassive=\"true\" ");
+
+                Saml2Response acsMismatch = Saml2.ReadResponse(Saml2.FromPostValue(
+                    Html.HiddenInputs(await (await this.SendRedirectAsync(client, mismatched)).Content.ReadAsStringAsync())["SAMLResponse"]));
+
+                r.VerifyEqual("(3) StatusCode", Saml2.StatusRequester, acsMismatch.StatusCode);
+                r.VerifyEqual("(3) 2 段目の StatusCode（書かない）", "（無い）",
+                    string.IsNullOrEmpty(acsMismatch.SecondLevelStatusCode) ? "（無い）" : acsMismatch.SecondLevelStatusCode);
+
+                r.Step("(4) IsPassive だけの要求（サインイン済みなので、画面を出さずに応えられる）");
+
+                string passiveOnly = Saml2.BuildAuthnRequest(
+                    Saml2.NewId(), "http://" + reg.ClientId,
+                    Saml2.FormatUnspecified, Saml2.BindingPost)
+                    .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest IsPassive=\"true\" ");
+
+                Saml2Response success = Saml2.ReadResponse(Saml2.FromPostValue(
+                    Html.HiddenInputs(await (await this.SendRedirectAsync(client, passiveOnly)).Content.ReadAsStringAsync())["SAMLResponse"]));
+
+                r.VerifyEqual("(4) StatusCode", Saml2.StatusSuccess, success.StatusCode);
+                r.VerifyEqual("(4) 2 段目の StatusCode（Success には書かない）", "（無い）",
+                    string.IsNullOrEmpty(success.SecondLevelStatusCode) ? "（無い）" : success.SecondLevelStatusCode);
 
                 r.Done();
             }
