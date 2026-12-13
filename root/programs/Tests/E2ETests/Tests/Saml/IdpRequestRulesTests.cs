@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/13  玄人 幸道         新規（#484）
 //*  2026/12/13  玄人 幸道         要求の Subject を照らすこと（RT-537.1）を足し、RT-484.5 の (3) の観測を外した（#537）
+//*  2026/12/13  玄人 幸道         ForceAuthn の再認証（RT-535.1〜.5）を足し、RT-484.5 の (2) の観測を外した（#535）
 //**********************************************************************************
 
 using System;
@@ -65,7 +66,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | **`RT-484.4`** | 応答の `Destination`・bearer の `SubjectConfirmationData` の `InResponseTo`・メタデータの `protocolSupportEnumeration` | REQ-SAML-BIND-3.5.5.2-5・REQ-SAML-PROF-4.1.4.2-4・REQ-SAML-META-2.4.1-1 |
     /// | **`RT-484.6`** | XML への攻撃（署名の付け替え：署名した要求を別の要求で包む・Redirect の署名を別の要求に付け替える。`Issuer` へのコメントの挿入） | 既知の攻撃の型（SAML Core 5.4.2） |
     /// | **`RT-484.7`** | XML への攻撃（XXE・外部の DTD・パラメタ実体・XML 爆弾）を Redirect・POST の要求に当て、断ること・外へ取りに行かないことを測る | 既知の攻撃の型（OpenTouryo#770） |
-    /// | **`RT-484.5`** | **未修正の不適合を観測する**（`ForceAuthn`（#535）・`IsPassive`（#536）・`NameIDPolicy`（#538）・メタデータの `validUntil`（OpenTouryo#793）） | 不適合の行 |
+    /// | **`RT-484.5`** | **未修正の不適合を観測する**（`IsPassive`（#536）・`NameIDPolicy`（#538）・メタデータの `validUntil`（OpenTouryo#793）） | 不適合の行 |
+    /// | **`RT-535.1`〜`.5`** | **`ForceAuthn="true"` の要求は、サインイン済みでも再認証を求め（Redirect・POST・認証 Cookie の付かない POST）、再認証の後に応答する。未サインインで来たなら、1 回のサインインで応答する。`IsPassive="true"` も付いていれば、サインアウトさせない**（#535 で直した。`RT-484.5` の観測から移した） | REQ-SAML-CORE-3.4.1-1 |
     /// | **`RT-537.1`** | **要求の `Subject` が今の利用者と強く一致しなければ、エラーの応答で Assertion を入れない**（#537 で直した。`RT-484.5` の観測から移した） | REQ-SAML-PROF-4.1.4.1-5 |
     ///
     /// - **`RT-484.5` は観測**である。**直したら、その Issue で検証に上げる**（`RT-485.2` の (8) と同じ扱い）
@@ -503,8 +505,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-484.5",
-                    "SAML2 の IdP の役の未修正の不適合（ForceAuthn・IsPassive・受けられない NameIDPolicy・メタデータの validUntil）を記録する",
-                    "**#484 の要求の一覧で見つけ、起票した**（#535・#536・#538・OpenTouryo#793。#537 は直して RT-537.1 にした）。**直したら、その Issue で検証に上げる。**"
+                    "SAML2 の IdP の役の未修正の不適合（IsPassive・受けられない NameIDPolicy・メタデータの validUntil）を記録する",
+                    "**#484 の要求の一覧で見つけ、起票した**（#536・#538・OpenTouryo#793。#537 は直して RT-537.1 に、#535 は直して RT-535.* にした）。**直したら、その Issue で検証に上げる。**"
                     + "**500 にしないことと、対照（何も足さない要求が Success）だけを検証する。**",
                     "SAML Core 3.4.1 / SAML Core 3.4.1.1 / SAML Metadata §2.3.2 / #484");
 
@@ -519,46 +521,37 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
                 r.VerifyEqual("(1) StatusCode", Saml2.StatusSuccess, control.StatusCode);
 
-                r.Step("(2) ForceAuthn=\"true\"（サインイン済み）");
-
-                Outcome force = await IdpRequestRulesTests.SendSignedAsync(client, IdpRequestRulesTests.Request(keyed, endpoint)
-                    .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest ForceAuthn=\"true\" "));
-
-                r.Verify("(2) 500 にしない", force.Status != 500, "500 でない", "HTTP " + force.Status);
-                r.Observe("(2) ForceAuthn の要求", force.Describe(),
-                    "#535。期待は、認証し直す（サインインの画面へ送る）。SAML Core 3.4.1");
-
-                r.Step("(3) 知らない NameIDPolicy の形式・encrypted の形式");
+                r.Step("(2) 知らない NameIDPolicy の形式・encrypted の形式");
 
                 Outcome unknown = await IdpRequestRulesTests.SendSignedAsync(client,
                     Saml2.BuildAuthnRequest(Saml2.NewId(), keyed, "urn:example:e2e484:unknown", Saml2.BindingPost, destination: endpoint));
                 Outcome encrypted = await IdpRequestRulesTests.SendSignedAsync(client,
                     Saml2.BuildAuthnRequest(Saml2.NewId(), keyed, "urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted", Saml2.BindingPost, destination: endpoint));
 
-                r.Verify("(3) 500 にしない", unknown.Status != 500 && encrypted.Status != 500, "500 でない",
+                r.Verify("(2) 500 にしない", unknown.Status != 500 && encrypted.Status != 500, "500 でない",
                     "HTTP " + unknown.Status + " / " + encrypted.Status);
-                r.Observe("(3) 知らない NameIDPolicy の形式", unknown.Describe(),
+                r.Observe("(2) 知らない NameIDPolicy の形式", unknown.Describe(),
                     "#538。期待は、エラーの応答（InvalidNameIDPolicy）。SAML Core 3.4.1.1");
-                r.Observe("(3) encrypted の NameIDPolicy の形式", encrypted.Describe(),
+                r.Observe("(2) encrypted の NameIDPolicy の形式", encrypted.Describe(),
                     "#538。期待は、EncryptedID を返すか、エラーの応答。SAML Core 3.4.1.1");
 
-                r.Step("(4) メタデータの根の要素の validUntil・cacheDuration");
+                r.Step("(3) メタデータの根の要素の validUntil・cacheDuration");
 
                 XmlDocument md = IdpRequestRulesTests.LoadXml(await (await client.GetAsync("/samlmetadata")).Content.ReadAsStringAsync());
                 bool hasValidity = md.DocumentElement.HasAttribute("validUntil") || md.DocumentElement.HasAttribute("cacheDuration");
 
-                r.Observe("(4) validUntil・cacheDuration", hasValidity ? "在る" : "無い",
+                r.Observe("(3) validUntil・cacheDuration", hasValidity ? "在る" : "無い",
                     "OpenTouryo#793。期待は、どちらかが在る。SAML Metadata §2.3.2");
 
-                r.Step("(5) IsPassive=\"true\"（サインインしていないブラウザ）");
+                r.Step("(4) IsPassive=\"true\"（サインインしていないブラウザ）");
 
                 using (IdPClient anon = this.Client(targetKey))
                 {
                     Outcome passive = await IdpRequestRulesTests.SendSignedAsync(anon, IdpRequestRulesTests.Request(keyed, endpoint)
                         .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest IsPassive=\"true\" "));
 
-                    r.Verify("(5) 500 にしない", passive.Status != 500, "500 でない", "HTTP " + passive.Status);
-                    r.Observe("(5) IsPassive の要求（未サインイン）", passive.Describe(),
+                    r.Verify("(4) 500 にしない", passive.Status != 500, "500 でない", "HTTP " + passive.Status);
+                    r.Observe("(4) IsPassive の要求（未サインイン）", passive.Describe(),
                         "#536。期待は、画面を出さず、Responder／NoPassive の応答。SAML Core 3.4.1");
                 }
 
@@ -773,6 +766,299 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
             r.VerifyEqual(step + " StatusCode", Saml2.StatusRequester, o.StatusCode);
             r.Verify(step + " Assertion を入れない", o.Response == null || !o.Response.HasAssertion,
                 "入れない", (o.Response != null && o.Response.HasAssertion) ? "**入れている**" : "入れない");
+        }
+
+        #endregion
+
+        #region RT-535
+
+        /// <summary>RT-535.1 ForceAuthn="true" の Redirect の要求は、サインイン済みでも再認証を求め、再認証の後に応答する</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT53501_ForceAuthnのRedirectの要求はサインイン済みでも再認証を求める(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-535.1",
+                    "SAML2 の IdP の役は、ForceAuthn=\"true\" の Redirect の要求に、サインイン済みでも再認証を求め、再認証の後に応答する",
+                    "**ForceAuthn=\"true\" は、前のセキュリティ コンテキストに頼らず、利用者を直に認証せよという指定。**"
+                    + "**OIDC の prompt=login と同じく、この要求の印を残してサインアウトし、同じ要求へ戻す**（戻った要求は未サインインなので、サインインの画面へ送られる）。"
+                    + "**印は要求ごと**（別の要求の ForceAuthn は、また再認証を求める）。**以前は読んでおらず、今のセッションのまま Assertion を返していた。**",
+                    "SAML Core 3.4.1 / SAML Profiles §4.1.3.4 / #535");
+
+                string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
+                string endpoint = Saml2.RequestEndpointOf(client);
+
+                r.Target("GET /saml2request（TestClient。SP の鍵で署名して Redirect Binding で送る。既定のテスト利用者でサインイン済み）");
+
+                r.Step("(1) 対照：ForceAuthn の無い要求は、Success");
+
+                Outcome control = await IdpRequestRulesTests.SendSignedAsync(client, IdpRequestRulesTests.Request(keyed, endpoint));
+                r.VerifyEqual("(1) StatusCode", Saml2.StatusSuccess, control.StatusCode);
+
+                r.Step("(2) ForceAuthn=\"true\" の要求は、応答を返さず、同じ口へ戻す（サインアウトされる）");
+
+                string query = Saml2.SignedRequestQuery(client, IdpRequestRulesTests.ForceAuthnRequest(keyed, endpoint));
+                HttpResponseMessage first = await client.GetAsync("/saml2request?" + query);
+                Outcome firstOutcome = await IdpRequestRulesTests.ReadAsync(first);
+
+                r.Verify("(2) SP へ応答を返さない", firstOutcome.Response == null,
+                    "返さない", (firstOutcome.Response == null) ? "返さない" : "**返した**（" + firstOutcome.Describe() + "）");
+                r.Verify("(2) 同じ口（/saml2request）へ戻す", firstOutcome.Location.EndsWith("/saml2request"),
+                    "/saml2request へ", firstOutcome.Describe());
+
+                r.Step("(3) 戻った先は、サインインの画面（サインアウトされている）");
+
+                HttpResponseMessage back = await client.GetAsync(first.Headers.Location.OriginalString);
+                string toLogin = (back.Headers.Location == null) ? "" : back.Headers.Location.OriginalString;
+
+                r.Verify("(3) サインインの画面へ送る", toLogin.Contains("/Account/Login"),
+                    "/Account/Login へ", string.IsNullOrEmpty(toLogin) ? "**移らない**（HTTP " + (int)back.StatusCode + "）" : toLogin.Split('?')[0]);
+
+                r.Step("(4) サインインし直すと、同じ要求に Success を返す（印が効いている。繰り返さない）");
+
+                await client.SignInAsync(force: true);
+
+                Outcome after = await IdpRequestRulesTests.ReadAsync(await client.GetAsync("/saml2request?" + query));
+
+                r.VerifyEqual("(4) StatusCode", Saml2.StatusSuccess, after.StatusCode);
+                r.Verify("(4) Assertion を返す", after.Response != null && after.Response.HasAssertion,
+                    "返す", after.Describe());
+
+                r.Step("(5) 応答を返した要求を、すぐもう一度送っても、また再認証を求める（応答を返すときに印を消している。印は一度きり）");
+
+                Outcome replayed = await IdpRequestRulesTests.ReadAsync(await client.GetAsync("/saml2request?" + query));
+
+                r.Verify("(5) SP へ応答を返さず、同じ口へ戻す", replayed.Response == null && replayed.Location.EndsWith("/saml2request"),
+                    "返さない ＋ /saml2request へ", replayed.Describe());
+
+                r.Step("(6) 別の ForceAuthn の要求も、再認証を求める（印は要求ごと）");
+
+                await client.SignInAsync(force: true);
+
+                Outcome another = await IdpRequestRulesTests.SendSignedAsync(client, IdpRequestRulesTests.ForceAuthnRequest(keyed, endpoint));
+
+                r.Verify("(6) SP へ応答を返さず、同じ口へ戻す", another.Response == null && another.Location.EndsWith("/saml2request"),
+                    "返さない ＋ /saml2request へ", another.Describe());
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-535.2 ForceAuthn="true" の POST の要求は、サインイン済みでも再認証を求め、再認証の後に続きの口で応答する</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT53502_ForceAuthnのPOSTの要求はサインイン済みでも再認証を求める(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-535.2",
+                    "SAML2 の IdP の役は、ForceAuthn=\"true\" の POST の要求に、サインイン済みでも再認証を求め、再認証の後に続きの口で応答する",
+                    "**POST の要求は、サインアウトの後に預け直し、続きの口（#448）へ送る。** 続きの口は未サインインなのでサインインの画面へ送り、"
+                    + "**サインインの後に、預けた要求で応答する。**",
+                    "SAML Core 3.4.1 / SAML Profiles §4.1.3.4 / #535");
+
+                string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
+                string endpoint = Saml2.RequestEndpointOf(client);
+
+                r.Target("POST /saml2request（TestClient。SP の鍵で署名して HTTP-POST Binding で送る。HttpClient なので認証 Cookie が付く）");
+
+                r.Step("(1) ForceAuthn=\"true\" の POST の要求は、応答を返さず、続きの口へ送る");
+
+                HttpResponseMessage first;
+
+                using (X509Certificate2 cert = JwsSigner.LoadCertificate(client, "SpRp_RsaPfxFilePath", "SpRp_RsaPfxPassword"))
+                {
+                    first = await IdpRequestRulesTests.PostAsync(client,
+                        Saml2XmlSigner.SignRequest(IdpRequestRulesTests.ForceAuthnRequest(keyed, endpoint), cert));
+                }
+
+                Outcome firstOutcome = await IdpRequestRulesTests.ReadAsync(first);
+                string resume = (first.Headers.Location == null) ? "" : first.Headers.Location.OriginalString;
+
+                r.Verify("(1) SP へ応答を返さない", firstOutcome.Response == null,
+                    "返さない", (firstOutcome.Response == null) ? "返さない" : "**返した**（" + firstOutcome.Describe() + "）");
+                r.Verify("(1) 続きの口（saml2_resume）へ送る", resume.Contains("saml2_resume=1"),
+                    "/saml2request?saml2_resume=1 へ", firstOutcome.Describe());
+
+                r.Step("(2) 続きの口は、サインインの画面へ送る（サインアウトされている）");
+
+                HttpResponseMessage back = await client.GetAsync(resume);
+                string toLogin = (back.Headers.Location == null) ? "" : back.Headers.Location.OriginalString;
+
+                r.Verify("(2) サインインの画面へ送る", toLogin.Contains("/Account/Login"),
+                    "/Account/Login へ", string.IsNullOrEmpty(toLogin) ? "**移らない**（HTTP " + (int)back.StatusCode + "）" : toLogin.Split('?')[0]);
+
+                r.Step("(3) サインインし直すと、続きの口が、預けた要求に Success を返す");
+
+                await client.SignInAsync(force: true);
+
+                Outcome after = await IdpRequestRulesTests.ReadAsync(await client.GetAsync(resume));
+
+                r.VerifyEqual("(3) StatusCode", Saml2.StatusSuccess, after.StatusCode);
+                r.Verify("(3) Assertion を返す", after.Response != null && after.Response.HasAssertion,
+                    "返す", after.Describe());
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-535.3 未サインインで来た ForceAuthn="true" の要求は、1 回のサインインで応答する</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT53503_未サインインのForceAuthnの要求は1回のサインインで応答する(string targetKey)
+        {
+            using (IdPClient owner = await this.SignedInClientAsync(targetKey))
+            using (IdPClient client = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-535.3",
+                    "SAML2 の IdP の役は、未サインインで来た ForceAuthn=\"true\" の要求に、1 回のサインインで応答する",
+                    "**未サインインのトップレベルの GET なら、これからサインインするので、ForceAuthn は満たされる。**"
+                    + "**サインインへ送る前に印を残す**（残さないと、サインインの後にもう一度サインアウトさせ、2 回サインインさせることになる）。",
+                    "SAML Core 3.4.1 / #535");
+
+                string keyed = "http://" + Flows.Registration(owner, KnownClients.TestClient).ClientId;
+                string endpoint = Saml2.RequestEndpointOf(owner);
+
+                r.Target("GET /saml2request（TestClient。SP の鍵で署名して Redirect Binding で送る。サインインしていないブラウザ）");
+
+                r.Step("(1) ForceAuthn=\"true\" の要求は、サインインの画面へ送る");
+
+                string query = Saml2.SignedRequestQuery(client, IdpRequestRulesTests.ForceAuthnRequest(keyed, endpoint));
+                HttpResponseMessage first = await client.GetAsync("/saml2request?" + query);
+                string toLogin = (first.Headers.Location == null) ? "" : first.Headers.Location.OriginalString;
+
+                r.Verify("(1) サインインの画面へ送る", toLogin.Contains("/Account/Login"),
+                    "/Account/Login へ", string.IsNullOrEmpty(toLogin) ? "**移らない**（HTTP " + (int)first.StatusCode + "）" : toLogin.Split('?')[0]);
+
+                r.Step("(2) サインインすると、同じ要求に Success を返す（もう一度サインアウトさせない）");
+
+                await client.SignInAsync();
+
+                Outcome after = await IdpRequestRulesTests.ReadAsync(await client.GetAsync("/saml2request?" + query));
+
+                r.VerifyEqual("(2) StatusCode", Saml2.StatusSuccess, after.StatusCode);
+                r.Verify("(2) Assertion を返す", after.Response != null && after.Response.HasAssertion,
+                    "返す", after.Describe());
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-535.4 SP のサイトからの POST（認証 Cookie が付かない）の ForceAuthn の要求でも、サインイン済みの利用者に再認証を求める</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT53504_認証Cookieの付かないPOSTのForceAuthnでもサインイン済みの利用者に再認証を求める(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            using (IdPClient crossSite = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-535.4",
+                    "SAML2 の IdP の役は、SP のサイトからの POST（認証 Cookie が付かない）の ForceAuthn=\"true\" の要求でも、サインイン済みの利用者に再認証を求める",
+                    "**SP のサイトからの POST には認証 Cookie（SameSite=Lax）が付かない**ので、IdP はサインイン済みかを決められず、要求を預けて続きの口（GET）へ送る（#456）。"
+                    + "**ここで再認証の印を残すと、続きの口でサインイン済みの利用者が、再認証なしに通る。** **続きの口で、Cookie を見て再認証を求める。**",
+                    "SAML Core 3.4.1 / #535 / #456");
+
+                string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
+                string endpoint = Saml2.RequestEndpointOf(client);
+
+                r.Target("POST /saml2request（Cookie の無いブラウザで送る＝認証 Cookie の付かない POST）→ その応答が書いた Cookie をすべて、サインイン済みのブラウザに写して、続きの口へ");
+
+                r.Step("(1) 認証 Cookie の付かない POST の ForceAuthn の要求は、預けて続きの口へ送る");
+
+                HttpResponseMessage posted;
+
+                using (X509Certificate2 cert = JwsSigner.LoadCertificate(client, "SpRp_RsaPfxFilePath", "SpRp_RsaPfxPassword"))
+                {
+                    posted = await IdpRequestRulesTests.PostAsync(crossSite,
+                        Saml2XmlSigner.SignRequest(IdpRequestRulesTests.ForceAuthnRequest(keyed, endpoint), cert));
+                }
+
+                string resume = (posted.Headers.Location == null) ? "" : posted.Headers.Location.OriginalString;
+
+                r.Verify("(1) 続きの口（saml2_resume）へ送る", resume.Contains("saml2_resume=1"),
+                    "続きの口へ", string.IsNullOrEmpty(resume) ? "**移らない**（HTTP " + (int)posted.StatusCode + "）" : resume.Split('?')[0]);
+
+                r.Step("(2) その応答が書いた Cookie（預けた要求など）をすべて持つ、サインイン済みのブラウザの続きの口は、応答を返さず、再認証を求める");
+
+                client.CopyCookiesFrom(crossSite);
+
+                HttpResponseMessage first = await client.GetAsync(resume);
+                Outcome firstOutcome = await IdpRequestRulesTests.ReadAsync(first);
+                string again = (first.Headers.Location == null) ? "" : first.Headers.Location.OriginalString;
+
+                r.Verify("(2) SP へ応答を返さない（再認証なしに通らない）", firstOutcome.Response == null,
+                    "返さない", (firstOutcome.Response == null) ? "返さない" : "**返した**（" + firstOutcome.Describe() + "）");
+                r.Verify("(2) 続きの口へ戻す（預け直してサインアウト）", again.Contains("saml2_resume=1"),
+                    "続きの口へ", firstOutcome.Describe());
+
+                r.Step("(3) サインインし直すと、続きの口が、預けた要求に Success を返す");
+
+                await client.SignInAsync(force: true);
+
+                Outcome after = await IdpRequestRulesTests.ReadAsync(await client.GetAsync(resume));
+
+                r.VerifyEqual("(3) StatusCode", Saml2.StatusSuccess, after.StatusCode);
+                r.Verify("(3) Assertion を返す", after.Response != null && after.Response.HasAssertion, "返す", after.Describe());
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-535.5 ForceAuthn と IsPassive の両方が true の要求では、サインイン済みの利用者をサインアウトさせない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT53505_ForceAuthnとIsPassiveの両方が付いた要求ではサインアウトさせない(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-535.5",
+                    "SAML2 の IdP の役は、ForceAuthn と IsPassive の両方が true の要求で、サインイン済みの利用者をサインアウトさせず、画面を出さない",
+                    "**両方が true なら、IdP は（IsPassive を守れないかぎり）認証し直してはならない。** 画面を出して認証し直す ForceAuthn の再認証は見送る。"
+                    + "**応答の中身（今は Success。NoPassive で断るかどうか）は #536 で決める**ので、観測に留める。",
+                    "SAML Core 3.4.1 / #535 / #536");
+
+                string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
+                string endpoint = Saml2.RequestEndpointOf(client);
+
+                r.Target("GET /saml2request（TestClient。SP の鍵で署名して Redirect Binding で送る。既定のテスト利用者でサインイン済み）");
+
+                r.Step("(1) ForceAuthn=\"true\" IsPassive=\"true\" の要求は、SP へ応答を返す（サインアウトして同じ口へ戻さない）");
+
+                Outcome passive = await IdpRequestRulesTests.SendSignedAsync(client, IdpRequestRulesTests.ForceAuthnRequest(keyed, endpoint)
+                    .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest IsPassive=\"true\" "));
+
+                r.Verify("(1) SP へ応答を返す（画面を出さない）", passive.Response != null,
+                    "返す", passive.Describe());
+                r.Observe("(1) 応答", passive.Describe(), "NoPassive で断るかどうかは #536 で決める");
+
+                r.Step("(2) サインインしたまま（対照の要求が Success）");
+
+                Outcome control = await IdpRequestRulesTests.SendSignedAsync(client, IdpRequestRulesTests.Request(keyed, endpoint));
+                r.VerifyEqual("(2) StatusCode", Saml2.StatusSuccess, control.StatusCode);
+
+                r.Done();
+            }
+        }
+
+        /// <summary>ForceAuthn="true" の要求の XML（RT-535）</summary>
+        /// <param name="issuer">Issuer</param>
+        /// <param name="destination">Destination</param>
+        /// <returns>XML</returns>
+        private static string ForceAuthnRequest(string issuer, string destination)
+        {
+            return IdpRequestRulesTests.Request(issuer, destination)
+                .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest ForceAuthn=\"true\" ");
         }
 
         #endregion

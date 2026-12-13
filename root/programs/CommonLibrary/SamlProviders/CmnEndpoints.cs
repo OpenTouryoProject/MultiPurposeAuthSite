@@ -43,6 +43,7 @@
 //*  2026/11/30  玄人 幸道         応答を、要求の ProtocolBinding によらず HTTP-POST だけで返すようにした（SAML Profiles §4.1.2 の手順 5。#445）
 //*  2026/12/04  玄人 幸道         ACS URL の登録を n 件にし、要求の ACS URL が登録値のどれかと完全一致すればそこへ、無ければ先頭へ返すようにした（#463）
 //*  2026/12/09  玄人 幸道         NameIDPolicy の無い要求は unspecified として扱うことを、コメントに書いた（OpenTouryo#763。#510）
+//*  2026/12/13  玄人 幸道         要求の ForceAuthn・IsPassive を読む IsForceAuthn・IsPassive を足した（SAML Core 3.4.1。#535）
 //*  2026/12/13  玄人 幸道         要求の Subject を読み、今の利用者と強く一致しなければ Requester のエラー応答にした（SAML Core 3.4.1.4・SAML Profiles §4.1.4.1。#537）
 //**********************************************************************************
 
@@ -169,6 +170,43 @@ namespace MultiPurposeAuthSite.SamlProviders
             }
 
             return verified;
+        }
+
+        /// <summary>要求の `ForceAuthn` が true か（#535）</summary>
+        /// <param name="samlRequest">XmlDocument（読めていなければ null）</param>
+        /// <returns>true か</returns>
+        /// <remarks>
+        /// **`ForceAuthn` は xs:boolean**（`true`・`1` が真。前後の空白は落とす）。**無ければ false**（SAML Core 3.4.1）。
+        /// **Open棟梁 の部品には、読む口が無い**ので、要求の根の要素から読む。
+        /// </remarks>
+        public static bool IsForceAuthn(XmlDocument samlRequest)
+        {
+            return CmnEndpoints.IsTrueAttribute(samlRequest, "ForceAuthn");
+        }
+
+        /// <summary>要求の `IsPassive` が true か（#535）</summary>
+        /// <param name="samlRequest">XmlDocument（読めていなければ null）</param>
+        /// <returns>true か</returns>
+        /// <remarks>
+        /// **`ForceAuthn` と両方が true なら、画面を出して認証し直してはならない**（SAML Core 3.4.1）ので、`ForceAuthn` の再認証を見送るために読む。
+        /// **`IsPassive` そのものの扱い（`NoPassive` の応答）は #536。**
+        /// </remarks>
+        public static bool IsPassive(XmlDocument samlRequest)
+        {
+            return CmnEndpoints.IsTrueAttribute(samlRequest, "IsPassive");
+        }
+
+        /// <summary>要求の根の要素の xs:boolean の属性が true か</summary>
+        /// <param name="samlRequest">XmlDocument（読めていなければ null）</param>
+        /// <param name="name">属性の名前</param>
+        /// <returns>true か（`true`・`1`。前後の空白は落とす。無ければ false）</returns>
+        private static bool IsTrueAttribute(XmlDocument samlRequest, string name)
+        {
+            XmlElement root = (samlRequest != null) ? samlRequest.DocumentElement : null;
+            if (root == null || !root.HasAttribute(name)) return false;
+
+            string value = root.GetAttribute(name).Trim();
+            return value == "true" || value == "1";
         }
 
         /// <summary>レスポンス作成</summary>

@@ -70,6 +70,7 @@
 //*  2026/12/11  玄人 幸道         本文とヘッダを指定して送る口（SendRawAsync）を足した（#488）
 //*  2026/12/13  玄人 幸道         ID 連携の途中の状態の Cookie の値を読む口（IdFederationStateCookie）を足した（#533）
 //*  2026/12/13  玄人 幸道         すべての応答の SAML2 の自動送信フォームに、形の規則（Saml2ResponseShape）を当てる（#484）
+//*  2026/12/13  玄人 幸道         ほかのブラウザの Cookie をすべて写す口（CopyCookiesFrom）を足した（#535）
 //**********************************************************************************
 
 using System;
@@ -218,6 +219,26 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             }
 
             return "";
+        }
+
+        /// <summary>
+        /// ほかのブラウザ（IdPClient）が持つ Cookie を、すべてこちらへ写す（同じ名前は上書きする。#535）。
+        /// </summary>
+        /// <param name="other">写す元</param>
+        /// <remarks>
+        /// **SP のサイトからの POST（認証 Cookie が付かない）を、同じブラウザで受けたことをまねる**ために在る（`RT-535.4`）。
+        /// **HttpClient は `SameSite` を見ない**ので、同じブラウザでは「認証 Cookie の付かない POST」を作れない。
+        /// そこで、**Cookie の無いブラウザで POST を送り、その応答が書いた Cookie（預けた要求・再認証の印など）を、すべてサインイン済みのブラウザへ写す**
+        /// （本物のブラウザは、応答が書いた Cookie をすべて持つ。1 つだけ写すと、ほかの Cookie の効き目を測れない）。
+        /// </remarks>
+        public void CopyCookiesFrom(IdPClient other)
+        {
+            Uri uri = new Uri(this.Target.BaseUrl);
+
+            foreach (Cookie cookie in other._handler.CookieContainer.GetCookies(uri))
+            {
+                this._handler.CookieContainer.Add(uri, new Cookie(cookie.Name, cookie.Value, cookie.Path));
+            }
         }
 
         /// <summary>コンストラクタ</summary>

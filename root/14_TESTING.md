@@ -1720,7 +1720,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`RT-484.2`** | **`Issuer` の無い要求に Assertion を返さない**（SAML Profiles §4.1.4.1）。`Format` が `entity` でない `Issuer`・古い `IssueInstant`・同じ `ID` の送り直しは観測（IdP の役の MUST に無い。今は受ける） |
 | **`RT-484.3`** | **小文字の `%XX` で符号化して署名した Redirect の要求を受ける**（受けたままの値で確かめる。SAML Bindings §3.4.4.1。#294） |
 | **`RT-484.4`** | **Success の応答の `Destination` が送り先、bearer の `SubjectConfirmationData` の `InResponseTo` が要求の `ID`、`Issuer` がメタデータの `entityID`**（SAML Bindings §3.5.5.2・SAML Profiles §4.1.4.2）。**メタデータの `protocolSupportEnumeration` が SAML 2.0 を含む**（SAML Metadata §2.4.1） |
-| **`RT-484.5`** | **未修正の不適合の、今の振る舞いを観測する**：`ForceAuthn`（#535）・知らない／`encrypted` の `NameIDPolicy`（#538）・メタデータの `validUntil`・`cacheDuration`（OpenTouryo#793）・未サインインの `IsPassive`（#536）。**500 にしないことと、対照だけを検証する。直したら、その Issue で検証に上げる** |
+| **`RT-484.5`** | **未修正の不適合の、今の振る舞いを観測する**：知らない／`encrypted` の `NameIDPolicy`（#538）・メタデータの `validUntil`・`cacheDuration`（OpenTouryo#793）・未サインインの `IsPassive`（#536）。**500 にしないことと、対照だけを検証する。直したら、その Issue で検証に上げる** |
 | **`RT-484.6`** | **署名していない値を読まない**：署名した要求を、署名していない別の要求（ID と ACS URL を替えたもの）の `Extensions` に入れて包む（SAML Core 5.4.2）・Redirect の `SigAlg`・`Signature` を別の要求に付け替える・署名した要求の `Issuer` の値の途中にコメントを入れる（Exclusive C14N はコメントを落とすので、署名は合ったまま。XML 1.0 §2.5）。**今は、包んだ要求・付け替えた要求を `Requester` で断り、コメントを入れた要求には `Issuer` の全体を `Audience` にして応答する** |
 | **`RT-484.7`** | **XXE・外部の DTD・パラメタ実体・XML 爆弾を含む要求（Redirect・POST）を、500 にせず断り、30 秒以内に終わり、実体の URL を取りに行かない**（OpenTouryo#770。`RT-529.2` は害の無い内部の実体だけ） |
 | **`RT-484.8`** | **ID 連携の上流のメタデータが同じ 4 つの型を含むと、そのメタデータを使わずに登録の倒れ先（`sso_endpoint`）へ送り、実体の URL を取りに行かない**。対照（DTD の無いメタデータ）は、メタデータの SSO の口へ送る |
@@ -1737,10 +1737,27 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | | なぜ |
 |---|---|
 | **SP のメタデータの読み込み**（SAML Profiles §4.1.6） | **読み込む口が無い**（#534。口ができたら、XML への攻撃を当てる） |
-| **`ForceAuthn`・`IsPassive`・受けられない `NameIDPolicy` で断ること** | **不適合**（#535・#536・#538）。今は `RT-484.5` で観測する（要求の `Subject` は #537 で直した。下の節） |
+| **`IsPassive`・受けられない `NameIDPolicy` で断ること** | **不適合**（#536・#538）。今は `RT-484.5` で観測する（要求の `Subject` は #537、`ForceAuthn` は #535 で直した。下の節） |
 | **メタデータの `validUntil`・`cacheDuration`** | **部品の雛形に無い**（OpenTouryo#793）。今は `RT-484.5` で観測する |
 | **Single Logout**（SAML Profiles §4.1.4.2 の `SessionIndex`） | 持たない（`ANALYSIS-IdP.function.md` の 4 節） |
 | **要求の検証の判定そのもの**（部品の XML の扱い） | 部品の判定は OpenTouryo#756 が測る |
+
+##### SAML2 の IdP の役は、`ForceAuthn="true"` の要求に、サインイン済みでも再認証を求め、再認証の後に応答する（`RT-535.*`。#535）
+
+| | 測ること |
+|---|---|
+| **`RT-535.1`** | **Redirect の `ForceAuthn="true"` の要求は、サインイン済みでも応答を返さず、同じ口へ戻し（サインアウトされる）、戻った先はサインインの画面。サインインし直すと、同じ要求に Success を返す**（印が効き、繰り返さない）。**別の `ForceAuthn` の要求も、応答を返した要求の送り直しも、また再認証を求める**（印は要求ごと・一度きり）。対照（`ForceAuthn` の無い要求）は Success（SAML Core 3.4.1・SAML Profiles §4.1.3.4） |
+| **`RT-535.2`** | **POST の `ForceAuthn="true"` の要求は、サインイン済みでも応答を返さず、続きの口（`saml2_resume`。#448）へ送り、続きの口はサインインの画面へ送る。サインインし直すと、続きの口が、預けた要求に Success を返す** |
+| **`RT-535.3`** | **未サインインで来た `ForceAuthn="true"` の要求は、サインインの画面へ送り、1 回のサインインで Success を返す**（もう一度サインアウトさせない） |
+| **`RT-535.4`** | **SP のサイトからの POST（認証 Cookie が付かない）の `ForceAuthn="true"` の要求でも、サインイン済みの利用者の続きの口は、応答を返さずに再認証を求める。サインインし直すと Success**（#456） |
+| **`RT-535.5`** | **`ForceAuthn` と `IsPassive` の両方が `true` の要求は、サインイン済みの利用者をサインアウトさせず、SP へ応答を返す**（両方が true なら、画面を出して認証し直してはならない。SAML Core 3.4.1）。**応答の中身は観測**（`NoPassive` で断るかどうかは #536） |
+| **単体テスト `ForceAuthnTests`** | **`CmnEndpoints.IsForceAuthn`・`IsPassive`**：xs:boolean の `true`・`1`（前後の空白は落とす）だけを真にし、`True`・`false`・`0`・属性なし・読めていない要求は偽（E2E は `"true"` と属性なしだけを送る） |
+
+- **以前は `ForceAuthn` を読んでおらず、今のセッションのまま Assertion を返していた**（`RT-484.5` で観測していたものを、検証に上げた）
+- **OIDC の `prompt=login` と同じ手順**（#535 で決めた）：この要求の印を残し、**OP のセッションを終わらせ**（ほかの RP へログアウトを知らせる）、サインアウトして、同じ要求へ戻す。**印の Cookie と包み方も同じ**（`AuthTimeCookie`）で、指紋の元だけが SAML の要求（`SAMLRequest` と `RelayState`）
+- **印を残すのは、利用者がサインアウトしていると分かっているときだけ**（こちらでサインアウトさせたか、未サインインのトップレベルの GET）。**SP のサイトからの POST には認証 Cookie が付かない**（#456）ので、サインイン済みかが分からず、**そこでは印を残さずに預け、続きの口で決める**（残すと、サインイン済みの利用者が、再認証なしに通る）。**HttpClient の E2E は `SameSite` を見ない**ので、`RT-535.2` は Cookie が付く POST を測り、**`RT-535.4` は、Cookie の無いブラウザで POST を送り、その応答が書いた Cookie をすべてサインイン済みのブラウザに写して**、認証 Cookie の付かない POST をまねる（`IdPClient.CopyCookiesFrom`。**1 つだけ写すと、POST で残した印を測れない**）
+- **直す前に落ちることを確かめた**：`ForceAuthn` を読むところを一時的に外すと、net10.0 版の `RT-535.1`・`.2` が落ちた。**認証 Cookie の付かない POST で印を残す作りにすると、`RT-535.4` が落ちた**（再認証なしに Success）
+- **`IsPassive` だけの要求の扱い（未サインインなら `NoPassive`）は測らない**（#536）。両方が付いた要求は、サインアウトさせないことだけを `RT-535.5` で測る
 
 ##### SAML2 の IdP の役は、要求の `Subject` が今の利用者と強く一致しなければ、エラーの応答で Assertion を入れない（`RT-537.1`。#537）
 

@@ -22,6 +22,7 @@
 //*  2026/11/30  玄人 幸道         SAML2 の応答を HTTP-POST だけで返すようにした（Redirect の分岐を外した。SAML Profiles §4.1.2 の手順 5。#445）
 //*  2026/11/30  玄人 幸道         未サインインの POST の要求を、確かめてから Cookie に預け、サインインの後に続ける（#448）
 //*  2026/12/03  玄人 幸道         預けた POST の要求の後、サインインの画面ではなく続きの口へ送る（SP のサイトからの POST に認証 Cookie が付かず、SSO が効かなかった。#456）
+//*  2026/12/13  玄人 幸道         ForceAuthn="true" の要求では、この要求の再認証の印が無ければ、印を残してサインアウトし、サインインし直させてから応答する（prompt=login と同じ。SAML Core 3.4.1。#535）
 //**********************************************************************************
 
 /*
@@ -37,6 +38,7 @@ using MultiPurposeAuthSite.Util.IdP;
 using Saml = MultiPurposeAuthSite.SamlProviders;
 
 using System;
+using System.Collections.Generic;
 using System.Xml;
 using System.Security.Claims;
 
@@ -95,6 +97,8 @@ namespace MultiPurposeAuthSite.Controllers
             if (!signedIn && !isPost)
             {
                 //  **GET（Redirect Binding・続きの口）は、従来どおりサインインへ**（#448。以前のクラスの `[Authorize]` と同じ）。
+                //  **ForceAuthn の要求なら、サインインへ送る前に印を残す**（#535。サインインの後に、もう一度サインアウトさせないため）。
+                this.MarkSaml2ForceAuthnBeforeSignIn(isResume, samlRequest, relayState);
                 return new HttpUnauthorizedResult();
             }
 
@@ -157,9 +161,30 @@ namespace MultiPurposeAuthSite.Controllers
                 if (verified)
                 {
                     //  **未サインインの POST の要求は、預けてサインインへ**（#448）。
+                    //    **ForceAuthn の印は、ここでは残さない**（#535）。**SP のサイトからの POST には認証 Cookie が付かない**ので、
+                    //    **サインイン済みかどうかが分からない**（#456）。**続きの口（GET）で、Cookie を見て決める。**
                     if (!signedIn)
                     {
                         return this.PendSaml2Request(samlRequest, relayState);
+                    }
+
+                    //  **ForceAuthn="true"**（#535。SAML Core 3.4.1：前のセキュリティ コンテキストに頼らず、利用者を直に認証する）。
+                    //    **OIDC の prompt=login と同じく、この要求の印が無ければ、印を残してサインアウトし、サインインし直させる**（#535 で決めた）。
+                    //    **印は、この要求（SAMLRequest と RelayState）に結び付ける**（別の要求の ForceAuthn には効かない）。
+                    //    **以前は読んでおらず、今のセッションのまま Assertion を返していた。**
+                    //    **IsPassive="true" も付いていれば、再認証しない**（両方が true なら、画面を出して認証し直してはならない。SAML Core 3.4.1）。
+                    //    **サインアウトさせず、今までどおり応答する**（`NoPassive` で断るのは #536）。
+                    if (Saml.CmnEndpoints.IsForceAuthn(samlRequest2) && !Saml.CmnEndpoints.IsPassive(samlRequest2))
+                    {
+                        string reAuthKey = AccountController.Saml2ReAuthRequestKey(samlRequest, relayState);
+
+                        if (!this.HasSaml2ReAuthMark(reAuthKey))
+                        {
+                            return this.SignOutForSaml2ReAuthentication(isPost, samlRequest, relayState, reAuthKey);
+                        }
+
+                        //  **印は一度きり**（応答を返すので落とす）。
+                        this.DeleteCookie(Config.ReAuthenticatedAtCookieName);
                     }
 
                     // Assertion > AttributeStatement > Attribute > AttributeValueに
@@ -200,6 +225,157 @@ namespace MultiPurposeAuthSite.Controllers
                 return View("Error");
             }
         }
+
+        #region ForceAuthn の再認証（#535）
+
+        /// <summary>ForceAuthn の再認証の印を、この要求に結び付ける指紋</summary>
+        /// <param name="samlRequest">`SAMLRequest`（Redirect はクエリの値、POST は本文の値。符号化を戻したもの）</param>
+        /// <param name="relayState">`RelayState`</param>
+        /// <returns>指紋</returns>
+        /// <remarks>
+        /// **OIDC の再認証の印と同じ Cookie と包み方**（`AuthTimeCookie`）。**指紋の元だけが違う**（認可要求のクエリではなく、SAML の要求）。
+        /// **署名（Redirect の `Signature`）は入れない**（要求の中身が同じなら、同じ要求とみなす）。
+        /// </remarks>
+        private static string Saml2ReAuthRequestKey(string samlRequest, string relayState)
+        {
+            return AuthTimeCookie.RequestKey(new List<KeyValuePair<string, string>>()
+            {
+                new KeyValuePair<string, string>("SAMLRequest", samlRequest ?? ""),
+                new KeyValuePair<string, string>("RelayState", relayState ?? "")
+            });
+        }
+
+        /// <summary>この要求の再認証の印が在るか</summary>
+        /// <param name="reAuthKey">指紋</param>
+        /// <returns>在るか</returns>
+        /// <remarks>
+        /// **印を残すのは、利用者がサインアウトしていると分かっているときだけ**（こちらでサインアウトさせたか、未サインインの GET）。
+        /// **印が在って、なおサインインしているなら、その間にサインインし直している**（OIDC の印と同じ考え。`CmnEndpoints.CheckAuthTime`）。
+        /// </remarks>
+        private bool HasSaml2ReAuthMark(string reAuthKey)
+        {
+            return !string.IsNullOrEmpty(AuthTimeCookie.UnprotectReAuthenticatedAt(
+                this.ReadCookie(Config.ReAuthenticatedAtCookieName), reAuthKey));
+        }
+
+        /// <summary>この要求の再認証の印を残す</summary>
+        /// <param name="reAuthKey">指紋</param>
+        private void SetSaml2ReAuthMark(string reAuthKey)
+        {
+            this.SetCookie(Config.ReAuthenticatedAtCookieName,
+                AuthTimeCookie.ProtectReAuthenticatedAt(DateTime.UtcNow, reAuthKey));
+        }
+
+        /// <summary>未サインインの GET で、ForceAuthn の要求なら、サインインへ送る前に印を残す</summary>
+        /// <param name="isResume">続きの口か（預けた POST の要求を、消さずに読む）</param>
+        /// <param name="samlRequest">`SAMLRequest`（Redirect のクエリの値）</param>
+        /// <param name="relayState">`RelayState`</param>
+        /// <remarks>
+        /// **トップレベルの GET には認証 Cookie が付く**ので、**ここで未サインインなら、本当に未サインイン**である。
+        /// **これからサインインするので、ForceAuthn は満たされる**（印が無いと、サインインの後にもう一度サインアウトさせることになる）。
+        /// **確かめられない要求には残さない**（応答はサインインの後に、従来どおり確かめて返す）。**読めなくても、サインインへは送る。**
+        /// </remarks>
+        private void MarkSaml2ForceAuthnBeforeSignIn(bool isResume, string samlRequest, string relayState)
+        {
+            try
+            {
+                string iss = "", id = "";
+                bool discard = false;
+                XmlDocument doc = null;
+                bool verified;
+
+                if (isResume)
+                {
+                    //  **預けた要求は、消さずに読む**（サインインの後に、続きの口が引き出す）。
+                    if (!Saml2PendingRequestCookie.Unprotect(Request.Cookies[Config.Saml2PendingRequestCookieName]?.Value, DateTime.UtcNow, out samlRequest, out relayState))
+                    {
+                        return;
+                    }
+
+                    verified = Saml.CmnEndpoints.VerifySamlRequest("", samlRequest, out iss, out id, out doc, out discard);
+                }
+                else
+                {
+                    verified = Saml.CmnEndpoints.VerifySamlRequest(AccountController.Saml2RawQuery(Request.RawUrl), "", out iss, out id, out doc, out discard);
+                }
+
+                if (verified && !discard && Saml.CmnEndpoints.IsForceAuthn(doc))
+                {
+                    string reAuthKey = AccountController.Saml2ReAuthRequestKey(samlRequest, relayState);
+
+                    if (!this.HasSaml2ReAuthMark(reAuthKey))
+                    {
+                        this.SetSaml2ReAuthMark(reAuthKey);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                //  **印を残せなくても、サインインへは送る**（サインインの後に、もう一度再認証を求めるだけ）。
+                Logging.MyOperationTrace(string.Format(Resources.Diagnostics.LogSaml2RequestFailed,
+                    "", LogSanitizer.Sanitize(ex.Message, Const.LogDetailMaxLength)));
+            }
+        }
+
+        /// <summary>ForceAuthn の再認証：印を残してサインアウトし、同じ要求へ戻す</summary>
+        /// <param name="isPost">POST の要求か（続きの口を含む）</param>
+        /// <param name="samlRequest">`SAMLRequest`</param>
+        /// <param name="relayState">`RelayState`</param>
+        /// <param name="reAuthKey">指紋</param>
+        /// <returns>ActionResult</returns>
+        /// <remarks>
+        /// **OIDC の `SignOutForReAuthenticationAsync` と同じ手順**（#535 で決めた）：印を残す → **OP のセッションを終わらせる**（ほかの RP へログアウトを知らせる）→ サインアウト → 同じ要求へ戻す。
+        /// **戻り先**：Redirect の要求は、**受けたままのクエリ**で同じ口へ（署名の対象を変えない。#294）。**POST の要求は、預け直して続きの口へ**（#448）。
+        /// **戻った要求は未サインインなので、サインインの画面へ送られ、サインインの後に応答する。**
+        /// </remarks>
+        private ActionResult SignOutForSaml2ReAuthentication(bool isPost, string samlRequest, string relayState, string reAuthKey)
+        {
+            this.SetSaml2ReAuthMark(reAuthKey);
+
+            // **OpSessionを終わらせる**（入り直すと新しい sid になる）
+            List<string> iframeUrls = this.ClearOpSession();
+
+            //  **待たない**（net48 の同期のアクション。`AuthenticationManager.SignOut` は同期）。
+            this.AuthenticationManager.SignOut(DefaultAuthenticationTypes.ApplicationCookie);
+
+            string next;
+
+            if (isPost)
+            {
+                //  **預け直す**（続きの口が、サインインの後に引き出す）。
+                ActionResult pended = this.PendSaml2Request(samlRequest, relayState);
+                RedirectResult redirect = pended as RedirectResult;
+
+                if (redirect == null)
+                {
+                    //  **預けられない**（大きすぎる）。**理由は PendSaml2Request が残している。**
+                    return pended;
+                }
+
+                next = redirect.Url;
+            }
+            else
+            {
+                next = Url.Content("~" + Config.Saml2RequestEndpoint) + "?" + AccountController.Saml2RawQuery(Request.RawUrl);
+            }
+
+            // **ブラウザ経由で伝えてから、同じ要求へ進む**（#310）。
+            ActionResult frontChannel = this.FrontChannelLogoutView(iframeUrls, next);
+            if (frontChannel != null) { return frontChannel; }
+
+            return Redirect(next);
+        }
+
+        /// <summary>受けたままのクエリ（`?` の後ろ。Redirect Binding の署名の対象。#294）</summary>
+        /// <param name="rawUrl">`Request.RawUrl`</param>
+        /// <returns>クエリ（無ければ空）</returns>
+        private static string Saml2RawQuery(string rawUrl)
+        {
+            int q = (rawUrl ?? "").IndexOf('?');
+            return (q < 0) ? "" : rawUrl.Substring(q + 1);
+        }
+
+        #endregion
 
         #region サインインを待つ POST の要求（#448）
 
