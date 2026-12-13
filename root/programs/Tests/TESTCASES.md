@@ -16194,13 +16194,13 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (2) 応答の Issuer（メタデータの entityID）
 - (3) protocolSupportEnumeration が urn:oasis:names:tc:SAML:2.0:protocol を含む
 
-## RT-484.5 SAML2 の IdP の役の未修正の不適合（メタデータの validUntil）を記録する
+## RT-484.5 SAML2 の IdP の役のメタデータの根の要素が、有効期間（validUntil か cacheDuration）を持つ
 
 | | |
 |---|---|
-| 観点 | **#484 の要求の一覧で見つけ、起票した**（OpenTouryo#793。#537 は直して RT-537.1 に、#535 は直して RT-535.* に、#536 は直して RT-536.* に、#538 は直して RT-538.1 にした）。**直したら、その Issue で検証に上げる。****500 にしないことと、対照（何も足さない要求が Success）だけを検証する。** |
+| 観点 | **#484 の要求の一覧で見つけた不適合を観測していた**（#537 は直して RT-537.1 に、#535 は RT-535.* に、#536 は RT-536.* に、#538 は RT-538.1 にした）。**メタデータの有効期間は、Open棟梁 の部品の雛形に無かった**（OpenTouryo#793。部品が `cacheDuration` を入れるようになったので、#539 で検証に上げた）。対照（何も足さない要求が Success）も見る |
 | 根拠 | SAML Core 3.4.1 / SAML Core 3.4.1.1 / SAML Metadata §2.3.2 / #484 |
-| テスト | `RT48405_未修正の不適合を観測する` |
+| テスト | `RT48405_メタデータの根の要素が有効期間を持つ` |
 
 **手順**
 
@@ -16210,11 +16210,11 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **検証（合否を判定する）**
 
 - (1) StatusCode
+- (2) validUntil か cacheDuration が在る（SAML Metadata §2.3.2。OpenTouryo#793）
 
 **観測（判定しない）**
 
-- (2) validUntil・cacheDuration
-  - OpenTouryo#793。期待は、どちらかが在る。SAML Metadata §2.3.2
+- (2) cacheDuration の値
 
 ## RT-484.6 SAML2 の IdP の役は、署名した要求を包んだ要求・署名を付け替えた Redirect の要求・Issuer にコメントを入れた要求で、署名していない値を読まない
 
@@ -16378,6 +16378,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 1. Issuer（Response・Assertion）を別の IdP にする。上流の鍵で署名し直す
 1. InResponseTo（Response・SubjectConfirmationData）を外す（IdP から始まる応答の形）。上流の鍵で署名し直す
 1. Destination（Response の属性）を別の SP の ACS にする。上流の鍵で署名し直す
+1. Destination（Response の属性）を外す。上流の鍵で署名し直す
 
 **検証（合否を判定する）**
 
@@ -16396,10 +16397,9 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
 - (7) サインインしない
 - ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
-
-**観測（判定しない）**
-
-- (8) Destination の違う応答を受けたか（OpenTouryo#792 で直るまでは、受ける）
+- (8) サインインしない（署名した応答の Destination が、受けた ACS の URL と一致しない。OpenTouryo#792）
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- (9) サインインしない（署名した応答の Destination が、受けた ACS の URL と一致しない。OpenTouryo#792）
 
 ## RT-488.1 /token : 崩れた Basic 認証のヘッダ・NUL と制御文字の値・70000 文字の値・同じ引数の 2 回で、500 にもリダイレクトにもならず、エラー応答の形で返す
 
@@ -18011,6 +18011,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - (1) SP へ応答を返す（画面を出さない）
 - (1) StatusCode
+- (1) 2 段目の StatusCode（OpenTouryo#794・#539）
 - (1) Assertion を入れない
 - (2) StatusCode
 
@@ -18018,7 +18019,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 | | |
 |---|---|
-| 観点 | **IsPassive="true" なら、IdP もブラウザも、画面を出して利用者とやり取りしてはならない。** 画面を出さずに認証できないなら、エラーの応答を返す。**状態コードは Responder だけ**（2 段目の NoPassive は、Open棟梁 の部品が書けない。2 段目は任意。#536 で決めた）。**以前はサインインの画面へ送っていた。** IsPassive でない要求は、今までどおりサインインへ送る。 |
+| 観点 | **IsPassive="true" なら、IdP もブラウザも、画面を出して利用者とやり取りしてはならない。** 画面を出さずに認証できないなら、エラーの応答を返す。**状態コードは Responder、2 段目は NoPassive**（#536 では Open棟梁 の部品が書けず Responder だけだった。OpenTouryo#794 の後、#539 で足した）。**以前はサインインの画面へ送っていた。** IsPassive でない要求は、今までどおりサインインへ送る。 |
 | 根拠 | SAML Core 3.4.1 / SAML Core 3.4.1.4 / SAML Core 3.2.2.2 / #536 |
 | テスト | `RT53601_未サインインのIsPassiveのRedirectの要求にはエラーの応答を返す` |
 
@@ -18033,6 +18034,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (2) サインインの画面へ送らない
 - (2) SP へ応答を返す
 - (2) StatusCode
+- (2) 2 段目の StatusCode（OpenTouryo#794・#539）
 - (2) Assertion を入れない
 - (2) InResponseTo（要求の ID）
 
@@ -18056,6 +18058,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (1) 続きの口（saml2_resume）へ送る
 - (2) サインインの画面へ送らない
 - (2) StatusCode
+- (2) 2 段目の StatusCode（OpenTouryo#794・#539）
 - (2) Assertion を入れない
 - (3) SP へ応答を返さない
 - (4) StatusCode
@@ -18079,6 +18082,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (1) StatusCode
 - (1) Assertion を返す
 - (2) StatusCode
+- (2) 2 段目の StatusCode（OpenTouryo#794・#539）
 - (2) 再認証の印（re_auth_at）を残さない
 
 ## RT-537.1 SAML2 の IdP の役は、要求の Subject が今の利用者と強く一致しなければ、エラーの応答で Assertion を入れない
@@ -18119,33 +18123,41 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (2) unspecified（Format の無い NameID） NameID
 - (3) 別の利用者（emailAddress） HTTP のエラーの状態コードで示さない
 - (3) 別の利用者（emailAddress） StatusCode
+- (3) 別の利用者（emailAddress） 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
 - (3) 別の利用者（emailAddress） Assertion を入れない
 - (3) 別の値（persistent） HTTP のエラーの状態コードで示さない
 - (3) 別の値（persistent） StatusCode
+- (3) 別の値（persistent） 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
 - (3) 別の値（persistent） Assertion を入れない
 - (4) emailAddress で名指し・persistent を求める StatusCode
 - (4) emailAddress で名指し・persistent を求める NameID の形式
 - (4) emailAddress で名指し・persistent を求める NameID
 - (4) 別の利用者を emailAddress で名指し・persistent を求める HTTP のエラーの状態コードで示さない
 - (4) 別の利用者を emailAddress で名指し・persistent を求める StatusCode
+- (4) 別の利用者を emailAddress で名指し・persistent を求める 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
 - (4) 別の利用者を emailAddress で名指し・persistent を求める Assertion を入れない
 - (5) emailAddress で名指し・NameIDPolicy なし StatusCode
 - (5) emailAddress で名指し・NameIDPolicy なし NameID の形式
 - (5) emailAddress で名指し・NameIDPolicy なし NameID
 - (6) メアドを unspecified で名指し HTTP のエラーの状態コードで示さない
 - (6) メアドを unspecified で名指し StatusCode
+- (6) メアドを unspecified で名指し 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
 - (6) メアドを unspecified で名指し Assertion を入れない
 - (7) SPNameQualifier 付きの NameID HTTP のエラーの状態コードで示さない
 - (7) SPNameQualifier 付きの NameID StatusCode
+- (7) SPNameQualifier 付きの NameID 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
 - (7) SPNameQualifier 付きの NameID Assertion を入れない
 - (7) EncryptedID HTTP のエラーの状態コードで示さない
 - (7) EncryptedID StatusCode
+- (7) EncryptedID 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
 - (7) EncryptedID Assertion を入れない
 - (7) transient の NameID HTTP のエラーの状態コードで示さない
 - (7) transient の NameID StatusCode
+- (7) transient の NameID 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
 - (7) transient の NameID Assertion を入れない
 - (7) holder-of-key の SubjectConfirmation HTTP のエラーの状態コードで示さない
 - (7) holder-of-key の SubjectConfirmation StatusCode
+- (7) holder-of-key の SubjectConfirmation 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
 - (7) holder-of-key の SubjectConfirmation Assertion を入れない
 - (8) bearer を添えた名指し StatusCode
 - (8) bearer を添えた名指し NameID の形式
@@ -18155,25 +18167,30 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (9) 識別子の無い Subject NameID
 - (10) Subject が 2 つ HTTP のエラーの状態コードで示さない
 - (10) Subject が 2 つ StatusCode
+- (10) Subject が 2 つ 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
 - (10) Subject が 2 つ Assertion を入れない
 - (10) NameID が 2 つ HTTP のエラーの状態コードで示さない
 - (10) NameID が 2 つ StatusCode
+- (10) NameID が 2 つ 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
 - (10) NameID が 2 つ Assertion を入れない
 - (10) 子の要素を持つ NameID HTTP のエラーの状態コードで示さない
 - (10) 子の要素を持つ NameID StatusCode
+- (10) 子の要素を持つ NameID 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
 - (10) 子の要素を持つ NameID Assertion を入れない
 - (10) 前後に空白を足した NameID HTTP のエラーの状態コードで示さない
 - (10) 前後に空白を足した NameID StatusCode
+- (10) 前後に空白を足した NameID 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
 - (10) 前後に空白を足した NameID Assertion を入れない
 - (10) 中身を持つ bearer の SubjectConfirmation HTTP のエラーの状態コードで示さない
 - (10) 中身を持つ bearer の SubjectConfirmation StatusCode
+- (10) 中身を持つ bearer の SubjectConfirmation 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）
 - (10) 中身を持つ bearer の SubjectConfirmation Assertion を入れない
 
 ## RT-538.1 SAML2 の IdP の役は、受けられない NameIDPolicy の形式（知らない形式・encrypted・transient）に、Requester のエラーの応答を返し、Assertion を入れない
 
 | | |
 |---|---|
-| 観点 | **NameIDPolicy の中身を理解できない・受けられないなら、エラーの Status の応答を返さなければならない。** encrypted は EncryptedID を入れなければならないが、作れない。transient は使い捨ての識別子を作れない。**以前は unspecified に倒して Success を返していた**（encrypted は平文で、transient は変わらない識別子で）。**状態コードは Requester だけ**（2 段目の InvalidNameIDPolicy は、Open棟梁 の部品が書けない。OpenTouryo#794）。受ける 3 つの形式は、その形式で Success。 |
+| 観点 | **NameIDPolicy の中身を理解できない・受けられないなら、エラーの Status の応答を返さなければならない。** encrypted は EncryptedID を入れなければならないが、作れない。transient は使い捨ての識別子を作れない。**以前は unspecified に倒して Success を返していた**（encrypted は平文で、transient は変わらない識別子で）。**状態コードは Requester、2 段目は InvalidNameIDPolicy**（#538 では Open棟梁 の部品が書けず Requester だけだった。OpenTouryo#794 の後、#539 で足した）。受ける 3 つの形式は、その形式で Success。 |
 | 根拠 | SAML Core 3.4.1.1 / SAML Core 3.2.2.2 / #538 |
 | テスト | `RT53801_受けられないNameIDPolicyの形式にはエラーの応答を返す` |
 
@@ -18191,14 +18208,64 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (1) StatusCode（urn:oasis:names:tc:SAML:2.0:nameid-format:persistent）
 - (1) NameID の形式（urn:oasis:names:tc:SAML:2.0:nameid-format:persistent）
 - (2) StatusCode（urn:example:e2e538:unknown）
+- (2) 2 段目の StatusCode（urn:example:e2e538:unknown。OpenTouryo#794・#539）
 - (2) Assertion を入れない（urn:example:e2e538:unknown）
 - (2) InResponseTo（urn:example:e2e538:unknown）
 - (2) StatusCode（urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted）
+- (2) 2 段目の StatusCode（urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted。OpenTouryo#794・#539）
 - (2) Assertion を入れない（urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted）
 - (2) InResponseTo（urn:oasis:names:tc:SAML:2.0:nameid-format:encrypted）
 - (2) StatusCode（urn:oasis:names:tc:SAML:2.0:nameid-format:transient）
+- (2) 2 段目の StatusCode（urn:oasis:names:tc:SAML:2.0:nameid-format:transient。OpenTouryo#794・#539）
 - (2) Assertion を入れない（urn:oasis:names:tc:SAML:2.0:nameid-format:transient）
 - (2) InResponseTo（urn:oasis:names:tc:SAML:2.0:nameid-format:transient）
+
+## RT-539.1 自己テストの ACS が、署名した応答の Destination が自分の ACS URL と違う・無い応答を断り、理由に Destination を出す
+
+| | |
+|---|---|
+| 観点 | **署名したメッセージの受け手は、Destination が受けた場所と一致することを確かめる**（SAML Bindings §3.4.5.2・§3.5.5.2 の MUST）。**OpenTouryo#792 から、Open棟梁 の SP 側の検証が照合する**（理由 `DestinationMismatch`。無い・空も断る）。**理由の表示に場合が無いと、「署名が不正」と出る**。**IdP の鍵で署名し直した Redirect の応答**（RT-450 の足場）で、Response の Destination だけを替えて渡す |
+| 根拠 | SAML Bindings §3.4.5.2 / OpenTouryo#792 / #539 |
+| テスト | `RT539_1_自己テストのACSがDestinationの違う応答を断り理由を出す` |
+
+**手順**
+
+1. Destination を別の SP の ACS にする。IdP の鍵で署名し直して渡す
+1. Destination を外す。IdP の鍵で署名し直して渡す
+
+**検証（合否を判定する）**
+
+- (1) 受けない（ABNORMAL_END）
+- (1) **理由に、Destination の違いと、受けた値を出す**（「署名が不正」ではない）
+- (2) 受けない（ABNORMAL_END）
+- (2) **理由に、Destination の違いと、受けた値を出す**（「署名が不正」ではない）
+
+## RT-539.2 IdP の役は、画面を出さずに認証できない要求のエラーの応答に 2 段目の状態コード（NoPassive）を書き、SP の役の自己テストの ACS は、理由に 2 段目も出す
+
+| | |
+|---|---|
+| 観点 | **2 段目の状態コードは、エラーの理由を細かく伝える**（任意）。**OpenTouryo#794 から、Open棟梁 の部品が書き、SP の側の検証が読む。****#536 では部品が書けず、Responder だけを返していた。** サインイン済みの利用者に ForceAuthn と IsPassive の両方が付いた要求を送る（直に認証し直すには画面が要るので、断る。#536）。TestClient は ACS に自己テストの ACS を登録しているので、応答をそこへ渡して、画面の理由を読む |
+| 根拠 | SAML Core 3.2.2.2 / SAML Core 3.4.1 / OpenTouryo#794 / #539 |
+| テスト | `RT539_2_エラーの応答の2段目の状態コードをSPの画面が出す` |
+
+**手順**
+
+1. ForceAuthn と IsPassive の両方が true の要求を、署名して送る
+1. 応答を自己テストの ACS へ渡し、画面の理由を読む
+1. 同じ要求で、ACS URL を登録と違う値にする（ACS URL の不一致で断る。2 段目の NoPassive は、この理由に合わない）
+1. IsPassive だけの要求（サインイン済みなので、画面を出さずに応えられる）
+
+**検証（合否を判定する）**
+
+- (1) StatusCode
+- (1) 2 段目の StatusCode
+- (1) Assertion を入れない
+- (2) 判定は ABNORMAL_END
+- (2) **理由に、最上位と 2 段目の状態コードを出す**（「Responder / NoPassive」）
+- (3) StatusCode
+- (3) 2 段目の StatusCode（書かない）
+- (4) StatusCode
+- (4) 2 段目の StatusCode（Success には書かない）
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

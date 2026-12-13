@@ -58,7 +58,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | `SA-5.2` | **未登録の `Issuer`** → **エラー画面**（返す先が決まらない） |
     /// | `SA-5.3` | **壊れた `SAMLRequest`** → **エラー画面。500 にしない** |
     /// | `SA-5.4` | **鍵を登録したクライアントの、署名の無い要求** → `Requester` |
-    /// | `RT-539.2` | **画面を出さずに認証できない要求**（サインイン済みで `ForceAuthn`・`IsPassive` の両方）→ `Responder`・2 段目 `NoPassive`。**SP の役の画面が 2 段目も出す**（OpenTouryo#794。#539） |
+    /// | `RT-539.2` | **画面を出さずに認証できない要求**（サインイン済みで `ForceAuthn`・`IsPassive` の両方）→ `Responder`・2 段目 `NoPassive`。**SP の役の画面が 2 段目も出す**（OpenTouryo#794。#539）。**同じ要求の ACS URL が登録と違えば Requester で 2 段目なし、`IsPassive` だけなら Success で 2 段目なし** |
     ///
     /// **要求は自前で組み立てる**（`Infrastructure/Saml2`）。
     /// **自己テストのボタンは、どれも正しい値しか送らない**ので、ここは測れない。
@@ -418,6 +418,35 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                 r.Verify("(2) **理由に、最上位と 2 段目の状態コードを出す**（「Responder / NoPassive」）", shown,
                     "Responder / NoPassive",
                     shown ? "出ている" : (html.Contains("エラー応答である") ? "**2 段目が出ていない**" : "**「エラー応答である」と出ていない**"));
+
+                //  **2 段目は、断った理由に合うときだけ書く**（#539 で決めた）。**IdP の役が状態コードを替えたら、2 段目も決め直す**（別モデルのレビュー）。
+                r.Step("(3) 同じ要求で、ACS URL を登録と違う値にする（ACS URL の不一致で断る。2 段目の NoPassive は、この理由に合わない）");
+
+                string mismatched = Saml2.BuildAuthnRequest(
+                    Saml2.NewId(), "http://" + reg.ClientId,
+                    Saml2.FormatUnspecified, Saml2.BindingPost, acsUrl: "https://attacker.e2e.example/acs")
+                    .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest ForceAuthn=\"true\" IsPassive=\"true\" ");
+
+                Saml2Response acsMismatch = Saml2.ReadResponse(Saml2.FromPostValue(
+                    Html.HiddenInputs(await (await this.SendRedirectAsync(client, mismatched)).Content.ReadAsStringAsync())["SAMLResponse"]));
+
+                r.VerifyEqual("(3) StatusCode", Saml2.StatusRequester, acsMismatch.StatusCode);
+                r.VerifyEqual("(3) 2 段目の StatusCode（書かない）", "（無い）",
+                    string.IsNullOrEmpty(acsMismatch.SecondLevelStatusCode) ? "（無い）" : acsMismatch.SecondLevelStatusCode);
+
+                r.Step("(4) IsPassive だけの要求（サインイン済みなので、画面を出さずに応えられる）");
+
+                string passiveOnly = Saml2.BuildAuthnRequest(
+                    Saml2.NewId(), "http://" + reg.ClientId,
+                    Saml2.FormatUnspecified, Saml2.BindingPost)
+                    .Replace("<samlp:AuthnRequest ", "<samlp:AuthnRequest IsPassive=\"true\" ");
+
+                Saml2Response success = Saml2.ReadResponse(Saml2.FromPostValue(
+                    Html.HiddenInputs(await (await this.SendRedirectAsync(client, passiveOnly)).Content.ReadAsStringAsync())["SAMLResponse"]));
+
+                r.VerifyEqual("(4) StatusCode", Saml2.StatusSuccess, success.StatusCode);
+                r.VerifyEqual("(4) 2 段目の StatusCode（Success には書かない）", "（無い）",
+                    string.IsNullOrEmpty(success.SecondLevelStatusCode) ? "（無い）" : success.SecondLevelStatusCode);
 
                 r.Done();
             }
