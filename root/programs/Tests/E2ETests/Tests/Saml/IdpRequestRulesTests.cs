@@ -34,6 +34,7 @@
 //*  2026/12/13  玄人 幸道         IsPassive（RT-536.1〜.3）を足し、RT-535.5 をエラーの応答の検証に上げ、RT-484.5 の (4) の観測を外した（#536）
 //*  2026/12/13  玄人 幸道         受けられない NameIDPolicy の形式（RT-538.1）を足し、RT-484.5 の (2) の観測を外した（#538）
 //*  2026/12/13  玄人 幸道         RT-484.5 を、メタデータの根の要素の有効期間（cacheDuration。OpenTouryo#793 で部品が入れる）の検証に上げた（未修正の不適合が無くなった。#539）
+//*  2026/12/13  玄人 幸道         RT-535.5・RT-536.*・RT-537.1・RT-538.1 で、エラーの応答の 2 段目の状態コード（NoPassive・UnknownPrincipal・InvalidNameIDPolicy）を確かめる（OpenTouryo#794。#539）
 //**********************************************************************************
 
 using System;
@@ -560,7 +561,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                     "SAML2 の IdP の役は、受けられない NameIDPolicy の形式（知らない形式・encrypted・transient）に、Requester のエラーの応答を返し、Assertion を入れない",
                     "**NameIDPolicy の中身を理解できない・受けられないなら、エラーの Status の応答を返さなければならない。** encrypted は EncryptedID を入れなければならないが、作れない。"
                     + "transient は使い捨ての識別子を作れない。**以前は unspecified に倒して Success を返していた**（encrypted は平文で、transient は変わらない識別子で）。"
-                    + "**状態コードは Requester だけ**（2 段目の InvalidNameIDPolicy は、Open棟梁 の部品が書けない。OpenTouryo#794）。受ける 3 つの形式は、その形式で Success。",
+                    + "**状態コードは Requester、2 段目は InvalidNameIDPolicy**（#538 では Open棟梁 の部品が書けず Requester だけだった。OpenTouryo#794 の後、#539 で足した）。受ける 3 つの形式は、その形式で Success。",
                     "SAML Core 3.4.1.1 / SAML Core 3.2.2.2 / #538");
 
                 string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
@@ -591,6 +592,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                         Saml2.BuildAuthnRequest(requestId, keyed, format, Saml2.BindingPost, destination: endpoint));
 
                     r.VerifyEqual("(2) StatusCode（" + format + "）", Saml2.StatusRequester, refused.StatusCode);
+                    r.VerifyEqual("(2) 2 段目の StatusCode（" + format + "。OpenTouryo#794・#539）", Saml2.StatusInvalidNameIDPolicy, refused.SecondLevelStatusCode);
                     r.Verify("(2) Assertion を入れない（" + format + "）", refused.Response != null && !refused.Response.HasAssertion,
                         "入れない", refused.Describe());
                     r.VerifyEqual("(2) InResponseTo（" + format + "）", requestId, (refused.Response == null) ? "" : refused.Response.InResponseTo);
@@ -797,7 +799,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                 !has ? "（Assertion なし）" : (o.Response.NameId == nameId ? nameIdLabel : "**別の NameID**"));
         }
 
-        /// <summary>Requester で、Assertion を入れないことを確かめる</summary>
+        /// <summary>Requester（2 段目は UnknownPrincipal）で、Assertion を入れないことを確かめる（#537・#539）</summary>
         /// <param name="r">TestReport</param>
         /// <param name="step">段</param>
         /// <param name="o">結果</param>
@@ -805,6 +807,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
         {
             r.Verify(step + " HTTP のエラーの状態コードで示さない", o.Status < 400, "400 未満", "HTTP " + o.Status);
             r.VerifyEqual(step + " StatusCode", Saml2.StatusRequester, o.StatusCode);
+            r.VerifyEqual(step + " 2 段目の StatusCode（SAML Core 3.4.1.4。OpenTouryo#794・#539）", Saml2.StatusUnknownPrincipal, o.SecondLevelStatusCode);
             r.Verify(step + " Assertion を入れない", o.Response == null || !o.Response.HasAssertion,
                 "入れない", (o.Response != null && o.Response.HasAssertion) ? "**入れている**" : "入れない");
         }
@@ -1083,6 +1086,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                 r.Verify("(1) SP へ応答を返す（画面を出さない）", passive.Response != null,
                     "返す", passive.Describe());
                 r.VerifyEqual("(1) StatusCode", Saml2.StatusResponder, passive.StatusCode);
+                r.VerifyEqual("(1) 2 段目の StatusCode（OpenTouryo#794・#539）", Saml2.StatusNoPassive, passive.SecondLevelStatusCode);
                 r.Verify("(1) Assertion を入れない", passive.Response != null && !passive.Response.HasAssertion,
                     "入れない", passive.Describe());
 
@@ -1122,7 +1126,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                 TestReport r = this.Report("RT-536.1",
                     "SAML2 の IdP の役は、未サインインで来た IsPassive=\"true\" の Redirect の要求に、サインインの画面へ送らず、エラーの応答（Responder）を返す",
                     "**IsPassive=\"true\" なら、IdP もブラウザも、画面を出して利用者とやり取りしてはならない。** 画面を出さずに認証できないなら、エラーの応答を返す。"
-                    + "**状態コードは Responder だけ**（2 段目の NoPassive は、Open棟梁 の部品が書けない。2 段目は任意。#536 で決めた）。"
+                    + "**状態コードは Responder、2 段目は NoPassive**（#536 では Open棟梁 の部品が書けず Responder だけだった。OpenTouryo#794 の後、#539 で足した）。"
                     + "**以前はサインインの画面へ送っていた。** IsPassive でない要求は、今までどおりサインインへ送る。",
                     "SAML Core 3.4.1 / SAML Core 3.4.1.4 / SAML Core 3.2.2.2 / #536");
 
@@ -1148,6 +1152,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                     "送らない", passive.Describe());
                 r.Verify("(2) SP へ応答を返す", passive.Response != null, "返す", passive.Describe());
                 r.VerifyEqual("(2) StatusCode", Saml2.StatusResponder, passive.StatusCode);
+                r.VerifyEqual("(2) 2 段目の StatusCode（OpenTouryo#794・#539）", Saml2.StatusNoPassive, passive.SecondLevelStatusCode);
                 r.Verify("(2) Assertion を入れない", passive.Response != null && !passive.Response.HasAssertion, "入れない", passive.Describe());
                 r.VerifyEqual("(2) InResponseTo（要求の ID）", requestId, (passive.Response == null) ? "" : passive.Response.InResponseTo);
 
@@ -1198,6 +1203,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                 r.Verify("(2) サインインの画面へ送らない", !(passive.Location ?? "").Contains("/Account/Login"),
                     "送らない", passive.Describe());
                 r.VerifyEqual("(2) StatusCode", Saml2.StatusResponder, passive.StatusCode);
+                r.VerifyEqual("(2) 2 段目の StatusCode（OpenTouryo#794・#539）", Saml2.StatusNoPassive, passive.SecondLevelStatusCode);
                 r.Verify("(2) Assertion を入れない", passive.Response != null && !passive.Response.HasAssertion, "入れない", passive.Describe());
 
                 r.Step("(3) 預けた要求は 1 回だけ使う（もう一度続きの口へ行っても、応答を返さない）");
@@ -1264,6 +1270,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                 bool marked = anon.CookieNames.Any(n => n.EndsWith("re_auth_at", StringComparison.Ordinal));
 
                 r.VerifyEqual("(2) StatusCode", Saml2.StatusResponder, both.StatusCode);
+                r.VerifyEqual("(2) 2 段目の StatusCode（OpenTouryo#794・#539）", Saml2.StatusNoPassive, both.SecondLevelStatusCode);
                 r.Verify("(2) 再認証の印（re_auth_at）を残さない", !marked, "残さない", marked ? "**残した**" : "残さない");
 
                 r.Done();
@@ -1442,6 +1449,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
             public string StatusCode
             {
                 get { return (this.Response == null) ? "" : this.Response.StatusCode; }
+            }
+
+            /// <summary>2 段目の StatusCode（応答か 2 段目が無ければ空。#539）</summary>
+            public string SecondLevelStatusCode
+            {
+                get { return (this.Response == null) ? "" : (this.Response.SecondLevelStatusCode ?? ""); }
             }
 
             /// <summary>報告に書く要約（値は伏せる）</summary>

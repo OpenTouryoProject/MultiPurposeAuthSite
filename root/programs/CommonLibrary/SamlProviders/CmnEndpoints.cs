@@ -46,6 +46,7 @@
 //*  2026/12/13  玄人 幸道         要求の ForceAuthn・IsPassive を読む IsForceAuthn・IsPassive を足した（SAML Core 3.4.1。#535）
 //*  2026/12/13  玄人 幸道         要求の Subject を読み、今の利用者と強く一致しなければ Requester のエラー応答にした（SAML Core 3.4.1.4・SAML Profiles §4.1.4.1。#537）
 //*  2026/12/13  玄人 幸道         受けられない NameIDPolicy の形式（知らない形式・encrypted・transient）を unspecified に倒さず、Requester のエラー応答にした（SAML Core 3.4.1.1。#538）
+//*  2026/12/13  玄人 幸道         エラーの応答に 2 段目の状態コードを入れる（受けられない NameIDPolicy は InvalidNameIDPolicy、要求の Subject の不一致は UnknownPrincipal、呼び出し側が渡す NoPassive。SAML Core 3.2.2.2・3.4.1.1・3.4.1.4。OpenTouryo#794。#539）
 //**********************************************************************************
 
 #if NETFX
@@ -222,6 +223,10 @@ namespace MultiPurposeAuthSite.SamlProviders
         /// <param name="samlRequest">XmlDocument</param>
         /// <param name="samlNsMgr">XmlNamespaceManager</param>
         /// <param name="hashAlgorithmName">HashAlgorithmName</param>
+        /// <param name="secondLevelStatusCode">
+        /// SAML2Enum.SecondLevelStatusCode?（`statusCode` の 2 段目。null なら書かない。#539）。
+        /// **ここで状態コードを替えたら、2 段目もここで決め直す**（替えた理由の値か、無し）。**Success なら書かない。**
+        /// </param>
         /// <returns>
         /// SAML2Enum.ProtocolBinding（返す先のバインディング。**`HttpPost` だけ**。#445）。
         /// **null は「応答を返す先が決まらない」**ことを表す（#276）。
@@ -233,9 +238,14 @@ namespace MultiPurposeAuthSite.SamlProviders
             string iss, string relayState, string inResponseTo,
             out string rtnUrl, out string samlResponse, out string queryString,
             XmlDocument samlRequest, XmlNamespaceManager samlNsMgr,
-            HashAlgorithmName? hashAlgorithmName = null) // 既定値の変更 SHA1 → SHA256
+            HashAlgorithmName? hashAlgorithmName = null, // 既定値の変更 SHA1 → SHA256
+            SAML2Enum.SecondLevelStatusCode? secondLevelStatusCode = null)
         {
             string nameIdPolicy = "";
+
+            //  **2 段目の状態コード**（SAML Core 3.2.2.2。任意。OpenTouryo#794 で部品が書けるようになった。#539）。
+            //    **以前は、部品が 1 段しか書けず、最上位（Requester・Responder）だけを返していた**（#536〜#538）。
+            SAML2Enum.SecondLevelStatusCode? secondLevel = secondLevelStatusCode;
 
             rtnUrl = "";
             samlResponse = "";
@@ -282,7 +292,9 @@ namespace MultiPurposeAuthSite.SamlProviders
                     //   `== HttpRedirect` で分岐していた**ので、
                     //   **null が POST 側に落ち、action も SAMLResponse も空の
                     //   自動送信フォームが返っていた**（#276）。
+                    //   **2 段目は書かない**（呼び出し側が渡した値は、別の理由のもの。#539）。
                     statusCode = SAML2Enum.StatusCode.Requester;
+                    secondLevel = null;
                 }
             }
 
@@ -309,7 +321,7 @@ namespace MultiPurposeAuthSite.SamlProviders
             //    - **知らない形式**（部品の `StringToEnum` が読めない。**以前は unspecified に倒して Success を返していた**）
             //    - **encrypted**（Assertion に `EncryptedID` を入れなければならない（同じ節の MUST）が、作れない。**以前は平文の unspecified で返していた**）
             //    - **transient**（使い捨ての識別子を作れない。**以前は、OIDC と同じ変わらない `sub` を、transient の形式として返していた**）
-            //    **状態コードは Requester だけ**（2 段目の `InvalidNameIDPolicy` は、Open棟梁 の部品が書けない。3.2.2.2 で任意。部品が書けるようになったら（OpenTouryo#794）足す）。
+            //    **状態コードは Requester、2 段目は `InvalidNameIDPolicy`**（3.4.1.1 の MAY。**#538 では、Open棟梁 の部品が書けず Requester だけだった**。OpenTouryo#794。#539）。
             //    **`NameIDPolicy` や `Format` の無い要求は、今までどおり**（下で unspecified か名指しの形式。#510・#537）。
             bool unacceptableNameIdPolicy = !string.IsNullOrEmpty(nameIdPolicy)
                 && (!nameIDFormat.HasValue || nameIDFormat.Value == SAML2Enum.NameIDFormat.Transient);
@@ -325,6 +337,7 @@ namespace MultiPurposeAuthSite.SamlProviders
                         LogSanitizer.Sanitize(nameIdPolicy, Const.LogDetailMaxLength), LogSanitizer.Sanitize(iss)));
 
                     statusCode = SAML2Enum.StatusCode.Requester;
+                    secondLevel = SAML2Enum.SecondLevelStatusCode.InvalidNameIDPolicy;
                 }
             }
 
@@ -380,6 +393,7 @@ namespace MultiPurposeAuthSite.SamlProviders
                         nameIDFormat.Value, LogSanitizer.Sanitize(iss)));
 
                     statusCode = SAML2Enum.StatusCode.Responder;
+                    secondLevel = null;
                     sub = "";
                     attributes = null;
                 }
@@ -413,17 +427,22 @@ namespace MultiPurposeAuthSite.SamlProviders
                     if (!matched)
                     {
                         // **エラーの応答で、Assertion を入れない**（SAML Profiles §4.1.4.1）。
-                        //   **状態コードは Requester**（部品は状態コードを 1 段でしか出せない。`UnknownPrincipal` は 2 段目の値で、最上位に置けない。SAML Core 3.2.2.2）。
+                        //   **状態コードは Requester、2 段目は `UnknownPrincipal`**（SAML Core 3.4.1.4 の MAY。`UnknownPrincipal` は 2 段目の値で、最上位に置けない。3.2.2.2）。
+                        //   **#537 では、部品が状態コードを 1 段でしか出せず、Requester だけだった**（OpenTouryo#794。#539）。
                         Logging.MyOperationTrace(string.Format(
                             "SAML2 response was not issued: the Subject of the request does not strongly match ({0}. client_id: {1}).",
                             subjectRefusal, LogSanitizer.Sanitize(iss)));
 
                         statusCode = SAML2Enum.StatusCode.Requester;
+                        secondLevel = SAML2Enum.SecondLevelStatusCode.UnknownPrincipal;
                         sub = "";
                         attributes = null;
                     }
                 }
             }
+
+            //  **Success には 2 段目を書かない**（部品も受けない。#539）。
+            if (statusCode == SAML2Enum.StatusCode.Success) secondLevel = null;
 
             //  **応答の組み立てと署名は Open棟梁 の `SAML2Client`**（#294）。
             //    **返す先・NameID・属性・Binding の決めは、ここに残る。**
@@ -438,7 +457,7 @@ namespace MultiPurposeAuthSite.SamlProviders
 
             // SamlResponseのエンコと署名（POST Binding。署名は XML の中に入る）
             samlResponse = SAML2Client.CreatePostResponse(
-                CmnServerParams.IssuerId, rtnUrl, audience, inResponseTo, statusCode,
+                CmnServerParams.IssuerId, rtnUrl, audience, inResponseTo, statusCode, secondLevel,
                 sub, nameIDFormat.Value, authnContextClassRef,
                 expiresInSeconds, attributes, dsX509.X509Certificate.GetRSAPrivateKey());
 

@@ -25,6 +25,7 @@
 //*  2026/12/03  玄人 幸道         預けた POST の要求の後、サインインの画面ではなく続きの口へ送る（SP のサイトからの POST に認証 Cookie が付かず、SSO が効かなかった。#456）
 //*  2026/12/13  玄人 幸道         ForceAuthn="true" の要求では、この要求の再認証の印が無ければ、印を残してサインアウトし、サインインし直させてから応答する（prompt=login と同じ。SAML Core 3.4.1。#535）
 //*  2026/12/13  玄人 幸道         IsPassive="true" の要求で、画面を出さずに認証できない（未サインイン・ForceAuthn も付いている）なら、サインインへ送らずにエラーの応答（Responder）を返す（SAML Core 3.4.1。#536）
+//*  2026/12/13  玄人 幸道         画面を出さずに認証できない IsPassive の要求のエラーの応答に、2 段目の状態コード NoPassive を入れる（SAML Core 3.2.2.2。OpenTouryo#794。#539）
 //**********************************************************************************
 
 /*
@@ -179,7 +180,7 @@ namespace MultiPurposeAuthSite.Controllers
                     //    **画面を出さずに認証できないなら、エラーの応答を返し、Assertion を入れない**（3.4.1.4）。当たるのは次の 2 つ。
                     //    - **未サインイン**（トップレベルの GET。サインインの画面へ送らない。**以前はサインインへ送っていた**）
                     //    - **ForceAuthn="true" も付いている**（直に認証し直すには画面が要る。**サインイン済みでも断る**。#536 で決めた）
-                    //    **状態コードは Responder だけ**（2 段目の NoPassive は、Open棟梁 の部品が書けない。3.2.2.2 で任意。#536 で決めた）。**部品が書けるようになったら（OpenTouryo#794）、NoPassive を足す。**
+                    //    **状態コードは Responder、2 段目は NoPassive**（3.2.2.2。**#536 では、Open棟梁 の部品が書けず Responder だけだった**。OpenTouryo#794。#539）。
                     bool passive = Saml.CmnEndpoints.IsPassive(samlRequest2);
 
                     if (!signedIn && !passive)
@@ -195,7 +196,8 @@ namespace MultiPurposeAuthSite.Controllers
                             LogSanitizer.Sanitize(iss), signedIn, Saml.CmnEndpoints.IsForceAuthn(samlRequest2)));
 
                         return this.CreateSaml2Response(
-                            identity, SAML2Enum.StatusCode.Responder, iss, relayState, id, samlRequest2, samlNsMgr);
+                            identity, SAML2Enum.StatusCode.Responder, iss, relayState, id, samlRequest2, samlNsMgr,
+                            SAML2Enum.SecondLevelStatusCode.NoPassive);
                     }
 
                     //  **ForceAuthn="true"**（#535。SAML Core 3.4.1：前のセキュリティ コンテキストに頼らず、利用者を直に認証する）。
@@ -489,6 +491,7 @@ namespace MultiPurposeAuthSite.Controllers
         /// <param name="inResponseTo">Request の ID</param>
         /// <param name="samlRequest">XmlDocument（読めていなければ null）</param>
         /// <param name="samlNsMgr">XmlNamespaceManager（同上）</param>
+        /// <param name="secondLevelStatusCode">2 段目の状態コード（null なら書かない。#539）</param>
         /// <returns>ActionResult</returns>
         /// <remarks>
         /// **応答を組み立てて返すところを 1 本にまとめた**（#276）。
@@ -506,7 +509,8 @@ namespace MultiPurposeAuthSite.Controllers
         private ActionResult CreateSaml2Response(
             ClaimsIdentity identity, SAML2Enum.StatusCode statusCode,
             string iss, string relayState, string inResponseTo,
-            XmlDocument samlRequest, XmlNamespaceManager samlNsMgr)
+            XmlDocument samlRequest, XmlNamespaceManager samlNsMgr,
+            SAML2Enum.SecondLevelStatusCode? secondLevelStatusCode = null)
         {
             string rtnUrl = "";
             string samlResponse = "";
@@ -515,7 +519,8 @@ namespace MultiPurposeAuthSite.Controllers
             SAML2Enum.ProtocolBinding? protocolBinding = Saml.CmnEndpoints.CreateSamlResponse(
                 identity, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport, statusCode,
                 iss, relayState, inResponseTo,
-                out rtnUrl, out samlResponse, out queryString, samlRequest, samlNsMgr);
+                out rtnUrl, out samlResponse, out queryString, samlRequest, samlNsMgr,
+                secondLevelStatusCode: secondLevelStatusCode);
 
             //  **応答は HTTP-POST だけ**（SAML Profiles §4.1.2 の手順 5。#445）。**以前は HTTP-Redirect でも返していた。**
             if (protocolBinding == SAML2Enum.ProtocolBinding.HttpPost)

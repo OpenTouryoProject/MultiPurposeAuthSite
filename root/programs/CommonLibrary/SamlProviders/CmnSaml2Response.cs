@@ -36,6 +36,7 @@
 //*  2026/11/17  玄人 幸道         Redirect Binding の送り先の URL にクエリ文字列を足す AppendQuery を足した（クエリを持つ送り先では & でつなぐ。#393）
 //*  2026/12/03  玄人 幸道         ReasonOf に NotYetValid（NotBefore が未来・読めない。OpenTouryo#733）の理由を足した（#453）
 //*  2026/12/13  玄人 幸道         ReasonOf に DestinationMismatch（署名した応答の Destination が ACS URL と違う・無い。OpenTouryo#792）の理由を足した（#539）
+//*  2026/12/13  玄人 幸道         ReasonOf のエラー応答の理由に、2 段目の状態コードを添える（SAML Core 3.2.2.2。OpenTouryo#794。#539）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -48,6 +49,7 @@ using System.Text;
 using System.Xml;
 
 using Touryo.Infrastructure.Framework.Authentication;
+using Touryo.Infrastructure.Public.Log;
 
 /// <summary>MultiPurposeAuthSite.SamlProviders</summary>
 namespace MultiPurposeAuthSite.SamlProviders
@@ -154,7 +156,9 @@ namespace MultiPurposeAuthSite.SamlProviders
                     return Resources.Diagnostics.Saml2Unreadable;
 
                 case SAML2VerifyResult.Reasons.ErrorStatus:
-                    return string.Format(Resources.Diagnostics.Saml2ErrorStatus, result.StatusCode);
+                    //  **2 段目の状態コードが在れば添える**（SAML Core 3.2.2.2。OpenTouryo#794 から部品が読む。#539）。
+                    return string.Format(Resources.Diagnostics.Saml2ErrorStatus,
+                        result.StatusCode + CmnSaml2Response.SecondLevelOf(result));
 
                 case SAML2VerifyResult.Reasons.Expired:
                     if (result.NotExpired == false)
@@ -313,6 +317,25 @@ namespace MultiPurposeAuthSite.SamlProviders
         #endregion
 
         #region private
+
+        /// <summary>2 段目の状態コード（在れば「 / 値」。無ければ空）（#539）</summary>
+        /// <param name="result">`SAML2Client.VerifyResponseWithReason` の結果</param>
+        /// <returns>表示する文字列</returns>
+        private static string SecondLevelOf(SAML2VerifyResult result)
+        {
+            //  **知っている値は名前で、知らない値は受けたまま（長さと文字を絞って）出す**（相手が書いた値。`SecondLevelStatusCodeValue` の remarks）。
+            if (result.SecondLevelStatusCode.HasValue)
+            {
+                return " / " + result.SecondLevelStatusCode.Value;
+            }
+
+            if (!string.IsNullOrEmpty(result.SecondLevelStatusCodeValue))
+            {
+                return " / " + LogSanitizer.Sanitize(result.SecondLevelStatusCodeValue, Const.LogDetailMaxLength);
+            }
+
+            return "";
+        }
 
         /// <summary>空なら「（無し）」</summary>
         /// <param name="value">値</param>
