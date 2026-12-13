@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.requirement.md — 仕様の要求の一覧と、測るテスト
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-13（#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役、#487 で PAR を足した）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-13（#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役、#487 で PAR・DPoP を足した）
 
 **仕様の MUST・MUST NOT・SHALL を 1 行 1 要求で抜き出し、それぞれを測るテストを対応させる。**
 [`ANALYSIS-IdP.function.md`](ANALYSIS-IdP.function.md) は**標準からのズレ**の側から書くので、ズレていないと思っている所の漏れは見えない。本書は、仕様の文面の側から漏れを探す。
@@ -484,7 +484,58 @@ ID の `<仕様>` は `PAR`。**RFC 9126 §7（Security Considerations）の MUS
 
 ---
 
-## 7. 集計（2026-12-13）
+## 7. DPoP（RFC 9449）
+
+原典：OAuth 2.0 Demonstrating Proof of Possession (DPoP)（RFC 9449。2023-09）<https://www.rfc-editor.org/rfc/rfc9449>（2026-12-13 に、改訂する RFC が無いことを確かめた）。
+**証明の確かめ（§4.3）は、Open棟梁 の部品**（`DPoPProof.Verify`・`VerifyForResource`。#642・#749）**と MPAS**（`CmnDPoP`。使い切り・`nonce`・口ごとの `htu`）**が分けて持つ。** 部品の判定は Open棟梁 の単体テスト（`DPoPProofTests`）が測り、E2E では口ごとに重ねて測る。
+**資源サーバの役は `/userinfo`・`/TestResource`**（適合性テストの `dpop-negative-tests` は `/userinfo` に当てる）。
+**`nonce` は、既定の配備では求めない**（`EnableDPoPNonce`）。求める構成のテストは `-DPoPNonce` で回し、通しの既定では回らない（[`14_TESTING.md`](../../14_TESTING.md)）。
+ID の `<仕様>` は `DPOP`。**§6・§7.1・§11（Security Considerations）の MUST のうち、§4.3 と重なるものは、同じものを指す行として置く**（攻撃と対策の一覧は #486）。
+**§1 の「DPoP は HTTPS と併せて使う」は、配備の約束なので行にしない**（PAR の REQ-PAR-2-1 と同じ扱い。TLS は FAPI 2.0 Security Profile の行が受け持つ）。
+
+| ID | 要求 | 適合性テスト | E2E・単体 | 判定 |
+|---|---|---|---|---|
+| REQ-DPOP-4.3-1 | `DPoP` ヘッダが 2 つ以上なら断る | dpop-negative-tests（資源。ヘッダが 2 つ） | `RT-488.14`（`/token`） | 測る |
+| REQ-DPOP-4.3-2 | ヘッダの値が、1 つの形の正しい JWT | dpop-negative-tests（JWT でない） | `RT-311.4`・`RT-488.14` | 測る |
+| REQ-DPOP-4.3-3 | §4.2 の必須の項目が在る（ヘッダの `typ`・`alg`・`jwk`、クレームの `jti`・`htm`・`htu`・`iat`、資源では `ath`） | dpop-negative-tests（それぞれの欠け） | `RT-488.14`・Open棟梁 の `DPoPProofTests.Verify_Rejects` | 測る |
+| REQ-DPOP-4.3-4 | ヘッダの `typ` が `dpop+jwt` | dpop-negative-tests（違う `typ`） | Open棟梁 の `DPoPProofTests.Verify_Rejects` | 測る |
+| REQ-DPOP-4.3-5 | `alg` は登録された非対称の署名の方式で、`none` でなく、受けると決めたもの | dpop-negative-tests（`none`） | Open棟梁 の `DPoPProofTests.Verify_Rejects`（受ける alg に無い）・`RT-490.1`（鍵の長さ） | 測る（共通鍵の方式は、部品の受ける alg（`JwsFactory.SupportedAlgs`）に入らない） |
+| REQ-DPOP-4.3-6 | `jwk` の公開鍵で署名が合う | dpop-negative-tests（署名が不正） | `RT-311.4`・Open棟梁 の `DPoPProofTests.Verify_Rejects` | 測る |
+| REQ-DPOP-4.3-7 | `jwk` に秘密鍵が無い | dpop-negative-tests（秘密鍵を含む `jwk`） | Open棟梁 の `DPoPProofTests.Verify_Rejects` | 測る |
+| REQ-DPOP-4.3-8 | `htm` が要求の HTTP メソッド | dpop-negative-tests（違う `htm`） | Open棟梁 の `DPoPProofTests.Verify_Rejects` | 測る |
+| REQ-DPOP-4.3-9 | `htu` が要求の URI（クエリと素片を除く） | dpop-negative-tests（`htu` のクエリ・素片、別の URL、スキームとホストの大文字小文字、既定のポート） | `RT-311.6`（資源）・`RT-365.3`（PAR）・Open棟梁 の `DPoPProofTests.Verify_Htu_Same`・`Verify_Htu_Different` | 測る |
+| REQ-DPOP-4.3-10 | サーバが `nonce` を渡したなら、証明の `nonce` がそれと一致する | — | `RT-311.13`・`RT-311.14`（`-DPoPNonce`） | 測る（`nonce` を求める構成だけ） |
+| REQ-DPOP-4.3-11 | 作られた時刻（`iat`）が、受ける窓の中 | dpop-negative-tests（`iat` が 1 時間先・1 時間前）・ensure-dpopproof-with-iat-10seconds-after-succeeds・ensure-dpopproof-with-iat-10seconds-before-succeeds | Open棟梁 の `DPoPProofTests.Verify_Rejects` | 測る |
+| REQ-DPOP-4.3-12.1 | 資源で、`ath` がアクセス トークンのハッシュ | dpop-negative-tests（`ath` の欠け・違い） | `RT-311.6`・`RT-425.2` | 測る |
+| REQ-DPOP-4.3-12.2 | 資源で、トークンを縛った鍵と証明の鍵が同じ | dpop-negative-tests（別の鍵で署名） | `RT-311.6`・`RT-425.2` | 測る |
+| REQ-DPOP-5-1 | トークン要求の `DPoP` ヘッダは、正しい証明（正しくなければ `invalid_dpop_proof`） | — | `RT-311.4`・`RT-490.1`・`RT-488.14` | 測る |
+| REQ-DPOP-5-2 | 証明の鍵に縛ったなら、トークン応答の `token_type` は `DPoP` | — | `RT-311.2`・`RT-311.3`（縛らなければ `bearer`） | 測る |
+| REQ-DPOP-5-3 | 公開クライアントに、正しい証明を添えた要求で `refresh_token` を出すなら、その鍵に縛る | — | `RT-506.2` | 測る |
+| REQ-DPOP-5-4 | その縛りを、`refresh_token` で更新するときに確かめる | — | `RT-506.2` | 測る |
+| REQ-DPOP-5.2-1 | `dpop_bound_access_tokens` が true の登録は、`DPoP` ヘッダの無いトークン要求を断る | — | `RT-346.4`・`RT-346.10` | 測る |
+| REQ-DPOP-6-0 | 資源は、アクセス トークンが DPoP に縛られているかを見分け、縛った公開鍵を確かめる情報を得られる | — | `RT-311.2`（JWT の `cnf.jkt`）・`RT-311.7`（縛らないトークン）・`RT-294.42`（照会の `cnf.jkt`） | 測る |
+| REQ-DPOP-6-1 | 資源は、証明の鍵が、トークンを縛った鍵と同じことを確かめる | `REQ-DPOP-4.3-12.2` の行 | 同じ | 測る |
+| REQ-DPOP-6.1-1 | JWT のトークンの `cnf.jkt` は、DPoP の公開鍵の JWK SHA-256 指紋（RFC 7638）の base64url | — | `RT-311.2`・`RT-294.42`（照会の `cnf.jkt`） | 測る |
+| REQ-DPOP-6.2-1 | 照会の応答に `token_type` を載せるなら、DPoP に縛ったトークンでは `DPoP` | — | — | 不適合（#542） |
+| REQ-DPOP-7.1-1 | 資源は、DPoP のスキームで来たトークンに、証明が在り、§4.3 で正しく、鍵が縛りと合うことを確かめる | dpop-negative-tests（証明なし） | `RT-311.5`・`RT-311.6`・`RT-425.2` | 測る |
+| REQ-DPOP-7.1-2 | 資源は、すべての確かめが通らなければ、資源を渡さない | dpop-negative-tests（正しい証明は、断った後も通る） | `RT-311.6` | 測る |
+| REQ-DPOP-7.1-3 | DPoP の認証スキームを、`Proxy-Authenticate`・`Proxy-Authorization` に使わない | — | — | 測らない（資源の口はプロキシの認証をしない。`Proxy-Authenticate` を返すコードが無い） |
+| REQ-DPOP-7.2-1 | Bearer も受ける資源は、DPoP に縛ったトークンを Bearer で受けない | dpop-negative-tests（スキームを `Bearer` に替える） | `RT-311.6`・`RT-425.2` | 測る |
+| REQ-DPOP-8-1 | 渡す `nonce` は予測できない | — | — | 測らない（コードの設計で決まる。秘密の鍵（`DPoPNonceSecret`。空ならプロセスごとの乱数）と時間帯の HMAC-SHA256。`CmnDPoP.NonceOfSlot`） |
+| REQ-DPOP-8-2 | エラーの応答の `DPoP-Nonce` ヘッダは 1 つまで | — | `RT-311.13`・`RT-311.14`（`-DPoPNonce`。#487 で足した） | 測る（`nonce` を求める構成だけ） |
+| REQ-DPOP-8-3 | 証明の `nonce` が、最近渡した `nonce` と合わなければ断る | — | `RT-311.13` の (3)・`RT-311.14` の (3)（ほかの口の `nonce`。`-DPoPNonce`） | 測る（`nonce` を求める構成だけ） |
+| REQ-DPOP-10-1 | トークン要求の証明の鍵の指紋が、認可要求の `dpop_jkt` と違えば断る | ensure-token-endpoint-fails-with-mismatched-dpop-jkt | `RT-311.10` | 測る |
+| REQ-DPOP-10.1-1 | PAR の `DPoP` ヘッダの証明を §4.3 で確かめ、その鍵の指紋を `dpop_jkt` として扱う | ensure-dpopproof-at-par-endpoint-binding-success・ensure-token-endpoint-fails-with-mismatched-dpop-proof-jkt | `RT-365.1`・`RT-365.3` | 測る |
+| REQ-DPOP-10.1-2 | PAR と DPoP に対応するなら、PAR の `dpop_jkt` と `DPoP` ヘッダの両方に対応する | ensure-mismatched-dpop-jkt-fails | `RT-365.1`（ヘッダ）・`RT-365.2`（`dpop_jkt`） | 測る |
+| REQ-DPOP-10.1-3 | PAR に両方が来て、指紋が違えば断る | — | `RT-365.2` | 測る |
+| REQ-DPOP-11.1-1 | 証明は、作られてから限られた時間だけ受ける | `REQ-DPOP-4.3-11` の行 | 同じ。使い切り（§11.1 の SHOULD の外の対策）は `RT-311.8`・`RT-311.9`・`RT-483.3` | 測る |
+| REQ-DPOP-11.3-1 | `nonce` を渡した後は、`nonce` の無い証明を受けない | — | `RT-311.13`・`RT-311.14` の (1)（`-DPoPNonce`） | 測る（`nonce` を求める構成だけ） |
+| REQ-DPOP-11.5-1 | 証明のヘッダの `typ` が `dpop+jwt` であることを確かめる | `REQ-DPOP-4.3-4` の行 | 同じ | 測る |
+| REQ-DPOP-11.6-1 | 安全な非対称の署名の方式だけを使わせ、`none` を受けない | `REQ-DPOP-4.3-5` の行 | 同じ | 測る |
+
+---
+
+## 8. 集計（2026-12-13）
 
 | 仕様 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -495,7 +546,8 @@ ID の `<仕様>` は `PAR`。**RFC 9126 §7（Security Considerations）の MUS
 | SAML 2.0（SP の役） | 16 | 14 | 1 | 0 | 0 | 0 | 1 |
 | SAML 2.0（IdP の役） | 31 | 29 | 0 | 0 | 0 | 0 | 2 |
 | PAR（RFC 9126・RFC 10070 §5） | 17 | 13 | 0 | 0 | 0 | 2 | 2 |
+| DPoP（RFC 9449） | 37 | 34 | 0 | 0 | 0 | 1 | 2 |
 
-- **#487 で、PAR（RFC 9126）・DPoP（RFC 9449）・JARM・FAPI-CIBA・RFC 9700 の MUST を足している**（PAR は 6 節）
+- **#487 で、PAR（RFC 9126）・DPoP（RFC 9449）・JARM・FAPI-CIBA・RFC 9700 の MUST を足している**（PAR は 6 節、DPoP は 7 節）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：PAR の #541（`request_uri` の乱数が 122 ビット。2 行（§2.2 と §7.1）が同じ不具合）。SAML 2.0 の SP の役の OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）と、IdP の役の OpenTouryo#793（メタデータの `validUntil`・`cacheDuration`。部品の雛形）は、部品が直り、#539 で検証に上げた（`RT-485.2`・`RT-539.1`・`RT-484.5`。2026-12-13）。#537（要求の `Subject`）・#535（`ForceAuthn`）・#536（`IsPassive`）・#538（受けられない `NameIDPolicy`）は、2026-12-13 に直した（`RT-537.1`・`RT-535.*`・`RT-536.*`・`RT-538.1`）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）
+- 不適合：DPoP の #542（照会の `token_type`）。PAR の #541（`request_uri` の乱数が 122 ビット。2 行（§2.2 と §7.1）が同じ不具合）。SAML 2.0 の SP の役の OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）と、IdP の役の OpenTouryo#793（メタデータの `validUntil`・`cacheDuration`。部品の雛形）は、部品が直り、#539 で検証に上げた（`RT-485.2`・`RT-539.1`・`RT-484.5`。2026-12-13）。#537（要求の `Subject`）・#535（`ForceAuthn`）・#536（`IsPassive`）・#538（受けられない `NameIDPolicy`）は、2026-12-13 に直した（`RT-537.1`・`RT-535.*`・`RT-536.*`・`RT-538.1`）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）

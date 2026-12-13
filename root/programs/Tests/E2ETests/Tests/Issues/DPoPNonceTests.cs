@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/22  玄人 幸道         新規（#311 の段階 4）
 //*  2026/12/07  玄人 幸道         RT-472.3（PAR の nonce のやり直しで、同じ client_assertion が通る）を足した（#472）
+//*  2026/12/13  玄人 幸道         RT-311.13・.14 で、DPoP-Nonce のヘッダが 1 つだけであることを確かめる（RFC 9449 §8。#487）
 //**********************************************************************************
 
 using System;
@@ -135,6 +136,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Verify("`DPoP-Nonce` が返る", !string.IsNullOrEmpty(nonce),
                     "返る", string.IsNullOrEmpty(nonce) ? "**無い**" : "返る（値は出さない）");
 
+                DPoPNonceTests.VerifySingleNonce(r, nonce);
+
                 r.Step("(2) 貰った nonce を入れて、**同じ code で**出し直す");
 
                 JsonResponse ok = await DPoPNonceTests.TokenAsync(
@@ -225,6 +228,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Verify("`DPoP-Nonce` が返る", !string.IsNullOrEmpty(nonce),
                     "返る", string.IsNullOrEmpty(nonce) ? "**無い**" : "返る（値は出さない）");
+
+                DPoPNonceTests.VerifySingleNonce(r, nonce);
 
                 r.Step("(2) 貰った nonce を入れて出し直す");
 
@@ -542,6 +547,22 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="res">応答</param>
         /// <param name="name">ヘッダ名</param>
         /// <returns>値（複数は ", " で連結）</returns>
+        /// <summary>`DPoP-Nonce` ヘッダが 1 つだけで、nonce の文字（NQCHAR）だけでできていること（RFC 9449 §8・§8.1。#487）</summary>
+        /// <param name="r">TestReport</param>
+        /// <param name="nonce">`DPoP-Nonce` の値（**ヘッダが 2 つ以上なら、`, ` でつないだ値**）</param>
+        /// <remarks>
+        /// **ヘッダの値は `, ` でつないで読む**（`IdPClient` と `HeaderOf`）。**NQCHAR は空白を含まない**ので、
+        /// **NQCHAR だけでできていれば、ヘッダは 1 つである。**
+        /// </remarks>
+        private static void VerifySingleNonce(TestReport r, string nonce)
+        {
+            bool single = !string.IsNullOrEmpty(nonce)
+                && System.Text.RegularExpressions.Regex.IsMatch(nonce, @"^[\x21\x23-\x5B\x5D-\x7E]+$");
+
+            r.Verify("`DPoP-Nonce` は 1 つだけで、NQCHAR だけでできている", single,
+                "1 つ", single ? "1 つ" : "**2 つ以上か、使えない文字がある**");
+        }
+
         private static string HeaderOf(HttpResponseMessage res, string name)
         {
             if (res.Headers.TryGetValues(name, out IEnumerable<string> values))
