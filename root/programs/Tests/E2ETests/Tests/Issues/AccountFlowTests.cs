@@ -33,6 +33,7 @@
 //*  2026/10/30  玄人 幸道         RT-294.38 は自己テストの OIDC の経路で通す（UserInfo が openid の無いトークンを断るようにしたため。#294）
 //*  2026/11/04  玄人 幸道         RT-294.37 は、ロックアウトの窓を過ぎてから確かめたときは数え直す（#331）
 //*  2026/12/08  玄人 幸道         RT-294.33 の手順と検証の文面に、実行のたびに変わる利用者の Id を書かない（対象に出す。#492）
+//*  2026/12/15  玄人 幸道         2FA の部品（EnableTwoFactorAsync ほか）を、ID 連携の 2FA のテストから使えるようにした（#562）
 //**********************************************************************************
 
 using System;
@@ -1332,7 +1333,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <summary>2FA を有効にする（管理画面のボタン）</summary>
         /// <param name="user">利用者でサインインした IdPClient</param>
         /// <returns>Task</returns>
-        private static async Task EnableTwoFactorAsync(IdPClient user)
+        internal static async Task EnableTwoFactorAsync(IdPClient user)
         {
             HttpResponseMessage index = await user.GetAsync("/Manage/Index");
             string indexBody = await index.Content.ReadAsStringAsync();
@@ -1347,7 +1348,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <summary>2FA の手段の選択画面に出ている選択肢</summary>
         /// <param name="body">画面の本文</param>
         /// <returns>選択肢の値</returns>
-        private static List<string> ProviderOptions(string body)
+        internal static List<string> ProviderOptions(string body)
         {
             return Regex.Matches(body, "<option\\b[^>]*\\bvalue=\"(?<v>[^\"]*)\"", RegexOptions.IgnoreCase)
                 .Cast<Match>()
@@ -1473,7 +1474,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="password">パスワード</param>
         /// <param name="returnUrl">戻り先（null なら付けない）</param>
         /// <returns>応答</returns>
-        private static async Task<HttpResponseMessage> PostLoginAsync(
+        internal static async Task<HttpResponseMessage> PostLoginAsync(
             IdPClient client, string userName, string password, string returnUrl = null)
         {
             HttpResponseMessage get = await client.GetAsync("/Account/Login");
@@ -1495,7 +1496,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="body">画面の本文</param>
         /// <param name="fallback">既定の口</param>
         /// <returns>送り先</returns>
-        private static string ActionOf(IdPClient client, string body, string fallback)
+        internal static string ActionOf(IdPClient client, string body, string fallback)
         {
             string action = WebUtility.HtmlDecode(Html.FormAttribute(body, "action") ?? "");
 
@@ -1507,7 +1508,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="client">IdPClient</param>
         /// <param name="location">URL</param>
         /// <returns>絶対 URL</returns>
-        private static string Resolve(IdPClient client, Uri location)
+        internal static string Resolve(IdPClient client, Uri location)
         {
             return location.IsAbsoluteUri
                 ? location.AbsoluteUri

@@ -31,6 +31,7 @@
 //*  2026/12/10  玄人 幸道         ID 連携・外部ログインで、256 文字を超えるメアドと、画面の上限（64 文字）に収まらない利用者名を、理由の画面で断るようにした（#516）
 //*  2026/12/10  玄人 幸道         ID 連携・外部ログインで、外部ログインの行に入らない長さの連携の鍵（sub・NameID・外部ログインの鍵）を、理由の画面で断るようにした（#518）
 //*  2026/12/13  玄人 幸道         SAML2 の ID 連携の ACS で、検証に通った応答を 1 回だけ使わせる（送った要求の ID を記録する。SAML Profiles §4.1.4.5。#533）
+//*  2026/12/15  玄人 幸道         ID 連携・外部ログインでも、2FA を有効にした利用者には 2FA を求め、メアドで自動に結び付けないようにした（#562）
 //**********************************************************************************
 
 /*
@@ -597,7 +598,13 @@ namespace MultiPurposeAuthSite.Controllers
                     // 既存の外部ログインでサインイン。**新しい鍵（iss, sub）で**（#140。sub = federationKey）
                     siResult = await SignInManager.ExternalLoginSignInAsync(
                         idpIssuer, federationKey,
-                        isPersistent: false, bypassTwoFactor: true); // 外部ログインの Cookie 永続化は常に false.
+                        isPersistent: false, bypassTwoFactor: false); // 外部ログインの Cookie 永続化は常に false.
+
+                    //  **2FA を有効にした利用者は、MPAS の 2FA も通す**（#562。上流のサインインだけでは入れない）。
+                    if (siResult.RequiresTwoFactor)
+                    {
+                        return this.RedirectToTwoFactorAfterExternalSignIn(idpIssuer, user, this._idFederationReturnUrl);
+                    }
 
                     //  **サインインできていなければ、先へ進めない**（#294。ロックアウトなど）。
                     if (!siResult.Succeeded)
@@ -642,6 +649,12 @@ namespace MultiPurposeAuthSite.Controllers
 
                             ViewBag.Reason = Resources.AccountViews.ExternalLoginNeedsVerifiedEmail;
 
+                            return View("ExternalLoginFailure");
+                        }
+
+                        // **2FA を有効にした利用者には、自動で結び付けない**（#562。2FA を通る前に、上流の利用者の行を残さない）。
+                        if (await this.RefusesAutoLinkForTwoFactorAsync(user, idpIssuer))
+                        {
                             return View("ExternalLoginFailure");
                         }
 
@@ -1142,7 +1155,13 @@ namespace MultiPurposeAuthSite.Controllers
 
                 AspNetId.SignInResult saml2SignIn = await SignInManager.ExternalLoginSignInAsync(
                     idpIssuer, federationKey,
-                    isPersistent: false, bypassTwoFactor: true);
+                    isPersistent: false, bypassTwoFactor: false);
+
+                //  **2FA を有効にした利用者は、MPAS の 2FA も通す**（#562。上流のサインインだけでは入れない）。
+                if (saml2SignIn.RequiresTwoFactor)
+                {
+                    return this.RedirectToTwoFactorAfterExternalSignIn(idpIssuer, user, this._idFederationReturnUrl);
+                }
 
                 //  **サインインできていなければ、先へ進めない**（#294。ロックアウトなど）。
                 if (!saml2SignIn.Succeeded)
@@ -1180,6 +1199,12 @@ namespace MultiPurposeAuthSite.Controllers
 
                     ViewBag.Reason = Resources.AccountViews.ExternalLoginNeedsVerifiedEmail;
 
+                    return View("ExternalLoginFailure");
+                }
+
+                // **2FA を有効にした利用者には、自動で結び付けない**（#562。2FA を通る前に、上流の利用者の行を残さない）。
+                if (await this.RefusesAutoLinkForTwoFactorAsync(user, idpIssuer))
+                {
                     return View("ExternalLoginFailure");
                 }
 

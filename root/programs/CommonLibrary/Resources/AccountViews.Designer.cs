@@ -160,6 +160,15 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
+        ///   This e-mail address belongs to an existing account that uses two-factor authentication, so this service was not linked to it automatically. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string ExternalLoginNeedsLocalSignInForTwoFactor {
+            get {
+                return ResourceManager.GetString("ExternalLoginNeedsLocalSignInForTwoFactor", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   This service did not confirm that your e-mail address is verified, so it was not linked to the existing account. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string ExternalLoginNeedsVerifiedEmail {

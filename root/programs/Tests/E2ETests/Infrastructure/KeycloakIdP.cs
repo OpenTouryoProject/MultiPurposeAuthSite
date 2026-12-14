@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/08  玄人 幸道         新規（#470）
 //*  2026/12/12  玄人 幸道         上流の登録（RegisterAsUpstreamAsync。KeycloakInteropTests から移した）、HttpClient での SAML2 のサインイン（SamlResponseAsync）、レルムを使うテストのコレクションを足した（#485）
+//*  2026/12/15  玄人 幸道         レルムの利用者を足して消す管理の API（CreateUserAsync・DeleteUserAsync）と、HttpClient での ID 連携の一巡（FederateAsync）を足した（#562）
 //**********************************************************************************
 
 using System;
@@ -481,6 +482,202 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 await http.SendAsync(req);
             }
         }
+
+        #region 管理の API（利用者。#562）
+
+        /// <summary>レルムに利用者を足す（メアドは検証済み。必須の操作を残さない）</summary>
+        /// <param name="http">HttpClient</param>
+        /// <param name="token">管理の API のアクセス トークン</param>
+        /// <param name="userName">利用者名</param>
+        /// <param name="email">メアド</param>
+        /// <param name="password">パスワード</param>
+        /// <returns>足した利用者の id</returns>
+        /// <remarks>
+        /// **姓・名も入れる**（無いと、Keycloak の利用者のプロファイルが、サインインの後に入力を求める画面を出す）。
+        /// **終わったら `DeleteUserAsync` で消す。**
+        /// </remarks>
+        public static async Task<string> CreateUserAsync(HttpClient http, string token, string userName, string email, string password)
+        {
+            string json = JsonSerializer.Serialize(new Dictionary<string, object>()
+            {
+                { "username", userName },
+                { "email", email },
+                { "emailVerified", true },
+                { "enabled", true },
+                { "firstName", "E2E" },
+                { "lastName", userName },
+                {
+                    "credentials", new object[]
+                    {
+                        new Dictionary<string, object>() { { "type", "password" }, { "value", password }, { "temporary", false } }
+                    }
+                }
+            });
+
+            HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Post, KeycloakIdP.AdminUrl("/users"))
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+            HttpResponseMessage res = await http.SendAsync(req);
+
+            Assert.True(res.StatusCode == HttpStatusCode.Created,
+                "前提: Keycloak に利用者を足せること（" + (int)res.StatusCode + "）");
+
+            string location = res.Headers.Location == null ? "" : res.Headers.Location.ToString();
+
+            return location.Substring(location.LastIndexOf('/') + 1);
+        }
+
+        /// <summary>レルムの利用者を消す（後片付け。失敗しても投げない）</summary>
+        /// <param name="http">HttpClient</param>
+        /// <param name="token">管理の API のアクセス トークン</param>
+        /// <param name="id">利用者の id</param>
+        /// <returns>Task</returns>
+        public static async Task DeleteUserAsync(HttpClient http, string token, string id)
+        {
+            if (string.IsNullOrEmpty(id))
+            {
+                return;
+            }
+
+            try
+            {
+                HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Delete, KeycloakIdP.AdminUrl("/users/" + id));
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                await http.SendAsync(req);
+            }
+            catch (HttpRequestException)
+            {
+                // 後片付けなので、投げない。
+            }
+        }
+
+        #endregion
+
+        #region ID 連携の一巡（HttpClient。#562）
+
+        /// <summary>ID 連携の一巡の結果</summary>
+        public sealed class Federation
+        {
+            /// <summary>Keycloak のサインインの画面に着いたか</summary>
+            public bool AtKeycloak;
+
+            /// <summary>下流の戻り口（OIDC の Redirect エンドポイント・SAML2 の ACS）が返した応答</summary>
+            public HttpResponseMessage Callback;
+
+            /// <summary>下流の戻り口の応答の本文（文字参照は戻してある。リダイレクトなら空）</summary>
+            public string CallbackBody = "";
+
+            /// <summary>着いた先の URL（下流の戻り口の後のリダイレクトは追わない）</summary>
+            public string LandedOn;
+        }
+
+        /// <summary>
+        /// 下流のサインインの画面で Keycloak との ID 連携を始め、Keycloak の利用者でサインインし、下流の戻り口へ渡す（HttpClient で）。
+        /// </summary>
+        /// <param name="client">IdPClient（下流。Keycloak の Cookie も同じ入れ物に持つ）</param>
+        /// <param name="upstreamKey">下流の管理画面に登録した上流の鍵</param>
+        /// <param name="protocol">oidc / saml2</param>
+        /// <param name="userName">Keycloak の利用者名</param>
+        /// <param name="password">Keycloak のパスワード</param>
+        /// <returns>結果</returns>
+        /// <remarks>
+        /// **下流の戻り口の応答で止める**（そのリダイレクトの先（2FA の画面・戻り先）は、呼ぶ側が見る）。
+        /// Keycloak の応答は、リダイレクト（OIDC の query）か、自動送信のフォーム（OIDC の form_post・SAML2 の POST Binding）で来る。両方を辿る。
+        /// </remarks>
+        public static async Task<Federation> FederateAsync(
+            IdPClient client, string upstreamKey, string protocol, string userName, string password)
+        {
+            Federation result = new Federation();
+            string downstream = new Uri(client.Target.BaseUrl).GetLeftPart(UriPartial.Authority);
+
+            HttpResponseMessage login = await client.GetAsync("/Account/Login");
+            string loginHtml = await login.Content.ReadAsStringAsync();
+
+            HttpResponseMessage res = await client.PostFormAsync("/Account/Login", new Dictionary<string, string>()
+            {
+                { "__RequestVerificationToken", Html.Antiforgery(loginHtml) },
+                { "Email", "" },
+                { "Password", "" },
+                { "RememberMe", "false" },
+                { "submitButtonName", protocol == "oidc" ? "id_federation_signin" : "id_federation_saml2_signin" },
+                { "IdpKey", upstreamKey }
+            });
+
+            string url = client.Target.BaseUrl + "/Account/Login";
+            bool posted = false;
+
+            for (int i = 0; i < 12; i++)
+            {
+                if (res.Headers.Location != null)
+                {
+                    url = res.Headers.Location.IsAbsoluteUri
+                        ? res.Headers.Location.ToString()
+                        : new Uri(new Uri(url), res.Headers.Location).ToString();
+
+                    //  **下流へ戻るリダイレクト（OIDC の query）は、戻り口の応答として受ける。**
+                    if (url.StartsWith(downstream, StringComparison.OrdinalIgnoreCase) && i > 0)
+                    {
+                        res = await client.GetAsync(url);
+                        return await KeycloakIdP.CallbackOf(result, res, url);
+                    }
+
+                    res = await client.GetAsync(url);
+                    continue;
+                }
+
+                string body = await res.Content.ReadAsStringAsync();
+                Dictionary<string, string> hidden = Html.HiddenInputs(body);
+                string action = Html.FormAttribute(body, "action");
+
+                //  **自動送信のフォーム**（OIDC の form_post・SAML2 の POST Binding）は、下流の戻り口へ送る。
+                if (!string.IsNullOrEmpty(action)
+                    && (hidden.ContainsKey("code") || hidden.ContainsKey("error") || hidden.ContainsKey("SAMLResponse")))
+                {
+                    url = action;
+                    res = await client.PostFormAsync(action, hidden);
+                    return await KeycloakIdP.CallbackOf(result, res, url);
+                }
+
+                string form = Html.FormAttributeContaining(body, "name=\"username\"", "action");
+
+                if (posted || string.IsNullOrEmpty(form))
+                {
+                    result.LandedOn = url;
+                    result.CallbackBody = body;
+                    return result;
+                }
+
+                //  **Keycloak のサインインの画面**（`#kc-form-login`）。
+                result.AtKeycloak = true;
+                posted = true;
+                url = form;
+                res = await client.PostFormAsync(url, new Dictionary<string, string>()
+                {
+                    { "username", userName },
+                    { "password", password },
+                    { "credentialId", "" }
+                });
+            }
+
+            result.LandedOn = url;
+            return result;
+        }
+
+        /// <summary>下流の戻り口の応答を詰める</summary>
+        private static async Task<Federation> CallbackOf(Federation result, HttpResponseMessage res, string url)
+        {
+            result.Callback = res;
+            result.LandedOn = url;
+            //  **文字参照を戻す**（net10.0 版の Razor は、ASCII でない文字を文字参照で書く）。
+            result.CallbackBody = WebUtility.HtmlDecode(await res.Content.ReadAsStringAsync());
+            return result;
+        }
+
+        #endregion
 
         /// <summary>レルムの管理の API の URL</summary>
         private static string AdminUrl(string path)
