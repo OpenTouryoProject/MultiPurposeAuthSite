@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.threat.md — 脅威の一覧と、測るテスト
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアントの役） / 最終更新: 2026-12-14（#486 で作成）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアントの役） / 最終更新: 2026-12-14（#486 で作成。RFC 9700 §4・RFC 8725）
 
 **仕様が挙げる攻撃（脅威）を 1 行 1 脅威で抜き出し、それぞれに期待する対策と、それを測るテストを対応させる。**
 [`ANALYSIS-IdP.requirement.md`](ANALYSIS-IdP.requirement.md) は仕様の MUST の側から書くので、MUST でない対策（SHOULD・MAY）と、攻撃の手口の側から見た漏れは見えない。本書は、攻撃の側から漏れを探す。
@@ -67,3 +67,45 @@
 | THR-RFC9700-4.15-1 | クライアントが利用者を装う：client_credentials のトークンの `sub` を、資源の側が利用者と取り違える（§4.15.1） | クライアントに `client_id` などを左右させない（SHOULD NOT）。避けられないなら、資源サーバが、利用者の関わるトークンと関わらないトークンを見分けられるようにする（MUST） | — | — | — | 不適合（#544。動的登録の `client_id` は乱数で払い出すが、client_credentials のトークンの `sub` はクライアントの識別の名前で、資源の側は `sub` をまず利用者として引く） | `REQ-RFC9700-4.15.1-1` |
 | THR-RFC9700-4.16-1 | クリックジャッキング：認可エンドポイントの画面（サインイン・同意・エラー）を枠に入れ、利用者に操作させる（§4.16） | 認可エンドポイント・デバイス認可の画面・サインインの画面・エラーの画面を、枠に入れさせない（MUST）。CSP level 2 以上の `frame-ancestors` を使う（SHOULD）。枠を許すなら、クライアントごとに許すオリジンを決める（SHOULD） | — | `RT-469.2`・`RT-475.1`・`RT-475.2` | — | 測る（両版のグローバルなフィルタで、form_post の応答の画面のほかのすべての画面に付ける。測るのはサインインと、サインインの後の画面。クライアントごとに枠を許す仕組みは持たない） | `REQ-RFC9700-4.16-1` |
 | THR-RFC9700-4.17-1 | postMessage の応答を、攻撃者のオリジンが受け取る（§4.17） | 受け手のオリジンを完全一致で比べる（MUST） | — | — | — | 測らない（対応しない機能。`web_message` を持たない。クライアントの側の、送り元のオリジンを完全一致で確かめる MUST（§4.17.1.1〜.3）と、2.1 節の守りを同じく当てる MUST（§4.17.2）も同じ） | `REQ-RFC9700-2.6-2` |
+
+---
+
+## 2. RFC 8725（JSON Web Token Best Current Practices）
+
+原典：RFC 8725 JSON Web Token Best Current Practices（BCP 225。2020-02）<https://www.rfc-editor.org/rfc/rfc8725>。後の RFC による更新は無い（2026-12-14 に rfc-editor.org で確かめた）。
+**§2 の脅威ごとに、§3 の対策を、MPAS が受けて確かめる JWT の種類に当てて行を書く。** 受ける JWT は次のとおり（確かめる場所は `CommonLibrary` の `CmnEndpoints.ClientAuthentication.cs`・`CmnRequestObjectEndpoint.cs`・`CmnCibaEndpoint.cs`・`SoftwareStatementProvider.cs`・`CmnDPoP.cs`・`IdTokenHint.cs`・`CmnAccessToken.Verify.cs` と、両版の `AccountController.IdFederation.cs`。署名の確かめそのものは Open棟梁 の部品）。
+
+| 受ける JWT | 鍵 | 受ける alg |
+|---|---|---|
+| `client_assertion`（`/token`・`/par`・`/ciba_authz`・`/revoke`・`/introspect`） | 登録の鍵（列の `jwks`・`jwks_uri`） | RS256・PS256・ES256（fapi1・fapi2・fapi_ciba は PS256・ES256） |
+| Request Object（PAR の `request`・`/ros`・外部の `request_uri`） | 同上 | 同上 |
+| CIBA の署名した要求 | 同上 | PS256・ES256 |
+| JWT Bearer のグラントの `assertion` | 同上 | RS256・PS256・ES256 |
+| 動的登録の `software_statement` | 運用者が設定した発行者の証明書 | 発行者ごとに設定した 1 つ |
+| DPoP の証明 | ヘッダの `jwk`（RFC 9449 の設計） | RS・PS・ES の 256・384・512 |
+| `id_token_hint`（`/authorize`・`/end_session`）・MPAS のアクセス トークン（`/userinfo` などの資源の口） | MPAS 自身の署名の鍵 | RS・PS・ES の 256・384・512 |
+| ID 連携の上流の ID トークン（MPAS がクライアントの役） | 上流の `jwks_uri`（Discovery）か、設定した証明書 | RS256（JWE なら RSA で復号してから） |
+
+自己テストの RP（`AccountController.SelfTest.cs`。JARM の応答・ID トークン・ログアウト トークンを受ける）は、テスト用の口（`IsLockedDownTestEndpoints` で閉じる）なので対象にしない。リフレッシュ トークンと認可コードは JWT でない（参照の値）。
+
+| ID | 脅威 | 期待する対策 | 適合性テスト | E2E | 単体 | 判定 | 関連 |
+|---|---|---|---|---|---|---|---|
+| THR-RFC8725-2.1-1 | ヘッダの `alg` を `none` や HS256 に書き換え、署名を確かめさせない・公開鍵を HMAC の秘密に使わせる（§2.1） | 受ける alg を受け手が決め、それ以外で確かめない（§3.1 の MUST）。`none` を受けない（§3.2 の SHOULD NOT） | dpop-negative-tests | `TC-6.4`（アクセス トークン）・`EX-7.3`（JWT Bearer）・`RT-370.3`（Request Object）・`RT-486.5`（`client_assertion` の `none`・HS256） | Open棟梁 の `CmnJwtToken_Verify_UnexpectedAlg`・`CmnJwtToken_Verify_AlgMismatch` | 一部（CIBA の要求・`software_statement`・`id_token_hint`・上流の ID トークンの `none`・HS256 は測っていない。どれも受ける alg の一覧に `none`・HS256 が無いことを、コードを読んで確かめた） | — |
+| THR-RFC8725-2.1-2 | 1 つの鍵を複数の alg で受け、alg の取り違えを許す（§2.1） | 1 つの鍵は、ちょうど 1 つの alg で使い、確かめのときにそれを見る（§3.1 の MUST） | — | — | — | 不適合（#552。登録の 1 つの RSA の鍵で、RS256 と PS256 の両方を受ける。MPAS 自身の署名の鍵も、1 本の RSA の鍵を RS・PS の 6 つの alg で共有し（`SigningKeys`）、`id_token_hint`・アクセス トークンをその 6 つで受ける。自分で署名したものだけを受けるので、鍵の持ち主は変わらない） | — |
+| THR-RFC8725-2.1-3 | 弱い alg・短い鍵の署名を受ける（§3.2。鍵の長さは RFC 7518 §3.3・§3.5） | 今の暗号の要件を満たす alg だけを受け、後から変えられる作りにする（§3.2 の MUST） | — | `RT-477.1`・`RT-477.2`・`RT-490.1`・`RT-395.*`・`RT-370.*` | — | 一部（クライアントの JWT と DPoP の証明の鍵の長さは測る。ID 連携の上流の鍵（`IdFederationJwks`）と `software_statement` の発行者の証明書は、長さを見ないことをコードを読んで確かめた：#554） | — |
+| THR-RFC8725-2.2-1 | 人の覚えられる秘密を HMAC の鍵に使い、総当たりで破られる（§2.2） | 覚えられるパスワードを HMAC の鍵に直に使わない（§3.5 の MUST） | — | `RT-486.5`（HS256 を受けない） | — | 測る（受ける JWT に HMAC の alg を使うものが無い。`RT-486.5` の HS256 は任意の秘密で、公開鍵を秘密に使う形ではないが、HS256 そのものを受けないことを測る。`client_secret_jwt` も受けない。動的登録の `client_secret` は 256 ビットの乱数） | — |
+| THR-RFC8725-2.3-1 | JWE を復号した後、中の JWS の署名を確かめない（§2.3） | 外と中のすべての暗号の操作を、アプリが決めた鍵と alg で確かめ、1 つでも失敗すれば JWT ごと断る（§3.3 の MUST） | — | — | Open棟梁 の `CmnJwtToken_Verify_NestedJwt`・`CmnJwtToken_Verify_PlainJwsWithJwe`・`CmnJwtToken_Verify_Malformed` | 測る（JWE を受けるのは ID 連携の上流の ID トークンだけで、中が JWS でなければ断る。E2E の上流は暗号化しないので、単体で測る。単体が測るのは、中の JWS の alg の違い・復号の鍵の違い・中が JWS でないことで、中の署名だけを壊した JWE は測っていない） | — |
+| THR-RFC8725-2.3-2 | ヘッダの `crit` に挙がった、受け手の知らない拡張を無視して受ける（§2 に脅威としては無く、§3.3 の「すべての操作を確かめる」から立てた行。RFC 7515 §4.1.11） | 知らない拡張を `crit` に挙げた JWS を断る（RFC 7515 §4.1.11 の MUST） | — | — | — | 不適合（OpenTouryo#813。Open棟梁 の部品が `crit` を見ない） | — |
+| THR-RFC8725-2.4-1 | 圧縮してから暗号化した JWE の長さから、平文が漏れる（§2.4） | 暗号化の前に圧縮しない（§3.6 の SHOULD NOT） | — | — | — | 測らない（設計として圧縮しない。MPAS が作る JWE（暗号化した ID トークン）に `zip` を付けず、MPAS にも Open棟梁 の部品にも `zip` を扱うコードが無い） | — |
+| THR-RFC8725-2.5-1 | ECDH-ES で、曲線の上に無い点の公開鍵を送り、復号の結果から秘密鍵を割り出す（§2.5） | 鍵の合意の入力を確かめる（§3.4 の MUST） | — | — | — | 測らない（対応しない機能。受ける JWE は上流の ID トークンの RSA の暗号化だけで、ECDH-ES を受けない） | — |
+| THR-RFC8725-3.2-1 | RSA-PKCS1 v1.5 の暗号化で、復号の成否から平文を割り出す（§2 に脅威としては無く、§3.2 の対策から立てた行） | RSA-PKCS1 v1.5 の暗号化を避け、RSAES-OAEP を使う（§3.2 の SHOULD） | — | — | — | 測らない（MPAS が出す JWE は RSA-OAEP だけ（Discovery の `id_token_encryption_alg_values_supported`）。上流の ID トークンの復号は、Open棟梁 の部品が RSA1_5 も受けるが、上流のトークン エンドポイントの応答を直に受けるので、復号の成否を攻撃者に返す口が無い） | — |
+| THR-RFC8725-3.2-2 | ECDSA の署名の乱数が予測できると、秘密鍵が割り出される（§2 に脅威としては無く、§3.2 の対策から立てた行） | ECDSA を RFC 6979 の決定的な方式で作る（§3.2 の SHOULD。JWT のライブラリに宛てたもの） | — | — | — | 測らない（MPAS の ES256・384・512 の署名は .NET の `ECDsa` が作り、乱数は OS の暗号の乱数による。決定的な方式にするなら、署名の部品（Open棟梁・.NET）の側で要る） | — |
+| THR-RFC8725-2.6-1 | UTF-8 でない符号化の JSON で、受け手の確かめをすり抜ける（§2.6） | ヘッダとクレームの JSON を UTF-8 で読み、ほかの符号化を受けない（§3.7 の MUST） | — | `RT-404.1`（Request Object） | Open棟梁 の `CmnJwtToken_Verify_Utf8Payload` | 一部（Request Object は測る（#404 で PAR だけが us-ascii で読んでいた）。ほかの JWT は Open棟梁 の部品の同じ読み方で、E2E では測っていない） | — |
+| THR-RFC8725-2.7-1 | 別の発行者の鍵で署名した JWT を、`iss` を名乗って受けさせる（§2.7） | `iss` があれば、署名の鍵がその発行者のものかを確かめ、違えば断る（§3.8 の MUST） | — | `EX-7.3`・`RT-408.*`・`RT-410.*`・`RT-363.1`・`RT-476.1`（ほかの OP の ID トークン）・`RT-358.1`（ID 連携の上流の鍵） | — | 測る | — |
+| THR-RFC8725-2.7-2 | 正しくない主体（`sub`）の JWT を受ける（§2.7） | `sub` があれば、正しい主体（か `iss` と `sub` の組）かを確かめ、違えば断る（§3.8 の MUST） | — | `RT-476.2`・`RT-476.3`（`id_token_hint` の別の利用者） | — | 不適合（#553。JWT Bearer のグラントの `assertion` の `sub` を照らさない） | — |
+| THR-RFC8725-2.7-3 | ほかの受け手に宛てた JWT を、別の受け手で使う（§2.7） | 複数の受け手に出す発行者の JWT は `aud` を持ち、受け手は自分に宛てたものかを確かめ、無いか違えば断る（§3.9 の MUST） | — | `RT-371.*`・`RT-398.*`（`client_assertion`）・`RT-336.1`・`RT-336.3`（Request Object）・`RT-336.5`（CIBA の要求）・`EX-7.2`（JWT Bearer） | `IdTokenAudienceTests`（ID 連携の上流の ID トークン） | 一部（`software_statement` の `aud` は在れば確かめ、無くても受ける。RFC 7591 §2.3 は `aud` を求めず、受けるのは運用者が信頼した発行者だけ。MPAS のアクセス トークンの `aud` は `client_id` で、資源ごとには限らない（THR-RFC9700-4.10-2 と同じ、設計として取らない SHOULD）。`id_token_hint` の `aud` は RP で、OP は自分が出したことを確かめる（OIDC Core 1.0 §3.1.2.1）） | — |
+| THR-RFC8725-2.8-1 | 同じ鍵で署名する種類の違う JWT（クライアントが作るもの）を、別の種類として受ける（§2.8） | 種類ごとの確かめ方を互いに排他にし、違う種類の JWT を断る（§3.12 の MUST） | — | — | — | 不適合（#550。使い切りの `client_assertion` を、JWT Bearer のグラントの `assertion` として何度でも受ける。Request Object・CIBA の要求とは、必須のクレーム（`response_type`・`scope`・`login_hint`・`sub`）で分かれることを、コードを読んで確かめた） | — |
+| THR-RFC8725-2.8-2 | MPAS が出す種類の違う JWT（ID トークン・アクセス トークン・JARM の応答）を、別の種類として受ける（§2.8） | 同上（§3.12 の MUST）。ヘッダの `typ` で種類を示す（§3.11 の RECOMMENDED） | — | `RT-486.6`（ID トークンを `/userinfo` で受けない）・`RT-476.1`（アクセス トークンを `id_token_hint` で受けない） | — | 測る（アクセス トークンは `typ` が `at+jwt`、ログアウト トークンは `logout+jwt`。JARM の応答は `id_token_hint` の確かめで `sub` が無いために断られる） | — |
+| THR-RFC8725-2.8-3 | クライアントが作る JWT に `typ` が無く、種類を取り違える（§2.8） | 新しい種類の JWT は `typ` で種類を示し、確かめる（§3.11 の RECOMMENDED） | — | — | — | 測らない（設計として `typ` を求めない。`client_assertion`（RFC 7523）・Request Object（RFC 9101 §10.8 は、受け手に求めると今の配備が壊れるとして、求めない）の仕様が受け手に `typ` を求めず、求めると今の RP が断られる。種類の取り違えは THR-RFC8725-2.8-1 の確かめで防ぐ） | — |
+| THR-RFC8725-2.9-1 | ヘッダの `kid` で鍵を引く処理への挿し込み、`jku`・`x5u` を辿らせる SSRF（§2.9） | `kid` を確かめるか無害にする（§3.10。原典は小文字の should）。`jku`・`x5u` を無条件に辿らない（§3.10 の SHOULD） | — | `RT-486.5`（ヘッダの `jwk`・`jku`・`x5u`・SQL の形の `kid`） | — | 測る（`RT-486.5` が測るのは、ヘッダの鍵の項目と SQL の形の `kid` を断ることと、500 にならないこと。`kid` はメモリの中の鍵の集まりを引くだけで、DB を引かない。`jku`・`x5u`・`x5c` を使わない。DPoP の証明だけが、RFC 9449 の設計でヘッダの `jwk` を使う。登録の `jwks_uri` を取りに行く先は `RT-376.*` が測る） | — |
+| THR-RFC8725-2.9-2 | 受けたクレームを、確かめずに引く処理に使う（§2.9） | 受けたクレームを信じない（§3.10） | — | — | — | 不適合（#551。`client_assertion` の `iss` がオブジェクト・配列だと、クライアントを引く前の読み出しで 500 になる。`iss` で登録を引く処理はパラメタ化した SQL（Dapper）で、SQL の形・NUL の `iss` は測っていない） | — |

@@ -29,11 +29,15 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/14  玄人 幸道         新規。RT-486.1（redirect_uri の変種）・RT-486.2（/userinfo はクエリ・フォームのアクセス トークンを受けない）・RT-486.3（ID 連携の戻りは、iss の違う認可応答を断る）・RT-486.4（ID 連携の上流への要求に、S256 の PKCE と nonce を付ける）（#486）
+//*  2026/12/14  玄人 幸道         RT-486.5（client_assertion のヘッダの鍵・none・HS256 を使わない）・RT-486.6（/userinfo は ID トークンを受けない）（#486）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
 using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
@@ -57,6 +61,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | **`RT-486.2`** | `THR-RFC9700-4.3-2` | **`/userinfo` は、クエリとフォームのアクセス トークンを受けない**（`Authorization` ヘッダだけ） |
     /// | **`RT-486.3`** | `THR-RFC9700-4.4-2` | **ID 連携の戻りは、`iss` の違う認可応答を断る**（`iss` の無い応答を受ける不適合は #549。直すときに `RT-549` で測る） |
     /// | **`RT-486.4`** | `THR-RFC9700-4.5-2` | **ID 連携の上流への認可要求に、S256 の PKCE・`nonce`・`state` を付ける** |
+    /// | **`RT-486.5`** | `THR-RFC8725-2.1-1`・`THR-RFC8725-2.9-1` | **`client_assertion` を、ヘッダの `jwk`・`jku`・`x5u` の鍵や、`none`・HS256 で確かめない。`kid` に SQL の形の値があっても断るだけ** |
+    /// | **`RT-486.6`** | `THR-RFC8725-2.8-2` | **`/userinfo` は、OP が出した ID トークンをアクセス トークンとして受けない** |
     ///
     /// **仕様と合わないと分かった脅威は、ここに入れずに起票する**（#469 と同じ。直す Issue で `RT-<Issue>` として入れる）。
     /// </remarks>
@@ -327,6 +333,162 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 queries[1].TryGetValue(name, out b);
                 r.Verify(name + " は取引ごとに変わる", !string.IsNullOrEmpty(a) && a != b,
                     "変わる", a != b ? "変わる" : "**同じ値**（" + a + "）");
+            }
+        }
+
+        #endregion
+
+        #region RT-486.5
+
+        /// <summary>base64url（パディング無し）</summary>
+        /// <param name="bytes">バイト列</param>
+        /// <returns>文字列</returns>
+        private static string B64Url(byte[] bytes)
+        {
+            return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        }
+
+        /// <summary>ヘッダとペイロードを JSON にして、署名の入力（ヘッダ.ペイロード）を作る</summary>
+        /// <param name="header">ヘッダ</param>
+        /// <param name="payload">ペイロード</param>
+        /// <returns>署名の入力</returns>
+        private static string SigningInputOf(Dictionary<string, object> header, Dictionary<string, object> payload)
+        {
+            return ThreatListTests.B64Url(JsonSerializer.SerializeToUtf8Bytes(header))
+                + "." + ThreatListTests.B64Url(JsonSerializer.SerializeToUtf8Bytes(payload));
+        }
+
+        /// <summary>RT-486.5 client_assertion を、ヘッダの鍵・HS256 で確かめない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48605_client_assertionをヘッダの鍵やHS256で確かめない(string targetKey)
+        {
+            using (IdPClient client = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-486.5",
+                    "**登録に無い鍵**（ヘッダの `jwk` に入れた鍵、`jku`・`x5u` の指す鍵）で署名した `client_assertion`、`kid` に SQL の形の値を入れた `client_assertion`、"
+                    + "`alg=none`・HS256（任意の秘密）で署名した `client_assertion` は、`invalid_client` で断る。登録の鍵で署名すれば通る",
+                    "**RFC 8725 §2.1・§3.1 は、ヘッダの `alg` を信じて、登録と違う方式（`none`・HS256 など）で確かめる攻撃を挙げ、受ける方式を受け手が決めることを求める**（MUST）。"
+                    + "**§3.10 は、`kid` を引く処理への挿し込みと、`jku`・`x5u` を辿ること（SSRF）を挙げる。**"
+                    + "MPAS は登録の鍵（列の `jwks` と `jwks_uri`）だけで確かめ、ヘッダの鍵の項目を使わない。"
+                    + "`EX-7.3` は JWT Bearer の `alg=none` を測るが、`client_assertion` と、ヘッダの鍵・HS256 は測っていなかった。"
+                    + "**攻撃者の鍵は登録の鍵と同じ種類（RSA・PS256）にする**（種類が違うだけで断られる形にしない）。SQL の形の `kid` は、署名も合わないので、断ることと 500 にならないことだけを測る。"
+                    + "(2) の対照（登録の鍵で署名すれば通る）が無いと、どの `client_assertion` も断る状態と区別できない。",
+                    "RFC 8725 §2.1 / RFC 8725 §3.1 / RFC 8725 §3.10 / RFC 7523 §3 / THR-RFC8725-2.1-1 / THR-RFC8725-2.9-1 / #486");
+
+                ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient_24);
+                string issuer = await client.IssuerAsync();
+                long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+                r.Target("POST /revoke（client_name=" + KnownClients.TestClient_24 + "。normal。private_key_jwt。登録の鍵は RSA）");
+
+                Func<Dictionary<string, object>> claims = () => new Dictionary<string, object>()
+                {
+                    { "iss", reg.ClientId }, { "sub", reg.ClientId }, { "aud", issuer },
+                    { "iat", now }, { "exp", now + 300 }, { "jti", Guid.NewGuid().ToString("N") }
+                };
+
+                r.Step("(1) その場で作った RSA の鍵（登録の鍵と同じ種類で、登録に無い）で PS256 の署名をし、ヘッダに鍵の項目を入れて /revoke を呼ぶ");
+
+                using (RSA attacker = RSA.Create(2048))
+                {
+                    RSAParameters p = attacker.ExportParameters(false);
+                    Dictionary<string, object> jwk = new Dictionary<string, object>()
+                    {
+                        { "kty", "RSA" }, { "n", ThreatListTests.B64Url(p.Modulus) }, { "e", ThreatListTests.B64Url(p.Exponent) }
+                    };
+
+                    Dictionary<string, object>[] headers = new Dictionary<string, object>[]
+                    {
+                        new Dictionary<string, object>() { { "alg", "PS256" }, { "typ", "JWT" }, { "jwk", jwk } },
+                        new Dictionary<string, object>() { { "alg", "PS256" }, { "typ", "JWT" }, { "jku", "https://evil.example/jwks" } },
+                        new Dictionary<string, object>() { { "alg", "PS256" }, { "typ", "JWT" }, { "x5u", "https://evil.example/cert.pem" } },
+                        new Dictionary<string, object>() { { "alg", "PS256" }, { "typ", "JWT" }, { "kid", "' OR '1'='1" } },
+                    };
+                    string[] names = new string[] { "jwk", "jku", "x5u", "kid（SQL の形）" };
+
+                    for (int i = 0; i < headers.Length; i++)
+                    {
+                        string input = ThreatListTests.SigningInputOf(headers[i], claims());
+                        string jwt = input + "." + ThreatListTests.B64Url(attacker.SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256, RSASignaturePadding.Pss));
+                        JsonResponse res = await ClientAssertionReplayTests.RevokeAsync(client, jwt);
+
+                        r.VerifyEqual("ヘッダの " + names[i] + "：HTTP 401 ＋ invalid_client", "401 invalid_client",
+                            (int)res.StatusCode + " " + (res.Error ?? "（無し）"));
+                    }
+                }
+
+                r.Step("(1') alg=none（署名なし）で /revoke を呼ぶ");
+
+                string noneJwt = ThreatListTests.SigningInputOf(
+                    new Dictionary<string, object>() { { "alg", "none" }, { "typ", "JWT" } }, claims()) + ".";
+                JsonResponse none = await ClientAssertionReplayTests.RevokeAsync(client, noneJwt);
+
+                r.VerifyEqual("none：HTTP 401 ＋ invalid_client", "401 invalid_client",
+                    (int)none.StatusCode + " " + (none.Error ?? "（無し）"));
+
+                r.Step("(1'') HS256（任意の秘密）で署名して /revoke を呼ぶ");
+
+                string hsInput = ThreatListTests.SigningInputOf(
+                    new Dictionary<string, object>() { { "alg", "HS256" }, { "typ", "JWT" } }, claims());
+                using (HMACSHA256 hmac = new HMACSHA256(Encoding.UTF8.GetBytes("secret")))
+                {
+                    string hs = hsInput + "." + ThreatListTests.B64Url(hmac.ComputeHash(Encoding.ASCII.GetBytes(hsInput)));
+                    JsonResponse res = await ClientAssertionReplayTests.RevokeAsync(client, hs);
+
+                    r.VerifyEqual("HS256：HTTP 401 ＋ invalid_client", "401 invalid_client",
+                        (int)res.StatusCode + " " + (res.Error ?? "（無し）"));
+                }
+
+                r.Step("(2)（対照）登録の鍵で署名した client_assertion で /revoke を呼ぶと、通る");
+
+                JsonResponse ok = await ClientAssertionReplayTests.RevokeAsync(client,
+                    ClientAssertionReplayTests.Assertion(client, reg.ClientId, issuer, Guid.NewGuid().ToString("N")));
+
+                r.VerifyEqual("登録の鍵：HTTP 200", "200", ((int)ok.StatusCode).ToString());
+            }
+        }
+
+        #endregion
+
+        #region RT-486.6
+
+        /// <summary>RT-486.6 /userinfo は、ID トークンをアクセス トークンとして受けない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT48606_userinfoはIDトークンを受けない(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-486.6",
+                    "`/userinfo` に、同じ認可で出した ID トークンを `Authorization: Bearer` で送ると 401。アクセス トークンなら通る",
+                    "**RFC 8725 §2.8・§3.12 は、同じ発行者が出す種類の違う JWT を、別の種類として受けないことを求める**（MUST）。"
+                    + "MPAS のアクセス トークンと ID トークンは、同じ鍵で署名し、`iss`・`aud`（client_id）・`sub` も同じなので、見分けるのはヘッダの `typ`（`at+jwt`。RFC 9068 §2.1）だけである。"
+                    + "**逆向き（アクセス トークンを `id_token_hint` にする）は `RT-476.1` が測る。**"
+                    + "(2) の対照（アクセス トークンなら通る）が無いと、どのトークンも通らない状態と区別できない。",
+                    "RFC 8725 §2.8 / RFC 8725 §3.12 / RFC 9068 §4 / THR-RFC8725-2.8-2 / #486");
+
+                JsonResponse token = await Flows.RunAuthorizationCodeFlowAsync(client, KnownClients.MvcSample, "openid email");
+
+                Assert.False(string.IsNullOrEmpty(token.IdToken), "前提: ID トークンが返ること");
+
+                r.Target("GET /userinfo（" + KnownClients.MvcSample + " の認可コード フローで得た ID トークンとアクセス トークン）");
+
+                r.Step("(1) ID トークンを Authorization: Bearer で送る");
+
+                JsonResponse withIdToken = await client.UserInfoAsync(token.IdToken);
+
+                r.VerifyEqual("ID トークンは 401", "401", ((int)withIdToken.StatusCode).ToString());
+
+                r.Step("(2)（対照）アクセス トークンを送ると、通る");
+
+                JsonResponse withAccessToken = await client.UserInfoAsync(token.AccessToken);
+
+                r.VerifyEqual("アクセス トークンは 200", "200", ((int)withAccessToken.StatusCode).ToString());
             }
         }
 
