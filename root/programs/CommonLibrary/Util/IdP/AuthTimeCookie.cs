@@ -31,6 +31,7 @@
 //*  2026/10/28  玄人 幸道         新規（#294）
 //*  2026/10/31  玄人 幸道         Extensions/Sts から Util/IdP へ移した（配置の見直し。#294）
 //*  2026/11/30  玄人 幸道         包む・開くを internal にした（ID 連携の途中の状態の Cookie でも使う。#449）
+//*  2026/12/15  玄人 幸道         再認証の印を、どの要求の印かを問わずに開く UnprotectReAuthenticatedAtOfAnyRequest を足した（ID 連携で上流へ再認証を求める。#563）
 //**********************************************************************************
 
 using System;
@@ -139,6 +140,28 @@ namespace MultiPurposeAuthSite.Util.IdP
             }
 
             return value.Substring(0, bar);
+        }
+
+        /// <summary>再認証の印の Cookie の値を、どの要求の印かを問わずに開く（#563）</summary>
+        /// <param name="cookieValue">Cookie の値</param>
+        /// <returns>再認証を求めた時刻（UTC。開けなければ null）</returns>
+        /// <remarks>
+        /// **ID 連携を始める口（サインインの画面）で、再認証を求められているかを知るために使う**（#563）。
+        /// **その口では、どの認可要求の印かを確かめられない**（要求は戻り先の URL の中にある）ので、**残っていれば求められているとみなす**
+        /// （途中でやめた再認証の印でも、上流へ再認証を求めるだけで、通す方へは倒れない）。
+        /// </remarks>
+        public static DateTime? UnprotectReAuthenticatedAtOfAnyRequest(string cookieValue)
+        {
+            string value = AuthTimeCookie.Unprotect(PurposeReAuthenticatedAt, cookieValue);
+
+            if (string.IsNullOrEmpty(value))
+            {
+                return null;
+            }
+
+            int bar = value.IndexOf('|');
+
+            return IdFederationAuthTime.ParseXsDateTime(bar < 0 ? value : value.Substring(0, bar));
         }
 
         /// <summary>認可要求の指紋（再認証の印を、その要求に結び付ける）</summary>

@@ -32,6 +32,7 @@
 //*  2026/12/10  玄人 幸道         ID 連携・外部ログインで、外部ログインの行に入らない長さの連携の鍵（sub・NameID・外部ログインの鍵）を、理由の画面で断るようにした（#518）
 //*  2026/12/13  玄人 幸道         SAML2 の ID 連携の ACS で、検証に通った応答を 1 回だけ使わせる（送った要求の ID を記録する。SAML Profiles §4.1.4.5。#533）
 //*  2026/12/15  玄人 幸道         ID 連携・外部ログインでも、2FA を有効にした利用者には 2FA を求め、メアドで自動に結び付けないようにした（#562）
+//*  2026/12/15  玄人 幸道         ID 連携で、再認証を求められていれば上流にも求め（OIDC は prompt=login・max_age=0、SAML2 は ForceAuthn）、サインインの auth_time を上流の認証時刻にした（再認証を求めたのに上流が認証し直していなければ断る。#563）
 //**********************************************************************************
 
 /*
@@ -157,6 +158,10 @@ namespace MultiPurposeAuthSite.Controllers
             string codeVerifier = GetPassword.Base64UrlSecret(50);
             this.SetIdFederationState(Const.IdFederationSigninVerifier, codeVerifier);
 
+            //  **再認証を求められていれば、上流にも求める**（#563。OIDC Core 1.0 §3.1.2.1。印の時刻を控え、戻った ID トークンの auth_time と比べる）。
+            //    **`max_age=0` も送る**（`prompt=login` と同じ意味で、**ID トークンに auth_time が必須になる**）。
+            bool reAuth = this.MarkIdFederationReAuth().HasValue;
+
             //  **控えた状態を、Cookie に書く**（#449）。
             this.SaveIdFederationState();
 
@@ -173,6 +178,9 @@ namespace MultiPurposeAuthSite.Controllers
                     + OAuth2AndOIDCClient.PKCE_S256_CodeChallengeMethod(codeVerifier) +
                 "&code_challenge_method=" + OAuth2AndOIDCConst.PKCE_S256 +
                 // `prompt=none` も `IsPassive` も送らない（手動の導線ではない）
+                //  **ID トークンに auth_time を求める**（#563。OIDC Core 1.0 §5.5。サインインの auth_time を上流の認証時刻にする。対応しない OP は無視する）
+                "&claims=" + CustomEncode.UrlEncode(IdFederationAuthTime.ClaimsRequest) +
+                (reAuth ? "&prompt=" + OAuth2AndOIDCConst.PromptLogin + "&max_age=0" : "") +
                 "&login_hint=" + uid); // + "&prompt=none");
         }
 
@@ -393,6 +401,13 @@ namespace MultiPurposeAuthSite.Controllers
                         {
                             // id_token検証OK。
                             idTokenPayload = jobj;
+
+                            //  **サインインの auth_time を、上流の認証時刻にする**（#563。OIDC Core 1.0 §2）。
+                            //    **再認証を求めたのに、上流が認証し直していなければ断る**（OWASP ASVS 5.0.0 6.8.4）。
+                            if (!this.DecideIdFederationAuthTime(IdFederationAuthTime.FromIdToken(jobj), "OIDC"))
+                            {
+                                return View("Error");
+                            }
                         }
                         else
                         {
@@ -613,7 +628,7 @@ namespace MultiPurposeAuthSite.Controllers
                     }
 
                     // セッションの初期化
-                    this.InitSessionAfterlogin();
+                    this.InitSessionAfterlogin(this._idFederationAuthTime);
 
                     // オペレーション・トレース・ログ出力
                     Logging.MyOperationTrace(string.Format("{0}({1}) has signed in with a verified external account.", user.Id, user.UserName));
@@ -684,7 +699,7 @@ namespace MultiPurposeAuthSite.Controllers
                                                      //rememberBrowser: true); // rememberBrowser は true 固定
 
                             // セッションの初期化
-                            this.InitSessionAfterlogin();
+                            this.InitSessionAfterlogin(this._idFederationAuthTime);
 
                             // オペレーション・トレース・ログ出力
                             Logging.MyOperationTrace(string.Format("{0}({1}) has signed in with a verified external account.", user.Id, user.UserName));
@@ -764,7 +779,7 @@ namespace MultiPurposeAuthSite.Controllers
                                                         //rememberBrowser: true); // rememberBrowser は true 固定
 
                                 // セッションの初期化
-                                this.InitSessionAfterlogin();
+                                this.InitSessionAfterlogin(this._idFederationAuthTime);
 
                                 // オペレーション・トレース・ログ出力
                                 Logging.MyOperationTrace(string.Format("{0}({1}) has signed up with a verified external account.", user.Id, user.UserName));
@@ -863,7 +878,9 @@ namespace MultiPurposeAuthSite.Controllers
             // **送り先（ssoUrl）を `Destination` に入れる**（署名した要求には要る。SAML Bindings §3.4.5.2。#391）。
             string id = "";
             string queryString = SamlProviders.IdFederationSaml2Request
-                .CreateRedirectRequest(upstream, ssoUrl, state, out id);
+                .CreateRedirectRequest(upstream, ssoUrl, state, out id,
+                    // **再認証を求められていれば、上流にも求める**（#563。`ForceAuthn="true"`。SAML Core 3.4.1）。
+                    this.MarkIdFederationReAuth().HasValue);
 
             this.SetIdFederationState(Const.IdFederationSaml2State, state);
 
@@ -993,6 +1010,13 @@ namespace MultiPurposeAuthSite.Controllers
                 Logging.MyOperationTrace(
                     "The SAML2 ID federation was not accepted. (the response was already used, or its use could not be recorded)");
 
+                return View("Error");
+            }
+
+            //  **サインインの auth_time を、上流の認証時刻（`AuthnInstant`）にする**（#563。SAML Core 2.7.2）。
+            //    **再認証を求めたのに、上流が認証し直していなければ断る**（OWASP ASVS 5.0.0 6.8.4）。
+            if (!this.DecideIdFederationAuthTime(IdFederationAuthTime.FromSaml2Response(result.Response), "SAML2"))
+            {
                 return View("Error");
             }
 
@@ -1169,7 +1193,7 @@ namespace MultiPurposeAuthSite.Controllers
                     return this.ExternalSignInFailed(idpIssuer, user, saml2SignIn);
                 }
 
-                this.InitSessionAfterlogin();
+                this.InitSessionAfterlogin(this._idFederationAuthTime);
 
                 Logging.MyOperationTrace(string.Format(
                     "{0}({1}) has signed in with a SAML2 ID federation.", user.Id, user.UserName));
@@ -1230,7 +1254,7 @@ namespace MultiPurposeAuthSite.Controllers
                     await SignInManager.SignInAsync(user, isPersistent: false);
 
                     // セッションの初期化
-                    this.InitSessionAfterlogin();
+                    this.InitSessionAfterlogin(this._idFederationAuthTime);
 
                     // オペレーション・トレース・ログ出力
                     Logging.MyOperationTrace(string.Format(
@@ -1305,7 +1329,7 @@ namespace MultiPurposeAuthSite.Controllers
                         await SignInManager.SignInAsync(user, isPersistent: false);
 
                         // セッションの初期化
-                        this.InitSessionAfterlogin();
+                        this.InitSessionAfterlogin(this._idFederationAuthTime);
 
                         // オペレーション・トレース・ログ出力
                         Logging.MyOperationTrace(string.Format(
@@ -1425,6 +1449,64 @@ namespace MultiPurposeAuthSite.Controllers
 
         /// <summary>ID 連携を始めた画面の ReturnUrl（結び付けの前に、途中の状態から読み出しておく）</summary>
         private string _idFederationReturnUrl = null;
+
+        /// <summary>サインインの auth_time にする、上流の認証時刻（`DecideIdFederationAuthTime` が決める。無ければ今。#563）</summary>
+        private DateTime? _idFederationAuthTime = null;
+
+        /// <summary>再認証を求められているなら、その時刻を ID 連携の途中の状態に控える（#563）</summary>
+        /// <returns>再認証を求めた時刻（求められていなければ null）</returns>
+        /// <remarks>
+        /// **認可エンドポイント（`prompt=login`・`max_age`）と SAML2 の IdP の役（`ForceAuthn`）が残す、再認証の印を読む。**
+        /// **以前は、ID 連携を選ぶと、上流へ再認証を伝えず、上流のセッションのまま入れた。**
+        /// </remarks>
+        private DateTime? MarkIdFederationReAuth()
+        {
+            DateTime? askedAt = AuthTimeCookie.UnprotectReAuthenticatedAtOfAnyRequest(
+                this.ReadCookie(Config.ReAuthenticatedAtCookieName));
+
+            if (askedAt.HasValue)
+            {
+                this.SetIdFederationState(Const.IdFederationReAuthAskedAt,
+                    askedAt.Value.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+            }
+
+            return askedAt;
+        }
+
+        /// <summary>上流の認証時刻で、サインインの auth_time を決める（#563）</summary>
+        /// <param name="upstreamAuthTime">上流の認証時刻（OIDC の auth_time・SAML2 の AuthnInstant。無ければ null）</param>
+        /// <param name="protocol">ログに出す名前</param>
+        /// <returns>サインインを続けるなら true（断るなら false。理由はログに残す）</returns>
+        /// <remarks>決め方は `IdFederationAuthTime`（人の判断）。</remarks>
+        private bool DecideIdFederationAuthTime(DateTime? upstreamAuthTime, string protocol)
+        {
+            DateTime? askedAt = IdFederationAuthTime.ParseXsDateTime(
+                this.GetIdFederationState(Const.IdFederationReAuthAskedAt));
+
+            IdFederationAuthTime.Decision decision = IdFederationAuthTime.Decide(
+                upstreamAuthTime, askedAt, DateTime.UtcNow, out DateTime authTime);
+
+            //  **決めた結果を残す**（上流が認証時刻を返したか。時刻は利用者を特定しない）。
+            Logging.MyOperationTrace(string.Format(
+                "The {0} ID federation decided the auth_time. (decision: {1}, upstream: {2}, re-authentication asked at: {3})",
+                protocol, decision,
+                upstreamAuthTime.HasValue ? upstreamAuthTime.Value.ToString("o", System.Globalization.CultureInfo.InvariantCulture) : "none",
+                askedAt.HasValue ? askedAt.Value.ToString("o", System.Globalization.CultureInfo.InvariantCulture) : "none"));
+
+            switch (decision)
+            {
+                case IdFederationAuthTime.Decision.UseUpstream:
+                case IdFederationAuthTime.Decision.UseNow:
+                    this._idFederationAuthTime = authTime;
+                    return true;
+
+                default:
+                    Logging.MyOperationTrace(string.Format(
+                        "The {0} ID federation was not accepted because the upstream did not re-authenticate the user. ({1})",
+                        protocol, decision));
+                    return false;
+            }
+        }
 
         /// <summary>ID 連携でサインインした後、連携を始めた画面の ReturnUrl へ戻す</summary>
         /// <returns>ActionResult</returns>

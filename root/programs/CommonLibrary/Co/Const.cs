@@ -69,6 +69,7 @@
 //*  2026/12/10  玄人 幸道         MaxLengthOfEmail（利用者の行の Email の列の幅）を足した（#515）
 //*  2026/12/10  玄人 幸道         MaxLengthOfProviderKey（UserLogins.ProviderKey の列の幅）を足した（#518）
 //*  2026/12/12  玄人 幸道         device_token の長さの上限（MaxLengthOfDeviceToken）を足した（#522）
+//*  2026/12/15  玄人 幸道         ID 連携で、上流へ再認証を求めた元の時刻を控える IdFederationReAuthAskedAt を足した（#563）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
@@ -1012,6 +1013,9 @@ namespace MultiPurposeAuthSite.Co
 
         /// <summary>SAML2 の ID 連携の AuthnRequest の ID（InResponseTo と照合）</summary>
         public const string IdFederationSaml2RequestId = "id_federation_saml2_request_id";
+
+        /// <summary>ID 連携で、上流へ再認証を求めた元の時刻（再認証の印の時刻。OIDC・SAML2 で共用。#563）</summary>
+        public const string IdFederationReAuthAskedAt = "id_federation_reauth_asked_at";
         #endregion
 
         #endregion

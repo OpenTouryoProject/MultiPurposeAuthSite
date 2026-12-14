@@ -26,6 +26,7 @@
 //*  2026/12/03  玄人 幸道         POST の /end_session でサインインが見えなければ、同じサイトから送り直させる（認証 Cookie が付かない。#455）
 //*  2026/12/11  玄人 幸道         利用者名・メアドの無い通常のサインインを、引かずにエラーにした（#525）
 //*  2026/12/15  玄人 幸道         サインアウト（Logout・EndSession）で SecurityStamp を変え、写した認証 Cookie もサーバの側で断るようにした（#559）
+//*  2026/12/15  玄人 幸道         サインインの後のセッションの初期化（InitSessionAfterlogin）に、auth_time にする認証の時刻を渡せるようにした（ID 連携では上流の認証時刻。#563）
 //**********************************************************************************
 
 /*
@@ -60,14 +61,15 @@ namespace MultiPurposeAuthSite.Controllers
     public partial class AccountController
     {
         /// <summary>InitSessionAfterlogin</summary>
-        private void InitSessionAfterlogin()
+        /// <param name="authTimeUtc">認証した時刻（UTC。無ければ今。ID 連携では上流の認証時刻。#563）</param>
+        private void InitSessionAfterlogin(DateTime? authTimeUtc = null)
         {
             // AppScan指摘の反映
             this.FxSessionAbandon();
             // SessionIDの切換にはこのコードが必要である模様。
             // https://support.microsoft.com/ja-jp/help/899918/how-and-why-session-ids-are-reused-in-asp-net
             Response.Cookies.Add(new HttpCookie(this.SessionCookieName, ""));
-            Response.Cookies[Config.AuthTimeCookieName].Value = AuthTimeCookie.ProtectAuthTime(DateTime.UtcNow);
+            Response.Cookies[Config.AuthTimeCookieName].Value = AuthTimeCookie.ProtectAuthTime(authTimeUtc ?? DateTime.UtcNow);
 
             // **OP のセッションの識別子を作る**（#310）。
             //   **ここがセッションの始まり**である（`sid` はこの値から引く）。

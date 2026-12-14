@@ -31,6 +31,7 @@
 //*  2026/12/08  玄人 幸道         新規（#470）
 //*  2026/12/12  玄人 幸道         上流の登録（RegisterAsUpstreamAsync。KeycloakInteropTests から移した）、HttpClient での SAML2 のサインイン（SamlResponseAsync）、レルムを使うテストのコレクションを足した（#485）
 //*  2026/12/15  玄人 幸道         レルムの利用者を足して消す管理の API（CreateUserAsync・DeleteUserAsync）と、HttpClient での ID 連携の一巡（FederateAsync）を足した（#562）
+//*  2026/12/15  玄人 幸道         ID 連携の一巡（FederateAsync）に、連携を始める画面の ReturnUrl を渡せるようにした（#563）
 //**********************************************************************************
 
 using System;
@@ -583,13 +584,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <param name="protocol">oidc / saml2</param>
         /// <param name="userName">Keycloak の利用者名</param>
         /// <param name="password">Keycloak のパスワード</param>
+        /// <param name="returnUrl">連携を始める画面の ReturnUrl（無ければ送らない。#563）</param>
         /// <returns>結果</returns>
         /// <remarks>
         /// **下流の戻り口の応答で止める**（そのリダイレクトの先（2FA の画面・戻り先）は、呼ぶ側が見る）。
+        /// **Keycloak のサインインの画面（再認証のパスワードだけの画面を含む）が出たら、`AtKeycloak` を立てる。**
         /// Keycloak の応答は、リダイレクト（OIDC の query）か、自動送信のフォーム（OIDC の form_post・SAML2 の POST Binding）で来る。両方を辿る。
         /// </remarks>
         public static async Task<Federation> FederateAsync(
-            IdPClient client, string upstreamKey, string protocol, string userName, string password)
+            IdPClient client, string upstreamKey, string protocol, string userName, string password, string returnUrl = null)
         {
             Federation result = new Federation();
             string downstream = new Uri(client.Target.BaseUrl).GetLeftPart(UriPartial.Authority);
@@ -597,7 +600,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             HttpResponseMessage login = await client.GetAsync("/Account/Login");
             string loginHtml = await login.Content.ReadAsStringAsync();
 
-            HttpResponseMessage res = await client.PostFormAsync("/Account/Login", new Dictionary<string, string>()
+            Dictionary<string, string> form = new Dictionary<string, string>()
             {
                 { "__RequestVerificationToken", Html.Antiforgery(loginHtml) },
                 { "Email", "" },
@@ -605,7 +608,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 { "RememberMe", "false" },
                 { "submitButtonName", protocol == "oidc" ? "id_federation_signin" : "id_federation_saml2_signin" },
                 { "IdpKey", upstreamKey }
-            });
+            };
+
+            if (returnUrl != null)
+            {
+                //  **連携を始めた画面の ReturnUrl**（戻ってきたら、ここへ返る。#563）。
+                form["ReturnUrl"] = returnUrl;
+            }
+
+            HttpResponseMessage res = await client.PostFormAsync("/Account/Login", form);
 
             string url = client.Target.BaseUrl + "/Account/Login";
             bool posted = false;
@@ -642,9 +653,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                     return await KeycloakIdP.CallbackOf(result, res, url);
                 }
 
-                string form = Html.FormAttributeContaining(body, "name=\"username\"", "action");
+                //  **再認証の画面（`prompt=login`・`ForceAuthn`）は、利用者名の欄が無く、パスワードだけ**のことがある（#563）。
+                string kcForm = Html.FormAttributeContaining(body, "name=\"username\"", "action")
+                    ?? Html.FormAttributeContaining(body, "name=\"password\"", "action");
 
-                if (posted || string.IsNullOrEmpty(form))
+                if (posted || string.IsNullOrEmpty(kcForm))
                 {
                     result.LandedOn = url;
                     result.CallbackBody = body;
@@ -654,7 +667,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 //  **Keycloak のサインインの画面**（`#kc-form-login`）。
                 result.AtKeycloak = true;
                 posted = true;
-                url = form;
+                url = kcForm;
                 res = await client.PostFormAsync(url, new Dictionary<string, string>()
                 {
                     { "username", userName },
