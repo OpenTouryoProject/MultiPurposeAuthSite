@@ -64,6 +64,7 @@
 - **OpenTouryo のアセンブリ（`OpenTouryoAssemblies`）を更新するときは、E2E を通す。**
   検証の中身（DPoP の `htu`、大文字小文字の比べ方、SAML2 の `SigAlg`、JARM の `error` の応答など）がそちらにあるため、
   ソースの差分に現れないまま振る舞いが変わる（OpenTouryo#642〜#644 が実例）
+- **IdP の名前空間（リスク「高」）の検証の手段は、2 つの一覧で漏れを確かめる。** 仕様の MUST の側から [`ANALYSIS-IdP.requirement.md`](root/programs/ANALYSIS-IdP/ANALYSIS-IdP.requirement.md)（要求の一覧。#469・#487）、攻撃の手口の側から [`ANALYSIS-IdP.threat.md`](root/programs/ANALYSIS-IdP/ANALYSIS-IdP.threat.md)（脅威の一覧。RFC 9700・RFC 8725・OIDC Core §16・FAPI 2.0 Attacker Model・OWASP ASVS 5.0.0 の L1・L2。#486）。**どちらも行ごとに、測るテスト（適合性テスト・E2E・単体）と判定を持つ。** 不適合の行を直したら、そのコミットで判定を「測る」にし、測るテストを書く
 - 検証の手段の具体（どのスクリプトを、どの引数で回すか）は [`AGENTS.md`](AGENTS.md)「検証は、変更の届く範囲で決める」と [`root/10_CHEATSHEET.md`](root/10_CHEATSHEET.md) 1 節による
 
 ---
@@ -309,6 +310,7 @@
   **`IsWellFormedUriString` を併せて見るか、スキームを絞る**（#437。`RT-307.4`・`RT-437.1`）。**Linux の E2E（CI の `e2e-linux`）で見つかった**。
   **ただし `IsWellFormedUriString` は、符号化していない非 ASCII を、.NET Framework では断り .NET では受ける**（net48 と net10.0 で分かれる。別モデルのレビューで見つかった）。**揃えるなら、文字で先に断る**
 - [ ] **要求のたびに、設定・鍵のファイルを読んでいないか。** 運用で置き換えるファイルは、置き換えの瞬間に重なった要求が読めずに 500 になる — **アクセス トークンの検証が、要求のたびに `JwkSet.json` を読んでいた**（#407。単体テスト `SigningJwkSetTests`）。**控えて、読めなければ前の中身で続ける**
+- [ ] **変更が当たる脅威の一覧の行（`ANALYSIS-IdP.threat.md`）と要求の一覧の行の、判定と測るテストを直したか**（不適合を直したら「測る」に。新しい口・パラメタを足したら、当たる行が無いかを探す。#486）
 - [ ] テストが変更した分岐を通っているかは、[`COVERAGE.md`](root/programs/Tests/COVERAGE.md) の手順で測り、HTML で行を見る
 - [ ] 見つかった型の横展開は、別のエンドポイントに残っていないかで見る
 - [ ] **テストが、時間の窓（ロックアウト・`max_age`・レート制限の窓・ポーリングの間隔）の中で終わる前提に立っていないか。**
