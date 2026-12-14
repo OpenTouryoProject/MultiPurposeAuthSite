@@ -52,6 +52,7 @@
 //*  2026/12/11  玄人 幸道         RT-488.22（software_statement の中の型の違う値で落ちない）を足した（#488）
 //*  2026/12/11  玄人 幸道         RT-526.1（software_statement の aud が文字列でなければ断る）を足し、RT-488.22 に aud がオブジェクトの値を戻した（#526）
 //*  2026/12/13  玄人 幸道         RT-487.4（authorization_signed_response_alg に none を登録させない）を足した（#487）
+//*  2026/12/15  玄人 幸道         サインアウトするテストを、使い捨ての利用者（ThrowawayUser）で回すようにした（サインアウトが SecurityStamp を変えるため。#559）
 //**********************************************************************************
 
 using System;
@@ -420,6 +421,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT42602_動的登録でログアウトのURLを登録でき効きPUTで省けば消える(string targetKey)
         {
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
             using (IdPClient admin = this.Client(targetKey))
             {
                 TestReport r = this.Report("RT-426.2",
@@ -495,7 +499,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     };
 
                     //  **テスト利用者でサインインし直す**（`/end_session` が、`id_token_hint` の利用者といまの利用者が同じと確かめられるように）。
-                    await client.SignInAsync(force: true);
+                    await client.SignInAsync(logoutUser.UserName, force: true);
 
                     AuthZResponse authz = await Flows.AuthorizeCodeAsync(
                         client, reg, "openid email", "state-rt42602", "nonce-rt42602", UriA);

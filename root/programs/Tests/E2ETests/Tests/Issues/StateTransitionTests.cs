@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/10  玄人 幸道         新規（#483。同時に 2 回の RT-483.2・.3。PAR の request_uri は仕様と合わず、起票した）
 //*  2026/12/10  玄人 幸道         表の残りの RT-483.4〜.8 を足した（#483 の ph3）
+//*  2026/12/15  玄人 幸道         サインアウトするテストを、使い捨ての利用者（ThrowawayUser）で回すようにした（サインアウトが SecurityStamp を変えるため。#559）
 //**********************************************************************************
 
 using System;
@@ -369,7 +370,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT48308_ログアウトした後のprompt_noneはlogin_required(string targetKey)
         {
-            using (IdPClient client = this.Client(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient client = logoutUser.Client())
             {
                 TestReport r = this.Report("RT-483.8",
                     "**`/end_session` でログアウトした後の `prompt=none` の認可要求は、`id_token_hint`（ログアウトの前に出した ID トークン）を添えても、redirect_uri へ `login_required` を返す**",

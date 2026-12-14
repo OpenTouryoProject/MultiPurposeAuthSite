@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/09/27  玄人 幸道         新規（#232）
 //*  2026/10/21  玄人 幸道         Front-Channel Logout が広告されるようになった（#310 の段階 3）
+//*  2026/12/15  玄人 幸道         サインアウトするテストを、使い捨ての利用者（ThrowawayUser）で回すようにした（サインアウトが SecurityStamp を変えるため。#559）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -187,7 +188,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT23202_id_token_hintつきのGETでログアウトしRPへ戻る(string targetKey)
         {
-            using (IdPClient client = this.Client(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient client = logoutUser.Client())
             {
                 TestReport r = this.Report("RT-232.2",
                     "id_token_hint 付きの GET で、サインアウトして post_logout_redirect_uri へ戻る",
@@ -239,7 +243,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT23203_POSTでもログアウトを受ける(string targetKey)
         {
-            using (IdPClient client = this.Client(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient client = logoutUser.Client())
             {
                 TestReport r = this.Report("RT-232.3",
                     "POST でもログアウト要求を受ける",
@@ -282,7 +289,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT23204_登録と一致しないpost_logout_redirect_uriへは戻さない(string targetKey)
         {
-            using (IdPClient client = this.Client(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient client = logoutUser.Client())
             {
                 TestReport r = this.Report("RT-232.4",
                     "登録と完全一致しない post_logout_redirect_uri へは戻さない",
@@ -339,7 +349,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT23205_id_token_hintが無ければ確認してからログアウトする(string targetKey)
         {
-            using (IdPClient client = this.Client(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient client = logoutUser.Client())
             {
                 TestReport r = this.Report("RT-232.5",
                     "id_token_hint が無ければ、利用者に確認してからログアウトする",
@@ -384,7 +397,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT23206_client_idがid_tokenのaudと違えば断る(string targetKey)
         {
-            using (IdPClient client = this.Client(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient client = logoutUser.Client())
             {
                 TestReport r = this.Report("RT-232.6",
                     "client_id が id_token_hint の aud と一致しなければ、要求として扱わない",
@@ -434,7 +450,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT23207_サインインしていなくてもエラーにしない(string targetKey)
         {
-            using (IdPClient client = this.Client(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient client = logoutUser.Client())
             {
                 TestReport r = this.Report("RT-232.7",
                     "サインインしていなくても、ログアウト要求はエラーにしない",
@@ -485,7 +504,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT23208_自己テストのボタンから確認画面まで進める(string targetKey)
         {
-            using (IdPClient client = this.Client(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient client = logoutUser.Client())
             {
                 TestReport r = this.Report("RT-232.8",
                     "アプリ同梱の自己テスト（Starters）のボタンから、ログアウトを試せる",
@@ -542,7 +564,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT23209_認可コードの結果画面からid_token_hintつきでログアウトできる(string targetKey)
         {
-            using (IdPClient client = this.Client(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient client = logoutUser.Client())
             {
                 TestReport r = this.Report("RT-232.9",
                     "認可コード フローの結果画面から、id_token_hint 付きでログアウトできる",
@@ -653,7 +678,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT23210_openidが無いフローでは戻り先を送らず理由を出す(string targetKey)
         {
-            using (IdPClient client = this.Client(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient client = logoutUser.Client())
             {
                 TestReport r = this.Report("RT-232.10",
                     "openid が無いフローの結果画面は、戻り先を送らず、理由を表示する",

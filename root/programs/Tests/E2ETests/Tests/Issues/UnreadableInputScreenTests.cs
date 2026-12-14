@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/11  玄人 幸道         新規（#488）
 //*  2026/12/11  玄人 幸道         RT-488.10 に、同意を記録する列の幅の scope（1024 文字・1025 文字）への同意を戻した（#524）
+//*  2026/12/15  玄人 幸道         サインアウトするテストを、使い捨ての利用者（ThrowawayUser）で回すようにした（サインアウトが SecurityStamp を変えるため。#559）
 //**********************************************************************************
 
 using System;
@@ -159,7 +160,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT48811_end_sessionは読めない引数で落ちない(string targetKey)
         {
-            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient client = await this.SignedInClientAsync(targetKey, logoutUser.UserName))
             {
                 TestReport r = this.Report("RT-488.11",
                     "/end_session : JWT でない・payload が JSON でない・payload が配列の id_token_hint、id_token_hint の 2 回、NUL の state・client_id、2000 文字・2001 文字の post_logout_redirect_uri で、500 にも例外のエラー画面にもならない",
