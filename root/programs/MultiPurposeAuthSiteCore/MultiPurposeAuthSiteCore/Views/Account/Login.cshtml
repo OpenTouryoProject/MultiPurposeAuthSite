@@ -23,6 +23,7 @@
     //*  2026/10/13  玄人 幸道         ID 連携の導線を上流の登録ごとに出した（#292 の段階 1）
     //*  2026/11/24  玄人 幸道         認可の要求から来たときは、クライアントのロゴ・ポリシー・利用規約を出す（#427）
     //*  2026/11/28  玄人 幸道         ボタンのハンドラを、jQuery の ready を待たずに付ける（#440）
+    //*  2026/12/15  玄人 幸道         WebAuthn の userVerification の選択肢を消した（サーバが required にする。#561）
     //**********************************************************************************
 *@
 
@@ -181,16 +182,7 @@
                 @AccountViews.WebAuthnLogin
                 <section>
                     <button id="webauthn_signin" class="btn btn-primary" type="button" onclick="getAssertion1()">@AccountViews.WebAuthnLoginSubmit</button>
-                    <div class="form-group">
-                        <p class="col-md-4 control-label">User Verification</p>
-                        <div class="col-md-8">
-                            <select class="form-control" id="select-userVerification">
-                                <option value="required">Required</option>
-                                <option selected value="preferred">Preferred</option>
-                                <option value="discouraged">Discouraged</option>
-                            </select>
-                        </div>
-                    </div>
+                    @* **利用者の確認（userVerification）は選ばせない。サーバが required にする**（#561） *@
                     <div class="form-group">
                         <div class="alert-wrapper" id="error-alert" style="display:none">
                             <div class="alert alert-danger" id="error-alert-msg" role="alert">

@@ -28,6 +28,7 @@
 //*  2026/12/11  玄人 幸道         利用者名・メアドの無い通常のサインインを、引かずにエラーにした（#525）
 //*  2026/12/15  玄人 幸道         サインアウト（Logout・EndSession）で SecurityStamp を変え、写した認証 Cookie もサーバの側で断るようにした（#559）
 //*  2026/12/15  玄人 幸道         サインインの後のセッションの初期化（InitSessionAfterlogin）に、auth_time にする認証の時刻を渡せるようにした（ID 連携では上流の認証時刻。#563）
+//*  2026/12/15  玄人 幸道         WebAuthn のサインインの userVerification を、要求の値ではなく required に固定した（OWASP ASVS 5.0.0 6.3.4。#561）
 //**********************************************************************************
 
 /*
@@ -286,10 +287,10 @@ namespace MultiPurposeAuthSite.Controllers
                             JObject requestJSON = JsonConvert.DeserializeObject<JObject>(model.Fido2Data);
 
                             string username = (string)requestJSON[Const.WebAuthnRequestUserName];
-                            string userVerification = (string)requestJSON["userVerification"];
-
+                            //  **要求の `userVerification` は読まない**（#561。以前は、送られた値で利用者の確認を決めていた）。
+                            //    **このサインインは 2FA を通らない**ので、利用者の確認は required に固定する（`WebAuthnHelper.UserVerification`）。
                             FIDO.WebAuthnHelper webAuthnHelper = new FIDO.WebAuthnHelper();
-                            AssertionOptions options = webAuthnHelper.CredentialGetOptions(username, userVerification);
+                            AssertionOptions options = webAuthnHelper.CredentialGetOptions(username);
 
                             // **Sessionに保存**（challenge を後で照合するため）
                             string optionsJson = options.ToJson();

@@ -1775,7 +1775,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 | | |
 |---|---|
-| 観点 | **`GetAssertionOptions` も 4.x で引数オブジェクトになった**（`GetAssertionOptionsParams`）。**1.x では `UserVerificationRequirement.Discouraged` 固定で、画面の指定を捨てていた**ので、**渡るようにした。****net48 版は、サインイン画面に WebAuthn のボタンを出さない。** |
+| 観点 | **`GetAssertionOptions` も 4.x で引数オブジェクトになった**（`GetAssertionOptionsParams`）。**1.x では `UserVerificationRequirement.Discouraged` 固定で、画面の指定を捨てていた**ので、**渡るようにした。****#561 で、要求の値によらず required に固定した**（2FA を通らないサインインなので、利用者の確認を求める）。**net48 版は、サインイン画面に WebAuthn のボタンを出さない。** |
 | 根拠 | W3C WebAuthn Level 2 §5.5 / fido2-net-lib 4.2.0 / #137 |
 | テスト | `RT13702_認証の要求が組み立てられる` |
 
@@ -1793,7 +1793,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - status が ok
 - challenge がある
 - rpId がある
-- userVerification に画面の指定が渡る
+- userVerification は required（#561 から、要求の値によらずサーバが決める。RT-561.1）
 
 **補足**
 
@@ -18609,6 +18609,50 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - SecurityStamp の確かめの間隔（秒）
 - 確認の画面で「はい」の状態コード
 - 断られるまでの秒数（上限まで待ったなら上限）
+
+## RT-561.1 WebAuthn のサインインの options の userVerification は、要求が送った値によらず required
+
+| | |
+|---|---|
+| 観点 | **以前は、要求の `userVerification`（画面の選択。既定は preferred）をそのまま options に使い**、`discouraged` を送れば、**利用者の確認の無い assertion でサインインできた**（2FA を通らない 1 要素）。**サーバが required に決める。** |
+| 根拠 | WebAuthn Level 2 §5.5・§7.2 / OWASP ASVS 5.0.0 6.3.4 / #561 |
+| テスト | `RT56101_サインインのuserVerificationは送った値によらずrequired` |
+
+**手順**
+
+1. 要求の userVerification を「discouraged」にして、options を受け取る
+1. 要求の userVerification を「preferred」にして、options を受け取る
+1. 要求の userVerification を「required」にして、options を受け取る
+1. 要求の userVerification を「(空)」にして、options を受け取る
+
+**検証（合否を判定する）**
+
+- userVerification は required（送った値：discouraged）
+- userVerification は required（送った値：preferred）
+- userVerification は required（送った値：required）
+- userVerification は required（送った値：(空)）
+
+## RT-561.2 WebAuthn の登録の options の authenticatorSelection.userVerification は、要求が送った値によらず required
+
+| | |
+|---|---|
+| 観点 | **サインインを required にしたので、利用者の確認のできない認証器は、登録しても使えない。****登録の時点で、required を求める**（以前は、要求の値をそのまま使った）。 |
+| 根拠 | WebAuthn Level 2 §5.4.4・§7.1 / #561 |
+| テスト | `RT56102_登録のuserVerificationは送った値によらずrequired` |
+
+**手順**
+
+1. 要求の userVerification を「discouraged」にして、options を受け取る
+1. 要求の userVerification を「preferred」にして、options を受け取る
+1. 要求の userVerification を「required」にして、options を受け取る
+1. 要求の userVerification を「(空)」にして、options を受け取る
+
+**検証（合否を判定する）**
+
+- authenticatorSelection.userVerification は required（送った値：discouraged）
+- authenticatorSelection.userVerification は required（送った値：preferred）
+- authenticatorSelection.userVerification は required（送った値：required）
+- authenticatorSelection.userVerification は required（送った値：(空)）
 
 ## RT-562.1 2FA を有効にした既存の利用者と同じ検証済みのメアドの上流の利用者で ID 連携しても、自動で結び付けず、サインインさせない（OIDC）
 

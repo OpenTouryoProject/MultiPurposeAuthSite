@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2019/03/0?  西野 大介         新規作成
 //*  2026/10/07  玄人 幸道         fido2-net-lib 4.2.0 に合わせた（#137）
+//*  2026/12/15  玄人 幸道         userVerification を画面で選ばせず、送らないようにした（サーバが required に決める。#561）。UV のプラットフォーム認証器の検出の typeof の抜けを直した
 //**********************************************************************************
 
 //**********************************************************************************
@@ -45,7 +46,6 @@
 // - select and checkbox
 //   - #select-attestation
 //   - #select-authenticator
-//   - #select-userVerification
 //   - #checkbox-residentCredentials
 // Output items
 // - alert
@@ -64,7 +64,6 @@ if (window.location.protocol !== "https:") {
 var input = {
     attestationType: null,
     authenticatorAttachment: null,
-    userVerification: null,
     requireResidentKey: null,
 
     user: {
@@ -87,7 +86,6 @@ function setInput() {
         localStorage["userId"] = username;
         input.attestationType = $('#select-attestation').find(':selected').val();
         input.authenticatorAttachment = $('#select-authenticator').find(':selected').val();
-        input.userVerification = $('#select-userVerification').find(':selected').val();
         input.requireResidentKey = $("#checkbox-residentCredentials").is(':checked');
     }
     else {
@@ -96,7 +94,6 @@ function setInput() {
         //   **以前は localStorage だけを見ていた**ので、
         //   **登録したブラウザ以外では利用者名が決まらなかった。**
         username = $("#Email").val() || localStorage["userId"] || "";
-        input.userVerification = $('#select-userVerification').find(':selected').val();
     }
 
     input.user.name = username.toLowerCase().replace(/\s/g, '');
@@ -125,7 +122,8 @@ function detectFIDOSupport() {
 // 戻り値  －
 // ---------------------------------------------------------------
 function detectFIDOUserVerifyingPlatformSupport() {
-    if (window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable !== "function") {
+    //  **`typeof` が抜けていて、常に「使えない」と警告していた**（#561 で、platform を選ぶと警告するようになったので、併せて直した）。
+    if (typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable !== "function") {
         markPlatformAuthenticatorUnavailable();
     } else if (typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === "function") {
         window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(function (available) {
@@ -146,9 +144,8 @@ function detectFIDOUserVerifyingPlatformSupport() {
 // ---------------------------------------------------------------
 function markPlatformAuthenticatorUnavailable() {
     var authenticator_attachment = $('#select-authenticator').find(':selected').val();
-    var user_verification = $('#select-userVerification').find(':selected').val();
-
-    if (authenticator_attachment === "platform" && user_verification === "required") {
+    // **利用者の確認（userVerification）は、サーバが常に required にする**（#561）。
+    if (authenticator_attachment === "platform") {
         showWarningAlert("User verifying platform authenticators are not currently supported on this browser.");
     }
 }
@@ -220,8 +217,7 @@ function makeCredential1() {
         displayName: input.user.name,
         authenticatorSelection: {
             residentKey: input.requireResidentKey,
-            authenticatorAttachment: input.authenticatorAttachment,
-            userVerification: input.userVerification
+            authenticatorAttachment: input.authenticatorAttachment
         },
         attestation: input.attestationType
     };
@@ -399,8 +395,7 @@ function getAssertion1() {
     
     // POST JSONデータ生成
     var data = {
-        username: input.user.name,
-        userVerification: input.user_verification
+        username: input.user.name
     };
 
     // ログ
