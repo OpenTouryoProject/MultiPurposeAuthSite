@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/07  玄人 幸道         新規（#472）
 //*  2026/12/10  玄人 幸道         部品を internal にした（#483 の RT-483.* が使う）
+//*  2026/12/15  玄人 幸道         remarks を、JWT Bearer のグラントにも当てるようにした #550 に合わせた
 //**********************************************************************************
 
 using System;
@@ -57,7 +58,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     ///
     /// - **口は `/revoke`・`/introspect`**（`token` は無効な値。RFC 7009 §2.2・RFC 7662 §2.2 で、認証が通れば 200 を返す。状態を変えない）
     /// - クライアントは `TestClient_24`（normal・`private_key_jwt`。`RT-371.2` と同じ）
-    /// - **JWT Bearer のグラントの `assertion` には当てていない**（RFC 7523 §3 の MAY。#472 で見送りを決めた）
+    /// - **JWT Bearer のグラントの `assertion` にも、`jti` が在れば同じ記録を当てる**（#550。`RT-550.1`。#472 では見送っていた）
     /// </remarks>
     public class ClientAssertionReplayTests : TargetTestBase
     {

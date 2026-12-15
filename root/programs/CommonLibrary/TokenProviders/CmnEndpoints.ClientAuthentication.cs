@@ -65,6 +65,7 @@
 //*  2026/12/09  玄人 幸道         秘密を持たないクライアントが client_id だけで refresh_token を使えるかを決める IsPublicClientForRefresh を足した（RFC 6749 §6。#506）
 //*  2026/12/09  玄人 幸道         公開クライアントの要求かの判定（IsPublicClientRequest）を足した（refresh_token のグラントと /revoke が使う。#508）
 //*  2026/12/09  玄人 幸道         IsPublicClientRequest を PAR の口でも使うことを、コメントに書いた（#507）
+//*  2026/12/15  玄人 幸道         JWT Bearer グラントの assertion を、jti が在れば client_assertion と同じ記録で 1 回だけ使わせる TryUseJwtBearerAssertionOnce を足した（RFC 8725 §2.8。#550）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1345,6 +1346,60 @@ namespace MultiPurposeAuthSite.TokenProviders
             return true;
         }
 
+        /// <summary>JWT Bearer グラントの assertion を、`jti` が在れば 1 回だけ使わせる（RFC 8725 §2.8。#550）</summary>
+        /// <param name="assertion">assertion（検証に通ったもの）</param>
+        /// <param name="iss">iss（assertion を署名したクライアント）</param>
+        /// <returns>**初めて使う、または `jti` が無い**なら true。**`jti` が文字列でない、2 回目、記録できない**なら false</returns>
+        /// <remarks>
+        /// - **`client_assertion` と同じ記録（`iss` と `jti` の組）に書く**（`TryUseClientAssertionOnce`）。
+        ///   **2 つの JWT は、同じ鍵・同じ `iss`・`sub` で、`aud` の issuer も両方で通る**ので、受ける側で見分けられない。
+        ///   **以前はこちらの口が記録を見ず、クライアント認証に使った `client_assertion` を、`exp` まで何度でもグラントとして受けた**（#550）。
+        ///   **`client_assertion` は `jti` が必須**なので、どちらの口を先に使っても、もう一方で断られる
+        /// - **`jti` が無ければ記録せずに通す**（RFC 7523 §3 は `jti` を MAY とする。人の判断。**`jti` の無い JWT は `client_assertion` に使えない**ので、流用にはならない）
+        /// - **呼び出し側は、ほかのすべての確かめを終えてから呼ぶ**（断る要求で `jti` を使い済みにしない。#472 と同じ）
+        /// - **断る理由はログに残す**（`jti` の値は出さない）
+        /// </remarks>
+        internal static bool TryUseJwtBearerAssertionOnce(string assertion, string iss)
+        {
+            JObject payload = JwtUtil.TryReadPayloadAsIs(assertion);
+
+            JToken jtiToken = payload?[OAuth2AndOIDCConst.jti];
+
+            if (jtiToken == null || jtiToken.Type == JTokenType.Null)
+            {
+                return true;
+            }
+
+            JValue jti = jtiToken as JValue;
+            decimal exp;
+
+            if (jti == null || jti.Type != JTokenType.String || string.IsNullOrEmpty((string)jti))
+            {
+                //  **在るのに記録できない形**（文字列でない・空）は、通すと使い切りを回り込めるので断る。
+                Logging.MyOperationTrace(string.Format(
+                    "The jwt bearer assertion of {0} was refused. (The jti is not a string)", iss));
+                return false;
+            }
+
+            //  **`exp` は、部品の検証と同じ読み方で読む**（`TryUseClientAssertionOnce` と同じ）。
+            if (!CmnJwtToken.TryReadNumericDate(payload?[OAuth2AndOIDCConst.exp], true, out exp))
+            {
+                // 検証に通っていれば、ここには来ない（念のため）。
+                return false;
+            }
+
+            if (!ClientAssertionProvider.TryRecord(
+                ClientAssertionProvider.CreateId(iss, (string)jti),
+                ClientAssertionProvider.KeepUntil((double)exp)))
+            {
+                Logging.MyOperationTrace(string.Format(
+                    "The jwt bearer assertion of {0} was refused. (The assertion was already used)", iss));
+                return false;
+            }
+
+            return true;
+        }
+
         /// <summary>assertion の署名・iss・aud・期限を検証する（読めない形なら false。#294・#336）</summary>
         /// <param name="assertion">assertion（JWT）</param>
         /// <param name="jws">検証鍵（`VerifyingJwsOf` で、ヘッダの alg と鍵から作ったもの。#395）</param>
@@ -1402,7 +1457,7 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// **aud はトークン エンドポイントの URL か issuer**（`JwtBearerAudiences`。RFC 10070 §4 の 1。#398）。
         /// **検証鍵 `JWS` を受ける版**（OpenTouryo#664）。**ヘッダの alg が鍵の alg と違えば、Open棟梁 が false を返す**（RFC 8725 §3.1）。
         /// **以前は JWK を受ける版で、鍵の種類から alg を決めていた**（RS256 だけ。#410 で `client_assertion` とそろえた）。
-        /// **sub は照合しない**（認可グラントの sub は利用者を指す。RFC 7523 §3 の 2 の A。在ることは Open棟梁 が見る）。
+        /// **sub は、ここでは照合しない**（在ることは Open棟梁 が見る。**値は、呼び出し側が `client_id` と照らす**。#553）。
         /// **登録の鍵が壊れているなど、例外のときは、その候補を失敗として次へ進む**（理由はログに残す。鍵は出さない）。
         /// </remarks>
         internal static bool TryVerifyJwtBearerAssertion(string assertion, List<JWS> candidates, string iss)

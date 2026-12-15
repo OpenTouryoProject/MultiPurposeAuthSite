@@ -18578,6 +18578,51 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - A の登録として増えない（以前は A の登録になった）
 - クライアントの所有者（B）の登録になる
 
+## RT-550.1 **クライアント認証に使った client_assertion を、JWT Bearer のグラントの assertion として送ると `invalid_grant` で断る。逆の順でも、同じ assertion の 2 回目も断る**
+
+| | |
+|---|---|
+| 観点 | **以前はグラントの口が使い切りの記録を見ず、`exp` まで何度でもトークンを出した。** 2 つの JWT は同じ鍵・同じ iss・sub で見分けられないので、`iss` と `jti` の組の記録を共有する。 |
+| 根拠 | RFC 8725 §2.8 / OIDC Core 1.0 §9 / #550 |
+| テスト | `RT55001_使ったclient_assertionをグラントで断る` |
+
+**手順**
+
+1. client_assertion で /revoke を呼び、同じ JWT をグラントに送る
+1. 逆の順：新しい JWT をグラントに送り、同じ JWT をもう一度グラントに送り、client_assertion にも使う
+1. jti の無い assertion は、従来どおり 2 回とも受ける（RFC 7523 §3 は jti を MAY とする。人の判断）
+
+**検証（合否を判定する）**
+
+- 認証が通る（HTTP 200）
+- グラントは invalid_grant
+- 1 回目はトークンが出る
+- 2 回目は invalid_grant
+- client_assertion は HTTP 401 ＋ invalid_client
+
+**観測（判定しない）**
+
+- jti の無い assertion を 2 回送った結果
+  - jti が無ければ記録せずに受ける（人の判断。function.md）。
+
+## RT-550.2 **JWT Bearer のグラントの assertion の `jti` が、在るのに文字列でない・空なら `invalid_grant` で断る**
+
+| | |
+|---|---|
+| 観点 | **記録できない形の `jti` を通すと、使い切りを回り込める**（`jti` の無い assertion とは扱いを分ける）。 |
+| 根拠 | RFC 7519 §4.1.7 / RFC 8725 §2.8 / #550 |
+| テスト | `RT55002_jtiが文字列でないassertionを断る` |
+
+**手順**
+
+1. jti が整数の assertion を送る（署名・iss・sub・aud は正しい）
+1. jti が空文字列の assertion を送る（署名・iss・sub・aud は正しい）
+
+**検証（合否を判定する）**
+
+- jti が整数なら invalid_grant
+- jti が空文字列なら invalid_grant
+
 ## RT-553.1 **JWT Bearer のグラントの assertion の sub が client_id（= iss）でなければ、`invalid_grant` で断る**
 
 | | |
@@ -18872,7 +18917,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 資格情報を持たない、居る利用者の名前で、options を受け取る
-1. 居ない利用者の名前（e2e_nobody_81f151ad）で、options を受け取る
+1. 居ない利用者の名前（e2e_nobody_63cc5279）で、options を受け取る
 1. パスキーを持つ利用者でサインインし（種の資格情報を作る）、その名前で options を受け取る（残りの記録）
 
 **検証（合否を判定する）**

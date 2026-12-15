@@ -457,6 +457,13 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN AuthorizationSignedResponseAlg varchar(16
 MPAS は、このグラントをクライアント自身の資格として扱う（出すトークンの `sub` はクライアント。利用者を名乗る形は無い）。
 **以前は `sub` を照らさず、どんな値でもトークンを出していたので、`sub` に `client_id` でない値を入れていたクライアントは、断られるようになる**（Open棟梁 の `JwtAssertion.Create` は `sub` に `iss` を入れるので、それで作る assertion は変わらない）。
 
+### JWT Bearer グラントの `assertion` の使い切り（#550）
+
+**`assertion` に `jti` が在れば、`client_assertion` と同じ使い切りの記録（`iss` と `jti` の組）に書き、記録済みなら `invalid_grant`**（RFC 8725 §2.8）。
+**クライアント認証に使った `client_assertion` を、グラントの `assertion` として送ると断られ、同じ `assertion` の 2 回目も断られる。**
+**`jti` の無い `assertion` は、記録せずに受ける**（RFC 7523 §3 は `jti` を MAY とする）。**同じ `assertion` を使い回していたクライアントは、毎回作り直す必要がある。**
+**記録の表は `client_assertion` と同じ**（DDL は変えていない）。
+
 ### 署名鍵の入れ替え（ローテーション。D-9）
 
 **RP は `jwkcerts` をキャッシュする。** したがって**順序が要る。**
@@ -958,7 +965,7 @@ CREATE TABLE [DPoPProof](
 | **DPoP の nonce を求める配備**（`EnableDPoPNonce`） | **`use_dpop_nonce` は、`client_assertion` を使い切る前に返す**（`/token` はもともと DPoP が先。**PAR は、クライアント認証の前に証明を記録せずに下見する**（`CmnDPoP.PreVerify`））。**nonce を入れた証明でやり直すとき、同じ `client_assertion` を送ってよい**（RFC 9449 §8。`RT-472.3`）。**そのため PAR は、`DPoP` ヘッダが通らなければ、クライアント認証の誤りより先に `invalid_dpop_proof`・`use_dpop_nonce` を返す**（`/token` と同じ優先順位。以前の PAR は `invalid_client` が先だった） |
 | **どれだけ持つか** | **JWT の `exp` の 60 秒後まで**（**`exp` を過ぎた JWT は、記録が無くても通らない**。**部品の検証は `exp` と同じ秒も通し、DB を共有するサーバの時計は少しずれうる**ので、余裕を持たせた） |
 | **いつ消すか** | **書き込みのついでに、5 分に 1 回**（`DPoPProof` と同じ） |
-| **JWT Bearer のグラント（RFC 7523 §2.1）の `assertion`** | **当てない**（RFC 7523 §3 は MAY。#472 で見送りを決めた。`ANALYSIS-IdP.function.md`） |
+| **JWT Bearer のグラント（RFC 7523 §2.1）の `assertion`** | **`jti` が在れば、同じ記録に当てる**（#550。クライアント認証に使った JWT をグラントに流用させない。RFC 8725 §2.8）。**`jti` が無ければ当てない**（RFC 7523 §3 は MAY。#472 で見送りを決めた。`ANALYSIS-IdP.function.md`） |
 
 **既に配備された DB には、表を足すこと**（`Create_UserStore.sql` には入っている）。
 **足さないと、`private_key_jwt` のクライアント認証が通らなくなる** — **記録できないものは通さない**ためである

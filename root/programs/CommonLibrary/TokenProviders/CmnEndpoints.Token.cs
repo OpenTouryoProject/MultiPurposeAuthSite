@@ -53,6 +53,7 @@
 //*  2026/12/09  玄人 幸道         秘密を持たないクライアント（方法が空か none で、資格情報を持たない）の refresh_token の更新を、client_id だけで受ける（RFC 6749 §6。RFC 9700 §4.14.2。#506）
 //*  2026/12/09  玄人 幸道         公開クライアントの判定を IsPublicClientRequest にまとめた（/revoke と共有。#508）
 //*  2026/12/15  玄人 幸道         JWT Bearer のグラントの assertion の sub を、client_id（= iss）だけ受けるようにした（RFC 7523 §3 の 2.B・RFC 8725 §3.8。#553）
+//*  2026/12/15  玄人 幸道         JWT Bearer のグラントの assertion を、jti が在れば 1 回だけ使わせるようにした（RFC 8725 §2.8。#550）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1172,6 +1173,16 @@ namespace MultiPurposeAuthSite.TokenProviders
                                 ClientModePolicy.Flow.JwtBearer, ClientModePolicy.Proof.None,
                                 out OAuth2AndOIDCEnum.ClientMode _, out jwkString, out err))
                             {
+                                //  **assertion を、`jti` が在れば 1 回だけ使わせる**（`client_assertion` と同じ記録。RFC 8725 §2.8。#550）。
+                                //    **以前は記録を見ず、クライアント認証に使った `client_assertion` も、`exp` まで何度でも受けた。**
+                                //    **ほかのすべての確かめを終えてから記録する**（断る要求で `jti` を使い済みにしない）。
+                                if (!CmnEndpoints.TryUseJwtBearerAssertionOnce(assertion, iss))
+                                {
+                                    err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
+                                    err.Add(OAuth2AndOIDCConst.error_description, "The assertion was already used, or its jti is not a string.");
+                                    return false;
+                                }
+
                                 // JwtTokenを作る
 
                                 // issに対応するsubを取得する。

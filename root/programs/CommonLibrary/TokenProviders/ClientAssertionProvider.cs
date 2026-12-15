@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/07  玄人 幸道         新規（OIDC Core 1.0 §9。#472）
 //*  2026/12/13  玄人 幸道         ID 連携（SAML2）の使った応答の記録にも使い回すことを書いた（#533）
+//*  2026/12/15  玄人 幸道         JWT Bearer のグラントの assertion にも当てることを remarks に書いた（#550）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -66,7 +67,8 @@ namespace MultiPurposeAuthSite.TokenProviders
     /// - **`iss` と組にする**：`jti` の値はクライアントが決めるので、`jti` だけを鍵にすると、クライアントが互いを塞げる（`DPoPProofProvider` の `jkt` と同じ理由）
     /// - **指紋にする**：`jti` は長さに上限が無い（列に収まらない）
     /// - **表が無い配備では、`private_key_jwt` で認証できなくなる**（記録できない ＝ 使い回しを止められないので、通さない）。`Create_UserStore.sql` の表を足すこと
-    /// - **JWT Bearer のグラントの `assertion`（RFC 7523 §2.1）には当てない**（RFC 7523 §3 の 7 は MAY。#472 で見送りを決めた）
+    /// - **JWT Bearer のグラントの `assertion`（RFC 7523 §2.1）にも、`jti` が在れば当てる**（`CmnEndpoints.TryUseJwtBearerAssertionOnce`。同じ記録なので、クライアント認証に使った JWT をグラントに流用できない。RFC 8725 §2.8。#550）。
+    ///   **`jti` の無い `assertion` は記録せずに受ける**（RFC 7523 §3 の 7 は MAY。#472 では当てるのを見送っていた）
     /// - **ID 連携（SAML2）の使った応答の記録にも使い回す**（`SamlProviders.IdFederationSaml2Replay`。送った要求の ID を、名前の空間を分けた指紋で記録する。DDL を変えないため。#533）
     /// </remarks>
     public class ClientAssertionProvider

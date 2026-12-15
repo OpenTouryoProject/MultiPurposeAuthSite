@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.function.md — 機能ごとの、標準の仕様からのズレ
 
-対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2026-12-14（#486 の脅威の一覧で「測らない」とした、対応しない機能と設計の選択を足した。6 節を足した）
+対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2026-12-15（#550 で JWT Bearer のグラントの `jti` の行を直した。#486 の脅威の一覧で「測らない」とした、対応しない機能と設計の選択を足した。6 節を足した）
 
 **機能（OAuth 2.0 / 2.1・OIDC・FAPI・SAML2・ID 連携）ごとに、標準の仕様からどこがズレているかを書く。**
 対応している範囲の一覧ではなく、**RP・SP・運用者が「仕様どおり」と思って当たると困る所**を集める。
@@ -49,7 +49,7 @@
 | `client_assertion` の `aud` | **RFC 10070 §4 は issuer の唯一の値に限り、トークン エンドポイントの URL を禁じる**（RFC 7523 §3 の 3 を置き換えた）。§5 で PAR の口の URL も外した | **issuer だけを受ける。** 配列の `aud` は断る。**ただし CIBA の口と CIBA のグラントは、トークン エンドポイントの URL と CIBA の URL も受ける**（CIBA Core 1.0 §7.1） | 意図的な違い | #397・#398・#371。**適合性テスト（Conformance Suite 5.3.4）は改訂前の受け方を求めるので、FAPI 1.0 Advanced（`private_key_jwt`）と `oidcc-dynamic` の多くのモジュールが落ちる**（`container/CTS/README.md`「落ちるのが正しいモジュール」）。以前の受け方に戻す設定は作っていない |
 | 1 つの要求に複数の認証の方法 | RFC 6749 §2.3 は MUST NOT（1 要求に 1 つ） | **断らない。** 優先順位で 1 つを使い、残りは無視する（使う 1 つは必ず検証する） | 残っている不適合 | history の E-15（#294 で記録に留めた。断ると、混ぜて送る既存のクライアントが通らなくなる） |
 | `client_assertion` の `jti` による使い切り | **OIDC Core 1.0 §9 は MUST**（`jti` は REQUIRED）。RFC 7523 §3 は MAY | **する。** `iss` と `jti` の組を `exp` の 60 秒後まで記録し、2 回目は口を問わず `invalid_client`。**`jti` の無い JWT は断る** | 対応 | #472（#294 では RFC 7523 §3 の MAY として見送っていた。history の C-46 の後の注記）。DDL に表 `ClientAssertion` が増えた（`13_CONFIGURATION.md`） |
-| JWT Bearer のグラント（RFC 7523 §2.1）の `assertion` の `jti` による使い切り | RFC 7523 §3 は MAY | しない | 未対応 | **#472 で、当てないと決めた**（OIDC Core 1.0 §9 の MUST はクライアント認証の JWT だけに掛かる。グラントの `assertion` は、利用者の名義の主張で、期限の内に同じものを使う運用がありうる。`aud` と期限で縛る） |
+| JWT Bearer のグラント（RFC 7523 §2.1）の `assertion` の `jti` による使い切り | RFC 7523 §3 は MAY | `jti` が在れば、`client_assertion` と同じ記録で使い切りにする。無ければしない | 未対応（一部） | **#550 で、`jti` が在れば当てるようにした**（クライアント認証に使った `client_assertion` をグラントに流用させない。RFC 8725 §2.8。`RT-550.*`）。**`jti` の無い `assertion` は、#472 で当てないと決めたまま**（OIDC Core 1.0 §9 の MUST はクライアント認証の JWT だけに掛かる。グラントの `assertion` は、利用者の名義の主張で、期限の内に同じものを使う運用がありうる。`aud` と期限で縛る） |
 
 ### 1.3 PKCE
 
