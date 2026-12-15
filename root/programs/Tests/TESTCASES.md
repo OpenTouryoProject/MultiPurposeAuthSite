@@ -18623,6 +18623,36 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - jti が整数なら invalid_grant
 - jti が空文字列なら invalid_grant
 
+## RT-551.1 **client_assertion の iss がオブジェクト・配列なら、/token・/par・/revoke・/introspect は 500 にせず、401 `invalid_client` で断る**
+
+| | |
+|---|---|
+| 観点 | **以前は iss を型を見ずに文字列へ変え、オブジェクト・配列で例外になり、500 だった**（数値は文字列に変わり、401 だった）。**署名を合わせ、iss を読む処理まで届かせる。** |
+| 根拠 | #551 / RFC 6749 §5.2 / RFC 7523 §3 |
+| テスト | `RT55101_client_assertionのissが文字列でなければinvalid_clientで断る` |
+
+**手順**
+
+1. iss がオブジェクトの client_assertion で /token を呼ぶ
+1. iss がオブジェクトの client_assertion で /par を呼ぶ
+1. iss がオブジェクトの client_assertion で /revoke を呼ぶ
+1. iss がオブジェクトの client_assertion で /introspect を呼ぶ
+1. iss が配列の client_assertion で /token を呼ぶ
+1. iss が配列の client_assertion で /par を呼ぶ
+1. iss が配列の client_assertion で /revoke を呼ぶ
+1. iss が配列の client_assertion で /introspect を呼ぶ
+
+**検証（合否を判定する）**
+
+- /token（iss がオブジェクト）は HTTP 401 ＋ invalid_client
+- /par（iss がオブジェクト）は HTTP 401 ＋ invalid_client
+- /revoke（iss がオブジェクト）は HTTP 401 ＋ invalid_client
+- /introspect（iss がオブジェクト）は HTTP 401 ＋ invalid_client
+- /token（iss が配列）は HTTP 401 ＋ invalid_client
+- /par（iss が配列）は HTTP 401 ＋ invalid_client
+- /revoke（iss が配列）は HTTP 401 ＋ invalid_client
+- /introspect（iss が配列）は HTTP 401 ＋ invalid_client
+
 ## RT-553.1 **JWT Bearer のグラントの assertion の sub が client_id（= iss）でなければ、`invalid_grant` で断る**
 
 | | |
@@ -18917,7 +18947,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 資格情報を持たない、居る利用者の名前で、options を受け取る
-1. 居ない利用者の名前（e2e_nobody_63cc5279）で、options を受け取る
+1. 居ない利用者の名前（e2e_nobody_c211bd96）で、options を受け取る
 1. パスキーを持つ利用者でサインインし（種の資格情報を作る）、その名前で options を受け取る（残りの記録）
 
 **検証（合否を判定する）**

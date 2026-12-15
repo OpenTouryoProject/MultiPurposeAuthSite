@@ -66,6 +66,7 @@
 //*  2026/12/09  玄人 幸道         公開クライアントの要求かの判定（IsPublicClientRequest）を足した（refresh_token のグラントと /revoke が使う。#508）
 //*  2026/12/09  玄人 幸道         IsPublicClientRequest を PAR の口でも使うことを、コメントに書いた（#507）
 //*  2026/12/15  玄人 幸道         JWT Bearer グラントの assertion を、jti が在れば client_assertion と同じ記録で 1 回だけ使わせる TryUseJwtBearerAssertionOnce を足した（RFC 8725 §2.8。#550）
+//*  2026/12/15  玄人 幸道         client_assertion の iss が文字列でないときに例外にせず、invalid_client で断るようにした（#551）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -670,9 +671,11 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                 // **JWT でない値・iss の無い JWT・未登録のクライアントで、例外にしない**（#241）。
                 //   ここは /token・/par・/ciba_authz・/revoke・/introspect の全てから通る（#238 / #239）。
+                //   **iss が文字列でない（オブジェクト・配列）JWT でも、例外にしない**（#551）。
+                //   **以前は `(string)` で変えて例外になり、500 だった**（数値は文字列に変わり、登録の無い iss として断られていた）。
+                //   **文字列でなければ空にして、ほかの読めない JWT と同じく `invalid_client` で断る**（RFC 6749 §5.2）。
                 JObject payload = JwtReader.TryReadPayload(assertion);
-                string assertionIss = (payload == null)
-                    ? "" : (string)payload[OAuth2AndOIDCConst.iss];
+                string assertionIss = JwtUtil.StringClaimOf(payload, OAuth2AndOIDCConst.iss);
 
                 // pubKey
                 //
