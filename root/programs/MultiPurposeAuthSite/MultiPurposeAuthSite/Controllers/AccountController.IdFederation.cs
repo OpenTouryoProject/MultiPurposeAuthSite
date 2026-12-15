@@ -1461,8 +1461,10 @@ namespace MultiPurposeAuthSite.Controllers
         /// </remarks>
         private DateTime? MarkIdFederationReAuth()
         {
-            DateTime? askedAt = AuthTimeCookie.UnprotectReAuthenticatedAtOfAnyRequest(
-                this.ReadCookie(Config.ReAuthenticatedAtCookieName));
+            //  **古い印は見ない**（認可エンドポイントが印を有効とみなす長さと同じ）。
+            DateTime? askedAt = IdFederationAuthTime.FreshReAuthAskedAt(
+                AuthTimeCookie.UnprotectReAuthenticatedAtOfAnyRequest(this.ReadCookie(Config.ReAuthenticatedAtCookieName)),
+                DateTime.UtcNow);
 
             if (askedAt.HasValue)
             {

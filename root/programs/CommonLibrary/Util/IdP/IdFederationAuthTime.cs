@@ -37,6 +37,8 @@ using System.Xml;
 
 using Newtonsoft.Json.Linq;
 
+using MultiPurposeAuthSite.TokenProviders;
+
 // OpenTouryo
 using Touryo.Infrastructure.Framework.Authentication;
 
@@ -68,6 +70,25 @@ namespace MultiPurposeAuthSite.Util.IdP
         /// **再認証を求めた時刻と比べるときだけ使う**（求めた時刻より少し前の上流の時刻を、ずれとして受ける）。
         /// </remarks>
         public const int ClockSkewSeconds = 60;
+
+        /// <summary>再認証の印の時刻を、新しいときだけ返す（#563）</summary>
+        /// <param name="askedAt">印の時刻（再認証を求めた時刻。UTC。無ければ null）</param>
+        /// <param name="nowUtc">今の時刻（UTC）</param>
+        /// <returns>求めてから `CmnEndpoints.ReAuthenticationMarkerLifetimeSeconds` 以内なら askedAt、古ければ null</returns>
+        /// <remarks>
+        /// **印の Cookie はブラウザを閉じるまで残る**（期限を持たない）。**認可エンドポイントが印を有効とみなす長さと同じにする**
+        /// （古い印で、関係の無い ID 連携に、上流の再認証を求めたり、断ったりしない。#563 の別モデルのレビュー）。
+        /// </remarks>
+        public static DateTime? FreshReAuthAskedAt(DateTime? askedAt, DateTime nowUtc)
+        {
+            if (!askedAt.HasValue
+                || CmnEndpoints.ReAuthenticationMarkerLifetimeSeconds < (nowUtc - askedAt.Value).TotalSeconds)
+            {
+                return null;
+            }
+
+            return askedAt;
+        }
 
         /// <summary>上流の ID トークンに `auth_time` を求める `claims` パラメタの値（OIDC Core 1.0 §5.5）</summary>
         public const string ClaimsRequest = "{\"id_token\":{\"auth_time\":{\"essential\":true}}}";

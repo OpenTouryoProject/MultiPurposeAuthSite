@@ -93,6 +93,16 @@ namespace MultiPurposeAuthSite.Tests.Unit.IdP
         /// <summary>ID トークンの auth_time は、数値と数字の文字列を読み、ほかは読まない</summary>
         /// <param name="json">payload</param>
         /// <param name="expected">読めた秒（読めなければ null）</param>
+        [Fact]
+        [Basis("#563（設計：IdFederationAuthTime.FreshReAuthAskedAt の remarks。認可エンドポイントの印の有効な長さと同じ）")]
+        public void 古い再認証の印は見ない()
+        {
+            Assert.Equal(Now.AddMinutes(-9), IdFederationAuthTime.FreshReAuthAskedAt(Now.AddMinutes(-9), Now));
+            Assert.Equal(Now.AddMinutes(-10), IdFederationAuthTime.FreshReAuthAskedAt(Now.AddMinutes(-10), Now));
+            Assert.Null(IdFederationAuthTime.FreshReAuthAskedAt(Now.AddMinutes(-10).AddSeconds(-1), Now));
+            Assert.Null(IdFederationAuthTime.FreshReAuthAskedAt(null, Now));
+        }
+
         [Theory]
         [Basis("OIDC Core 1.0 §2（auth_time は JSON の数値）/ #563")]
         [InlineData("{\"auth_time\":1797304800}", 1797304800L)]

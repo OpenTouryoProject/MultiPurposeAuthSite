@@ -112,6 +112,7 @@ namespace MultiPurposeAuthSite.SamlProviders
                 //    **Open棟梁 の `SAML2Client.CreateRedirectRequest` に `ForceAuthn` の引数が無い**ので、
                 //    **同じ中身（`SAML2Bindings.CreateRequest` → `EncodeAndSignRedirect`）を組み、間で属性を足す。**
                 //    **鍵は、上流の鍵が無ければ共通設定**（`CreateRedirectRequest` の鍵を渡さない版と同じ）。
+                //    **Open棟梁 に引数が入ったら、そちらの版に移す**（組み方を二重に持つと、部品の側の変更（属性・`Destination` の入れ方）に、この経路だけが取り残される）。
                 XmlDocument request = SAML2Bindings.CreateRequest(
                     issuer, SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.EmailAddress,
                     "", destination, out id);
