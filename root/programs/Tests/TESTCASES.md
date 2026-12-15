@@ -18578,6 +18578,52 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - A の登録として増えない（以前は A の登録になった）
 - クライアントの所有者（B）の登録になる
 
+## RT-553.1 **JWT Bearer のグラントの assertion の sub が client_id（= iss）でなければ、`invalid_grant` で断る**
+
+| | |
+|---|---|
+| 観点 | **以前は sub を何とも照らさず、`someone-else`・`admin` のような値でもトークンを出した。** 受け手は、sub が正しい主体に当たることを確かめ、当たらなければ断る。MPAS はこのグラントをクライアント自身の資格として扱うので、主体はクライアント（sub = client_id）だけである。**署名・iss・aud は正しい**ので、ほかの確かめでは断られない（同じ組で sub = client_id なら通ることを先に確かめる）。 |
+| 根拠 | RFC 8725 §3.8 / RFC 7523 §3 / RFC 7523 §3.1 / #553 |
+| テスト | `RT553_01_clientidでないsubのassertionを断る` |
+
+**手順**
+
+1. sub = client_id の assertion（対照）
+1. sub = someone-else の assertion
+1. sub = admin の assertion
+1. sub = 67D328BFE8604AAE83FB15FA44780D8B の assertion
+
+**検証（合否を判定する）**
+
+- sub = client_id ならトークンを出す
+- sub = someone-else ではトークンを出さない
+- sub = someone-else の error
+- sub = admin ではトークンを出さない
+- sub = admin の error
+- sub = 67D328BFE8604AAE83FB15FA44780D8B ではトークンを出さない
+- sub = 67D328BFE8604AAE83FB15FA44780D8B の error
+
+## RT-553.2 **JWT Bearer のグラントの assertion に sub が無ければ、トークンを出さない**
+
+| | |
+|---|---|
+| 観点 | sub は必須（RFC 7523 §3 の 2 の MUST）。在ることは Open棟梁 の部品が見る。**sub を照らす確かめ（#553）を足しても、無い sub で通らない**ことを確かめる。 |
+| 根拠 | RFC 7523 §3 / #553 |
+| テスト | `RT553_02_subの無いassertionを断る` |
+
+**手順**
+
+1. sub を除いた assertion を送る（署名・iss・aud は正しい）
+
+**検証（合否を判定する）**
+
+- トークンを出さない
+
+**観測（判定しない）**
+
+- error
+  - RFC 7523 §3.1 は invalid_grant とする。在ることは Open棟梁 の部品が見る（#553 では変えていない）。
+
 ## RT-558.1 自己テストの Implicit の画面は、URL のフラグメントに入れたタグを、要素にせず文字のまま出す
 
 | | |
@@ -18826,7 +18872,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 資格情報を持たない、居る利用者の名前で、options を受け取る
-1. 居ない利用者の名前（e2e_nobody_44d08a2a）で、options を受け取る
+1. 居ない利用者の名前（e2e_nobody_81f151ad）で、options を受け取る
 1. パスキーを持つ利用者でサインインし（種の資格情報を作る）、その名前で options を受け取る（残りの記録）
 
 **検証（合否を判定する）**

@@ -52,6 +52,7 @@
 //*  2026/12/08  玄人 幸道         PKCE だけの証明のコメントを、fapi1 を通さない表に合わせた（#500）
 //*  2026/12/09  玄人 幸道         秘密を持たないクライアント（方法が空か none で、資格情報を持たない）の refresh_token の更新を、client_id だけで受ける（RFC 6749 §6。RFC 9700 §4.14.2。#506）
 //*  2026/12/09  玄人 幸道         公開クライアントの判定を IsPublicClientRequest にまとめた（/revoke と共有。#508）
+//*  2026/12/15  玄人 幸道         JWT Bearer のグラントの assertion の sub を、client_id（= iss）だけ受けるようにした（RFC 7523 §3 の 2.B・RFC 8725 §3.8。#553）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1127,7 +1128,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                     //  **読めない形（配列の aud など）でも例外にしない**（#294。OpenTouryo#654 の版は false を返す。登録の鍵が壊れていても `TryVerifyJwtBearerAssertion` が拾う）。
                     //    scope は、要求に無ければ assertion の値を使う（下）ので、ここで読んでおく。
                     //    **iss・aud も Open棟梁 が照合する**（OpenTouryo#654。#336）。
-                    //    **sub は照合しない**（認可グラントの sub は利用者を指す。RFC 7523 §3 の 2 の A。在ることは Open棟梁 が見る）。
+                    //    **sub は、ここでは照合しない**（在ることは Open棟梁 が見る）。**値は、下で `client_id`（= iss）と照らす**（#553）。
                     //    **候補を順に試し、どれかで検証できれば通す**（#410。ヘッダの alg と鍵の種類が食い違う鍵は、候補に入らない。RFC 8725 §3.1）。
                     if (CmnEndpoints.TryVerifyJwtBearerAssertion(assertion, verifyingJws, assertionIss))
                     {
@@ -1140,6 +1141,19 @@ namespace MultiPurposeAuthSite.TokenProviders
                         //   **クライアント認証（issuer だけ）とは分けてある**（`JwtBearerAudiences`。#398）。
                         if (CmnEndpoints.IsAssertionAudience(assertionPayload))
                         {
+                            //  **sub は `client_id`（= iss）だけを受ける**（RFC 7523 §3 の 2.B・RFC 8725 §3.8。#553）。
+                            //    **MPAS はこのグラントを、クライアント自身の資格として扱う**（出すトークンの sub はクライアント。利用者を名乗る形は無い）。
+                            //    **以前は sub を何とも照らさず、どんな値でもトークンを出した**（RFC 8725 §3.8 は、主体に当たらない sub を断ることを求める）。
+                            //    **RFC 7523 §3.1 に従い `invalid_grant` で断る。** 証明書の縛り・DPoP の記録（`CheckSenderConstraint`）より前に断る。
+                            string assertionSub = JwtUtil.StringClaimOf(assertionPayload, OAuth2AndOIDCConst.sub);
+
+                            if (!string.Equals(assertionSub, iss, StringComparison.Ordinal))
+                            {
+                                err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
+                                err.Add(OAuth2AndOIDCConst.error_description, "The sub of the assertion must be the client_id.");
+                                return false;
+                            }
+
                             //  **このグラントはクライアント認証を通らない**（assertion が資格）ので、
                             //    **提示された証明書の Subject は確かめていない。** **`tls_client_auth` の登録でも、ここでは縛らない**（#346）。
                             //    **縛るのは、証明書を必須にした登録だけ**（下の `CheckSenderConstraint` が、提示された証明書に戻す。

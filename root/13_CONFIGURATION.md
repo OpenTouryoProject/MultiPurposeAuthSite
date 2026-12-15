@@ -451,6 +451,12 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN AuthorizationSignedResponseAlg varchar(16
 **広告（Discovery）と、登録値の検証と、画面の選択肢が、同じものを見る。**
 （発行する側が `SigningKeys` の表 1 か所を見るのと、同じ考え方。#129 の段階 3）
 
+### JWT Bearer グラントの `sub`（#553）
+
+**JWT Bearer グラント（`grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`）の `assertion` の `sub` は、`client_id`（= `iss`）だけを受ける**（RFC 7523 §3 の 2.B・RFC 8725 §3.8）。違えば `invalid_grant`（RFC 7523 §3.1）。
+MPAS は、このグラントをクライアント自身の資格として扱う（出すトークンの `sub` はクライアント。利用者を名乗る形は無い）。
+**以前は `sub` を照らさず、どんな値でもトークンを出していたので、`sub` に `client_id` でない値を入れていたクライアントは、断られるようになる**（Open棟梁 の `JwtAssertion.Create` は `sub` に `iss` を入れるので、それで作る assertion は変わらない）。
+
 ### 署名鍵の入れ替え（ローテーション。D-9）
 
 **RP は `jwkcerts` をキャッシュする。** したがって**順序が要る。**
