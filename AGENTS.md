@@ -335,3 +335,19 @@ CI の `vulnerable-packages.yml`（`dotnet list package --vulnerable`）は一�
 **回さなかったなら、そう報告する。** 「検証済み」と書かない。
 **回していないのに回したように読める報告が、一番危い。**
 検収する人は、何が確かめられていないかを知っている必要がある。
+
+### エージェント用のスキルは、OpenTouryoCodingAgentAssets から入れる
+
+**スキルの本体は [OpenTouryoCodingAgentAssets](https://github.com/OpenTouryoProject/OpenTouryoCodingAgentAssets) にあり、`.claude/skills/` に在るのは複製である**（`.gitignore` の対象）。
+入れるのは向こうの側から（プッシュ）。向こうの `install.ps1` を **`-SkillsOnly`** で流す（本書・`CLAUDE.md`・役の定義には触れず、スキルだけを入れる）。
+入れたファイルは目録（`.opentouryo-agent-assets.json`）に記録される（目録はコミットする）。**ここでスキルを直さない**（直すなら向こうの原本を直して入れ直す）。
+
+```powershell
+<OpenTouryoCodingAgentAssets>\install\install.ps1 -Product claude -SkillsOnly -TargetRoot <このリポジトリ> -Skill opentouryo-dev-environment
+```
+
+| 入れるスキル | 何に使うか |
+|---|---|
+| `opentouryo-dev-environment` | 開発機のセットアップと利用（関連リポジトリの環境変数、DB のコンテナ・`aspnet_state`・Rancher Desktop が止まったときの確かめ方と起こし方） |
+
+**スキルを足したら、上のコマンドの `-Skill` と、この表に足す。** 規約が競合したら、本書と `root` の文書が優先である。
