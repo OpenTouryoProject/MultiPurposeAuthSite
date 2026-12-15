@@ -40,6 +40,7 @@
 //*  2026/11/24  玄人 幸道         PUT で、画面に出す名前（client_name）も全置換にした（#430）
 //*  2026/11/25  玄人 幸道         PUT で、ログアウトの 3 つ（post_logout_redirect_uris・frontchannel_logout_uri・backchannel_logout_uri）も全置換にした（RFC 7592 §2.2。#426）
 //*  2026/12/03  玄人 幸道         秘密・登録のアクセス トークンの比較を、Open棟梁 の FixedTimeComparer にした（OpenTouryo#735。#459）
+//*  2026/12/15  玄人 幸道         トークンから利用者を引くのを CmnAccessToken.UserOf にし、利用者の関わらないトークンでは所有者の解決に進むようにした（RFC 9700 §4.15.1。#544）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -315,7 +316,10 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             // aud.Value：トークンを取った client_id、identity.Name：トークンの sub
             // ちなみにROPCであれば、aud（ClientId）でGetUserFromSubを実行した場合、ROのuserが取れる。
             // aud は、sub が PPID の時に戻すため（pairwise は、クライアント毎に sub を変える機構がある）。
-            ApplicationUser user = PPIDExtension.GetUserFromSub(aud.Value, identity.Name);
+            //  **利用者の関わらないトークン（client_credentials・JWT Bearer）では、sub から利用者を引かない**（`UserOf`。#544）。
+            //    **以前は、クライアントの識別の名前をほかの利用者の Users.Id にすると、その利用者の登録として増えた**（RFC 9700 §4.15.1）。
+            //    クライアントのトークンは、下の所有者の解決に進む。
+            ApplicationUser user = TokenProviders.CmnAccessToken.UserOf(identity, aud.Value);
 
             // CCかどうかを確かめる。
             // - userの居ないトークンは、CC で取ったものである可能性が高い。

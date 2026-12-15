@@ -37,6 +37,7 @@
 //*  2026/11/14  玄人 幸道         auth_req_id を出したクライアントを記録する（#387）
 //*  2026/11/20  玄人 幸道         client_assertion を Open棟梁 の OAuth2AndOIDCSpec.GetClientAssertion で取り出す（型の必須は上流で直った。OpenTouryo#688。#412）
 //*  2026/12/07  玄人 幸道         認可エンドポイントのコードでないことを、コードの生成に渡す（承認の前に作るので、fapi2 の 60 秒の上限を当てない。#471）
+//*  2026/12/15  玄人 幸道         トークンから利用者を引くのを CmnAccessToken.UserOf にし、利用者の関わらないトークンでは引かないようにした（RFC 9700 §4.15.1。#544）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -360,7 +361,8 @@ namespace MultiPurposeAuthSite.Controllers
                 //    **以前は、どの RP のトークンでも、CIBA の要求を「許可」できた。**
                 if (OAuth2EndpointController.IsAuthenticationDeviceToken(ClientId))
                 {
-                    user = PPIDExtension.GetUserFromSub(ClientId.Value, identity.Name);
+                    //  **利用者の関わらないトークン（client_credentials・JWT Bearer）では、利用者を引かない**（`UserOf`。#544）。
+                    user = Token.CmnAccessToken.UserOf(identity, ClientId.Value);
                 }
             }
 

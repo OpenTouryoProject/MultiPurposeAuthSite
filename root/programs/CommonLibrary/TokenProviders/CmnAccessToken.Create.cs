@@ -35,6 +35,7 @@
 //*  2026/11/09  玄人 幸道         CreateFromClaims（client_credentials・ROPC・JWT Bearer）でも、提示された証明書でトークンを縛る（#346）
 //*  2026/11/10  玄人 幸道         access_token の email / phone のクレームも、値が無ければ出さない（userinfo とそろえた。#354）
 //*  2026/11/23  玄人 幸道         CreatePayloadForCode に認可の ID を書けるようにした（#421）
+//*  2026/12/15  玄人 幸道         利用者名を渡さないトークン（client_credentials・JWT Bearer）に、利用者の関わらないトークンの印を書く（RFC 9700 §4.15.1。#544）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -141,6 +142,14 @@ namespace MultiPurposeAuthSite.TokenProviders
 
             // sub
             tokenClaimSet.Add(OAuth2AndOIDCConst.sub, sub);
+
+            //  **利用者名を渡さないトークン（client_credentials・JWT Bearer）には、印を書く**（#544）。
+            //    **sub はクライアントの識別の名前**で、ほかの利用者の `Users.Id` と同じ文字列になりうる（利用者名は利用者が決める）。
+            //    **資源の側は、印があれば利用者を引かない**（`CmnAccessToken.Verify`。RFC 9700 §4.15.1）。
+            if (string.IsNullOrEmpty(userName))
+            {
+                tokenClaimSet.Add(Const.ClientTokenClaim, true);
+            }
 
             // scopes
             tokenClaimSet.Add(OAuth2AndOIDCConst.scopes, scopes);

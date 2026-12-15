@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.requirement.md — 仕様の要求の一覧と、測るテスト
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-14（#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役、#487 で PAR・DPoP・JARM・FAPI-CIBA・RFC 9700 を足した）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-15（#544 で REQ-RFC9700-4.15.1-1 を直した。#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役、#487 で PAR・DPoP・JARM・FAPI-CIBA・RFC 9700 を足した）
 
 **仕様の MUST・MUST NOT・SHALL を 1 行 1 要求で抜き出し、それぞれを測るテストを対応させる。**
 [`ANALYSIS-IdP.function.md`](ANALYSIS-IdP.function.md) は**標準からのズレ**の側から書くので、ズレていないと思っている所の漏れは見えない。本書は、仕様の文面の側から漏れを探す。
@@ -620,7 +620,7 @@ ID の `<仕様>` は `DPOP`。**§6・§7.1・§11（Security Considerations）
 | REQ-RFC9700-4.14.2-1 | refresh_token をクライアントに出すかを、リスクの評価で決める | — | — | 測らない（配備と登録で決まる（登録の `grant_types`）） |
 | REQ-RFC9700-4.14.2-2 | refresh_token を、利用者が同意した scope と資源サーバに縛る | — | `RT-487.6`・`EX-1.1` | 測る（更新の要求の scope を受けず、元の範囲で出し直す） |
 | REQ-RFC9700-4.14.2-3 | refresh_token の値に、それが属するグラントを特定する情報を入れるなら、値の完全性を守る（署名など） | — | — | 測らない（refresh_token は参照の値（`RefreshTokenProvider` の GUID）で、中身を持たない） |
-| REQ-RFC9700-4.15.1-1 | クライアントの識別子と利用者の識別子が同じ名前空間にあり、クライアントが `client_id` などを左右することを避けられないなら、資源サーバが 2 種類のアクセス トークン（利用者の関わるものと関わらないもの）を見分けられる手段を用意する | — | — | 不適合（#544。client_credentials のトークンの `sub` はクライアントの識別の名前で、資源の側は `sub` をまず利用者として引く） |
+| REQ-RFC9700-4.15.1-1 | クライアントの識別子と利用者の識別子が同じ名前空間にあり、クライアントが `client_id` などを左右することを避けられないなら、資源サーバが 2 種類のアクセス トークン（利用者の関わるものと関わらないもの）を見分けられる手段を用意する | — | `RT-544.*` | 測る（#544 で直した。利用者の関わらないトークン（client_credentials・JWT Bearer）に印のクレーム `urn:mpas:client_token` を書き、資源の側は印があれば利用者を引かない。以前は、`sub`（クライアントの識別の名前）をまず利用者として引いた） |
 | REQ-RFC9700-4.16-1 | クリックジャッキングを防ぐ | — | `RT-469.2`・`RT-475.1`・`RT-475.2` | 測る |
 
 ---
@@ -639,8 +639,8 @@ ID の `<仕様>` は `DPOP`。**§6・§7.1・§11（Security Considerations）
 | DPoP（RFC 9449） | 37 | 34 | 0 | 0 | 0 | 1 | 2 |
 | JARM | 14 | 11 | 0 | 0 | 0 | 1 | 2 |
 | FAPI-CIBA（ID1） | 14 | 6 | 2 | 0 | 0 | 1 | 5 |
-| RFC 9700（Security BCP） | 25 | 13 | 1 | 0 | 0 | 4 | 7 |
+| RFC 9700（Security BCP） | 25 | 14 | 1 | 0 | 0 | 3 | 7 |
 
 - **#487 で、PAR（RFC 9126）・DPoP（RFC 9449）・JARM・FAPI-CIBA・RFC 9700 の MUST を足している**（PAR は 6 節、DPoP は 7 節、JARM は 8 節、FAPI-CIBA は 9 節、RFC 9700 は 10 節）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：RFC 9700 の #545（ループバックのポート）・#546（`http` の `redirect_uri`）・#547（認証の前のエラーのリダイレクト）・#544（client_credentials のトークンを利用者のトークンと見分けられない）。FAPI-CIBA の #543（`binding_message` を求めない）。JARM の OpenTouryo#797（`expires_in` が文字列。部品）。DPoP の #542（照会の `token_type`）。PAR の #541（`request_uri` の乱数が 122 ビット。2 行（§2.2 と §7.1）が同じ不具合）。SAML 2.0 の SP の役の OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）と、IdP の役の OpenTouryo#793（メタデータの `validUntil`・`cacheDuration`。部品の雛形）は、部品が直り、#539 で検証に上げた（`RT-485.2`・`RT-539.1`・`RT-484.5`。2026-12-13）。#537（要求の `Subject`）・#535（`ForceAuthn`）・#536（`IsPassive`）・#538（受けられない `NameIDPolicy`）は、2026-12-13 に直した（`RT-537.1`・`RT-535.*`・`RT-536.*`・`RT-538.1`）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）
+- 不適合：RFC 9700 の #545（ループバックのポート）・#546（`http` の `redirect_uri`）・#547（認証の前のエラーのリダイレクト）。#544（client_credentials のトークンを利用者のトークンと見分けられない）は、2026-12-15 に直した（`RT-544.1`）。FAPI-CIBA の #543（`binding_message` を求めない）。JARM の OpenTouryo#797（`expires_in` が文字列。部品）。DPoP の #542（照会の `token_type`）。PAR の #541（`request_uri` の乱数が 122 ビット。2 行（§2.2 と §7.1）が同じ不具合）。SAML 2.0 の SP の役の OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）と、IdP の役の OpenTouryo#793（メタデータの `validUntil`・`cacheDuration`。部品の雛形）は、部品が直り、#539 で検証に上げた（`RT-485.2`・`RT-539.1`・`RT-484.5`。2026-12-13）。#537（要求の `Subject`）・#535（`ForceAuthn`）・#536（`IsPassive`）・#538（受けられない `NameIDPolicy`）は、2026-12-13 に直した（`RT-537.1`・`RT-535.*`・`RT-536.*`・`RT-538.1`）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）

@@ -34,6 +34,7 @@
 //*  2026/11/06  玄人 幸道         exp を、カルチャに依らない文字列で渡す。無ければ例外にせず検証の失敗にする（#336）
 //*  2026/11/06  玄人 幸道         exp・nbf を Open棟梁 の VerifyExpClaim・VerifyNbfClaim で確かめる。読めない nbf は断る（#337）
 //*  2026/11/23  玄人 幸道         認可の ID がまとめて失効していれば受けない（認可コードの再利用。#421）
+//*  2026/12/15  玄人 幸道         利用者の関わらないトークンの印があれば、利用者を引かずにクライアント アカウントとして受け、IsClientToken・UserOf を足した（RFC 9700 §4.15.1。#544）
 //**********************************************************************************
 
 #if NETFX
@@ -175,9 +176,17 @@ namespace MultiPurposeAuthSite.TokenProviders
                             if(tokenClaimSet.ContainsKey(OAuth2AndOIDCConst.claims))
                                 claims = (JObject)tokenClaimSet[OAuth2AndOIDCConst.claims];
 
+                            //  **利用者の関わらないトークン（client_credentials・JWT Bearer）か**（#544）。
+                            //    **印があれば、利用者を引かない**（下のクライアント アカウントの照合だけ）。
+                            //    **以前は sub をまず利用者として引いた**ので、クライアントの識別の名前（所有者の利用者名）を
+                            //    **ほかの利用者の `Users.Id` と同じ文字列にすると、その利用者のトークンとして通った**（RFC 9700 §4.15.1）。
+                            //    **印の無いトークン**（この変更の前に出したもの）は、期限まで従来どおり利用者から引く。
+                            bool clientToken = tokenClaimSet.TryGetValue(Const.ClientTokenClaim, out object marker)
+                                && marker is bool b && b;
+
                             // subの検証
                             // ApplicationUser を取得する（pairwise なら PPID から引く）。
-                            ApplicationUser user = PPIDExtension.GetUserFromSub(
+                            ApplicationUser user = clientToken ? null : PPIDExtension.GetUserFromSub(
                                 (string)tokenClaimSet[OAuth2AndOIDCConst.aud],
                                 (string)tokenClaimSet[OAuth2AndOIDCConst.sub]);
 
@@ -201,6 +210,8 @@ namespace MultiPurposeAuthSite.TokenProviders
                                     == Helper.GetInstance().GetClientName((string)tokenClaimSet[OAuth2AndOIDCConst.aud]))
                                 {
                                     CmnAccessToken.AddClaims(tokenClaimSet, identity);
+                                    //  **資源の側が利用者を引かないように、印を移す**（`IsClientToken`。#544）。
+                                    identity.AddClaim(new Claim(Const.ClientTokenClaim, "true"));
                                     return true;
                                 }
                             }
@@ -226,6 +237,32 @@ namespace MultiPurposeAuthSite.TokenProviders
             }
 
             return false;
+        }
+
+        /// <summary>利用者の関わらないトークン（client_credentials・JWT Bearer）か（#544）</summary>
+        /// <param name="identity">`VerifyAccessToken` が返した ClaimsIdentity</param>
+        /// <returns>クライアントのトークンなら true</returns>
+        /// <remarks>
+        /// **`VerifyAccessToken` が、クライアント アカウントとして受けたトークンに印を付ける**
+        /// （印の無い、この変更の前に出したトークンも、利用者が居なくクライアントの名前と一致すれば付く）。
+        /// </remarks>
+        public static bool IsClientToken(ClaimsIdentity identity)
+        {
+            return identity != null && identity.HasClaim(c => c.Type == Const.ClientTokenClaim);
+        }
+
+        /// <summary>トークンの利用者を引く（クライアントのトークンなら null。#544）</summary>
+        /// <param name="identity">`VerifyAccessToken` が返した ClaimsIdentity</param>
+        /// <param name="clientId">トークンの aud（client_id）</param>
+        /// <returns>ApplicationUser（居ない・クライアントのトークンなら null）</returns>
+        /// <remarks>
+        /// **資源の側でトークンから利用者を引くときは、ここを通す**（`/userinfo`・CIBA・Push・動的登録の管理の口）。
+        /// **クライアントのトークンの sub は、ほかの利用者の `Users.Id` と同じ文字列になりうる**（RFC 9700 §4.15.1）。
+        /// </remarks>
+        public static ApplicationUser UserOf(ClaimsIdentity identity, string clientId)
+        {
+            return identity == null || string.IsNullOrEmpty(clientId) || CmnAccessToken.IsClientToken(identity)
+                ? null : PPIDExtension.GetUserFromSub(clientId, identity.Name);
         }
 
         /// <summary>nbf の時刻のずれを、どこまで許すか（秒。#294）</summary>

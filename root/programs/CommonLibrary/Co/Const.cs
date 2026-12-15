@@ -70,6 +70,7 @@
 //*  2026/12/10  玄人 幸道         MaxLengthOfProviderKey（UserLogins.ProviderKey の列の幅）を足した（#518）
 //*  2026/12/12  玄人 幸道         device_token の長さの上限（MaxLengthOfDeviceToken）を足した（#522）
 //*  2026/12/15  玄人 幸道         ID 連携で、上流へ再認証を求めた元の時刻を控える IdFederationReAuthAskedAt を足した（#563）
+//*  2026/12/15  玄人 幸道         利用者の関わらないトークンの印のクレーム ClientTokenClaim を足した（RFC 9700 §4.15.1。#544）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
@@ -800,6 +801,15 @@ namespace MultiPurposeAuthSite.Co
         /// FAPI の Grant Management が、別の意味（利用者が管理する同意）で使っている。
         /// </remarks>
         public const string AuthorizationIdClaim = "urn:mpas:authorization_id";
+
+        /// <summary>利用者の関わらないトークン（client_credentials・JWT Bearer）の印（#544）</summary>
+        /// <remarks>
+        /// **access_token の payload に `true` で書き、検証後の `ClaimsIdentity` にも同じ名前で移す**（`CmnAccessToken.IsClientToken`）。
+        /// **このトークンの `sub` はクライアントの識別の名前**（管理画面・動的登録では所有者の利用者名）で、利用者名は利用者が決められるので、
+        /// **ほかの利用者の `Users.Id` と同じ文字列にできる。** 印が無いと、資源の側は利用者のトークンと見分けられない（RFC 9700 §4.15.1）。
+        /// **名前は衝突しにくい URI にする**（RFC 7519 §4.2。`AuthorizationIdClaim` と同じ流儀）。
+        /// </remarks>
+        public const string ClientTokenClaim = "urn:mpas:client_token";
 
         /// <summary>失効させた認可の ID を、access_token の失効の記録（`OAuth2Revocation` の `Jti`）に入れるときの接頭辞（#421）</summary>
         /// <remarks>

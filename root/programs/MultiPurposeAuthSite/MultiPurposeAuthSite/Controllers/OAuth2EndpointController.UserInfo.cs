@@ -33,6 +33,7 @@
 //*  2026/10/30  玄人 幸道         POST も受ける（OIDC Core 5.3.1）・openid スコープの無いトークンを 403（insufficient_scope）で断る（#294）
 //*  2026/11/10  玄人 幸道         値の無い email / phone のクレームを返さないようにした（OIDC Core 1.0 §5.3.2。#354）
 //*  2026/11/15  玄人 幸道         FAPI の登録のトークンなら、x-fapi-interaction-id を応答に付け、ログに残す（FAPI 1.0 Baseline §6.2.1 の 11・12。#384）
+//*  2026/12/15  玄人 幸道         トークンから利用者を引くのを CmnAccessToken.UserOf にし、利用者の関わらないトークンでは引かないようにした（RFC 9700 §4.15.1。#544）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -142,8 +143,9 @@ namespace MultiPurposeAuthSite.Controllers
                         x => x.Type == OAuth2AndOIDCConst.UrnAudienceClaim).FirstOrDefault<Claim>();
 
                     //  **aud が無ければ、利用者を引かない**（#294。以前は NullReferenceException になった）。
-                    ApplicationUser user = (ClientId == null)
-                        ? null : PPIDExtension.GetUserFromSub(ClientId.Value, identity.Name);
+                    //  **利用者の関わらないトークン（client_credentials・JWT Bearer）では、利用者を引かない**（`UserOf`。#544）。
+                    //    **以前は、クライアントの識別の名前をほかの利用者の Users.Id にすると、その利用者の値を返した**（RFC 9700 §4.15.1）。
+                    ApplicationUser user = Token.CmnAccessToken.UserOf(identity, ClientId?.Value);
 
                     // Client認証、Resource Owner認証、何れの場合も...
                     string sub = identity.Name;
