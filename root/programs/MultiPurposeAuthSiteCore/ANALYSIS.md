@@ -694,6 +694,9 @@ dotnet run --project MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore.csproj
     **要求（画面）の値は読まない**。**パスキーのサインインは 2FA を通らない**ので、UV が無いと、認証器を持つことだけの 1 要素になる（OWASP ASVS 5.0.0 6.3.4）。
     **利用者の確認のできない認証器（PIN の無いセキュリティ キー）は、登録できない**（以前は画面で選べた。既定は preferred）。
 
+    **認証の手順 1 は、居ない利用者名にも、資格情報の一覧（allowCredentials）が空の options を返す**（#570。`FIDO.WebAuthnHelper.CredentialGetOptions`）。
+    以前は「… is not found.」のエラーを返し、利用者が居るかが分かった（OWASP ASVS 5.0.0 6.3.8）。**パスキーを持つ利用者が居ることは、一覧から分かる**（脅威の一覧の THR-MPAS-ENUM-2）。
+
     **`status` / `errorMessage` の封筒はこちら側で付けている**
     （`FIDO.WebAuthnHelper.ToOkJson` / `ToErrorJson`）。
     **4.x の options / result は `Status` を持たない**し、

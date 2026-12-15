@@ -451,6 +451,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 | `Tests/Issues/IdFederationUpstreamKeyTests.cs` | `RT-358` | **OIDC の ID 連携で、上流の鍵が決まらなければサインインさせない**（#358。管理画面で鍵を決められない上流の行を足して流す。`RT-358.1`） |
 | `Tests/Issues/IdFederationAdminTests.cs` | `RT-292` | **上流 IdP の登録を、user store と管理画面で扱う**（`/IdFederationAdmin`。#292 の段階 2）。**足して・直して・消せること**／**足した上流がサインイン画面の導線に出ること**（**設定 → user store の順に読む**）／**`SystemAdmin` でなければ開かないこと**。**4 つのストアで測った**（`mem` / `sql` / `ora` / `npg`）。**`RT-297.2` は、上流の登録の `client_secret` が暗号化しても往復すること**（#297）。**`RT-292.4` は、上流ごとの署名鍵（`.pfx` のパスとパスワード）が往復すること**（#292 の段階 4-b。**パスワードは暗号化して保管する**） |
 | `Tests/Issues/WebAuthnUserVerificationTests.cs` | `RT-561` | **WebAuthn のサインイン・登録の options の `userVerification` は、要求の値によらず required**（#561。OWASP ASVS 5.0.0 6.3.4）。**net10.0 版だけ**（net48 版は退役。RT-137.1）。**required の options で UV の無い assertion を断ることは、単体テスト `WebAuthnAssertionTests` で測る**（HttpClient では認証器を動かせない） |
+| `Tests/Issues/WebAuthnUserEnumerationTests.cs` | `RT-570` | **WebAuthn のサインインの手順 1 は、居ない利用者名にも、資格情報を持たない利用者と同じ形の options を返す**（#570。OWASP ASVS 5.0.0 6.3.8）。比べる相手は使い捨ての利用者（`ThrowawayUser`）。**net10.0 版だけ** |
 | `Tests/Issues/WebAuthnTests.cs` | `RT-137` | **WebAuthn**（`Fido2` 4.2.0）。登録・認証の**要求を組み立てる段**（`CredentialCreateOptions` / `AssertionOptions`）、**壊れた入力を封筒に入れて 200 で返すこと**、**challenge を使い回していないこと**。**net48 版には口が無いこと**も測る |
 
 > **WebAuthn（`RT-137`）は、登録と認証そのものを測っていない。**

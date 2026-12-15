@@ -31,6 +31,7 @@
 //*  2019/03/07  西野 大介         新規
 //*  2026/10/07  玄人 幸道         fido2-net-lib 4.2.0 に合わせて作り直した（#137）
 //*  2026/12/15  玄人 幸道         登録・認証の userVerification を、要求の値ではなく required に固定した（WebAuthn Level 2 §7.1・§7.2、OWASP ASVS 5.0.0 6.3.4。#561）
+//*  2026/12/15  玄人 幸道         認証の options を、居ない利用者名にも、資格情報の一覧を空にして返すようにした（OWASP ASVS 5.0.0 6.3.8。#570）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -227,21 +228,24 @@ namespace MultiPurposeAuthSite.Extensions.FIDO
         /// <summary>CredentialGetOptions</summary>
         /// <param name="username">string</param>
         /// <returns>AssertionOptions</returns>
-        /// <remarks>**利用者の確認（userVerification）は、常に required**（`UserVerification` の remarks。#561）。</remarks>
+        /// <remarks>
+        /// **利用者の確認（userVerification）は、常に required**（`UserVerification` の remarks。#561）。
+        /// **居ない利用者名にも、資格情報の一覧（allowCredentials）が空の options を返す**（challenge は作る。#570）。
+        /// 以前は例外（"... is not found."）にしていたので、手順 1 の応答で利用者が居るかが分かった（THR-MPAS-ENUM-2）。
+        /// **資格情報を持たない利用者と見分けが付かない**（パスキーを持つ利用者が居ることは、一覧から分かる）。
+        /// </remarks>
         public AssertionOptions CredentialGetOptions(string username)
         {
-            // 1. 利用者を引く
-            ApplicationUser _user = CmnUserStore.FindByName(username);
-
-            if (_user == null)
-                throw new Exception(string.Format("{0} is not found.", username));
-
-            // 2. 登録済みの資格情報
+            // 1. 登録済みの資格情報
+            //   **利用者が居るかは確かめない**（#570）。居なければ一覧が空になる。
+            //   **DB で引けない値（長すぎる・NUL を含む）は、引かずに空にする**（どの利用者名にも一致しない。#331）。
             // https://www.w3.org/TR/webauthn-2/#dictdef-publickeycredentialdescriptor
             List<PublicKeyCredentialDescriptor> existingPubCredDescriptor
-                = DataProvider.GetCredentialsByUser(username);
+                = string.IsNullOrEmpty(username) || !CmnStore.IsSearchable(username)
+                    ? new List<PublicKeyCredentialDescriptor>()
+                    : DataProvider.GetCredentialsByUser(username);
 
-            // 3. 要求を組み立てる
+            // 2. 要求を組み立てる
             // https://www.w3.org/TR/webauthn-2/#dictdef-publickeycredentialrequestoptions
             return this._lib.GetAssertionOptions(new GetAssertionOptionsParams
             {
