@@ -53,6 +53,8 @@
 //*  2026/12/11  玄人 幸道         RT-526.1（software_statement の aud が文字列でなければ断る）を足し、RT-488.22 に aud がオブジェクトの値を戻した（#526）
 //*  2026/12/13  玄人 幸道         RT-487.4（authorization_signed_response_alg に none を登録させない）を足した（#487）
 //*  2026/12/15  玄人 幸道         サインアウトするテストを、使い捨ての利用者（ThrowawayUser）で回すようにした（サインアウトが SecurityStamp を変えるため。#559）
+//*  2026/12/15  玄人 幸道         RT-552.1（1 つの RSA の鍵は 1 つの alg でだけ client_assertion を受ける）を追加し、RT-477.1 の対照を RS256 にした（RFC 8725 §3.1。#552）
+//*  2026/12/16  玄人 幸道         RT-552.2（JWT Bearer のグラントの assertion も、RSA の鍵の 1 つの alg でだけ受ける）を追加（RFC 8725 §3.1。#552）
 //**********************************************************************************
 
 using System;
@@ -4522,7 +4524,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                             r.VerifyEqual("**" + alg + "：error は invalid_client**", "invalid_client", res.Error ?? "（無い）");
                         }
 
-                        r.Step("(3)（対照）2048 ビットの鍵なら、同じ形の client_assertion で認証が通る");
+                        r.Step("(3)（対照）2048 ビットの鍵なら、client_assertion で認証が通る（JWK に alg の無い鍵は RS256 でだけ使う。#552）");
 
                         string strongId = await ClientRegistrationTests.RegisterWithRsaKeyAsync(
                             r, client, endpoint, token, strong, "private_key_jwt");
@@ -4531,7 +4533,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         {
                             { "token", "not-a-token" },
                             { "client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" },
-                            { "client_assertion", ClientRegistrationTests.SignWith(strong, "PS256",
+                            { "client_assertion", ClientRegistrationTests.SignWith(strong, "RS256",
                                 ClientRegistrationTests.AssertionPayloadOf(client, strongId)) }
                         });
 
@@ -4606,22 +4608,231 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         #endregion
 
+        #region RT-552.1
+
+        /// <summary>RT-552.1 1 つの RSA の鍵は、1 つの alg でだけ client_assertion を受ける</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT55201_1つのRSAの鍵は1つのalgでだけclient_assertionを受ける(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-552.1",
+                    "**1 つの RSA の鍵で受ける client_assertion の alg は 1 つだけ**：JWK の alg が在ればそれ、無ければ登録の token_endpoint_auth_signing_alg、それも無ければ RS256（normal の登録）。**ほかの alg（RS256 と PS256 の取り違え）は invalid_client**",
+                    "**RFC 8725 §3.1 は、1 つの鍵を、ちょうど 1 つのアルゴリズムで使い、暗号の操作のときにそれを確かめることを求める**（MUST）。"
+                    + "**以前は鍵の種類（kty）しか見ず、同じ RSA の鍵で RS256 と PS256 の両方を受けていた。**"
+                    + "**JWK の alg（RFC 7517 §4.4）→ 登録の alg → 既定、の順で 1 つに決める**（#552 の決め）。**鍵はテストの中で作る。**",
+                    "RFC 8725 §3.1 / RFC 7517 §4.4 / OIDC Registration 1.0 §2 / #552");
+
+                r.Target("POST /register（jwks に RSA の鍵 1 本 ＋ private_key_jwt）→ POST /revoke（client_assertion で認証する）");
+
+                await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token, ctx) =>
+                {
+                    using (RSA unlabeled = RSA.Create(2048))
+                    using (RSA labeled = RSA.Create(2048))
+                    using (RSA registered = RSA.Create(2048))
+                    {
+                        r.Step("(1) JWK に alg の無い鍵・alg の登録なし：RS256 だけを受け、PS256 は断る");
+
+                        string unlabeledId = await ClientRegistrationTests.RegisterForAlgAsync(
+                            r, client, endpoint, token, ClientRegistrationTests.PublicJwkOf(unlabeled), null);
+
+                        await ClientRegistrationTests.VerifyAssertionAlgAsync(r, client, unlabeled, unlabeledId, "RS256", "PS256");
+
+                        r.Step("(2) JWK の alg が PS256 の鍵・alg の登録なし：PS256 だけを受け、RS256 は断る");
+
+                        string labeledId = await ClientRegistrationTests.RegisterForAlgAsync(
+                            r, client, endpoint, token, ClientRegistrationTests.PublicJwkOf(labeled, "PS256"), null);
+
+                        await ClientRegistrationTests.VerifyAssertionAlgAsync(r, client, labeled, labeledId, "PS256", "RS256");
+
+                        r.Step("(3) JWK に alg の無い鍵・token_endpoint_auth_signing_alg が PS256：PS256 だけを受け、RS256 は断る");
+
+                        string registeredId = await ClientRegistrationTests.RegisterForAlgAsync(
+                            r, client, endpoint, token, ClientRegistrationTests.PublicJwkOf(registered), "PS256");
+
+                        await ClientRegistrationTests.VerifyAssertionAlgAsync(r, client, registered, registeredId, "PS256", "RS256");
+
+                        r.Note("**(3) の RS256 は、登録の alg の確かめ（#262）でも断る。** (1)・(2) が、この Issue で断るようにした分である。");
+                    }
+                });
+
+                r.Done();
+            }
+        }
+
+        /// <summary>jwks（RSA の鍵 1 本）・private_key_jwt・署名の alg の登録で、動的に登録する（RT-552.1）</summary>
+        /// <returns>client_id</returns>
+        private static async Task<string> RegisterForAlgAsync(
+            TestReport r, IdPClient client, string endpoint, string token, string jwk, string signingAlg)
+        {
+            JsonResponse created = await DynamicClientRegistration.RegisterAsync(
+                client, endpoint, token,
+                "{\"redirect_uris\":[\"" + UriA + "\"],"
+                + "\"scope\":\"openid\","
+                + "\"token_endpoint_auth_method\":\"private_key_jwt\","
+                + (string.IsNullOrEmpty(signingAlg) ? "" : "\"token_endpoint_auth_signing_alg\":\"" + signingAlg + "\",")
+                + "\"jwks\":{\"keys\":[" + jwk + "]}}");
+
+            r.VerifyEqual("登録：HTTP の状態は 201", "201", ((int)created.StatusCode).ToString());
+
+            string clientId = created.String("client_id");
+
+            Assert.False(string.IsNullOrEmpty(clientId), "前提: client_id が返ること（" + created.ToString() + "）");
+
+            return clientId;
+        }
+
+        /// <summary>鍵の alg の client_assertion は通り、もう一方の alg は invalid_client になることを確かめる（RT-552.1）</summary>
+        private static async Task VerifyAssertionAlgAsync(
+            TestReport r, IdPClient client, RSA rsa, string clientId, string acceptedAlg, string refusedAlg)
+        {
+            JsonResponse ok = await client.RevokeAsync(new Dictionary<string, string>()
+            {
+                { "token", "not-a-token" },
+                { "client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" },
+                { "client_assertion", ClientRegistrationTests.SignWith(rsa, acceptedAlg,
+                    ClientRegistrationTests.AssertionPayloadOf(client, clientId)) }
+            });
+
+            r.VerifyEqual("**" + acceptedAlg + "：HTTP の状態は 200**", "200", ((int)ok.StatusCode).ToString());
+
+            JsonResponse denied = await client.RevokeAsync(new Dictionary<string, string>()
+            {
+                { "token", "not-a-token" },
+                { "client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" },
+                { "client_assertion", ClientRegistrationTests.SignWith(rsa, refusedAlg,
+                    ClientRegistrationTests.AssertionPayloadOf(client, clientId)) }
+            });
+
+            r.VerifyEqual("**" + refusedAlg + "：HTTP の状態は 401**", "401", ((int)denied.StatusCode).ToString());
+            r.VerifyEqual("**" + refusedAlg + "：error は invalid_client**", "invalid_client", denied.Error ?? "（無い）");
+        }
+
+        #endregion
+
+        #region RT-552.2
+
+        /// <summary>RT-552.2 JWT Bearer のグラントの assertion も、RSA の鍵の 1 つの alg でだけ受ける</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT55202_JWT_Bearerのassertionも鍵の1つのalgでだけ受ける(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-552.2",
+                    "**JWT Bearer のグラントの assertion も、JWK に alg の無い RSA の鍵を 1 つの alg でだけ受ける**：登録の token_endpoint_auth_signing_alg が RSA の alg ならそれ、無ければ RS256。**ほかの alg は invalid_client で、トークンを出さない**",
+                    "**RFC 8725 §3.1 は、1 つの鍵を、ちょうど 1 つのアルゴリズムで使うことを求める**（MUST）。"
+                    + "**このグラントには alg の登録項目が無いので、同じ鍵を client_assertion と同じ alg で使う**（#552 の決め。別モデルのレビューで、登録を見ずに RS256 にしていたのを直した）。**鍵はテストの中で作る。**",
+                    "RFC 8725 §3.1 / RFC 7523 §3 / #552");
+
+                r.Target("POST /register（jwks に RSA の鍵 1 本・JWT Bearer のグラント）→ POST /token（grant_type=jwt-bearer）");
+
+                await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token, ctx) =>
+                {
+                    using (RSA unlabeled = RSA.Create(2048))
+                    using (RSA registered = RSA.Create(2048))
+                    {
+                        r.Step("(1) JWK に alg の無い鍵・alg の登録なし：RS256 だけを受け、PS256 は断る");
+
+                        string unlabeledId = await ClientRegistrationTests.RegisterForJwtBearerAsync(
+                            r, client, endpoint, token, ClientRegistrationTests.PublicJwkOf(unlabeled), null);
+
+                        await ClientRegistrationTests.VerifyJwtBearerAlgAsync(r, client, unlabeled, unlabeledId, "RS256", "PS256");
+
+                        r.Step("(2) JWK に alg の無い鍵・token_endpoint_auth_signing_alg が PS256：PS256 だけを受け、RS256 は断る");
+
+                        string registeredId = await ClientRegistrationTests.RegisterForJwtBearerAsync(
+                            r, client, endpoint, token, ClientRegistrationTests.PublicJwkOf(registered), "PS256");
+
+                        await ClientRegistrationTests.VerifyJwtBearerAlgAsync(r, client, registered, registeredId, "PS256", "RS256");
+                    }
+                });
+
+                r.Done();
+            }
+        }
+
+        /// <summary>jwks（RSA の鍵 1 本）・JWT Bearer のグラント・署名の alg の登録で、動的に登録する（RT-552.2）</summary>
+        /// <returns>client_id</returns>
+        private static async Task<string> RegisterForJwtBearerAsync(
+            TestReport r, IdPClient client, string endpoint, string token, string jwk, string signingAlg)
+        {
+            JsonResponse created = await DynamicClientRegistration.RegisterAsync(
+                client, endpoint, token,
+                "{\"redirect_uris\":[\"" + UriA + "\"],"
+                + "\"scope\":\"openid profile email\","
+                + "\"grant_types\":[\"authorization_code\",\"urn:ietf:params:oauth:grant-type:jwt-bearer\"],"
+                + "\"token_endpoint_auth_method\":\"private_key_jwt\","
+                + (string.IsNullOrEmpty(signingAlg) ? "" : "\"token_endpoint_auth_signing_alg\":\"" + signingAlg + "\",")
+                + "\"jwks\":{\"keys\":[" + jwk + "]}}");
+
+            r.VerifyEqual("登録：HTTP の状態は 201", "201", ((int)created.StatusCode).ToString());
+
+            string clientId = created.String("client_id");
+
+            Assert.False(string.IsNullOrEmpty(clientId), "前提: client_id が返ること（" + created.ToString() + "）");
+
+            return clientId;
+        }
+
+        /// <summary>鍵の alg の assertion でトークンが出て、もう一方の alg は invalid_client になることを確かめる（RT-552.2）</summary>
+        private static async Task VerifyJwtBearerAlgAsync(
+            TestReport r, IdPClient client, RSA rsa, string clientId, string acceptedAlg, string refusedAlg)
+        {
+            JsonResponse ok = await client.TokenAsync(new Dictionary<string, string>()
+            {
+                { "grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer" },
+                { "assertion", ClientRegistrationTests.SignWith(rsa, acceptedAlg,
+                    ClientRegistrationTests.AssertionPayloadOf(client, clientId)) }
+            });
+
+            r.Verify("**" + acceptedAlg + "：access_token が返る**", !string.IsNullOrEmpty(ok.AccessToken),
+                "あり", string.IsNullOrEmpty(ok.AccessToken)
+                    ? "**なし**（error=" + (ok.Error ?? "なし") + " / " + ok.ErrorDescription + "）" : "あり（値は伏せる）");
+
+            JsonResponse denied = await client.TokenAsync(new Dictionary<string, string>()
+            {
+                { "grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer" },
+                { "assertion", ClientRegistrationTests.SignWith(rsa, refusedAlg,
+                    ClientRegistrationTests.AssertionPayloadOf(client, clientId)) }
+            });
+
+            r.Verify("**" + refusedAlg + "：access_token を返さない**", string.IsNullOrEmpty(denied.AccessToken),
+                "なし", string.IsNullOrEmpty(denied.AccessToken) ? "なし" : "**あり**");
+            r.VerifyEqual("**" + refusedAlg + "：error は invalid_client**", "invalid_client", denied.Error ?? "（無い）");
+        }
+
+        #endregion
+
         #region RT-477 の補助
 
         /// <summary>RSA の公開鍵だけの JWK（JSON）</summary>
         /// <param name="rsa">RSA</param>
+        /// <param name="alg">JWK の alg（null なら入れない。#552）</param>
         /// <returns>JWK の JSON</returns>
-        private static string PublicJwkOf(RSA rsa)
+        private static string PublicJwkOf(RSA rsa, string alg = null)
         {
             RSAParameters p = rsa.ExportParameters(false);
 
-            return JsonSerializer.Serialize(new Dictionary<string, string>()
+            Dictionary<string, string> jwk = new Dictionary<string, string>()
             {
                 { "kty", "RSA" },
                 { "use", "sig" },
                 { "n", Base64Url.Encode(p.Modulus) },
                 { "e", Base64Url.Encode(p.Exponent) }
-            });
+            };
+
+            if (alg != null)
+            {
+                jwk.Add("alg", alg);
+            }
+
+            return JsonSerializer.Serialize(jwk);
         }
 
         /// <summary>jwks（RSA の鍵 1 本）と認証の方法で、動的に登録する</summary>

@@ -45,6 +45,7 @@
 //*  2026/11/20  玄人 幸道         RT-375.1 の観点の文面に、jwks_uri が専用の HttpClient（同じ上限）で取りに行くようになったことを書いた（#405）
 //*  2026/11/30  玄人 幸道         RT-399.1（動的登録の request_uris は、管理画面で保存しても残る）を足した（#399）
 //*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
+//*  2026/12/15  玄人 幸道         RT-410.1・RT-410.2 の PS256 を、JWK の alg が PS256 の鍵で測るようにした（RFC 8725 §3.1。#552）
 //**********************************************************************************
 
 using System;
@@ -1315,38 +1316,33 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     "鍵を `jwks_uri` だけで登録したクライアントの、JWT Bearer グラントの `assertion`（RS256・PS256）を、`jwks_uri` の鍵で検証してトークンを出す。"
                     + "`jwks_uri` に無い鍵（ES256）・署名が合わないものは `invalid_client`",
                     "**`assertion` は、発行者（iss）の鍵で署名を検証する**（RFC 7523 §3 の 9）。**`jwks_uri` はクライアントの鍵の置き場所である**（OIDC Registration 1.0 §2）。"
-                    + "**以前は列の RSA の鍵だけで RS256 だけを受け、`jwks_uri` の鍵を使わなかった**（`client_assertion`・Request Object・CIBA の要求は `jwks_uri` を見る。#408）。",
+                    + "**以前は列の RSA の鍵だけで RS256 だけを受け、`jwks_uri` の鍵を使わなかった**（`client_assertion`・Request Object・CIBA の要求は `jwks_uri` を見る。#408）。"
+                    + "**1 つの RSA の鍵は 1 つの alg でだけ使う**（RFC 8725 §3.1。#552）ので、**alg ごとに、JWK の alg がその alg の鍵を置いた登録で測る。**",
                     "RFC 7523 §3 / OIDC Registration 1.0 §2 / #410");
 
                 r.Target("POST /token（grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer）");
 
                 string keyName = "rt410_1_key_" + targetKey;
+                string ps256KeyName = "rt410_1_ps256_key_" + targetKey;
 
                 await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token) =>
                 {
                     try
                     {
-                        r.Step("(1) 鍵（RSA）を jwks_uri だけで登録する");
+                        r.Step("(1) 鍵（RSA）を jwks_uri だけで登録する（JWK の alg が RS256 の登録と、PS256 の登録。#552）");
 
                         JwksUri.Write(keyName, JwsSigner.PublicRsaJwk(client));
+                        JwksUri.Write(ps256KeyName, JwsSigner.PublicRsaJwk(client, "PS256"));
 
-                        JsonResponse created = await DynamicClientRegistration.RegisterAsync(
-                            client, endpoint, token,
-                            "{\"redirect_uris\":[\"" + UriA + "\"],"
-                            + "\"scope\":\"openid profile email\","
-                            + "\"grant_types\":[\"authorization_code\",\"urn:ietf:params:oauth:grant-type:jwt-bearer\"],"
-                            + "\"token_endpoint_auth_method\":\"private_key_jwt\","
-                            + "\"jwks_uri\":\"" + JwksUri.Url(keyName) + "\"}");
+                        string clientId = await JwksUriTests.RegisterJwtBearerClientAsync(client, endpoint, token, keyName);
+                        string ps256ClientId = await JwksUriTests.RegisterJwtBearerClientAsync(client, endpoint, token, ps256KeyName);
 
-                        string clientId = created.String("client_id");
-
-                        Assert.False(string.IsNullOrEmpty(clientId), "前提: 登録できること（" + created.ToString() + "）");
-
-                        r.Step("(2) RS256・PS256 の assertion（jwks_uri の RSA の鍵）でトークンが出る");
+                        r.Step("(2) RS256・PS256 の assertion（jwks_uri の RSA の鍵。JWK の alg がその alg の登録）でトークンが出る");
 
                         foreach (string alg in new string[] { "RS256", "PS256" })
                         {
-                            JsonResponse issued = await JwksUriTests.JwtBearerAsync(client, JwtBearerAssertion.Create(client, clientId, null, alg));
+                            JsonResponse issued = await JwksUriTests.JwtBearerAsync(client,
+                                JwtBearerAssertion.Create(client, alg == "PS256" ? ps256ClientId : clientId, null, alg));
 
                             r.Verify(alg + " : access_token が返る", !string.IsNullOrEmpty(issued.AccessToken),
                                 "access_token あり", string.IsNullOrEmpty(issued.AccessToken)
@@ -1365,11 +1361,31 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     finally
                     {
                         JwksUri.Delete(keyName);
+                        JwksUri.Delete(ps256KeyName);
                     }
                 });
 
                 r.Done();
             }
+        }
+
+        /// <summary>鍵を jwks_uri だけで登録した、JWT Bearer グラントを使うクライアントを、動的に登録する（RT-410.1）</summary>
+        /// <returns>client_id</returns>
+        private static async Task<string> RegisterJwtBearerClientAsync(IdPClient client, string endpoint, string token, string keyName)
+        {
+            JsonResponse created = await DynamicClientRegistration.RegisterAsync(
+                client, endpoint, token,
+                "{\"redirect_uris\":[\"" + UriA + "\"],"
+                + "\"scope\":\"openid profile email\","
+                + "\"grant_types\":[\"authorization_code\",\"urn:ietf:params:oauth:grant-type:jwt-bearer\"],"
+                + "\"token_endpoint_auth_method\":\"private_key_jwt\","
+                + "\"jwks_uri\":\"" + JwksUri.Url(keyName) + "\"}");
+
+            string clientId = created.String("client_id");
+
+            Assert.False(string.IsNullOrEmpty(clientId), "前提: 登録できること（" + created.ToString() + "）");
+
+            return clientId;
         }
 
         #endregion
@@ -1388,12 +1404,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 TestReport r = this.Report("RT-410.2",
                     "JWT Bearer グラントの `assertion` は、列の鍵（RSA・EC）で、PS256・ES256 も受けてトークンを出す。署名が合わないものは `invalid_client`",
                     "**受ける JWT ごとに alg の扱いをそろえる**（`client_assertion` は RS256・PS256・ES256。#395）。"
-                    + "**ヘッダの alg と鍵の種類が食い違う鍵では検証しない**（RFC 8725 §3.1）。**以前は RS256 だけ**だった。",
+                    + "**ヘッダの alg と鍵の種類が食い違う鍵では検証しない**（RFC 8725 §3.1）。**以前は RS256 だけ**だった。"
+                    + "**1 つの RSA の鍵は 1 つの alg でだけ使う**（RFC 8725 §3.1。#552）ので、**JWK の alg が PS256 の鍵を持つ登録で測る**（`TestClient` の鍵の alg は RS256）。",
                     "RFC 7523 §3 / RFC 8725 §3.1 / #410");
 
-                ClientRegistration reg = Flows.Registration(client, KnownClients.TestClient);
+                ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient_55);
 
-                r.Target("client_name=" + KnownClients.TestClient + "（RSA と EC の公開鍵を登録）/ POST /token（jwt-bearer）");
+                r.Target("client_name=" + KnownClients.TestClient_55 + "（normal。RSA（alg は PS256）と EC の公開鍵を登録）/ POST /token（jwt-bearer）");
 
                 r.Step("(1) PS256（RSA の鍵）・ES256（EC の鍵）の assertion でトークンが出る");
 

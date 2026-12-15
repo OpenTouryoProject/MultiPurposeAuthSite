@@ -58,6 +58,7 @@
 //*  2026/12/09  玄人 幸道         秘密を持たないクライアントの PAR を client_id だけで受け、預ける要求の PKCE を証明として登録種別と突き合わせる（RFC 9126 §2。#507）
 //*  2026/12/10  玄人 幸道         預ける要求 1 件の大きさが上限を超えたら、預けずに断るようにした（RequestObjectProvider.IsWithinMaxLength。#513）
 //*  2026/12/12  玄人 幸道         Request Object の検証を、期待する client_id を受ける Open棟梁 の版に移した（RFC 9101 §6.3。OpenTouryo#780。#529）。
+//*  2026/12/15  玄人 幸道         Request Object・CIBA の要求の検証で、1 つの鍵を 1 つの alg でだけ使うようにした（RFC 8725 §3.1。#552）
 //*                                PAR は、iss・client_id の照合を署名の検証の前にも行い、断るときの説明を変えない
 //**********************************************************************************
 
@@ -243,13 +244,14 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
             string alg = JwtReader.TryReadAlg(requestObject);
 
+            string registeredAlg = Helper.GetInstance().GetRequestObjectSigningAlg(client_id);
+            bool fapi = Helper.GetInstance().IsFapiClient(client_id);
+
             algAllowed = !string.IsNullOrEmpty(alg)
                 && Array.IndexOf(CmnEndpoints.RequestObjectSigningAlgs, alg) >= 0
                 && CmnEndpoints.AllowsVerifyingAlg(
-                    Helper.GetInstance().GetRequestObjectSigningAlg(client_id),
-                    CmnEndpoints.RequestObjectSigningAlgs, alg)
-                && (!Helper.GetInstance().IsFapiClient(client_id)
-                    || Array.IndexOf(CmnEndpoints.FapiRequestObjectSigningAlgs, alg) >= 0);
+                    registeredAlg, CmnEndpoints.RequestObjectSigningAlgs, alg)
+                && (!fapi || Array.IndexOf(CmnEndpoints.FapiRequestObjectSigningAlgs, alg) >= 0);
 
             if (!algAllowed)
             {
@@ -269,7 +271,9 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             {
                 //  **鍵の種類と長さの判定は、クライアント認証と同じ部品**（`CmnEndpoints.VerifyingJwsOf`。#477）。
                 //    **読めなければ null**（Open棟梁 の JwsFactory は、外から来る値で例外にしない）。
-                JWS jws = CmnEndpoints.VerifyingJwsOf(key, alg);
+                //    **1 つの鍵は 1 つの alg でだけ使う**（JWK の alg、無ければ登録の `request_object_signing_alg`、それも無ければ既定。RFC 8725 §3.1。#552）。
+                JWS jws = CmnEndpoints.VerifyingJwsOf(key, alg,
+                    CmnEndpoints.UnlabeledRsaAlgOf(registeredAlg, fapi));
 
                 if (jws != null)
                 {
@@ -314,7 +318,9 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
             foreach (string key in keys)
             {
-                JWS jws = CmnEndpoints.VerifyingJwsOf(key, alg);
+                //  **JWK に alg の無い RSA の鍵は、PS256 でだけ使う**（CIBA の要求は RS256 を受けない。RFC 8725 §3.1。#552）。
+                JWS jws = CmnEndpoints.VerifyingJwsOf(key, alg,
+                    CmnEndpoints.UnlabeledRsaAlgOf("", true));
 
                 if (jws != null)
                 {
@@ -775,10 +781,11 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 {
                     // **alg に合う鍵が登録されていない**（RS256・PS256 は RSA、ES256 は EC の鍵）。
                     //   **2048 ビットより短い RSA の鍵は、登録されていないのと同じ**（#477）。
+                    //   **鍵の alg（JWK の alg、無ければ登録・既定の alg）と違う alg も同じ**（RFC 8725 §3.1。#552）。
                     err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_request);
                     err.Add(OAuth2AndOIDCConst.error_description,
-                        "This client has no registered key usable for the request object "
-                        + "(RSA keys must be 2048 bits or larger).");
+                        "This client has no registered key usable for the request object with this alg "
+                        + "(each key is used with one alg, and RSA keys must be 2048 bits or larger).");
                     return false;
                 }
 

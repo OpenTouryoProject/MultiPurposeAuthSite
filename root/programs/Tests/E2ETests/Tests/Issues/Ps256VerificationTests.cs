@@ -31,6 +31,7 @@
 //*  2026/11/15  玄人 幸道         新規（#395）
 //*  2026/11/17  玄人 幸道         client_assertion の aud を issuer にした（クライアント認証は issuer だけを受ける。RFC 10070 §4。#398）
 //*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
+//*  2026/12/15  玄人 幸道         RT-395.1 の FAPI でない登録の PS256 を、鍵の alg（RS256）と違うので断る、にした（RFC 8725 §3.1。#552）
 //**********************************************************************************
 
 using System;
@@ -55,7 +56,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     ///
     /// | | 測ること |
     /// |---|---|
-    /// | **`RT-395.1`** | **`client_assertion`**：FAPI でない登録・fapi2 の登録とも **PS256 で通る**。**fapi2 の登録の RS256 は `invalid_client`**。広告に PS256 が在る |
+    /// | **`RT-395.1`** | **`client_assertion`**：fapi2 の登録は **PS256 で通る**。**fapi2 の登録の RS256 は `invalid_client`**。**JWK の alg が RS256 の鍵（FAPI でない登録）の PS256 も `invalid_client`**（RFC 8725 §3.1。#552。FAPI でない登録の PS256 は `RT-552.1`）。広告に PS256 が在る |
     /// | **`RT-395.2`** | **CIBA の署名した要求**：**PS256（RSA の鍵）でも ES256（EC の鍵）でも受け付ける**（`auth_req_id` が返る）。**RS256 は断る**。広告は PS256・ES256 |
     ///
     /// **`RT-395.2` は利用者の端末を登録する**ので、CIBA のほかのテストと同じコレクションで、順に回す。
@@ -84,10 +85,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = this.Client(targetKey))
             {
                 TestReport r = this.Report("RT-395.1",
-                    "**client_assertion は PS256 でも通る（FAPI でない登録・fapi2 の登録）。fapi2 の登録の RS256 は invalid_client。Discovery は PS256 を広告する**",
+                    "**client_assertion は PS256 でも通る（fapi2 の登録）。fapi2 の登録の RS256 は invalid_client。JWK の alg が RS256 の鍵の PS256 も invalid_client。Discovery は PS256 を広告する**",
                     "**FAPI 1.0 Advanced §8.6 は、クライアントも認可サーバも PS256 か ES256 を使うことを求める**（FAPI 2.0 Security Profile §5.4.1 も同じ）。"
-                    + "**以前は RS256・ES256 だけを受け**、PS256 の FAPI のクライアントは認証できなかった。**FAPI の登録は RS256 を断る**（Request Object と同じ。#370）。",
-                    "FAPI 1.0 Advanced §8.6 / FAPI 2.0 Security Profile §5.4.1 / RFC 7523 §2.2 / #395");
+                    + "**以前は RS256・ES256 だけを受け**、PS256 の FAPI のクライアントは認証できなかった。**FAPI の登録は RS256 を断る**（Request Object と同じ。#370）。"
+                    + "**1 つの鍵は 1 つの alg でだけ使う**（RFC 8725 §3.1。#552）ので、**JWK の alg が RS256 の鍵（FAPI でない登録）では、PS256 を断る**（以前は通っていた。FAPI でない登録の PS256 は `RT-552.1` で測る）。",
+                    "FAPI 1.0 Advanced §8.6 / FAPI 2.0 Security Profile §5.4.1 / RFC 7523 §2.2 / RFC 8725 §3.1 / #395 / #552");
 
                 string issuer = await client.IssuerAsync();
                 ClientRegistration normal = Flows.InjectedRegistration(client, KnownClients.TestClient_24);
@@ -96,12 +98,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Target("POST /revoke（client_name=" + KnownClients.TestClient_24 + "（normal）・"
                     + KnownClients.Fapi2Client + "（fapi2）。private_key_jwt で認証する）");
 
-                r.Step("(1) FAPI でない登録 : PS256 のアサーション");
+                r.Step("(1) FAPI でない登録（JWK の alg が RS256 の鍵）: PS256 のアサーション（鍵の alg と違う。#552）");
 
                 JsonResponse normalPs256 = await Ps256VerificationTests.RevokeAsync(client,
                     JwsSigner.SignPS256(client, Ps256VerificationTests.AssertionPayload(normal.ClientId, issuer)));
 
-                r.VerifyEqual("認証が通る（HTTP 200）", "200", ((int)normalPs256.StatusCode).ToString());
+                r.VerifyEqual("認証が通らない（HTTP 401）", "401", ((int)normalPs256.StatusCode).ToString());
 
                 r.Step("(2) fapi2 の登録 : PS256 のアサーション（aud は issuer）");
 

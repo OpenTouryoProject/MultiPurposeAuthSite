@@ -75,6 +75,7 @@
 //*  2026/12/08  玄人 幸道         TestClient4_8（client_secret_basic の fapi_ciba）を追加し、TestClient4_5・4_6 を private_key_jwt にした（#501）
 //*  2026/12/09  玄人 幸道         認可コードを PAR に預けてから取得する AuthorizeCodeViaParAsync を足した（fapi2 は PAR が必須になった。#497）
 //*  2026/12/09  玄人 幸道         署名した Request Object を /ros に預けて認可コードを取る AuthorizeCodeViaRosAsync と、PAR に Request Object で預ける指定を足した（fapi1 は署名した Request Object が必須になった。#498）
+//*  2026/12/15  玄人 幸道         TestClient_55（RSA の鍵の alg が PS256 の normal）を追加し、TestClient4_5 の写し元を FAPI2_Client にした（RFC 8725 §3.1。#552）
 //**********************************************************************************
 
 using System;
@@ -164,7 +165,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// </summary>
         /// <remarks>
         /// **CIBA の署名した要求を PS256（RSA の鍵）で受けることを測る**（`RT-395.2`）。
-        /// **`FAPI_CIBA_Client` は ECDSA の公開鍵しか持たない**ので、写し元を `TestClient` にした。
+        /// **`FAPI_CIBA_Client` は ECDSA の公開鍵しか持たない**ので、写し元を `FAPI2_Client`（RSA の鍵の JWK の alg が PS256。#552。以前は `TestClient`）にした。
         /// **`/ciba_authz` は秘密（Basic）で認証する**（写し元の秘密）。**構成ファイルには無い。** 種データ（`TestClients`）で登録される。
         /// </remarks>
         public const string TestClient4_5 = "TestClient4_5";
@@ -434,6 +435,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <summary>http の redirect_uri（ループバックでないものとループバック）を、code と token の両方に登録した normal のクライアント（#478）</summary>
         public const string TestClient_54 = "TestClient_54";
 
+        /// <summary>FAPI2_Client を写し、登録種別を normal にしたクライアント（RSA の鍵の JWK の alg が PS256。#552）</summary>
+        /// <remarks>
+        /// **1 つの鍵は 1 つの alg でだけ使う**（RFC 8725 §3.1）ので、**FAPI でない登録が PS256 を受けることは、この登録で測る**（`TestClient` の鍵の alg は RS256）。
+        /// **構成ファイルには無い。** 種データ（`TestClients`）で登録される。
+        /// </remarks>
+        public const string TestClient_55 = "TestClient_55";
+
         /// <summary>TestClient_52・_54 のループバックでない http の redirect_uri（#478）</summary>
         public const string HttpRedirectUri478 = "http://rp478.e2e.example/cb";
 
@@ -630,7 +638,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 { KnownClients.TestClient_50, "e2e0tc50500000000000000000000000" },
                 { KnownClients.TestClient_52, "e2e0tc52000000000000000000000000" },
                 { KnownClients.TestClient_53, "e2e0tc53000000000000000000000000" },
-                { KnownClients.TestClient_54, "e2e0tc54000000000000000000000000" }
+                { KnownClients.TestClient_54, "e2e0tc54000000000000000000000000" },
+                { KnownClients.TestClient_55, "e2e0tc55000000000000000000000000" }
             };
 
         /// <summary>種データで登録される client_id（無ければ null）（#264）</summary>
@@ -1393,11 +1402,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 //   **client_secret は写す元のまま**だが、**秘密では認証できない。**
                 sourceName = KnownClients.TestClient;
             }
-            else if (clientName == KnownClients.TestClient4_5 || clientName == KnownClients.TestClient4_6)
+            else if (clientName == KnownClients.TestClient4_6)
             {
                 // **TestClient4_6 は、鍵を `jwks_uri` だけで登録した**（#408）。
                 // **TestClient を写して fapi_ciba にした**（#395）。**`private_key_jwt` で認証する**（#501。以前は Basic）。
                 sourceName = KnownClients.TestClient;
+            }
+            else if (clientName == KnownClients.TestClient4_5 || clientName == KnownClients.TestClient_55)
+            {
+                // **FAPI2_Client を写した**（RSA の鍵の JWK の alg が PS256。#552）。
+                //   TestClient4_5 は fapi_ciba（#395。以前は TestClient を写していた）、TestClient_55 は normal。
+                sourceName = KnownClients.Fapi2Client;
             }
             else if (clientName == KnownClients.TestClient_24)
             {

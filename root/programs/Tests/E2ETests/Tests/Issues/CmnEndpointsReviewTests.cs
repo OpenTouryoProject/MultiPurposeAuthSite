@@ -45,6 +45,7 @@
 //*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //*  2026/12/09  玄人 幸道         RT-294.51 は、認可コードを PAR に預けてから取る（fapi2 は PAR が必須になった。#497）
 //*  2026/12/09  玄人 幸道         RT-294.49 で、revocation_endpoint_auth_methods_supported に none が在ることを確かめるようにした（#508）
+//*  2026/12/16  玄人 幸道         RT-294.54 の client_assertion を RS256 で署名するようにした（TestClient_24 の鍵の alg が RS256。RFC 8725 §3.1。#552）
 //**********************************************************************************
 
 using System;
@@ -941,11 +942,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient_24);
                 string issuer = await client.IssuerAsync();
 
-                r.Target("POST /revoke（client_name=" + KnownClients.TestClient_24 + "。private_key_jwt で認証する）");
+                r.Target("POST /revoke（client_name=" + KnownClients.TestClient_24 + "。private_key_jwt（RS256）で認証する）");
 
                 r.Step("aud = issuer");
 
-                JsonResponse accepted = await CmnEndpointsReviewTests.RevokeWithAssertionAsync(client, reg, issuer);
+                JsonResponse accepted = await CmnEndpointsReviewTests.RevokeWithAssertionAsync(client, reg, issuer, true);
 
                 r.VerifyEqual("認証が通る（HTTP 200）", "200", ((int)accepted.StatusCode).ToString());
 
@@ -959,7 +960,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 {
                     r.Step("aud = " + aud.Key);
 
-                    JsonResponse res = await CmnEndpointsReviewTests.RevokeWithAssertionAsync(client, reg, aud.Value);
+                    JsonResponse res = await CmnEndpointsReviewTests.RevokeWithAssertionAsync(client, reg, aud.Value, true);
 
                     r.VerifyEqual("invalid_client（500 にしない）", "invalid_client", res.Error ?? "（無い）");
                 }
@@ -1439,15 +1440,18 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="client">IdPClient</param>
         /// <param name="reg">クライアント</param>
         /// <param name="aud">client_assertion の aud</param>
+        /// <param name="rs256">
+        /// RS256 で署名するなら true（既定は PS256）。**JWK の alg が RS256 の鍵（TestClient_24）は、RS256 でだけ使う**（RFC 8725 §3.1。#552）
+        /// </param>
         /// <returns>JsonResponse</returns>
         private static Task<JsonResponse> RevokeWithAssertionAsync(
-            IdPClient client, ClientRegistration reg, object aud)
+            IdPClient client, ClientRegistration reg, object aud, bool rs256 = false)
         {
             return client.RevokeAsync(new Dictionary<string, string>()
             {
                 { "token", "not-a-token" },
                 { "client_assertion_type", JwtBearerAssertionType },
-                { "client_assertion", CmnEndpointsReviewTests.ClientAssertionPS256(client, reg.ClientId, aud) }
+                { "client_assertion", CmnEndpointsReviewTests.ClientAssertionPS256(client, reg.ClientId, aud, rs256) }
             });
         }
 
@@ -1455,12 +1459,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="client">IdPClient</param>
         /// <param name="clientId">client_id</param>
         /// <param name="aud">aud（null ならトークン エンドポイントの URL）</param>
+        /// <param name="rs256">RS256 で署名するなら true（JWK の alg が RS256 の鍵。RFC 8725 §3.1。#552）</param>
         /// <returns>client_assertion</returns>
-        private static string ClientAssertionPS256(IdPClient client, string clientId, object aud)
+        private static string ClientAssertionPS256(IdPClient client, string clientId, object aud, bool rs256 = false)
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-            return JwsSigner.SignPS256(client, new Dictionary<string, object>()
+            Dictionary<string, object> claims = new Dictionary<string, object>()
             {
                 { "iss", clientId },
                 { "sub", clientId },
@@ -1468,7 +1473,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 { "jti", Guid.NewGuid().ToString("N") },
                 { "iat", now },
                 { "exp", now + 300 }
-            });
+            };
+
+            return rs256 ? JwsSigner.SignRS256(client, claims) : JwsSigner.SignPS256(client, claims);
         }
 
         /// <summary>Discovery が広告する token_endpoint（DPoP の `htu`）</summary>

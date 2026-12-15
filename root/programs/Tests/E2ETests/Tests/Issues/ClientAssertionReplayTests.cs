@@ -31,6 +31,7 @@
 //*  2026/12/07  玄人 幸道         新規（#472）
 //*  2026/12/10  玄人 幸道         部品を internal にした（#483 の RT-483.* が使う）
 //*  2026/12/15  玄人 幸道         remarks を、JWT Bearer のグラントにも当てるようにした #550 に合わせた
+//*  2026/12/15  玄人 幸道         client_assertion を RS256 で署名するようにした（TestClient_24 の鍵の alg が RS256。RFC 8725 §3.1。#552）
 //**********************************************************************************
 
 using System;
@@ -90,7 +91,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient_24);
                 string issuer = await client.IssuerAsync();
 
-                r.Target("POST /revoke・POST /introspect（client_name=" + KnownClients.TestClient_24 + "。normal。private_key_jwt（PS256））");
+                r.Target("POST /revoke・POST /introspect（client_name=" + KnownClients.TestClient_24 + "。normal。private_key_jwt（RS256））");
 
                 string assertion = ClientAssertionReplayTests.Assertion(client, reg.ClientId, issuer, Guid.NewGuid().ToString("N"));
 
@@ -152,7 +153,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient_24);
                 string issuer = await client.IssuerAsync();
 
-                r.Target("POST /revoke（client_name=" + KnownClients.TestClient_24 + "。normal。private_key_jwt（PS256））");
+                r.Target("POST /revoke（client_name=" + KnownClients.TestClient_24 + "。normal。private_key_jwt（RS256））");
 
                 r.Step("(1) jti の無い client_assertion");
 
@@ -183,7 +184,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
                 JsonResponse stringExp = await ClientAssertionReplayTests.RevokeAsync(client,
-                    JwsSigner.SignPS256(client, new Dictionary<string, object>()
+                    JwsSigner.SignRS256(client, new Dictionary<string, object>()
                     {
                         { "iss", reg.ClientId },
                         { "sub", reg.ClientId },
@@ -203,7 +204,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         #region 部品
 
-        /// <summary>PS256 の client_assertion を作る</summary>
+        /// <summary>RS256 の client_assertion を作る</summary>
+        /// <remarks>
+        /// **使う登録（TestClient_24）の RSA の鍵は、JWK の alg が RS256** なので、RS256 で署名する
+        /// （1 つの鍵は 1 つの alg でだけ使う。RFC 8725 §3.1。#552。以前は PS256 で署名していた）。
+        /// </remarks>
         /// <param name="client">IdPClient</param>
         /// <param name="clientId">client_id</param>
         /// <param name="aud">aud（issuer）</param>
@@ -227,7 +232,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 claims.Add("jti", jti);
             }
 
-            return JwsSigner.SignPS256(client, claims);
+            return JwsSigner.SignRS256(client, claims);
         }
 
         /// <summary>client_assertion で /revoke を呼ぶ（token は無効な値。状態を変えない）</summary>

@@ -429,6 +429,27 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN AuthorizationSignedResponseAlg varchar(16
   **以前は `RS256` を受けていたので、`RS256` で署名している FAPI のクライアントは `invalid_client` になる**（`PS256` の鍵は `RS256` と同じ RSA の鍵）
 - **JWT Bearer グラント（`grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` の `assertion`）は、`RS256` だけのまま**
 
+### 1 つの鍵は 1 つの alg でだけ使う（#552）
+
+**登録の鍵（`jwk_rsa_publickey`・`jwk_ecdsa_publickey`・`jwks_uri` の鍵）は、それぞれ 1 つの alg でだけ署名を確かめる**（RFC 8725 §3.1 の MUST）。
+**以前は鍵の種類しか見ず、1 つの RSA の鍵で `RS256` と `PS256` の両方を受けていた。**
+`client_assertion`・Request Object・CIBA の署名した要求・JWT Bearer のグラントの `assertion` の、すべてに当てる（`CmnEndpoints.VerifyingJwsOf`）。
+
+| 順 | 鍵の alg |
+|---|---|
+| 1 | **JWK の `alg`**（RFC 7517 §4.4）。**文字列でなければ、その鍵は使わない** |
+| 2 | JWK に `alg` の無い RSA の鍵は、**その JWT の登録項目の alg**（`token_endpoint_auth_signing_alg`・`request_object_signing_alg`）。**JWT Bearer のグラントは登録項目が無いので、`token_endpoint_auth_signing_alg` が RSA の alg（RS・PS）ならそれを使う**（`client_assertion` と同じ alg にそろえる。**このグラントを使えるのは normal の登録だけ**なので、下の既定は `RS256`） |
+| 3 | それも無ければ **既定**：FAPI の登録（`fapi1`・`fapi2`・`fapi_ciba`）と CIBA の要求は **`PS256`**、ほかは **`RS256`** |
+
+- **EC の鍵は、曲線で alg が 1 つに決まる**（P-256 は `ES256`）ので、JWK に `alg` が無くても変わらない
+- **同梱の構成ファイルの FAPI の登録（`FAPI1_Client`・`FAPI1_PrivateKeyJwt_Client`・`FAPI2_Client`・`FAPI2_MTLS_Client`）の `jwk_rsa_publickey` は、JWK の `alg` を `PS256` にした**（鍵は変えていない。以前は `RS256` と書いたまま `PS256` で使っていた）
+- **移行**：JWK の `alg` と違う alg（`RS256` と書いた鍵での `PS256` など）、または `alg` の無い RSA の鍵での既定でない alg で署名している RP は、`invalid_client`（Request Object は `invalid_request`）になる。
+  **JWK の `alg` を、署名に使う alg にする**（`jwks`・`jwks_uri`・管理画面の鍵）か、**登録の alg（`token_endpoint_auth_signing_alg` など）を書く**
+- **JWK の `alg` と登録の alg が食い違う鍵（JWK は `RS256`、`token_endpoint_auth_signing_alg` は `PS256` など）は、どちらの alg でも使えない**（ヘッダの alg は登録の alg で絞られ、鍵は JWK の `alg` でだけ使う）。**登録のときには断らない**ので、両方をそろえる
+- **同じ RSA の鍵を、口ごとに別の alg で使える余地は残る**（JWK に `alg` が無く、`token_endpoint_auth_signing_alg` と `request_object_signing_alg` が違う登録）。**JWK に `alg` を書けば 1 つに決まる**
+
+**E2E** : `RT-552.1`（`client_assertion`。JWK の `alg`・登録の alg・既定の 3 通り）／`RT-552.2`（JWT Bearer のグラント）／`RT-552.3`（Request Object）／`RT-395.1`（JWK の `alg` が `RS256` の鍵の `PS256` は `invalid_client`）。CIBA の要求は、鍵の alg と違う alg を断ることを測っていない（`fapi_ciba` で JWK の `alg` が `RS256` の登録が種データに無い）。
+
 ### `client_assertion` の `aud`（#398）
 
 **クライアント認証の `client_assertion` の `aud` は、issuer（Discovery の `issuer`。設定の `IssuerId`）だけを受ける**（**RFC 10070 §4・§5**。2026 年 11 月。RFC 7523・RFC 9126 を更新）。

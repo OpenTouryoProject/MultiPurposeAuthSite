@@ -12224,7 +12224,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 | | |
 |---|---|
-| 観点 | **検証鍵は、ヘッダの alg と登録の鍵から作る**（RS256・PS256 は RSA、ES256 は EC）。**以前は登録の RSA の鍵による RS256 しか検証できず、ES256 の Request Object を断っていた**（適合性テストの FAPI 2.0 Message Signing・FAPI 1.0 Advanced）。**既存の RS256 の RP は変わらない。** |
+| 観点 | **検証鍵は、ヘッダの alg と登録の鍵から作る**（RS256・PS256 は RSA、ES256 は EC）。**以前は登録の RSA の鍵による RS256 しか検証できず、ES256 の Request Object を断っていた**（適合性テストの FAPI 2.0 Message Signing・FAPI 1.0 Advanced）。**既存の RS256 の RP は変わらない。****1 つの RSA の鍵は 1 つの alg でだけ使う**（RFC 8725 §3.1。#552）ので、**PS256 は、JWK の alg が PS256 の鍵を持つ登録（TestClient_55）で測る**（`TestClient` の鍵の alg は RS256）。 |
 | 根拠 | RFC 9101 §6.2 / RFC 7518 §3.1 / OIDC Discovery 1.0 §3 / #370 |
 | テスト | `RT37001_FAPIでない登録はRS256とPS256とES256のRequestObjectを預かる` |
 
@@ -13169,24 +13169,24 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - normal の id_token : alg
 - normal の id_token : 署名を JWKS で検証できる
 
-## RT-395.1 **client_assertion は PS256 でも通る（FAPI でない登録・fapi2 の登録）。fapi2 の登録の RS256 は invalid_client。Discovery は PS256 を広告する**
+## RT-395.1 **client_assertion は PS256 でも通る（fapi2 の登録）。fapi2 の登録の RS256 は invalid_client。JWK の alg が RS256 の鍵の PS256 も invalid_client。Discovery は PS256 を広告する**
 
 | | |
 |---|---|
-| 観点 | **FAPI 1.0 Advanced §8.6 は、クライアントも認可サーバも PS256 か ES256 を使うことを求める**（FAPI 2.0 Security Profile §5.4.1 も同じ）。**以前は RS256・ES256 だけを受け**、PS256 の FAPI のクライアントは認証できなかった。**FAPI の登録は RS256 を断る**（Request Object と同じ。#370）。 |
-| 根拠 | FAPI 1.0 Advanced §8.6 / FAPI 2.0 Security Profile §5.4.1 / RFC 7523 §2.2 / #395 |
+| 観点 | **FAPI 1.0 Advanced §8.6 は、クライアントも認可サーバも PS256 か ES256 を使うことを求める**（FAPI 2.0 Security Profile §5.4.1 も同じ）。**以前は RS256・ES256 だけを受け**、PS256 の FAPI のクライアントは認証できなかった。**FAPI の登録は RS256 を断る**（Request Object と同じ。#370）。**1 つの鍵は 1 つの alg でだけ使う**（RFC 8725 §3.1。#552）ので、**JWK の alg が RS256 の鍵（FAPI でない登録）では、PS256 を断る**（以前は通っていた。FAPI でない登録の PS256 は `RT-552.1` で測る）。 |
+| 根拠 | FAPI 1.0 Advanced §8.6 / FAPI 2.0 Security Profile §5.4.1 / RFC 7523 §2.2 / RFC 8725 §3.1 / #395 / #552 |
 | テスト | `RT39501_client_assertionでPS256を受けfapi2の登録のRS256は断る` |
 
 **手順**
 
-1. FAPI でない登録 : PS256 のアサーション
+1. FAPI でない登録（JWK の alg が RS256 の鍵）: PS256 のアサーション（鍵の alg と違う。#552）
 1. fapi2 の登録 : PS256 のアサーション（aud は issuer）
 1. fapi2 の登録 : RS256 のアサーション（FAPI は RS256 を認めない）
 1. Discovery の広告
 
 **検証（合否を判定する）**
 
-- 認証が通る（HTTP 200）
+- 認証が通らない（HTTP 401）
 - 認証が通る（HTTP 200）
 - invalid_client
 - token_endpoint_auth_signing_alg_values_supported に PS256 が在る
@@ -13424,14 +13424,14 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 | | |
 |---|---|
-| 観点 | **`assertion` は、発行者（iss）の鍵で署名を検証する**（RFC 7523 §3 の 9）。**`jwks_uri` はクライアントの鍵の置き場所である**（OIDC Registration 1.0 §2）。**以前は列の RSA の鍵だけで RS256 だけを受け、`jwks_uri` の鍵を使わなかった**（`client_assertion`・Request Object・CIBA の要求は `jwks_uri` を見る。#408）。 |
+| 観点 | **`assertion` は、発行者（iss）の鍵で署名を検証する**（RFC 7523 §3 の 9）。**`jwks_uri` はクライアントの鍵の置き場所である**（OIDC Registration 1.0 §2）。**以前は列の RSA の鍵だけで RS256 だけを受け、`jwks_uri` の鍵を使わなかった**（`client_assertion`・Request Object・CIBA の要求は `jwks_uri` を見る。#408）。**1 つの RSA の鍵は 1 つの alg でだけ使う**（RFC 8725 §3.1。#552）ので、**alg ごとに、JWK の alg がその alg の鍵を置いた登録で測る。** |
 | 根拠 | RFC 7523 §3 / OIDC Registration 1.0 §2 / #410 |
 | テスト | `RT41001_jwks_uriの鍵でJWT_Bearerのassertionを検証する` |
 
 **手順**
 
-1. 鍵（RSA）を jwks_uri だけで登録する
-1. RS256・PS256 の assertion（jwks_uri の RSA の鍵）でトークンが出る
+1. 鍵（RSA）を jwks_uri だけで登録する（JWK の alg が RS256 の登録と、PS256 の登録。#552）
+1. RS256・PS256 の assertion（jwks_uri の RSA の鍵。JWK の alg がその alg の登録）でトークンが出る
 1. jwks_uri に無い鍵（EC の鍵）・署名が合わないものは invalid_client
 
 **検証（合否を判定する）**
@@ -13447,7 +13447,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 | | |
 |---|---|
-| 観点 | **受ける JWT ごとに alg の扱いをそろえる**（`client_assertion` は RS256・PS256・ES256。#395）。**ヘッダの alg と鍵の種類が食い違う鍵では検証しない**（RFC 8725 §3.1）。**以前は RS256 だけ**だった。 |
+| 観点 | **受ける JWT ごとに alg の扱いをそろえる**（`client_assertion` は RS256・PS256・ES256。#395）。**ヘッダの alg と鍵の種類が食い違う鍵では検証しない**（RFC 8725 §3.1）。**以前は RS256 だけ**だった。**1 つの RSA の鍵は 1 つの alg でだけ使う**（RFC 8725 §3.1。#552）ので、**JWK の alg が PS256 の鍵を持つ登録で測る**（`TestClient` の鍵の alg は RS256）。 |
 | 根拠 | RFC 7523 §3 / RFC 8725 §3.1 / #410 |
 | テスト | `RT41002_JWT_BearerのassertionはPS256とES256も受ける` |
 
@@ -15724,7 +15724,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 1. 1024 ビットの鍵で登録する（登録では断らない。鍵は検証のときに見る）
 1. その鍵で署名した client_assertion（PS256・RS256）は、認証が通らない
-1. （対照）2048 ビットの鍵なら、同じ形の client_assertion で認証が通る
+1. （対照）2048 ビットの鍵なら、client_assertion で認証が通る（JWK に alg の無い鍵は RS256 でだけ使う。#552）
 
 **検証（合否を判定する）**
 
@@ -18653,6 +18653,83 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - /revoke（iss が配列）は HTTP 401 ＋ invalid_client
 - /introspect（iss が配列）は HTTP 401 ＋ invalid_client
 
+## RT-552.1 **1 つの RSA の鍵で受ける client_assertion の alg は 1 つだけ**：JWK の alg が在ればそれ、無ければ登録の token_endpoint_auth_signing_alg、それも無ければ RS256（normal の登録）。**ほかの alg（RS256 と PS256 の取り違え）は invalid_client**
+
+| | |
+|---|---|
+| 観点 | **RFC 8725 §3.1 は、1 つの鍵を、ちょうど 1 つのアルゴリズムで使い、暗号の操作のときにそれを確かめることを求める**（MUST）。**以前は鍵の種類（kty）しか見ず、同じ RSA の鍵で RS256 と PS256 の両方を受けていた。****JWK の alg（RFC 7517 §4.4）→ 登録の alg → 既定、の順で 1 つに決める**（#552 の決め）。**鍵はテストの中で作る。** |
+| 根拠 | RFC 8725 §3.1 / RFC 7517 §4.4 / OIDC Registration 1.0 §2 / #552 |
+| テスト | `RT55201_1つのRSAの鍵は1つのalgでだけclient_assertionを受ける` |
+
+**手順**
+
+1. JWK に alg の無い鍵・alg の登録なし：RS256 だけを受け、PS256 は断る
+1. JWK の alg が PS256 の鍵・alg の登録なし：PS256 だけを受け、RS256 は断る
+1. JWK に alg の無い鍵・token_endpoint_auth_signing_alg が PS256：PS256 だけを受け、RS256 は断る
+
+**検証（合否を判定する）**
+
+- 登録：HTTP の状態は 201
+- **RS256：HTTP の状態は 200**
+- **PS256：HTTP の状態は 401**
+- **PS256：error は invalid_client**
+- 登録：HTTP の状態は 201
+- **PS256：HTTP の状態は 200**
+- **RS256：HTTP の状態は 401**
+- **RS256：error は invalid_client**
+- 登録：HTTP の状態は 201
+- **PS256：HTTP の状態は 200**
+- **RS256：HTTP の状態は 401**
+- **RS256：error は invalid_client**
+
+**補足**
+
+- **(3) の RS256 は、登録の alg の確かめ（#262）でも断る。** (1)・(2) が、この Issue で断るようにした分である。
+
+## RT-552.2 **JWT Bearer のグラントの assertion も、JWK に alg の無い RSA の鍵を 1 つの alg でだけ受ける**：登録の token_endpoint_auth_signing_alg が RSA の alg ならそれ、無ければ RS256。**ほかの alg は invalid_client で、トークンを出さない**
+
+| | |
+|---|---|
+| 観点 | **RFC 8725 §3.1 は、1 つの鍵を、ちょうど 1 つのアルゴリズムで使うことを求める**（MUST）。**このグラントには alg の登録項目が無いので、同じ鍵を client_assertion と同じ alg で使う**（#552 の決め。別モデルのレビューで、登録を見ずに RS256 にしていたのを直した）。**鍵はテストの中で作る。** |
+| 根拠 | RFC 8725 §3.1 / RFC 7523 §3 / #552 |
+| テスト | `RT55202_JWT_Bearerのassertionも鍵の1つのalgでだけ受ける` |
+
+**手順**
+
+1. JWK に alg の無い鍵・alg の登録なし：RS256 だけを受け、PS256 は断る
+1. JWK に alg の無い鍵・token_endpoint_auth_signing_alg が PS256：PS256 だけを受け、RS256 は断る
+
+**検証（合否を判定する）**
+
+- 登録：HTTP の状態は 201
+- **RS256：access_token が返る**
+- **PS256：access_token を返さない**
+- **PS256：error は invalid_client**
+- 登録：HTTP の状態は 201
+- **PS256：access_token が返る**
+- **RS256：access_token を返さない**
+- **RS256：error は invalid_client**
+
+## RT-552.3 **/ros は、JWK の alg と違う alg で署名した Request Object を断る**（JWK の alg が RS256 の鍵の PS256、PS256 の鍵の RS256）。
+
+| | |
+|---|---|
+| 観点 | **RFC 8725 §3.1 は、1 つの鍵を、ちょうど 1 つのアルゴリズムで使うことを求める**（MUST）。**以前は鍵の種類しか見ず、同じ RSA の鍵で RS256 と PS256 の両方を受けていた**（#552）。**どちらの登録も FAPI でなく、request_object_signing_alg も登録していない**（alg の絞り込みでは断られない）。**鍵の alg の通る側は RT-370.1 が測る。** |
+| 根拠 | RFC 8725 §3.1 / RFC 7517 §4.4 / #552 |
+| テスト | `RT55203_Request_Objectも鍵の1つのalgでだけ受ける` |
+
+**手順**
+
+1. JWK の alg が RS256 の鍵に、PS256 の Request Object
+1. JWK の alg が PS256 の鍵に、RS256 の Request Object
+
+**検証（合否を判定する）**
+
+- TestClient の PS256 : request_uri を返さない
+- TestClient の PS256 : HTTP 400
+- TestClient_55 の RS256 : request_uri を返さない
+- TestClient_55 の RS256 : HTTP 400
+
 ## RT-553.1 **JWT Bearer のグラントの assertion の sub が client_id（= iss）でなければ、`invalid_grant` で断る**
 
 | | |
@@ -18947,7 +19024,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 資格情報を持たない、居る利用者の名前で、options を受け取る
-1. 居ない利用者の名前（e2e_nobody_c211bd96）で、options を受け取る
+1. 居ない利用者の名前（e2e_nobody_27ddb4e9）で、options を受け取る
 1. パスキーを持つ利用者でサインインし（種の資格情報を作る）、その名前で options を受け取る（残りの記録）
 
 **検証（合否を判定する）**
