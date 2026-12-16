@@ -66,6 +66,7 @@
 //*  2026/12/15  玄人 幸道         TestClient4_5 の写し元を、RSA の鍵の alg が PS256 の FAPI2_Client にした（RFC 8725 §3.1。#552）
 //*  2026/12/15  玄人 幸道         RSA の鍵の JWK の alg が PS256 の normal の TestClient_55 を追加（RFC 8725 §3.1。#552）
 //*  2026/12/17  玄人 幸道         TestClient_54 のコメントを、認可コード・Hybrid も http を断る（#546）に合わせた
+//*  2026/12/17  玄人 幸道         TestClient_54 に、[::1] と localhost のループバックの redirect_uri を足した（#545）
 //**********************************************************************************
 
 using System;
@@ -896,7 +897,8 @@ namespace MultiPurposeAuthSite.Util.Test
                 ClientMode = "normal", SourceName = "TestClient",
                 Overrides = new Dictionary<string, string>()
                 {
-                    { Const.ClientRedirectUriCode, "http://rp478.e2e.example/cb http://127.0.0.1:12347/cb" },
+                    //   **[::1] と localhost のループバックも登録する**（ポートを問わないのは IP だけ。`RT-545.1`）。
+                    { Const.ClientRedirectUriCode, "http://rp478.e2e.example/cb http://127.0.0.1:12347/cb http://[::1]:12349/cb http://localhost:12348/cb" },
                     { Const.ClientRedirectUriToken, "http://rp478.e2e.example/cb http://127.0.0.1:12347/cb" }
                 }
             },

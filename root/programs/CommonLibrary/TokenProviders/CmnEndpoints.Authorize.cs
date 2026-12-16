@@ -48,6 +48,7 @@
 //*  2026/12/09  玄人 幸道         fapi1 の登録は、登録の項目によらず、署名した Request Object を伴わない認可要求を断る（FAPI 1.0 Advanced §5.2.2 の 1。#498）
 //*  2026/12/15  玄人 幸道         再認証の印を有効とみなす長さを internal にした（ID 連携で上流へ再認証を求めるかも同じ長さで決める。#563）
 //*  2026/12/17  玄人 幸道         ループバックでない http の redirect_uri を、fapi2・Implicit だけでなく、すべての登録・経路で断るようにした（RFC 9700 §2.6。#546）
+//*  2026/12/17  玄人 幸道         ループバックの IP（127.0.0.1・[::1]）の http の redirect_uri を、ポートを問わずに受けるようにした（RFC 8252 §7.3・RFC 9700 §2.1。#545）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1148,6 +1149,56 @@ namespace MultiPurposeAuthSite.TokenProviders
                 || host == "[::1]";
         }
 
+        /// <summary>ループバックの IP の http の URI から、ポートを除く（#545）</summary>
+        /// <param name="uri">redirect_uri</param>
+        /// <returns>`http://127.0.0.1`・`http://[::1]` で始まるなら、ポート（`:数字`）を除いたもの。そうでなければ null</returns>
+        /// <remarks>
+        /// **文字列のまま切り出す**（`Uri` で読むと正規化される。照合は RFC 3986 §6.2.1 の単純文字列比較のまま）。
+        /// **スキームとホストは、この綴りだけを当てる**（大文字の `HTTP` などは、完全一致でしか受けない）。
+        /// **ホストの後ろは、ポートか、パス・クエリ・フラグメントの始まりだけ**（`http://127.0.0.1.evil/`・`http://127.0.0.1@evil/` は当てない）。
+        /// </remarks>
+        public static string LoopbackIpUriWithoutPort(string uri)
+        {
+            if (string.IsNullOrEmpty(uri))
+            {
+                return null;
+            }
+
+            foreach (string prefix in new string[] { "http://127.0.0.1", "http://[::1]" })
+            {
+                if (!uri.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                int i = prefix.Length;
+
+                if (i < uri.Length && uri[i] == ':')
+                {
+                    int start = ++i;
+
+                    while (i < uri.Length && uri[i] >= '0' && uri[i] <= '9')
+                    {
+                        i++;
+                    }
+
+                    if (i == start || 5 < i - start)
+                    {
+                        return null;
+                    }
+                }
+
+                if (i < uri.Length && uri[i] != '/' && uri[i] != '?' && uri[i] != '#')
+                {
+                    return null;
+                }
+
+                return prefix + uri.Substring(i);
+            }
+
+            return null;
+        }
+
         /// <summary>redirect_uri を登録と突き合わせる（#478 で CheckRedirectUri から分けた）</summary>
         /// <param name="redirect_uri">string</param>
         /// <param name="client_id">string</param>
@@ -1229,6 +1280,26 @@ namespace MultiPurposeAuthSite.TokenProviders
                             // 完全一致する場合。
                             valid_redirect_uri = redirect_uri;
                             return true;
+                        }
+                    }
+
+                    //  **完全一致の唯一の例外：ループバックの IP の http は、ポートを問わない**（RFC 8252 §7.3 の MUST・RFC 9700 §2.1。#545）。
+                    //    **ネイティブ アプリは、要求のときに空いているポートで待ち受ける**ので、登録のポートと違ってよい。
+                    //    **ポートを除いた残りは、完全一致のまま比べる**（正規化しない）。**返し先は要求の値**（要求のポート）。
+                    //    **`localhost` は当てない**（RFC 8252 §8.3 は NOT RECOMMENDED。人の判断。#545）。
+                    //    **以前は、ポートまで完全一致させ、ポートだけが違う要求を断っていた。**
+                    string requestedWithoutPort = CmnEndpoints.LoopbackIpUriWithoutPort(redirect_uri);
+
+                    if (requestedWithoutPort != null)
+                    {
+                        foreach (string preRegisteredUri in preRegisteredUris)
+                        {
+                            if (string.Equals(requestedWithoutPort,
+                                CmnEndpoints.LoopbackIpUriWithoutPort(preRegisteredUri), StringComparison.Ordinal))
+                            {
+                                valid_redirect_uri = redirect_uri;
+                                return true;
+                            }
                         }
                     }
 
