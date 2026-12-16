@@ -8211,15 +8211,13 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. 機器 : POST /device_authz で device_code を得る
-1. 1 回目のポーリング（初回は slow_down にしない）
-1. 続けて 2 回目（間隔を守っていない）
+1. 機器 : POST /device_authz で device_code を得て、(2) 1 回目のポーリング（初回は slow_down にしない）、(3) 続けて 2 回目（間隔を守っていない）
 1. interval ＋ 1 秒待ってから、3 回目
 
 **検証（合否を判定する）**
 
-- authorization_pending を返す
-- slow_down を返す
+- 1 回目は authorization_pending を返す
+- 2 回目は slow_down を返す
 - トークンは発行しない
 - authorization_pending に戻る（要求は生きている）
 
@@ -8243,17 +8241,15 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. ユーザ : 認証デバイスを登録する（POST /SetDeviceToken）
-1. クライアント : CIBA の認証リクエストを送る
-1. 1 回目のポーリング（初回は slow_down にしない）
-1. 続けて 2 回目（間隔を守っていない）
+1. クライアント : CIBA の認証リクエストを送り、(3) 1 回目のポーリング（初回は slow_down にしない）、(4) 続けて 2 回目（間隔を守っていない）
 1. interval ＋ 1 秒待ってから、3 回目
 
 **検証（合否を判定する）**
 
 - 端末の登録 : HTTP 200
 - 端末の登録 : 本文は OK
-- authorization_pending を返す
-- slow_down を返す
+- 1 回目は authorization_pending を返す
+- 2 回目は slow_down を返す
 - authorization_pending に戻る（要求は生きている）
 
 ## RT-305.3 `user_code` を続けて間違えると、その利用者は一定時間断られる
@@ -19083,7 +19079,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 資格情報を持たない、居る利用者の名前で、options を受け取る
-1. 居ない利用者の名前（e2e_nobody_baf21c74）で、options を受け取る
+1. 居ない利用者の名前（e2e_nobody_321357d2）で、options を受け取る
 1. パスキーを持つ利用者でサインインし（種の資格情報を作る）、その名前で options を受け取る（残りの記録）
 
 **検証（合否を判定する）**
