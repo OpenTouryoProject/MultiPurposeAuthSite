@@ -36,6 +36,7 @@
 //*  2026/11/23  玄人 幸道         新しい一族は、payload に認可の ID が在れば、それを識別子にする（#421）
 //*  2026/11/23  玄人 幸道         一族を失効させるとき、同じ認可から出した access_token も失効させる（RFC 7009 §2.1。E-13。#421）
 //*  2026/12/10  玄人 幸道         Oracle では、refresh_token の中身を NCLOB として渡すようにした（列を NCLOB に広げた。#514）
+//*  2026/12/16  玄人 幸道         refresh_token と一族の識別子を、160 ビットの暗号論的な乱数から作る（RFC 6749 §10.10。#541）
 //**********************************************************************************
 
 using System;
@@ -217,7 +218,7 @@ namespace MultiPurposeAuthSite.TokenProviders
             string familyId = RefreshTokenProvider.AuthorizationIdOf(payload);
 
             return RefreshTokenProvider.Create(payload,
-                string.IsNullOrEmpty(familyId) ? Guid.NewGuid().ToString("N") : familyId);
+                string.IsNullOrEmpty(familyId) ? RandomToken.Create() : familyId);
         }
 
         /// <summary>payload の認可の ID（無ければ空）（#421）</summary>
@@ -247,11 +248,12 @@ namespace MultiPurposeAuthSite.TokenProviders
             //   **使用済みの行は、期限までは消さない。** 再利用の検知に要るため。
             RefreshTokenProvider.SweepIfNeeded();
 
-            string tokenId = Guid.NewGuid().ToString("N");
+            //  **160 ビットの暗号論的な乱数**（RFC 6749 §10.10。以前は Guid 1 つ分の 122 ビット。#541）
+            string tokenId = RandomToken.Create();
 
             if (string.IsNullOrEmpty(familyId))
             {
-                familyId = Guid.NewGuid().ToString("N");
+                familyId = RandomToken.Create();
             }
 
             if (Config.EnableRefreshToken)

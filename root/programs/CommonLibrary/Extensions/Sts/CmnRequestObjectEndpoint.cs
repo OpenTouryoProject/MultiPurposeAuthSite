@@ -59,6 +59,7 @@
 //*  2026/12/10  玄人 幸道         預ける要求 1 件の大きさが上限を超えたら、預けずに断るようにした（RequestObjectProvider.IsWithinMaxLength。#513）
 //*  2026/12/12  玄人 幸道         Request Object の検証を、期待する client_id を受ける Open棟梁 の版に移した（RFC 9101 §6.3。OpenTouryo#780。#529）。
 //*  2026/12/15  玄人 幸道         Request Object・CIBA の要求の検証で、1 つの鍵を 1 つの alg でだけ使うようにした（RFC 8725 §3.1。#552）
+//*  2026/12/16  玄人 幸道         request_uri を、160 ビットの暗号論的な乱数から作る（RFC 9126 §2.2・RFC 6749 §10.10。#541）
 //*                                PAR は、iss・client_id の照合を署名の検証の前にも行い、断るときの説明を変えない
 //**********************************************************************************
 
@@ -607,7 +608,8 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 return false;
             }
 
-            string urn = Guid.NewGuid().ToString("N");
+            //  **160 ビットの暗号論的な乱数**（RFC 9126 §2.2・RFC 6749 §10.10。以前は Guid 1 つ分の 122 ビット。#541）
+            string urn = RandomToken.Create();
 
             // RequestObjectの登録
             RequestObjectProvider.Create(urn, requestObjectString);
@@ -1054,7 +1056,8 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 return false;
             }
 
-            string urn = Guid.NewGuid().ToString("N");
+            //  **160 ビットの暗号論的な乱数**（RFC 9126 §2.2・RFC 6749 §10.10。以前は Guid 1 つ分の 122 ビット。#541）
+            string urn = RandomToken.Create();
 
             RequestObjectProvider.Create(urn, deposit);
 

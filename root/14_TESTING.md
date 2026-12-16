@@ -1738,6 +1738,18 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **Single Logout**（SAML Profiles §4.1.4.2 の `SessionIndex`） | 持たない（`ANALYSIS-IdP.function.md` の 4 節） |
 | **要求の検証の判定そのもの**（部品の XML の扱い） | 部品の判定は OpenTouryo#756 が測る |
 
+##### request_uri・refresh_token・device_code を、160 ビットの乱数から作る（`RT-541.*`。#541）
+
+| | 測ること |
+|---|---|
+| **`RT-541.1`** | **PAR・`/ros` の `request_uri` の最後の `:` の後ろ、`device_code`、`refresh_token`（更新で出し直したものも）が、160 ビットを表す小文字の base32 の 32 文字（`[a-z2-7]{32}`）である**（RFC 6749 §10.10・RFC 9126 §2.2）。`request_uri` の接頭辞は観測（RFC 9126 §2.2 の `urn:ietf:params:oauth:request_uri:` は例で、この認可サーバは `urn:oauth:request:`） |
+| **単体 `RandomTokenTests`** | **base32 の符号化が RFC 4648 §10 の試験ベクトル（を小文字にし、パディングを除いたもの）と一致し、作る値が 32 文字で字母の内にあり、1000 回作って重ならない** |
+
+- **以前は `Guid.NewGuid()` 1 つ分（32 桁の 16 進。乱数は 122 ビット）で、RFC 6749 §10.10 の MUST（2^-128 以下）に届かなかった**
+- **base32 にしたのは、大文字と小文字を区別しないため**（SQL Server の DDL は照合順序を指定しておらず、既定の照合は大文字小文字を区別しない。base64url では引く側で値が重なる）。**32 文字なので、保管の列（`RequestObject.Urn`・`DeviceAuthZData.DeviceCode` の 38 文字）に収まり、DDL を変えない**
+- **乱数の質は外から測れない**ので、E2E は値の形で作り方が変わったことを測る
+- **直す前に落ちることを確かめた**：作る処理を一時的に `Guid.NewGuid()` に戻すと、`RT-541.1` は両版とも「32 文字・16 進」で落ちた
+
 ##### この認可サーバの署名の鍵を、1 つの alg でだけ使う（`RT-571.*`。#571）
 
 | | 測ること |

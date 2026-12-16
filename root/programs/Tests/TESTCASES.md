@@ -18542,6 +18542,37 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (4) StatusCode
 - (4) 2 段目の StatusCode（Success には書かない）
 
+## RT-541.1 **PAR・`/ros` の `request_uri`、`refresh_token`、`device_code` が、160 ビットを表す小文字の base32（32 文字）である**
+
+| | |
+|---|---|
+| 観点 | **推測できる確率を 2^-128 以下（MUST）、できれば 2^-160 以下（SHOULD）にする**（RFC 6749 §10.10。`request_uri` は RFC 9126 §2.2）。**以前は `Guid.NewGuid()` 1 つ分（32 桁の 16 進。乱数は 122 ビット）で、MUST に届かなかった。**乱数の質は外から測れないので、値の形で作り方を確かめる。 |
+| 根拠 | RFC 6749 §10.10 / RFC 9126 §2.2 / #541 |
+| テスト | `RT5411_参照の値は160ビットのbase32` |
+
+**手順**
+
+1. PAR に預ける（client_secret で認証）
+1. /ros に預ける（署名した Request Object）
+1. 機器 : POST /device_authz
+1. 利用者が許可し、機器が grant_type=device_code でトークンを取る（refresh_token）
+1. その refresh_token で更新する（出し直した refresh_token）
+
+**検証（合否を判定する）**
+
+- PAR の request_uri の最後の `:` の後ろ : 小文字の base32 の 32 文字（160 ビット）
+- /ros の request_uri の最後の `:` の後ろ : 小文字の base32 の 32 文字（160 ビット）
+- device_code : 小文字の base32 の 32 文字（160 ビット）
+- refresh_token : 小文字の base32 の 32 文字（160 ビット）
+- 更新の refresh_token : 小文字の base32 の 32 文字（160 ビット）
+
+**観測（判定しない）**
+
+- PAR : request_uri の接頭辞
+  - RFC 9126 §2.2 は接頭辞を決めていない（`urn:ietf:params:oauth:request_uri:` は例）。
+- /ros : request_uri の接頭辞
+  - RFC 9126 §2.2 は接頭辞を決めていない（`urn:ietf:params:oauth:request_uri:` は例）。
+
 ## RT-542.1 **DPoP で縛ったアクセス トークンを /introspect で照会すると、`token_type` が `DPoP` になる。縛っていないものは `bearer` のまま**
 
 | | |
@@ -19052,7 +19083,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 資格情報を持たない、居る利用者の名前で、options を受け取る
-1. 居ない利用者の名前（e2e_nobody_45c192a9）で、options を受け取る
+1. 居ない利用者の名前（e2e_nobody_baf21c74）で、options を受け取る
 1. パスキーを持つ利用者でサインインし（種の資格情報を作る）、その名前で options を受け取る（残りの記録）
 
 **検証（合否を判定する）**

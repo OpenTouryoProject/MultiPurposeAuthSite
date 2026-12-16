@@ -35,6 +35,7 @@
 //*  2026/11/14  玄人 幸道         device_code を出したクライアント（TempData の client_id）と、トークン要求のクライアントが違えば、記録に触れずに not_found を返す（RFC 6749 §5.2。#387）
 //*  2026/12/07  玄人 幸道         認可エンドポイントのコードでないことを、コードの生成に渡す（fapi2 の 60 秒の上限を当てない。#471）
 //*  2026/12/11  玄人 幸道         保管する要求の内容（TempData）を作る CreateTempData を追加。scope は発行するものだけにし、列の幅を超えるなら作らない（長い scope で DB のストアが 500 になっていた。#521）
+//*  2026/12/16  玄人 幸道         device_code を、160 ビットの暗号論的な乱数から作る（RFC 6749 §10.10。#541）
 //**********************************************************************************
 
 using System;
@@ -141,7 +142,8 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
             if (Config.EnableDeviceAuthZGrantType)
             {
-                deviceCode = Guid.NewGuid().ToString("N");
+                //  **160 ビットの暗号論的な乱数**（RFC 6749 §10.10。以前は Guid 1 つ分の 122 ビット。#541）
+                deviceCode = RandomToken.Create();
                 userCode = GetPassword.Generate(8, 0);
 
                 // EnableDeviceAuthZGrantType == true
