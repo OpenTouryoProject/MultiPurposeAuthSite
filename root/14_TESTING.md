@@ -1768,6 +1768,17 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **測っていない分岐**：JWK に `alg` の無い鍵は従来どおり使う（部品の振る舞い。OpenTouryo#819 の単体テストが測る。MPAS の `JwkSet.json` の JWK は、どれも `alg` を持つ）。ID 連携の上流の JWK の `alg` が `RS256` でないときに、設定の証明書に倒す分岐（E2E の上流は、MPAS も Keycloak も `alg`=RS256 の鍵で署名する）
 - **同じ鍵を 2 つの alg に設定する誤りは、起動の警告（`UserStoreType` が `mem` 以外）と `CreateJwkSetJson` の拒否に留まり、起動・署名は止めない**（設定の誤りで復旧できなくならないよう、`ProductionCheck` の既存の方針に合わせた）
 
+##### ループバックでない http の `redirect_uri` を、すべての登録で断る（`RT-546.1`。#546）
+
+| | 測ること |
+|---|---|
+| **`RT-546.1`** | **normal の登録（TestClient_54）でも、認可コード（`code`）・Hybrid（`code id_token`）の要求は、ループバックでない http の `redirect_uri` に応答せず、エラー画面にする**（断った理由がスキームであることも見る）。**redirect_uri を確かめる前に断る要求（知らない値を含む `response_type`（`code unknown_type`））でも、エラーの返し先を決め直す経路（`ResolveErrorRedirectUri`）で、ループバックでない http へエラーを返さない。** **ループバックの http の認可コードには、認可コードを返す**（RFC 9700 §2.6） |
+
+- **#478 では、fapi1・fapi2 と Implicit だけを断っていた**（当時の原典の OIDC Core 1.0 §3.1.2.1・§3.3.2.1 は https を SHOULD とするだけ）。**RFC 9700 §2.6 は登録種別・経路によらず禁じる（MUST NOT）ので、すべての登録に広げた。** 以前の振る舞いに戻す設定は、人の判断で作らなかった
+- **`RT-478.3` は、normal の Hybrid・認可コードがループバックでない http に応答する（断らない）ことを確かめていた。** その 2 つは `RT-546.1` で逆の向きに測り、`RT-478.3` には Implicit の 2 つ（断る・ループバックは断らない）だけを残した
+- **直す前に落ちることを確かめた**：判定を直す前の版に戻すと、`RT-546.1` は両版とも、エラー画面ではなく同意の画面になって落ちた
+- **同梱の E2E・自己テスト・ID 連携のコンテナ・適合性テストの設定は、ループバックでない http の `redirect_uri` を使っていない**（使うのは、http を測るために登録した TestClient_52・_54 だけ）。**ただし net48 版の設定の雛形（`_app.config`）の `Native_Application` が `http://opentouryo.com/` だった**ので、net10.0 版の雛形と同じ `myapp:/oauthredirect` にした（別のモデルのレビューで見つかった。雛形から作った手元の `app.config` は変わらない）。**測っていないもの**：fapi_ciba・device の登録が認可エンドポイントへ来た場合（同じ判定を通る）
+
 ##### サインインの画面に、第三者のオリジンのスクリプト・スタイルを置かない（`RT-548.*`。#548）
 
 | | 測ること |

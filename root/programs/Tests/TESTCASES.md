@@ -15803,20 +15803,18 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - エラー画面になる
 - **断った理由が、redirect_uri のスキーム**
 
-## RT-478.3 Implicit（`response_type=id_token`）は、**ループバックでない http** の `redirect_uri` に応答しない（エラー画面）。**ループバックの http の Implicit、http の Hybrid（`code id_token`）・認可コード（`code`）**は断らない
+## RT-478.3 Implicit（`response_type=id_token`）は、**ループバックでない http** の `redirect_uri` に応答しない（エラー画面）。**ループバックの http の Implicit** は断らない
 
 | | |
 |---|---|
-| 観点 | **Implicit の Redirection URI は、ネイティブ アプリのループバック（localhost・127.0.0.1・[::1]）のほか、http を使ってはならない**（OIDC Core 1.0 §3.2.2.1 の MUST NOT）。**Hybrid は §3.1.2.1（認可コードのフロー）を引き、http を禁じていない**（§3.3.2.1）。 |
-| 根拠 | OIDC Core 1.0 §3.2.2.1 / §3.3.2.1 / #478 |
+| 観点 | **Implicit の Redirection URI は、ネイティブ アプリのループバック（localhost・127.0.0.1・[::1]）のほか、http を使ってはならない**（OIDC Core 1.0 §3.2.2.1 の MUST NOT）。**認可コード・Hybrid は `RT-546.1`**（#546）。 |
+| 根拠 | OIDC Core 1.0 §3.2.2.1 / #478 |
 | テスト | `RT47803_Implicitはループバックでないhttpのredirect_uriを断る` |
 
 **手順**
 
 1. Implicit ＋ ループバックでない http（http://rp478.e2e.example/cb）
 1. Implicit ＋ ループバックの http（response_type=id_token）
-1. Hybrid ＋ ループバックでない http（response_type=code id_token）
-1. 認可コード ＋ ループバックでない http（response_type=code）
 
 **検証（合否を判定する）**
 
@@ -15824,8 +15822,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - エラー画面になる
 - **断った理由が、redirect_uri のスキーム**
 - Implicit ＋ ループバックの http：**登録した redirect_uri へ応答する**（断らない）
-- Hybrid ＋ ループバックでない http：**登録した redirect_uri へ応答する**（断らない）
-- 認可コード ＋ ループバックでない http：**登録した redirect_uri へ応答する**（断らない）
 
 ## RT-479.1 **区切りを含む電話番号を、E.164 の形にそろえて SMS で確かめる。確かめ済みの `phone_number` は E.164 の形で、`phone_number_verified` は true**
 
@@ -18633,6 +18629,33 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - A の登録として増えない（以前は A の登録になった）
 - クライアントの所有者（B）の登録になる
 
+## RT-546.1 fapi1・fapi2 でない登録（normal）でも、認可コード（`code`）・Hybrid（`code id_token`）の要求は、**ループバックでない http** の `redirect_uri` に応答しない（エラー画面）。**ループバックの http の認可コード**は断らない
+
+| | |
+|---|---|
+| 観点 | **認可応答を暗号化しない接続で送らない。ループバックを使うネイティブ クライアント（RFC 8252 §7.3）のほかは、http の redirect URI を許さない**（RFC 9700 §2.6 の MUST NOT）。**以前は、fapi1・fapi2 と Implicit だけを断り（#478）、normal の認可コード・Hybrid は、ループバックでない http に認可コードを返していた**（#546）。 |
+| 根拠 | RFC 9700 §2.6 / #546 |
+| テスト | `RT54601_認可コードとHybridもループバックでないhttpのredirect_uriを断る` |
+
+**手順**
+
+1. 知らない値を含む response_type（code unknown_type）＋ ループバックでない http：エラーの返し先を決め直す経路
+1. 認可コード ＋ ループバックでない http（response_type=code。http://rp478.e2e.example/cb）
+1. Hybrid ＋ ループバックでない http（response_type=code id_token。http://rp478.e2e.example/cb）
+1. 認可コード ＋ ループバックの http（http://127.0.0.1:12347/cb）
+
+**検証（合否を判定する）**
+
+- **その redirect_uri へエラーを返さない**（Location が無い・別の宛先）
+- エラー画面になる
+- **その redirect_uri へ応答しない**（Location が無い・別の宛先）
+- エラー画面になる
+- **断った理由が、redirect_uri のスキーム**
+- **その redirect_uri へ応答しない**（Location が無い・別の宛先）
+- エラー画面になる
+- **断った理由が、redirect_uri のスキーム**
+- 認可コード ＋ ループバックの http：**登録した redirect_uri へ認可コードを返す**（断らない）
+
 ## RT-548.1 サインインの画面と WebAuthn の登録の画面は、第三者のオリジンのスクリプト・スタイルを読まない
 
 | | |
@@ -19146,7 +19169,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 資格情報を持たない、居る利用者の名前で、options を受け取る
-1. 居ない利用者の名前（e2e_nobody_e8b6f63b）で、options を受け取る
+1. 居ない利用者の名前（e2e_nobody_d012d2b2）で、options を受け取る
 1. パスキーを持つ利用者でサインインし（種の資格情報を作る）、その名前で options を受け取る（残りの記録）
 
 **検証（合否を判定する）**
