@@ -16360,12 +16360,12 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - 狙われる利用者（下流の既存の利用者。上流には居ない）：tanaka_core@example.com
 
-## RT-485.2 ID 連携の ACS が、宛先（Audience・Recipient）・期限・発行者の違う応答、InResponseTo の無い応答を受けない（上流：Keycloak）
+## RT-485.2 ID 連携の ACS が、宛先（Audience・Recipient・Destination）・期限・発行者の違う応答、InResponseTo の無い応答、bearer でない・評価できない条件の付いた Assertion を受けない（上流：Keycloak）
 
 | | |
 |---|---|
 | 観点 | **期待値（上流の Issuer・SP の entityID・ACS の URL・送った要求の ID）を部品に渡すのは MPAS。**値を替えて上流の鍵で署名し直した応答（署名は合う）を受けない。**IdP から始まる応答（InResponseTo が無い）は受けない**（ID 連携は SP から始める） |
-| 根拠 | SAML Profiles §4.1.4.2・§4.1.4.3・SAML Core 3.2.2 / #449 / #485 |
+| 根拠 | SAML Profiles §4.1.4.2・§4.1.4.3・SAML Core 2.5.1.1・3.2.2 / #449 / #485 / #573 |
 | テスト | `RT485_2_ID連携のACSが宛先や期限の違う応答を受けない` |
 
 **手順**
@@ -16379,6 +16379,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 1. InResponseTo（Response・SubjectConfirmationData）を外す（IdP から始まる応答の形）。上流の鍵で署名し直す
 1. Destination（Response の属性）を別の SP の ACS にする。上流の鍵で署名し直す
 1. Destination（Response の属性）を外す。上流の鍵で署名し直す
+1. SubjectConfirmationData を持つ SubjectConfirmation の Method を holder-of-key にする（Recipient などは残す）。上流の鍵で署名し直す
+1. Assertion の Conditions に、評価できない条件（saml:Condition）を足す。上流の鍵で署名し直す
 
 **検証（合否を判定する）**
 
@@ -16400,6 +16402,10 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (8) サインインしない（署名した応答の Destination が、受けた ACS の URL と一致しない。OpenTouryo#792）
 - ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
 - (9) サインインしない（署名した応答の Destination が、受けた ACS の URL と一致しない。OpenTouryo#792）
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- (10) サインインしない（bearer でない Assertion・評価できない条件の付いた Assertion は受けない。OpenTouryo#798）
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- (11) サインインしない（bearer でない Assertion・評価できない条件の付いた Assertion は受けない。OpenTouryo#798）
 
 ## RT-486.1 登録の値に、クエリ・パス・文字を付け足した `redirect_uri`、空のフラグメント（`#_`）を付けた `redirect_uri`、`/../` で言い換えた `redirect_uri`、別のホストのパスに登録の値を含む `redirect_uri` には、`code` を返さず、どこへもリダイレクトしない
 
@@ -19024,7 +19030,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 資格情報を持たない、居る利用者の名前で、options を受け取る
-1. 居ない利用者の名前（e2e_nobody_27ddb4e9）で、options を受け取る
+1. 居ない利用者の名前（e2e_nobody_56f397bb）で、options を受け取る
 1. パスキーを持つ利用者でサインインし（種の資格情報を作る）、その名前で options を受け取る（残りの記録）
 
 **検証（合否を判定する）**
@@ -19064,6 +19070,45 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - allowCredentials の件数（NUL を含む）
 - status（300 文字）
 - allowCredentials の件数（300 文字）
+
+## RT-573.1 自己テストの ACS が、照合する SubjectConfirmation が bearer でない Assertion・評価できない条件の付いた Assertion を断り、それぞれの理由を出す
+
+| | |
+|---|---|
+| 観点 | **Web SSO の Assertion は bearer の確認を持つ**（SAML Profiles §4.1.4.2・§4.1.4.3）。**評価できない条件の付いた Assertion は Indeterminate で、拒否する**（SAML Core 2.5.1.1 の MUST）。**OpenTouryo#798 から、Open棟梁 の SP 側の検証が断る**（理由 `NotBearer`・`ConditionIndeterminate`）。**理由の表示に場合が無いと、「署名が不正」と出る**。**IdP の鍵で署名し直した Redirect の応答**（RT-450 の足場）で、Assertion だけを替えて渡す |
+| 根拠 | SAML Profiles §4.1.4.3・SAML Core 2.5.1.1 / OpenTouryo#798 / #573 |
+| テスト | `RT573_1_自己テストのACSがbearerでないAssertionや評価できない条件を断り理由を出す` |
+
+**手順**
+
+1. SubjectConfirmationData を持つ SubjectConfirmation の Method を holder-of-key にする。IdP の鍵で署名し直して渡す
+1. Assertion の Conditions に、評価できない条件（saml:Condition）を足す。IdP の鍵で署名し直して渡す
+
+**検証（合否を判定する）**
+
+- (1) 受けない（ABNORMAL_END）
+- (1) **理由に「SubjectConfirmation が bearer でない」を出す**（「署名が不正」ではない）
+- (2) 受けない（ABNORMAL_END）
+- (2) **理由に「評価できない条件が付いている」を出す**（「署名が不正」ではない）
+
+## RT-573.2 **発行者の証明書の RSA の鍵が 2048 ビットより短いと、その発行者の `software_statement` で登録できない**（unapproved_software_statement）。2048 ビットの鍵なら登録できる
+
+| | |
+|---|---|
+| 観点 | **RS256 の鍵は 2048 ビット以上でなければならない**（RFC 7518 §3.3 の MUST）。**以前は発行者の鍵の長さを見ず、1024 ビットの鍵の statement も受ける作りだった**（#554）。**OpenTouryo#816 から部品が短い鍵を断り、MPAS はその鍵を使えない鍵として飛ばす**（使える鍵が 1 本も無ければ、信頼していない発行者として断る） |
+| 根拠 | RFC 7518 §3.3 / OpenTouryo#816 / #554 / #573 |
+| テスト | `RT57302_発行者の鍵が短いとsoftware_statementで登録できない` |
+
+**手順**
+
+1. 対照：2048 ビットの RSA の鍵の証明書の本文で発行者を足し、その鍵で署名した statement で登録する
+1. 1024 ビットの RSA の鍵の証明書の本文で発行者を足し、その鍵で署名した statement で登録する
+
+**検証（合否を判定する）**
+
+- (1) HTTP の状態は 201（2048 ビットの鍵の発行者の statement で登録できる）
+- (2) HTTP の状態は 400（1024 ビットの鍵の発行者の statement では登録できない）
+- (2) error は unapproved_software_statement（使える鍵が無い発行者）
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

@@ -1677,7 +1677,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | | 測ること |
 |---|---|
 | **`RT-485.1`** | **上流の本物の POST の応答を書き換えても、狙った利用者（下流の 2 人目のテスト利用者。上流には居ない）でサインインしない**（サインインするなら、署名した NameID の利用者）**。** NameID の中にコメントを挟む（Exclusive C14N はコメントを落とすので、署名は合ったまま。値を短く読ませない）・Assertion だけを署名して、後ろに署名の無い Assertion を置く・署名した Assertion を Advice の中へ移す・署名した Response を署名の無い Response で包む（XML Signature Wrapping）。**Assertion だけを署名し直した応答（置く Assertion なし）でサインインすることを、上流ごとに対照にする**（断ったのが、置いた Assertion のためだと言えるように）。**属性の `mail` が既存の利用者のメアドでも、`email_verified` が無い・`false` なら、既存のアカウントに結ばず、理由の画面を出す**（#140）。対照（署名し直さずに NameID の途中へコメントを挟んだもの）は、受けたなら上流の利用者（NameID の全体）でサインインすることを見る |
-| **`RT-485.2`** | **`Audience`・`Recipient`・期限（bearer の `SubjectConfirmationData` の `NotOnOrAfter` だけ、`Conditions` の `NotOnOrAfter` だけ、の 2 通り）・`Issuer` を替えて上流の鍵で署名し直した応答、`InResponseTo` の無い応答（IdP から始まる形）を受けない**（SAML Profiles §4.1.4.3・SAML Core 2.5.1.1）。対照（署名し直しただけの応答）でサインインする。**`Destination` を替えた・外した応答も受けない**（(8)・(9)。OpenTouryo#792 で部品が照らすようになり、#539 で観測から検証に上げた） |
+| **`RT-485.2`** | **`Audience`・`Recipient`・期限（bearer の `SubjectConfirmationData` の `NotOnOrAfter` だけ、`Conditions` の `NotOnOrAfter` だけ、の 2 通り）・`Issuer` を替えて上流の鍵で署名し直した応答、`InResponseTo` の無い応答（IdP から始まる形）を受けない**（SAML Profiles §4.1.4.3・SAML Core 2.5.1.1）。対照（署名し直しただけの応答）でサインインする。**`Destination` を替えた・外した応答も受けない**（(8)・(9)。OpenTouryo#792 で部品が照らすようになり、#539 で観測から検証に上げた）。**照合する `SubjectConfirmation` が bearer でない応答・`Conditions` に評価できない条件の付いた応答も受けない**（(10)・(11)。OpenTouryo#798 で部品が断るようになり、#573 で足した） |
 
 - **上流を MPAS（E2E のコンテナ）と Keycloak（#470）の両方にして、両版で流す**（2 × 2 × 2 件）。**書き換えた応答は、上流の鍵で署名し直す**（MPAS は `SHA256RSA_Upstream.pfx`、Keycloak はレルムの鍵 `SHA256RSA_Client.pfx`。`Saml2XmlSigner`）。署名が合わないから断った、にしない
 - **Keycloak は、測る下流の管理画面で上流に足し（終わったら消す）、下流で連携を始めて、Keycloak のサインインの画面に HttpClient でレルムの利用者を入れ、ACS へ送る POST の応答を得る**（`KeycloakIdP.SamlResponseAsync`）。**Keycloak は Response と Assertion の両方を署名し、属性を返さない**（メアドは email の形式の NameID）が、どのケースも上流が MPAS のときと同じ結果だった
@@ -1692,7 +1692,6 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **使った応答の送り直し**（SAML Profiles §4.1.4.5） | **受けていた。#533 で直した**（`RT-533.1`。下の節） |
 | **別のブラウザで始めた連携の応答・`RelayState` の書き換え・別の開始の応答（`InResponseTo`）** | `RT-449.3` が測っている |
 | **別のサイトからの戻り** | `RT-449.1`・`RT-457.1`・`RT-470.1` が測っている（ここでは HttpClient で送る） |
-| **知らない条件（`Conditions`）で Indeterminate になる Assertion** | 部品の判定（OpenTouryo#753 の範囲） |
 | **MPAS 単体の IdP の役への攻撃** | 下の節（`RT-484.*`。#484） |
 
 ##### ID 連携の ACS（SP の役）は、使った上流の SAML の応答を、2 回受けない（`RT-533.1`。#533）
@@ -1738,6 +1737,24 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **SP のメタデータの読み込み**（SAML Profiles §4.1.6） | **読み込む口が無い**（#534。口ができたら、XML への攻撃を当てる） |
 | **Single Logout**（SAML Profiles §4.1.4.2 の `SessionIndex`） | 持たない（`ANALYSIS-IdP.function.md` の 4 節） |
 | **要求の検証の判定そのもの**（部品の XML の扱い） | 部品の判定は OpenTouryo#756 が測る |
+
+##### Open棟梁 の部品（OpenTouryo#827）への追随：bearer でない確認・評価できない条件の理由と、短い鍵（`RT-573.*`。#573）
+
+| | 測ること |
+|---|---|
+| **`RT-573.1`** | **自己テストの ACS（SP の役）は、照合する `SubjectConfirmation` を holder-of-key にした応答・`Conditions` に評価できない条件（`saml:Condition`）を足した応答を断り、それぞれの理由を出す**（「署名が不正」ではない。SAML Profiles §4.1.4.3・SAML Core 2.5.1.1。OpenTouryo#798 の `NotBearer`・`ConditionIndeterminate`）。IdP の鍵で署名し直した Redirect の応答（`RT-450` の足場）で測る |
+| **`RT-485.2` の (10)・(11)**（#573 で足した） | **ID 連携の ACS は、同じ 2 つの応答（上流の鍵で署名し直したもの）でサインインしない**（上流は MPAS・Keycloak） |
+| **`RT-573.2`** | **テストの中で作った 1024 ビットの RSA の鍵の証明書の本文で `software_statement` の発行者を足すと、その鍵で署名した statement では登録できない**（400 `unapproved_software_statement`）。**2048 ビットの鍵なら登録できる**（201）。RFC 7518 §3.3。OpenTouryo#816・#554 |
+| **単体 `IdFederationKeyTests`** | **ID 連携の上流の id_token の検証鍵は、2048 ビット以上の RSA の鍵だけを使い、短い鍵・RSA でない鍵・読めない証明書は、例外にせず `null`**（`IdFederationJwks.KeyFromJwk`・`KeyFromCertificate`。部品が短い鍵の証明書を `ArgumentException` で断ることも測る） |
+
+- **部品の判定は Open棟梁 に在る**（OpenTouryo#798：SP の役の検証、OpenTouryo#816：鍵の長さ）。**MPAS が受け持つのは、理由の表示（`CmnSaml2Response.ReasonOf`）と、部品の例外の受け方**
+- **以前は、理由の表示に場合が無く、`default`（「署名が不正」）に落ちた。ID 連携の上流の証明書は、コントローラが直に `new JWS_RS256_X509` を呼び、短い鍵・読めない証明書で例外を上げていた**
+- **#554（上流の ID トークンと `software_statement` の発行者の鍵の長さ）は、判定を部品に任せる形で閉じた**（MPAS の側で `HasAcceptableKeyLength` を見る形にはしていない。判定を 2 か所に置かない）
+- **E2E の上流（コンテナの MPAS・Keycloak）は 2048 ビットの鍵で署名する**ので、短い鍵の上流は単体テストで測る。**単体テストが測るのは、鍵を作る所（`null` を返す所）まで**で、両版のコントローラが `null` で断る配線（#358 の既存の分岐）は、短い鍵の上流では通していない
+- **上流の JWK Set の鍵が使えない（短い）ときは、設定の証明書（`cer_file_path`）が在ればそれに倒す**（無ければ断る）。倒したことは、理由のログで分かる
+- **MPAS 自身の署名の鍵（`SigningKeys`・設定の pfx・cer）は対象外**：同梱の鍵は 2048 ビット（OpenTouryo#827 の影響の分析で確かめた）。短い鍵を設定すると、トークンを出す口が部品の例外で断る（配備の設定の誤りで、外から来る値ではない）
+- **直す前に落ちることを確かめた**：`ReasonOf` の 2 つの場合を外すと、`RT-573.1` が両版とも「署名が不正」の理由で落ちた。`RT-573.2` は、前の部品で落ちることを確かめていない（判定は部品に在る）
+- **#803（`nbf`）・#807・#813・#814・#818・#820、#819（`DecryptionAlg`・`MatchJwkAlg`）は、MPAS の使い方では手を入れる所が無かった**（部品の更新の前後で、両版の通しの数が同じだった）。`MatchJwkAlg` を `true` にするのは、#571 を直した後
 
 ##### Open棟梁 の部品（OpenTouryo#795）への追随：`Destination` の照合・メタデータの有効期間・2 段目の状態コード（`RT-539.*`。#539）
 

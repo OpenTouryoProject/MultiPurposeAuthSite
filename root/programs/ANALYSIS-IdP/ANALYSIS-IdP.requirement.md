@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.requirement.md — 仕様の要求の一覧と、測るテスト
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-15（#544 で REQ-RFC9700-4.15.1-1 を直した。#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役、#487 で PAR・DPoP・JARM・FAPI-CIBA・RFC 9700 を足した）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-16（#573 で REQ-SAML-CORE-2.5.1.1-1 を測るにした。#544 で REQ-RFC9700-4.15.1-1 を直した。#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役、#487 で PAR・DPoP・JARM・FAPI-CIBA・RFC 9700 を足した）
 
 **仕様の MUST・MUST NOT・SHALL を 1 行 1 要求で抜き出し、それぞれを測るテストを対応させる。**
 [`ANALYSIS-IdP.function.md`](ANALYSIS-IdP.function.md) は**標準からのズレ**の側から書くので、ズレていないと思っている所の漏れは見えない。本書は、仕様の文面の側から漏れを探す。
@@ -380,9 +380,9 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`。
 | REQ-SAML-PROF-4.1.4.3-2 | bearer の `SubjectConfirmationData` の `Recipient` が、応答を受けた ACS の URL と一致することを確かめる | 部品（ACS の URL を渡すのは MPAS） | `RT-485.2`（(3)） | 測る |
 | REQ-SAML-PROF-4.1.4.3-3 | bearer の `SubjectConfirmationData` の `NotOnOrAfter` が過ぎていないことを確かめる | 部品 | `RT-485.2`（(4)。`SubjectConfirmationData` の期限だけを替える） | 測る |
 | REQ-SAML-PROF-4.1.4.3-4 | `InResponseTo` が、送った `AuthnRequest` の ID と一致することを確かめる（求めていない応答なら、在ってはならない） | 部品（送った要求の ID を控えて渡すのは MPAS） | `RT-449.3`（別の開始の応答）・`RT-485.2`（(7) `InResponseTo` の無い応答） | 測る（**求めていない応答（IdP から始まる応答。§4.1.5）は受けない**。§4.1.5 は IdP に送ってよいとするだけで、SP に受けることを求めない） |
-| REQ-SAML-PROF-4.1.4.3-5 | 頼る Assertion が、ほかの点でも妥当であることを確かめる。Assertion が複数なら、1 つずつ評価する | 部品（利用者を、確かめた Assertion の値で決めるのは MPAS） | `RT-485.1`（NameID の中のコメント・後ろに置いた署名の無い Assertion・Advice へ移した署名した Assertion・包んだ Response）・`RT-529.1` | 測る |
+| REQ-SAML-PROF-4.1.4.3-5 | 頼る Assertion が、ほかの点でも妥当であることを確かめる。Assertion が複数なら、1 つずつ評価する | 部品（利用者を、確かめた Assertion の値で決めるのは MPAS） | `RT-485.1`（NameID の中のコメント・後ろに置いた署名の無い Assertion・Advice へ移した署名した Assertion・包んだ Response）・`RT-529.1`・`RT-485.2`（(10) 照合する確認が bearer でない Assertion）・`RT-573.1`（理由の表示） | 測る（**bearer でない確認は、OpenTouryo#798 で部品が断るようになった**。#573） |
 | REQ-SAML-PROF-4.1.4.2-1 | 応答の `Issuer` は（在れば）、各 Assertion の `Issuer` は、応答した IdP の識別子。すべての Assertion は同じ発行者（SP は、上流の識別子と照らす） | 部品（上流の Issuer を渡すのは MPAS） | `RT-485.2`（(6) 別の発行者）・`RT-529.1`（応答の `Issuer` が無い応答を受ける） | 測る |
-| REQ-SAML-CORE-2.5.1.1-1 | 条件（`Conditions`）で Invalid・Indeterminate になった Assertion は捨てる（`AudienceRestriction` に SP の識別子が無い、`NotBefore`・`NotOnOrAfter` の外、知らない条件） | 部品（SP の entityID を渡すのは MPAS） | `RT-485.2`（(2) `Audience`・(5) `Conditions` の期限）・`RT-453.2`（`NotBefore`。自己テストの ACS） | 一部（知らない条件で Indeterminate になる Assertion を捨てることは、E2E で測っていない。OpenTouryo#753 の範囲） |
+| REQ-SAML-CORE-2.5.1.1-1 | 条件（`Conditions`）で Invalid・Indeterminate になった Assertion は捨てる（`AudienceRestriction` に SP の識別子が無い、`NotBefore`・`NotOnOrAfter` の外、知らない条件） | 部品（SP の entityID を渡すのは MPAS） | `RT-485.2`（(2) `Audience`・(5) `Conditions` の期限・(11) 知らない条件）・`RT-453.2`（`NotBefore`。自己テストの ACS）・`RT-573.1`（知らない条件の理由の表示） | 測る（**知らない条件で Indeterminate になる Assertion は、OpenTouryo#798 で部品が断るようになり、#573 で測った**。以前は部品が評価せず、測っていなかった） |
 | REQ-SAML-PROF-4.1.4.5-1 | HTTP-POST Binding で受けた応答の Assertion は、署名で守られている（Assertion か Response の署名） | 部品 | `RT-529.1`・`RT-485.1`（(4)・(5) 署名の無い Assertion） | 測る |
 | REQ-SAML-PROF-4.1.4.5-2 | bearer の Assertion の送り直しを防ぐ（使った ID を、`NotOnOrAfter` までの間、控える） | MPAS | `RT-533.1`（使った応答を、開始の状態の Cookie ごと別のブラウザから送り直す） | 測る（**送った要求の ID**（照合済みの `InResponseTo`）を、Assertion の期限と開始の状態の期限の遅い方まで記録する。IdP から始まる応答は受けないので、これで足りる。#533 で直した） |
 | REQ-SAML-CORE-3.2.2-1 | 応答に `Destination` が在れば、受けた口の URL と照らし、違えば捨てる | 部品 | `RT-485.2`（(8)・(9)）・`RT-539.1`（理由の表示） | 測る（**OpenTouryo#792 で部品が照らすようになり、#539 で検証に上げた**。署名した応答の `Destination` は、無い・空も断る） |

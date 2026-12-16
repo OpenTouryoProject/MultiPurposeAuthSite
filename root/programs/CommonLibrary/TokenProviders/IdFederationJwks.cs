@@ -144,7 +144,8 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// **上流の id_token は RS256 で検証する**（設定の証明書に倒す経路と同じ）。
         /// **鍵の種類が合わない・2048 ビットより短い RSA の鍵なら null**（`JwsFactory.CreateFromJwk` が見る。
         /// 長さは OpenTouryo#816 から。RFC 7518 §3.3。#554 の上流の分）。
-        /// **使えない理由を、「引けない」と分けて残す**（#253。呼び出し側は、設定の証明書に倒すか断る）。
+        /// **使えない理由を、「引けない」と分けて残す**（#253）。**呼び出し側は、設定の証明書（`cer_file_path`）が在ればそれに倒し、無ければ断る**
+        /// （JWK Set の鍵が短くても、設定の証明書が 2048 ビット以上なら、その鍵で確かめる。証明書も短ければ `KeyFromCertificate` が null を返して断る）。
         /// </remarks>
         public static JWS KeyFromJwk(JObject jwk)
         {
