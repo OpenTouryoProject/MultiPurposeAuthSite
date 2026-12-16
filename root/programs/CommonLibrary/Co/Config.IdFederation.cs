@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/23  玄人 幸道         新規（Config.cs から partial に分割。#294）
 //*  2026/11/06  玄人 幸道         コメントの設定キーを、#339 の後の名前と役割に合わせた（OpenTouryo#666。#339）
+//*  2026/12/16  玄人 幸道         単数キーの上流の IdFederationRequireAuthorizationResponseIss を足した（RFC 9207 §2.4。#549）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -158,6 +159,22 @@ namespace MultiPurposeAuthSite.Co
             get
             {
                 return GetConfigParameter.GetConfigValue("IdFederationOidcDiscoveryUrl");
+            }
+        }
+
+        /// <summary>
+        /// IDフェデレーション時に、上流の認可応答に `iss` を求めるか（単数キーの上流。RFC 9207 §2.4。#549）
+        /// </summary>
+        /// <remarks>
+        /// **空なら、上流の Discovery の `authorization_response_iss_parameter_supported` で決める。**
+        /// **true なら `iss` の無い応答を断り、false なら求めない。** 読めない値は true（`IdFederationUpstreams.OptionalBool`）。
+        /// 複数の上流の登録（`IdFederationUpstreams`）では、行の `require_authorization_response_iss` に書く。
+        /// </remarks>
+        public static string IdFederationRequireAuthorizationResponseIss
+        {
+            get
+            {
+                return GetConfigParameter.GetConfigValue("IdFederationRequireAuthorizationResponseIss");
             }
         }
 

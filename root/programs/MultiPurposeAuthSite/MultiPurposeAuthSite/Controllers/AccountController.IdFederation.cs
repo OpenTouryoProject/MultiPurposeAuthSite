@@ -33,6 +33,7 @@
 //*  2026/12/15  玄人 幸道         ID 連携・外部ログインでも、2FA を有効にした利用者には 2FA を求め、メアドで自動に結び付けないようにした（#562）
 //*  2026/12/15  玄人 幸道         ID 連携で、再認証を求められていれば上流にも求め（OIDC は prompt=login・max_age=0、SAML2 は ForceAuthn）、サインインの auth_time を上流の認証時刻にした（再認証を求めたのに上流が認証し直していなければ断る。#563）
 //*  2026/12/16  玄人 幸道         上流の証明書の鍵を IdFederationJwks.KeyFromCertificate で作り、短い鍵（OpenTouryo#816）・読めない証明書で 500 にせず断る（#573・#554）
+//*  2026/12/16  玄人 幸道         上流が認可応答に iss を返すと（上流の登録の設定か Discovery で）分かっているときは、iss の無い応答を断るようにした（RFC 9207 §2.4。#549）
 //**********************************************************************************
 
 /*
@@ -245,10 +246,21 @@ namespace MultiPurposeAuthSite.Controllers
                 //   `id_token` の `iss` も照合しているが（IdToken.Verify → SpRp_Issuer）、
                 //   **応答そのものを見ていなかった。**
                 //
-                //   **来なければ通す。** RFC 9207 を実装していない OP があるため
-                //   （この IdP 自身は #231 で出すようになった）。
-                if (!string.IsNullOrEmpty(iss)
-                    && !string.Equals(iss, upstream.Issuer, StringComparison.Ordinal))
+                //   **来なければ、上流が `iss` を返すと分かっているときだけ断る**（RFC 9207 §2.4。#549）。
+                //   **以前は来なければ通していた。** **分かる手段は、上流の登録の設定 → 上流の Discovery の
+                //   `authorization_response_iss_parameter_supported`**（`IdFederationIssRequirement`）。
+                //   **どちらでも分からなければ、従来どおり通す**（RFC 9207 を実装していない OP がある）。
+                if (string.IsNullOrEmpty(iss))
+                {
+                    if (await IdFederationIssRequirement.RequiresAsync(upstream))
+                    {
+                        Logging.MyOperationTrace(
+                            "The authorization response had no iss, though the upstream is known to send it. (RFC 9207)");
+
+                        return View("Error");
+                    }
+                }
+                else if (!string.Equals(iss, upstream.Issuer, StringComparison.Ordinal))
                 {
                     Logging.MyOperationTrace(
                         "The iss of the authorization response did not match the expected issuer.");

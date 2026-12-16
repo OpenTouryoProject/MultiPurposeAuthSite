@@ -5363,6 +5363,10 @@ cd root
 | `RT-140.5` | **二度目の連携でも同じ利用者**になる（連携キーが `(iss, sub)` であること） |
 | `RT-140.6` | **上流が未サインインなら成立しない**（**上流がサインイン画面を出し、`code` は返らない**） |
 | `RT-140.7` | 連携の認可応答にも **`iss`** が付く（#252 が実経路で効いていること） |
+| `RT-549.1` | **`iss` を返すと広告している上流の、`iss` の無い認可応答を断る**（RFC 9207 §2.4。#549）。上流の form_post から `iss` の欄を消して戻りの口へ送り、500 にせず、下流にサインインしないことを見る。**下流の設定は `iss` を求めるかを書かないので、上流の Discovery の `authorization_response_iss_parameter_supported`（true）で決まる経路を測る**（`iss` が在れば通ることは `RT-140.4`） |
+
+> **`iss` を求めるかの判定（#549）**：上流の登録の設定（`require_authorization_response_iss`・単数キー `IdFederationRequireAuthorizationResponseIss`）→ 上流の Discovery の広告 → どちらでも分からなければ求めない。**設定の経路と、Discovery を読めない・`issuer` が違うときの判定は、単体テスト `IdFederationIssRequirementTests` で測る**（E2E の下流の設定は変えていない）。**直す前に落ちることを確かめた**：判定を一時的に常に「求めない」にすると、`RT-549.1` は両版とも「サインインした」で落ちた。**同梱の上流 2 つと Keycloak（`RT-470.*`）は、どれも true を広告し `iss` を返す**ので、ID 連携の既存のテストは変わらず通る（実測 2026/12/16）。
+> **測っていないもの**：設定の値を上流の登録へ写す処理（単数キー・行の `require_authorization_response_iss`。単体テストは、登録に値を入れたときに Discovery を読まずに従うことまで）。`RT-549.1` は断った理由（`iss`）を応答では見分けられない（下流はエラーの画面を出すだけで、理由はログに残す）ので、直す前に落ちることで、`iss` の判定が効いていることを確かめた。**Discovery を読めないときは、広告していた上流でも従来どおり受ける**（人の判断。上流の Discovery が一時的に落ちただけでサインインを止めない。強制するなら設定を `true` にする）。
 
 > **上流は、下流と別の RSA 鍵を使う**（#293 の段階 1）。
 > **`container/E2E/docker-compose.yml` の upstream が `*_Upstream.pfx` / `.cer` と

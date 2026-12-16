@@ -34,6 +34,7 @@
 //*  2026/11/04  玄人 幸道         上流の口は、test.ps1 が渡す環境変数を重ねた構成から引く（雛形ではコメントにした）
 //*  2026/11/07  玄人 幸道         Skip の文言のスクリプト名を、#340 の後のものにした（#340）
 //*  2026/11/11  玄人 幸道         上流の同意を、フォームの action（同意画面の送信の口）へ送るようにした（#359）
+//*  2026/12/16  玄人 幸道         FederateAsync に、上流の form_post の欄を書き換えてから送る引数（editCallbackForm）を足した（#549）
 //**********************************************************************************
 
 using System;
@@ -244,9 +245,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <summary>下流の「ID連携でサインイン」を押して、最後まで流す</summary>
         /// <param name="client">IdPClient（下流）</param>
         /// <param name="downstreamUserName">下流の画面に入れる利用者名</param>
+        /// <param name="idpKey">上流の鍵（空なら既定）</param>
+        /// <param name="returnUrl">連携を始めた画面の ReturnUrl</param>
+        /// <param name="editCallbackForm">下流の Redirect エンドポイントへ送る前に、上流の form_post の欄を書き換える（#549。null なら、そのまま送る）</param>
         /// <returns>FederationResult</returns>
         public static async Task<FederationResult> FederateAsync(
-            IdPClient client, string downstreamUserName, string idpKey = "", string returnUrl = null)
+            IdPClient client, string downstreamUserName, string idpKey = "", string returnUrl = null,
+            Action<Dictionary<string, string>> editCallbackForm = null)
         {
             FederationResult result = new FederationResult();
 
@@ -316,6 +321,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             foreach (KeyValuePair<string, string> item in result.Hidden)
             {
                 form[item.Key] = item.Value;
+            }
+
+            if (editCallbackForm != null)
+            {
+                editCallbackForm(form);
             }
 
             result.Callback = await client.PostFormAsync(action, form);

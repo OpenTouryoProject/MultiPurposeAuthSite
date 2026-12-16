@@ -807,6 +807,9 @@
     // 値は、上流の /openid-configuration から引ける。
     // discovery（空なら IdFederationAuthorizeEndpoint の基底から組み立てる。#289）
     // "IdFederationOidcDiscoveryUrl": "https://localhost:44301/.well-known/openid-configuration",
+    // 認可応答に iss を求めるか（空なら discovery の authorization_response_iss_parameter_supported で決める。
+    //   true なら iss の無い応答を断り、false なら求めない。複数の上流は行の require_authorization_response_iss。RFC 9207 §2.4。#549）
+    // "IdFederationRequireAuthorizationResponseIss": "",
     // 認可エンドポイント
     // "IdFederationAuthorizeEndpoint": "https://localhost:44301/authorize",
     // Tokenエンドポイント
