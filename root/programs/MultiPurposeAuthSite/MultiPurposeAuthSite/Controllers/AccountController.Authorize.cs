@@ -43,6 +43,7 @@
 //*  2026/12/06  玄人 幸道         エラー画面の説明は、要求の言語で出す（error_description は地域化しない。#474）
 //*  2026/12/07  玄人 幸道         認可エンドポイントのコードであることを、コードの生成に渡す（fapi2 の寿命を 60 秒以下にする。#471）
 //*  2026/12/10  玄人 幸道         預けた request_uri を使い切れなかった要求（同時に来た 2 つ目以降）は、認可コード・トークンを返さずエラー画面にした（#520）
+//*  2026/12/17  玄人 幸道         未サインインの利用者の誤った認可要求は、redirect_uri へエラーを返す前にサインインの画面へ送るようにした（RFC 9700 §4.11.2。#547）
 //**********************************************************************************
 
 /*
@@ -608,6 +609,21 @@ namespace MultiPurposeAuthSite.Controllers
             else
             {
                 // 不正なRequest
+            }
+
+            //  **サインインしていない利用者の誤った要求は、redirect_uri へエラーを返す前に、利用者を認証する**
+            //  （RFC 9700 §4.11.2 の MUST。#547）。
+            //    **登録した正しい redirect_uri と、わざと誤った要求で、利用者を RP（攻撃者）のサイトへ自動で送らせない。**
+            //    **サインインの画面へ送ると、戻り先は同じ認可要求の URL**なので、サインインの後に同じ確かめで断られ、
+            //    **ここで redirect_uri へエラーを返す**（RFC 6749 §4.1.2.1 は保つ。PAR に預けた request_uri も、それまで消えない）。
+            //    **`prompt=none` は除く**（UI を出せないので、すぐにエラーを返す。§4.11.2 も除いている）。
+            //    **エラー画面（redirect_uri を照合できていない）は、今までどおり**（RP へ送らない）。
+            //    **以前は、サインインしているかを見ずに、redirect_uri へエラーを返していた。**
+            if (!string.IsNullOrEmpty(valid_redirect_uri)
+                && !this.User.Identity.IsAuthenticated
+                && !OAuth2AndOIDCSpec.HasPrompt(prompt, OAuth2AndOIDCConst.PromptNone))
+            {
+                return this.ChallengeSignIn();
             }
 
             // ここまで来たらエラー。

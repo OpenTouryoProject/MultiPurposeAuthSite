@@ -1768,6 +1768,16 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **測っていない分岐**：JWK に `alg` の無い鍵は従来どおり使う（部品の振る舞い。OpenTouryo#819 の単体テストが測る。MPAS の `JwkSet.json` の JWK は、どれも `alg` を持つ）。ID 連携の上流の JWK の `alg` が `RS256` でないときに、設定の証明書に倒す分岐（E2E の上流は、MPAS も Keycloak も `alg`=RS256 の鍵で署名する）
 - **同じ鍵を 2 つの alg に設定する誤りは、起動の警告（`UserStoreType` が `mem` 以外）と `CreateJwkSetJson` の拒否に留まり、起動・署名は止めない**（設定の誤りで復旧できなくならないよう、`ProductionCheck` の既存の方針に合わせた）
 
+##### サインインしていない利用者の誤った要求は、`redirect_uri` へエラーを返す前に認証する（`RT-547.1`。#547）
+
+| | 測ること |
+|---|---|
+| **`RT-547.1`** | **サインインしていないクライアントで、`redirect_uri` を照合した後に断る誤った要求（`max_age=abc`）を送ると、`redirect_uri` へエラーを返さず、サインインの画面へ送る。サインインの画面からサインインすると（`ReturnUrl` で同じ認可要求へ戻る）、`redirect_uri` へ `invalid_request` と `state` を返す。** サインインしていない別のクライアントの `prompt=none` の誤った要求は、すぐに `redirect_uri` へエラーを返す（RFC 9700 §4.11.2・RFC 6749 §4.1.2.1） |
+
+- **以前は、サインインしているかを見ずに、`redirect_uri` へエラーを返していた**（攻撃者が登録した正しい `redirect_uri` と、わざと誤った要求で、利用者を攻撃者のサイトへ自動で送らせられた）。**人の判断で、エラー画面にするのではなく、先にサインインさせる形にした**（RP へのエラーは保つ）。変えたのは、両版の `OAuth2Authorize` の最後のエラーの返し方の 1 か所だけ（`redirect_uri` を照合できたときだけ当たる。照合できないエラーは、今までどおりエラー画面）
+- **直す前に落ちることを確かめた**：両版のコントローラを直す前の版に戻すと、`RT-547.1` は両版とも、`redirect_uri` へ `invalid_request` を返して落ちた
+- **測っていないもの**：`max_age` の形のほかの、`redirect_uri` を照合した後に断る確かめ（fapi1 の署名した Request Object の必須・PAR の必須・PKCE の必須など）と、PAR に預けた誤った要求（`request_uri`）でサインインから戻った後に `redirect_uri` へエラーを返すこと。どれも同じ最後の返し方を通る（預けた `request_uri` は、エラーを返すまで消えない。`RT-413.1` はサインインの前に同じ `request_uri` を使い回せることを測る）
+
 ##### ループバックの IP の `redirect_uri` を、ポートを問わずに受ける（`RT-545.1`。#545）
 
 | | 測ること |

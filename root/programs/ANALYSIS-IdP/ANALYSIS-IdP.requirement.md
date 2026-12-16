@@ -615,7 +615,7 @@ ID の `<仕様>` は `DPOP`。**§6・§7.1・§11（Security Considerations）
 | REQ-RFC9700-4.8.2-1 | PKCE を扱うなら、認可要求に `code_challenge` があるかを確かめ、出す code に結び付ける（RFC 7636） | ensure-pkce-code-verifier-required | `RT-245.3`・`TC-2.4` | 測る |
 | REQ-RFC9700-4.9.3-1 | 資源サーバは、アクセス トークンをほかの秘密と同じく扱い、平文で保管・転送しない | — | — | 測らない（保管と転送の仕方は、テストで測れない） |
 | REQ-RFC9700-4.11.2-1 | `client_id` と `redirect_uri` の組が正しくないときは、自動でリダイレクトしない（RFC 6749 §4.1.2.1） | oidcc-ensure-registered-redirect-uri | `TC-1.3`・`RT-306.2`・`RT-487.1`（PAR） | 測る |
-| REQ-RFC9700-4.11.2-2 | リダイレクトする前に利用者を認証する（`prompt=none` の黙った認証を除き、必要なら資格情報を求める） | — | — | 不適合（#547。サインインしていない利用者の誤った要求を、認証の前に `redirect_uri` へエラーで返す） |
+| REQ-RFC9700-4.11.2-2 | リダイレクトする前に利用者を認証する（`prompt=none` の黙った認証を除き、必要なら資格情報を求める） | — | `RT-547.1` | 測る（#547 で直した。サインインしていない利用者の誤った要求は、`redirect_uri` へエラーを返す代わりにサインインの画面へ送り、サインインの後に同じ確かめで断ってエラーを返す。`prompt=none` は、すぐにエラーを返す。以前は、認証の前に `redirect_uri` へエラーで返していた） |
 | REQ-RFC9700-4.13-1 | 逆プロキシは、受けた要求のセキュリティに関わるヘッダを消毒し、アプリケーション サーバとの間の通信を盗聴・挿入・再送から守る | — | — | 測らない（配備で決まる。`UseForwardedHeaders` の扱いは `13_CONFIGURATION.md`） |
 | REQ-RFC9700-4.14.2-1 | refresh_token をクライアントに出すかを、リスクの評価で決める | — | — | 測らない（配備と登録で決まる（登録の `grant_types`）） |
 | REQ-RFC9700-4.14.2-2 | refresh_token を、利用者が同意した scope と資源サーバに縛る | — | `RT-487.6`・`EX-1.1` | 測る（更新の要求の scope を受けず、元の範囲で出し直す） |
@@ -639,8 +639,8 @@ ID の `<仕様>` は `DPOP`。**§6・§7.1・§11（Security Considerations）
 | DPoP（RFC 9449） | 37 | 35 | 0 | 0 | 0 | 0 | 2 |
 | JARM | 14 | 11 | 0 | 0 | 0 | 1 | 2 |
 | FAPI-CIBA（ID1） | 14 | 6 | 2 | 0 | 0 | 1 | 5 |
-| RFC 9700（Security BCP） | 25 | 16 | 1 | 0 | 0 | 1 | 7 |
+| RFC 9700（Security BCP） | 25 | 17 | 1 | 0 | 0 | 0 | 7 |
 
 - **#487 で、PAR（RFC 9126）・DPoP（RFC 9449）・JARM・FAPI-CIBA・RFC 9700 の MUST を足している**（PAR は 6 節、DPoP は 7 節、JARM は 8 節、FAPI-CIBA は 9 節、RFC 9700 は 10 節）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：RFC 9700 の #547（認証の前のエラーのリダイレクト）。#546（`http` の `redirect_uri`）・#545（ループバックのポート）は、2026-12-17 に直した（`RT-546.1`・`RT-545.1`）。#544（client_credentials のトークンを利用者のトークンと見分けられない）は、2026-12-15 に直した（`RT-544.1`）。FAPI-CIBA の #543（`binding_message` を求めない）。JARM の OpenTouryo#797（`expires_in` が文字列。部品）。DPoP の #542（照会の `token_type`）は、2026-12-16 に直した（`RT-542.1`）。PAR の #541（`request_uri` の乱数が 122 ビット。2 行（§2.2 と §7.1）が同じ不具合）は、2026-12-16 に直した（`RT-541.1`）。SAML 2.0 の SP の役の OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）と、IdP の役の OpenTouryo#793（メタデータの `validUntil`・`cacheDuration`。部品の雛形）は、部品が直り、#539 で検証に上げた（`RT-485.2`・`RT-539.1`・`RT-484.5`。2026-12-13）。#537（要求の `Subject`）・#535（`ForceAuthn`）・#536（`IsPassive`）・#538（受けられない `NameIDPolicy`）は、2026-12-13 に直した（`RT-537.1`・`RT-535.*`・`RT-536.*`・`RT-538.1`）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）
+- 不適合：RFC 9700 の #546（`http` の `redirect_uri`）・#545（ループバックのポート）・#547（認証の前のエラーのリダイレクト）は、2026-12-17 に直した（`RT-546.1`・`RT-545.1`・`RT-547.1`。RFC 9700 の不適合は 0 件）。#544（client_credentials のトークンを利用者のトークンと見分けられない）は、2026-12-15 に直した（`RT-544.1`）。FAPI-CIBA の #543（`binding_message` を求めない）。JARM の OpenTouryo#797（`expires_in` が文字列。部品）。DPoP の #542（照会の `token_type`）は、2026-12-16 に直した（`RT-542.1`）。PAR の #541（`request_uri` の乱数が 122 ビット。2 行（§2.2 と §7.1）が同じ不具合）は、2026-12-16 に直した（`RT-541.1`）。SAML 2.0 の SP の役の OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）と、IdP の役の OpenTouryo#793（メタデータの `validUntil`・`cacheDuration`。部品の雛形）は、部品が直り、#539 で検証に上げた（`RT-485.2`・`RT-539.1`・`RT-484.5`。2026-12-13）。#537（要求の `Subject`）・#535（`ForceAuthn`）・#536（`IsPassive`）・#538（受けられない `NameIDPolicy`）は、2026-12-13 に直した（`RT-537.1`・`RT-535.*`・`RT-536.*`・`RT-538.1`）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）
