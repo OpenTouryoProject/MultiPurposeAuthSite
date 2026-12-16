@@ -1,10 +1,11 @@
 {
   "note": "install.ps1 が書いたファイルの目録（OpenTouryoCodingAgentAssets#20）。入れ直しで、導入先で手を入れたファイルを見分けるのに使う。install.ps1 と install/INSTALL.md の手順のほかで直さない",
   "source": "OpenTouryoCodingAgentAssets",
-  "revision": "35a57d52efdb",
+  "revision": "050c963c879e",
   "files": {
-    ".claude/skills/opentouryo-dev-environment/SKILL.md": { "revision": "35a57d52efdb", "source": "src/skills/opentouryo-dev-environment/SKILL.md", "sha256": "a6c08a36c7cddfdbe71800072dde073c06a0f4496df5146ca805d4c0254c55af" },
-    "QUALITY.common.md": { "revision": "35a57d52efdb", "source": "src/compass/QUALITY.common.md", "sha256": "3b9603126e660a046d79736c4ee5e9eeaa940d97ec465133059cfa88b89faca2" }
+    ".claude/skills/opentouryo-dev-environment/SKILL.md": { "revision": "050c963c879e", "source": "src/skills/opentouryo-dev-environment/SKILL.md", "sha256": "a6c08a36c7cddfdbe71800072dde073c06a0f4496df5146ca805d4c0254c55af" },
+    "QUALITY.common.md": { "revision": "050c963c879e", "source": "src/compass/QUALITY.common.md", "sha256": "d124e2b761907596baf33bf8ae437929933a1c31ff473455a6ccff0c9a291c45" },
+    "QUALITY.procedures.md": { "revision": "050c963c879e", "source": "src/compass/QUALITY.procedures.md", "sha256": "f6f7f7649433ad3e1cbc5cee83b67935eec8f8294a49ae53c6a030583d2508c2" }
   },
   "gitignore": []
 }
