@@ -32,6 +32,7 @@
 //*  2026/11/13  玄人 幸道         RT-336.6 の fapi2 の PAR に S256 の PKCE を足した（fapi2 は PKCE 無しを断るようになった。#366）
 //*  2026/11/13  玄人 幸道         fapi の登録の Request Object を PS256 で署名する（fapi の登録は RS256 を断るようになった。#370）
 //*  2026/11/15  玄人 幸道         client_assertion を PS256 で署名する（FAPI の登録は RS256 を断るようになった。#395）
+//*  2026/12/15  玄人 幸道         RT-336.7 の client_assertion を RS256 で署名するようにした（TestClient_24 の鍵の alg が RS256。RFC 8725 §3.1。#552）
 //**********************************************************************************
 
 using System;
@@ -191,12 +192,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="sub">sub</param>
         /// <param name="aud">aud</param>
         /// <returns>client_assertion</returns>
-        private static string ClientAssertion(IdPClient client, string clientId, string sub, string aud)
+        private static string ClientAssertion(IdPClient client, string clientId, string sub, string aud, bool rs256 = false)
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-            //  **PS256 で署名する**（#395。FAPI の登録は RS256 の client_assertion を断る。FAPI 1.0 Advanced §8.6）。
-            return JwsSigner.SignPS256(client, new Dictionary<string, object>()
+            Dictionary<string, object> claims = new Dictionary<string, object>()
             {
                 { "iss", clientId },
                 { "sub", sub },
@@ -204,7 +204,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 { "jti", Guid.NewGuid().ToString("N") },
                 { "iat", now },
                 { "exp", now + 300 }
-            });
+            };
+
+            //  **PS256 で署名する**（#395。FAPI の登録は RS256 の client_assertion を断る。FAPI 1.0 Advanced §8.6）。
+            //  **JWK の alg が RS256 の鍵（TestClient_24）は、RS256 で署名する**（1 つの鍵は 1 つの alg でだけ使う。RFC 8725 §3.1。#552）。
+            return rs256 ? JwsSigner.SignRS256(client, claims) : JwsSigner.SignPS256(client, claims);
         }
 
         #endregion
@@ -538,7 +542,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 {
                     { "token", "not-a-token" },
                     { "client_assertion_type", JwtBearerAssertionType },
-                    { "client_assertion", ClientAssertion(client, reg.ClientId, reg.ClientId, issuer) }
+                    { "client_assertion", ClientAssertion(client, reg.ClientId, reg.ClientId, issuer, true) }
                 });
 
                 r.VerifyEqual("認証が通る（HTTP 200）", "200", ((int)ok.StatusCode).ToString());
@@ -549,7 +553,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 {
                     { "token", "not-a-token" },
                     { "client_assertion_type", JwtBearerAssertionType },
-                    { "client_assertion", ClientAssertion(client, reg.ClientId, "someone-else", issuer) }
+                    { "client_assertion", ClientAssertion(client, reg.ClientId, "someone-else", issuer, true) }
                 });
 
                 r.VerifyEqual("invalid_client", "invalid_client", other.Error ?? "（無い）");

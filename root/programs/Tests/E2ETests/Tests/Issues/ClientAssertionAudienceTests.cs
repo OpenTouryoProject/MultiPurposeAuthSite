@@ -31,6 +31,7 @@
 //*  2026/11/14  玄人 幸道         新規（#371）
 //*  2026/11/15  玄人 幸道         client_assertion を PS256 で署名する（FAPI の登録は RS256 を断るようになった。#395）
 //*  2026/11/17  玄人 幸道         RT-371.2 を、/par は PAR の口の URL を受けない（issuer だけ）形に改めた（RFC 10070 §5。#398）
+//*  2026/12/15  玄人 幸道         TestClient_24 の client_assertion を RS256 で署名するようにした（鍵の alg が RS256。RFC 8725 §3.1。#552）
 //**********************************************************************************
 
 using System;
@@ -167,13 +168,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 string cibaUrl = client.Target.BaseUrl + "/ciba_authz";
 
                 r.Target("POST /par・POST /revoke（client_name=" + KnownClients.TestClient_24
-                    + "。normal。private_key_jwt（PS256）で認証する）");
+                    + "。normal。private_key_jwt（RS256）で認証する）");
 
                 string issuer = await client.IssuerAsync();
 
                 r.Step("(1) /par に aud = issuer（通る）");
 
-                JsonResponse accepted = await ClientAssertionAudienceTests.ParAsync(client, reg, issuer, "state-rt3712-1");
+                JsonResponse accepted = await ClientAssertionAudienceTests.ParAsync(client, reg, issuer, "state-rt3712-1", true);
 
                 r.VerifyEqual("HTTP 201（RFC 9126 §2.2）", "201", ((int)accepted.StatusCode).ToString());
                 r.Verify("request_uri が返る", !string.IsNullOrEmpty(accepted.String("request_uri")),
@@ -181,7 +182,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1b) /par に aud = PAR の口の URL（RFC 10070 §5。受けない）");
 
-                JsonResponse parAud = await ClientAssertionAudienceTests.ParAsync(client, reg, parUrl, "state-rt3712-1b");
+                JsonResponse parAud = await ClientAssertionAudienceTests.ParAsync(client, reg, parUrl, "state-rt3712-1b", true);
 
                 r.VerifyEqual("HTTP 401", "401", ((int)parAud.StatusCode).ToString());
                 r.VerifyEqual("invalid_client", "invalid_client", parAud.Error ?? "（無い）");
@@ -189,14 +190,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Step("(1c) /par に aud = トークン エンドポイントの URL（RFC 10070 §4・§5。受けない）");
 
                 JsonResponse tokenAud = await ClientAssertionAudienceTests.ParAsync(
-                    client, reg, client.Target.BaseUrl + "/token", "state-rt3712-1c");
+                    client, reg, client.Target.BaseUrl + "/token", "state-rt3712-1c", true);
 
                 r.VerifyEqual("HTTP 401", "401", ((int)tokenAud.StatusCode).ToString());
                 r.VerifyEqual("invalid_client", "invalid_client", tokenAud.Error ?? "（無い）");
 
                 r.Step("(2) /par に aud = CIBA の口の URL（ほかの口の URL は受けない）");
 
-                JsonResponse otherEndpoint = await ClientAssertionAudienceTests.ParAsync(client, reg, cibaUrl, "state-rt3712-2");
+                JsonResponse otherEndpoint = await ClientAssertionAudienceTests.ParAsync(client, reg, cibaUrl, "state-rt3712-2", true);
 
                 r.VerifyEqual("HTTP 401", "401", ((int)otherEndpoint.StatusCode).ToString());
                 r.VerifyEqual("invalid_client", "invalid_client", otherEndpoint.Error ?? "（無い）");
@@ -207,7 +208,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 {
                     { "token", "not-a-token" },
                     { "client_assertion_type", ClientAssertionAudienceTests.JwtBearerAssertionType },
-                    { "client_assertion", ClientAssertionAudienceTests.ClientAssertionPS256(client, reg.ClientId, parUrl) }
+                    { "client_assertion", ClientAssertionAudienceTests.ClientAssertionPS256(client, reg.ClientId, parUrl, true) }
                 });
 
                 r.VerifyEqual("invalid_client", "invalid_client", revoke.Error ?? "（無い）");
@@ -219,7 +220,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     { "token", "not-a-token" },
                     { "client_assertion_type", ClientAssertionAudienceTests.JwtBearerAssertionType },
                     { "client_assertion", ClientAssertionAudienceTests.ClientAssertionPS256(
-                        client, reg.ClientId, issuer) }
+                        client, reg.ClientId, issuer, true) }
                 });
 
                 r.VerifyEqual("認証が通る（HTTP 200）", "200", ((int)control.StatusCode).ToString());
@@ -310,20 +311,21 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             });
         }
 
-        /// <summary>client_assertion（PS256）で POST /par する</summary>
+        /// <summary>client_assertion（PS256。rs256 なら RS256）で POST /par する</summary>
         /// <param name="client">IdPClient</param>
         /// <param name="reg">クライアント（private_key_jwt）</param>
         /// <param name="aud">client_assertion の aud</param>
         /// <param name="state">state</param>
+        /// <param name="rs256">RS256 で署名するなら true（JWK の alg が RS256 の鍵（TestClient_24）。RFC 8725 §3.1。#552）</param>
         /// <returns>JsonResponse</returns>
         private static Task<JsonResponse> ParAsync(
-            IdPClient client, ClientRegistration reg, string aud, string state)
+            IdPClient client, ClientRegistration reg, string aud, string state, bool rs256 = false)
         {
             return client.PostJsonAsync("/par", new Dictionary<string, string>()
             {
                 { "client_id", reg.ClientId },
                 { "client_assertion_type", ClientAssertionAudienceTests.JwtBearerAssertionType },
-                { "client_assertion", ClientAssertionAudienceTests.ClientAssertionPS256(client, reg.ClientId, aud) },
+                { "client_assertion", ClientAssertionAudienceTests.ClientAssertionPS256(client, reg.ClientId, aud, rs256) },
                 { "response_type", "code" },
                 { "scope", "openid" },
                 { "redirect_uri", reg.RedirectUri },
@@ -338,12 +340,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="client">IdPClient</param>
         /// <param name="clientId">client_id</param>
         /// <param name="aud">aud</param>
+        /// <param name="rs256">
+        /// RS256 で署名するなら true。**JWK の alg が RS256 の鍵（TestClient_24）は、RS256 でだけ使う**（RFC 8725 §3.1。#552）
+        /// </param>
         /// <returns>client_assertion</returns>
-        private static string ClientAssertionPS256(IdPClient client, string clientId, string aud)
+        private static string ClientAssertionPS256(IdPClient client, string clientId, string aud, bool rs256 = false)
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-            return JwsSigner.SignPS256(client, new Dictionary<string, object>()
+            Dictionary<string, object> claims = new Dictionary<string, object>()
             {
                 { "iss", clientId },
                 { "sub", clientId },
@@ -351,7 +356,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 { "jti", Guid.NewGuid().ToString("N") },
                 { "iat", now },
                 { "exp", now + 300 }
-            });
+            };
+
+            return rs256 ? JwsSigner.SignRS256(client, claims) : JwsSigner.SignPS256(client, claims);
         }
 
         #endregion

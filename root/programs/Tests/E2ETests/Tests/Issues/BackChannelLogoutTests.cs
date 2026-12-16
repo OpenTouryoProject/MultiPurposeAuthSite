@@ -32,6 +32,7 @@
 //*  2026/11/01  玄人 幸道         根拠の節を原典で確かめて直した（#315）
 //*  2026/11/30  玄人 幸道         受信箱を使う ClientRegistrationTests と同じコレクションに入れ、直列にした（#447）
 //*  2026/12/10  玄人 幸道         部品を internal にした（#483 の RT-483.9 が使う）
+//*  2026/12/15  玄人 幸道         サインアウトするテストを、使い捨ての利用者（ThrowawayUser）で回すようにした（サインアウトが SecurityStamp を変えるため。#559）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -164,7 +165,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT31005_end_sessionでlogout_tokenが届く(string targetKey)
         {
-            using (IdPClient client = this.Client(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient client = logoutUser.Client())
             {
                 TestReport r = this.Report("RT-310.5",
                     "**`/end_session` でサインアウトすると、`backchannel_logout_uri` を"
@@ -316,7 +320,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT31006_同意していないRPには伝えない(string targetKey)
         {
-            using (IdPClient client = this.Client(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient client = logoutUser.Client())
             {
                 TestReport r = this.Report("RT-310.6",
                     "**同意画面を出しただけ・拒否された RP には、ログアウトを伝えない**",

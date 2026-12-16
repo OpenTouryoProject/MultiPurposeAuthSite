@@ -22,6 +22,7 @@
 //*  2026/10/30  玄人 幸道         クレームの入れ替えを、同じ発行元の分だけにした（#294）
 //*  2026/12/10  玄人 幸道         ID 連携・外部ログインで、256 文字を超えるメアドと、画面の上限（64 文字）に収まらない利用者名を、理由の画面で断るようにした（#516）
 //*  2026/12/10  玄人 幸道         ID 連携・外部ログインで、外部ログインの行に入らない長さの連携の鍵（sub・NameID・外部ログインの鍵）を、理由の画面で断るようにした（#518）
+//*  2026/12/15  玄人 幸道         ID 連携・外部ログインでも、2FA を有効にした利用者には 2FA を求め、メアドで自動に結び付けないようにした（#562）
 //**********************************************************************************
 
 /*
@@ -199,7 +200,13 @@ namespace MultiPurposeAuthSite.Controllers
                                                  loginInfo: externalLoginInfo,
                                                  isPersistent: false); // 外部ログインの Cookie 永続化は常に false.
 
-                            //  **サインインできていなければ、先へ進めない**（#294。LockedOut / RequiresVerification など）。
+                            //  **2FA を有効にした利用者は、MPAS の 2FA も通す**（#562。上流のサインインだけでは入れない）。
+                            if (signInStatus == SignInStatus.RequiresVerification)
+                            {
+                                return this.RedirectToTwoFactorAfterExternalSignIn(externalLoginInfo.Login.LoginProvider, user, returnUrl);
+                            }
+
+                            //  **サインインできていなければ、先へ進めない**（#294。LockedOut など。RequiresVerification は、上で 2FA の画面へ送った）。
                             if (signInStatus != SignInStatus.Success)
                             {
                                 return this.ExternalSignInFailed(externalLoginInfo.Login.LoginProvider, user, signInStatus);
@@ -243,6 +250,12 @@ namespace MultiPurposeAuthSite.Controllers
                                     return View("ExternalLoginFailure");
                                 }
 
+                                // **2FA を有効にした利用者には、自動で結び付けない**（#562。2FA を通る前に、上流の利用者の行を残さない）。
+                                if (await this.RefusesAutoLinkForTwoFactorAsync(user, externalLoginInfo.Login.LoginProvider))
+                                {
+                                    return View("ExternalLoginFailure");
+                                }
+
                                 // 外部ログイン（ = UserLoginInfo ）の追加
                                 // **メアドで引いているので、メアドの一致は自明**（#151）。
                                 result = await UserManager.AddLoginAsync(user.Id, externalLoginInfo.Login);
@@ -266,7 +279,7 @@ namespace MultiPurposeAuthSite.Controllers
                                     await SignInManager.SignInAsync(
                                         user,
                                         isPersistent: false,    // rememberMe は false 固定（外部ログインの場合）
-                                        rememberBrowser: true); // rememberBrowser は true 固定
+                                        rememberBrowser: false); // **2FA を通っていないので、2FA の印（ブラウザ記憶）を出さない**（#562）
 
                                     // セッションの初期化
                                     this.InitSessionAfterlogin();
@@ -346,7 +359,7 @@ namespace MultiPurposeAuthSite.Controllers
                                         await SignInManager.SignInAsync(
                                            user: user,
                                            isPersistent: false,    // rememberMe は false 固定（外部ログインの場合）
-                                           rememberBrowser: true); // rememberBrowser は true 固定
+                                           rememberBrowser: false); // **2FA を通っていないので、2FA の印（ブラウザ記憶）を出さない**（#562）
 
                                         // セッションの初期化
                                         this.InitSessionAfterlogin();
@@ -501,6 +514,50 @@ namespace MultiPurposeAuthSite.Controllers
                 loginProvider, user.Id, signInStatus.ToString()));
 
             return (signInStatus == SignInStatus.LockedOut) ? View("Lockout") : View("ExternalLoginFailure");
+        }
+
+        /// <summary>
+        /// 2FA を有効にした利用者に、外部ログイン・ID 連携を、メアドで自動に結び付けない（#562）。
+        /// </summary>
+        /// <param name="user">メアドで引いた既存の利用者</param>
+        /// <param name="loginProvider">外部ログインの提供者（ID 連携なら上流の Issuer）</param>
+        /// <returns>結び付けないなら true（`ViewBag.Reason` に理由を入れる）</returns>
+        /// <remarks>
+        /// **結び付けると、2FA を通る前に、上流の利用者の外部ログインの行が残る**（後で 2FA を無効にすると、その行で入れる）。
+        /// **本人は、パスワードと 2FA でサインインし、[ログインの管理] から足す**（人の判断。OWASP ASVS 5.0.0 6.3.4）。
+        /// </remarks>
+        private async Task<bool> RefusesAutoLinkForTwoFactorAsync(ApplicationUser user, string loginProvider)
+        {
+            if (!await UserManager.GetTwoFactorEnabledAsync(user.Id))
+            {
+                return false;
+            }
+
+            Logging.MyOperationTrace(string.Format(
+                "Rejected linking a login of {0} to {1}({2}) automatically because the user uses two-factor authentication.",
+                loginProvider, user.Id, user.UserName));
+
+            ViewBag.Reason = Resources.AccountViews.ExternalLoginNeedsLocalSignInForTwoFactor;
+            return true;
+        }
+
+        /// <summary>
+        /// 外部ログイン・ID 連携のサインインで 2FA を求められたら、2FA の画面へ送る（#562）。
+        /// </summary>
+        /// <param name="loginProvider">外部ログインの提供者（ID 連携なら上流の Issuer）</param>
+        /// <param name="user">利用者</param>
+        /// <param name="returnUrl">2FA の後に戻る先</param>
+        /// <returns>2FA の手段の選択（SendCode）へのリダイレクト</returns>
+        /// <remarks>
+        /// **上流のサインインだけでは入れない**（人の判断。上流の `amr`・`acr` では省かない）。
+        /// **2FA の画面の後は、`returnUrl` へ戻る**（`VerifyCode` の `RedirectToLocal`）。
+        /// </remarks>
+        private ActionResult RedirectToTwoFactorAfterExternalSignIn(string loginProvider, ApplicationUser user, string returnUrl)
+        {
+            Logging.MyOperationTrace(string.Format(
+                "{0}({1}) signed in with {2} and needs two-factor authentication.", user.Id, user.UserName, loginProvider));
+
+            return this.RedirectToAction("SendCode", new { ReturnUrl = returnUrl, RememberMe = false });
         }
 
         #endregion

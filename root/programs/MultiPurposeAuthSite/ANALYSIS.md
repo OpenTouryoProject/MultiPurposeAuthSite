@@ -358,6 +358,8 @@ net10.0 版と同じく、**`GET /Account/Login` / `GET /Account/Register` の�
       **前は 2FA が飛ばされ、後は要求される**ことを手で確認した（2026-09-17）
     - **✅ 同じ形が `ManageController.ExternalLoginCallback`（外部ログインの結び付け）にも残っていた。**
       **2026-10-29 に `rememberBrowser: false` にした**（#294。`../ANALYSIS-IdP.md` の C-48。**読んで直した**）
+    - **✅ 同じ形が、ID 連携（OIDC・SAML2）と外部ログインの結び付け・作成のサインインにも残っていた。**
+      **2026-12-15 に `rememberBrowser: false` にした**（#562。`RT-562.3`）。**2FA を有効にした利用者は、ID 連携でも 2FA を通る**ようにもした（以前は 2FA を求められるとエラーの画面で終わった）
 
 ---
 

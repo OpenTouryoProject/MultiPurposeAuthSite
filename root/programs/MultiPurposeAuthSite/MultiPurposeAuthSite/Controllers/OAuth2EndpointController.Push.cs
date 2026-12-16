@@ -33,6 +33,7 @@
 //*  2026/11/02  玄人 幸道         デバイス トークンの更新が競合で失敗したら、成功と答えない（#316）
 //*  2026/11/03  玄人 幸道         デバイス トークンの更新が競合したら、読み直して書き直す（#331）
 //*  2026/12/12  玄人 幸道         保存する列の幅（2000 文字）を超える device_token を 400 で断る（Oracle・PostgreSQL で 500 になっていた。#522）
+//*  2026/12/15  玄人 幸道         トークンから利用者を引くのを CmnAccessToken.UserOf にし、利用者の関わらないトークンでは引かないようにした（RFC 9700 §4.15.1。#544）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -121,7 +122,8 @@ namespace MultiPurposeAuthSite.Controllers
 
                 //  **認証デバイスのクライアントに発行したトークンだけを受ける**（#294。`IsAuthenticationDeviceToken`）。
                 ApplicationUser user = OAuth2EndpointController.IsAuthenticationDeviceToken(ClientId)
-                    ? PPIDExtension.GetUserFromSub(ClientId.Value, identity.Name) : null;
+                    //  **利用者の関わらないトークン（client_credentials・JWT Bearer）では、利用者を引かない**（`UserOf`。#544）。
+                    ? Token.CmnAccessToken.UserOf(identity, ClientId.Value) : null;
 
                 if (user != null)
                 {
@@ -193,7 +195,8 @@ namespace MultiPurposeAuthSite.Controllers
                 //  **認証デバイスのクライアントに発行したトークンだけを受ける**（#294。`IsAuthenticationDeviceToken`）。
                 if (OAuth2EndpointController.IsAuthenticationDeviceToken(ClientId))
                 {
-                    user = PPIDExtension.GetUserFromSub(ClientId.Value, identity.Name);
+                    //  **利用者の関わらないトークン（client_credentials・JWT Bearer）では、利用者を引かない**（`UserOf`。#544）。
+                    user = Token.CmnAccessToken.UserOf(identity, ClientId.Value);
                 }
             }
 

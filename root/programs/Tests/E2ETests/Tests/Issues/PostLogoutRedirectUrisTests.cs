@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/25  玄人 幸道         新規（#426）
+//*  2026/12/15  玄人 幸道         サインアウトするテストを、使い捨ての利用者（ThrowawayUser）で回すようにした（サインアウトが SecurityStamp を変えるため。#559）
 //**********************************************************************************
 
 using System.Net.Http;
@@ -105,7 +106,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT42601_登録したn件のどれかと完全一致すれば戻す(string targetKey)
         {
-            using (IdPClient client = this.Client(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient client = logoutUser.Client())
             {
                 TestReport r = this.Report("RT-426.1",
                     "**`post_logout_redirect_uri` を 2 件登録したクライアントで、2 件目（記号）にも 1 件目（512 文字を超える URL）にも戻る。どれとも完全一致しない値には戻さない**",

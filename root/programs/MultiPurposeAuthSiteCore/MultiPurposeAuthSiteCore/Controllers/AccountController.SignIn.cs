@@ -26,6 +26,9 @@
 //*  2026/11/06  玄人 幸道         Open棟梁 の OAuth2AndOIDCConst に在る名前は、そちらを使うようにした（OpenTouryo#663。#337）
 //*  2026/12/03  玄人 幸道         POST の /end_session でサインインが見えなければ、同じサイトから送り直させる（認証 Cookie が付かない。#455）
 //*  2026/12/11  玄人 幸道         利用者名・メアドの無い通常のサインインを、引かずにエラーにした（#525）
+//*  2026/12/15  玄人 幸道         サインアウト（Logout・EndSession）で SecurityStamp を変え、写した認証 Cookie もサーバの側で断るようにした（#559）
+//*  2026/12/15  玄人 幸道         サインインの後のセッションの初期化（InitSessionAfterlogin）に、auth_time にする認証の時刻を渡せるようにした（ID 連携では上流の認証時刻。#563）
+//*  2026/12/15  玄人 幸道         WebAuthn のサインインの userVerification を、要求の値ではなく required に固定した（OWASP ASVS 5.0.0 6.3.4。#561）
 //**********************************************************************************
 
 /*
@@ -70,7 +73,8 @@ namespace MultiPurposeAuthSite.Controllers
     public partial class AccountController
     {
         /// <summary>InitSessionAfterlogin</summary>
-        private void InitSessionAfterlogin()
+        /// <param name="authTimeUtc">認証した時刻（UTC。無ければ今。ID 連携では上流の認証時刻。#563）</param>
+        private void InitSessionAfterlogin(DateTime? authTimeUtc = null)
         {
             // AppScan指摘の反映
             this.FxSessionAbandon();
@@ -78,7 +82,7 @@ namespace MultiPurposeAuthSite.Controllers
             // https://support.microsoft.com/ja-jp/help/899918/how-and-why-session-ids-are-reused-in-asp-net
             Response.Cookies.Set(this.SessionCookieName, "", this._cookieOptions);
             Response.Cookies.Set(Config.AuthTimeCookieName,
-                AuthTimeCookie.ProtectAuthTime(DateTime.UtcNow), this._cookieOptions);
+                AuthTimeCookie.ProtectAuthTime(authTimeUtc ?? DateTime.UtcNow), this._cookieOptions);
 
             // **OP のセッションの識別子を作る**（#310）。
             //   **ここがセッションの始まり**である（`sid` はこの値から引く）。
@@ -283,10 +287,10 @@ namespace MultiPurposeAuthSite.Controllers
                             JObject requestJSON = JsonConvert.DeserializeObject<JObject>(model.Fido2Data);
 
                             string username = (string)requestJSON[Const.WebAuthnRequestUserName];
-                            string userVerification = (string)requestJSON["userVerification"];
-
+                            //  **要求の `userVerification` は読まない**（#561。以前は、送られた値で利用者の確認を決めていた）。
+                            //    **このサインインは 2FA を通らない**ので、利用者の確認は required に固定する（`WebAuthnHelper.UserVerification`）。
                             FIDO.WebAuthnHelper webAuthnHelper = new FIDO.WebAuthnHelper();
-                            AssertionOptions options = webAuthnHelper.CredentialGetOptions(username, userVerification);
+                            AssertionOptions options = webAuthnHelper.CredentialGetOptions(username);
 
                             // **Sessionに保存**（challenge を後で照合するため）
                             string optionsJson = options.ToJson();
@@ -436,6 +440,36 @@ namespace MultiPurposeAuthSite.Controllers
         #region サインアウト
 
         /// <summary>
+        /// **サインインしている利用者の SecurityStamp を変え、サーバの側でもセッションを終える**（#559）。
+        /// </summary>
+        /// <returns>Task</returns>
+        /// <remarks>
+        /// **認証 Cookie は自己完結のチケット**なので、Cookie を消すだけでは、写した Cookie がサインアウトの後も通る（OWASP ASVS 5.0.0 7.4.1）。
+        /// **SecurityStamp を変えると、確かめ（`SecurityStampValidator`。間隔は `SecurityStampValidateIntervalFromSeconds`）で、古いチケットを断る。**
+        /// **同じ利用者のほかのブラウザ・端末のセッションも終わる**（人の判断。1 つだけ終えるのは #568 で決める）。
+        /// **確かめは間隔ごとなので、間隔の間は、写した Cookie もほかのセッションも通る**（間隔を大きくした配備では、その分だけ遅れる）。
+        /// **変えられなくても（失敗・例外）、サインアウトは続ける**（Cookie は消す。`UpdateSecurityStampAsync` は競合をやり直す。#331）。
+        /// </remarks>
+        private async Task EndSessionsOfSignedInUserAsync()
+        {
+            try
+            {
+                ApplicationUser user = await UserManager.GetUserAsync(User);
+                if (user == null) return; // Cookie が残ったまま利用者が消されていることがある。
+
+                IdentityResult result = await UserManager.UpdateSecurityStampAsync(user);
+                if (!result.Succeeded)
+                    Logging.MyOperationTrace(string.Format(
+                        "{0}({1}) could not update the security stamp on sign-out.", user.Id, user.UserName));
+            }
+            catch (Exception ex)
+            {
+                // **例外でも、サインアウトは続ける**（ここで投げると、Cookie を消す前に 500 になり、サインアウトしたのに Cookie が残る。#559）。
+                Logging.MyOperationTrace("could not update the security stamp on sign-out: " + ex.ToString());
+            }
+        }
+
+        /// <summary>
         /// サインアウト
         /// Get: /Account/Logout
         /// </summary>
@@ -450,6 +484,9 @@ namespace MultiPurposeAuthSite.Controllers
             {
                 // **OP のセッションを終わらせる**（#310）
                 iframeUrls = this.ClearOpSession();
+
+                // **サーバの側でもセッションを終える**（#559）
+                await this.EndSessionsOfSignedInUserAsync();
 
                 // サインアウト（Cookieの削除）
                 await SignInManager.SignOutAsync(); // DefaultAuthenticationTypes.ApplicationCookie);
@@ -619,6 +656,9 @@ namespace MultiPurposeAuthSite.Controllers
             {
                 // **OP のセッションを終わらせる**（#310）
                 iframeUrls = this.ClearOpSession();
+
+                // **サーバの側でもセッションを終える**（#559）
+                await this.EndSessionsOfSignedInUserAsync();
 
                 // サインアウト（Cookieの削除）
                 await SignInManager.SignOutAsync();

@@ -32,6 +32,7 @@
 //*  2026/11/01  玄人 幸道         根拠の節を原典で確かめて直した（#315）
 //*  2026/12/03  玄人 幸道         ブラウザが iframe を開いて戻り先へ進むことを測る RT-457.2 を足した（#457）
 //*  2026/12/03  玄人 幸道         起動していない対象は、対象を使う前に Skip するようにした（Linux で net48 版を Skip せずに落ちた。#457）
+//*  2026/12/15  玄人 幸道         サインアウトするテストを、使い捨ての利用者（ThrowawayUser）で回すようにした（サインアウトが SecurityStamp を変えるため。#559）
 //**********************************************************************************
 
 using System;
@@ -158,7 +159,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT31008_end_sessionがiframeの画面を返す(string targetKey)
         {
-            using (IdPClient client = this.Client(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient client = logoutUser.Client())
             {
                 TestReport r = this.Report("RT-310.8",
                     "**`/end_session` が `iframe` の画面を返し、`iss` と `sid` を付けた URL で "
@@ -315,7 +319,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT31009_Logoutでも画面が出る(string targetKey)
         {
-            using (IdPClient client = this.Client(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient client = logoutUser.Client())
             {
                 TestReport r = this.Report("RT-310.9",
                     "**`/Account/Logout`（OP 主導のサインアウト）でも `iframe` の画面が出る**。"
@@ -420,10 +427,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         [MemberData(nameof(AllTargets))]
         public async Task RT457_2_ブラウザがiframeでRPを開いて戻り先へ進む(string targetKey)
         {
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
             TargetInfo target = this.ReachableTarget(targetKey);
             string targetOrigin = new Uri(target.BaseUrl).GetLeftPart(UriPartial.Authority);
 
-            using (IdPClient client = this.Client(targetKey))
+            using (IdPClient client = logoutUser.Client())
             using (WebUi.Session session = await WebUi.OpenAsync())
             await using (IBrowserContext context = await session.NewContextAsync(target))
             {
@@ -499,7 +509,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1) ブラウザでサインインし、受け口を登録した RP に、ブラウザでトークンを発行する（同意の画面が出れば許可する）");
 
-                await WebUi.SignInAsync(page, target, TestEnv.TestUserName(targetKey), target.Config.Get("TestUserPWD"));
+                await WebUi.SignInAsync(page, target, logoutUser.UserName, target.Config.Get("TestUserPWD"));
 
                 await page.GotoAsync(target.Url("/authorize?" + IdPClient.BuildQuery(new Dictionary<string, string>()
                 {

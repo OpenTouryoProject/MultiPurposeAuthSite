@@ -19,6 +19,7 @@
 //*  2026/10/30  玄人 幸道         GDPR 削除で、WebAuthn の資格情報を利用者を消せてから消す（#294）
 //*  2026/10/30  玄人 幸道         WebAuthn の資格情報の登録で、パスワードを確かめる（#294）
 //*  2026/11/03  玄人 幸道         画面からの更新も、競合したら読み直して、変えた項目だけを当て直す（#331）
+//*  2026/12/15  玄人 幸道         WebAuthn の登録の userVerification を、要求の値ではなく required に固定した（#561）
 //**********************************************************************************
 
 /*
@@ -290,7 +291,7 @@ namespace MultiPurposeAuthSite.Controllers
                         string username = (string)requestJSON[Const.WebAuthnRequestUserName];
                         bool residentKey = (bool)requestJSON["authenticatorSelection"]["residentKey"];
                         string authenticatorAttachment = (string)requestJSON["authenticatorSelection"]["authenticatorAttachment"];
-                        string userVerification = (string)requestJSON["authenticatorSelection"]["userVerification"];
+                        //  **要求の `userVerification` は読まない**（#561。サインインに使えない、UV の無い認証器を登録させない）。
                         string attestation = (string)requestJSON["attestation"];
 
                         // **サインイン中の利用者と違うなら、その場で落とす。**
@@ -313,7 +314,7 @@ namespace MultiPurposeAuthSite.Controllers
                         FIDO.WebAuthnHelper webAuthnHelper = new FIDO.WebAuthnHelper();
 
                         CredentialCreateOptions options = webAuthnHelper.CredentialCreationOptions(
-                            username, attestation, authenticatorAttachment, residentKey, userVerification);
+                            username, attestation, authenticatorAttachment, residentKey);
 
                         // **Sessionに保存**（challenge を後で照合するため）
                         string optionsJson = options.ToJson();

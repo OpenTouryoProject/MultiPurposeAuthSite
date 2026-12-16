@@ -46,6 +46,7 @@
 //*  2026/12/09  玄人 幸道         GetFlowOfResponseType を internal にした（PAR の口が使う。#503）
 //*  2026/12/09  玄人 幸道         fapi2 の登録は、登録の項目によらず、PAR を使わない認可要求を断る（FAPI 2.0 Security Profile §5.3.2.2 の 2・3。#497）
 //*  2026/12/09  玄人 幸道         fapi1 の登録は、登録の項目によらず、署名した Request Object を伴わない認可要求を断る（FAPI 1.0 Advanced §5.2.2 の 1。#498）
+//*  2026/12/15  玄人 幸道         再認証の印を有効とみなす長さを internal にした（ID 連携で上流へ再認証を求めるかも同じ長さで決める。#563）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -73,8 +74,9 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// **繰り返しを防ぐ最後の砦。** 主たる判定は秒単位の比較（`OAuth2AndOIDCSpec.CheckAuthTime`）で、
         /// **印はそれでも収束しない場合のための保険**である。
         /// **人がサインインを終えるまでの時間**を見込んで 10 分。
+        /// **ID 連携で上流へ再認証を求めるかも、同じ長さで決める**（`IdFederationAuthTime.FreshReAuthAskedAt`。#563）。
         /// </remarks>
-        private const int ReAuthenticationMarkerLifetimeSeconds = 600;
+        internal const int ReAuthenticationMarkerLifetimeSeconds = 600;
 
         /// <summary>max_age と auth_time を照合する（#247）</summary>
         /// <param name="max_age">要求の max_age（空なら判定しない）</param>

@@ -34,6 +34,7 @@
 //*  2026/12/06  玄人 幸道         error_description の地域化を直したので、Known から #474 を外した（#474）
 //*  2026/12/08  玄人 幸道         構成ファイルが無い対象（Linux の net48 版）は、対象の判定で飛ばす（#494）
 //*  2026/12/13  玄人 幸道         IdP が出す SAML2 の応答（HTTP-POST の自動送信フォーム）にも、形の規則（Saml2ResponseShape）を当てる（#484）
+//*  2026/12/13  玄人 幸道         PAR の expires_in が正の整数であることを見る（SH-PAR-3。RFC 9126 §2.2。#487）
 //**********************************************************************************
 
 using System;
@@ -268,6 +269,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                     Status(f, "SH-PAR-1", "RFC 9126 §2.2", status, 201);
                     StringMember(f, "SH-PAR-2", "RFC 9126 §2.2", j, "request_uri", true);
                     NumberMember(f, "SH-PAR-3", "RFC 9126 §2.2", j, "expires_in", true);
+
+                    //  **expires_in は正の整数**（RFC 9126 §2.2「as a positive integer」。#487）
+                    if (j.TryGetProperty("expires_in", out JsonElement parExpiresIn)
+                        && parExpiresIn.ValueKind == JsonValueKind.Number
+                        && !(parExpiresIn.TryGetInt64(out long parSeconds) && 0 < parSeconds))
+                    {
+                        f.Add(new[] { "SH-PAR-3", "RFC 9126 §2.2", "expires_in が正の整数でない（" + parExpiresIn.GetRawText() + "）" });
+                    }
                     break;
                 case "/userinfo":
                     InspectUserInfo(j, f);

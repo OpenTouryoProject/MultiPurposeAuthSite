@@ -37,6 +37,7 @@
 //*  2026/11/13  玄人 幸道         PS256 の署名を足した（FAPI の登録の Request Object。#370）
 //*  2026/11/18  玄人 幸道         RS256 の署名で、ペイロードを生の UTF-8 で書けるようにした（ASCII でない文字をエスケープしない。#404）
 //*  2026/12/04  玄人 幸道         PS256 の署名で、ヘッダの typ を指定できるようにした（oauth-authz-req+jwt。#469）
+//*  2026/12/15  玄人 幸道         PublicRsaJwk で、JWK の alg を選べるようにした（RFC 8725 §3.1。#552）
 //**********************************************************************************
 
 using System;
@@ -186,8 +187,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// **動的登録の `jwks` に載せるために使う。**
         /// **秘密鍵は出さない**（`n` と `e` だけ）。
         /// **`kid` は RFC 7638 の指紋**（鍵から作るので、サーバの登録値と同じ値になる）。
+        /// **`alg` を入れる**（既定は RS256）。**サーバはその alg でだけ、この鍵を使う**（RFC 8725 §3.1。#552）。
         /// </remarks>
-        public static string PublicRsaJwk(IdPClient client)
+        public static string PublicRsaJwk(IdPClient client, string alg = "RS256")
         {
             using (X509Certificate2 cert = LoadCertificate(
                 client, "SpRp_RsaPfxFilePath", "SpRp_RsaPfxPassword"))
@@ -208,7 +210,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 string kid = JwsSigner.Thumbprint(
                     "{\"e\":\"" + e + "\",\"kty\":\"RSA\",\"n\":\"" + n + "\"}");
 
-                return "{\"kty\":\"RSA\",\"alg\":\"RS256\",\"use\":\"sig\","
+                return "{\"kty\":\"RSA\",\"alg\":\"" + alg + "\",\"use\":\"sig\","
                     + "\"n\":\"" + n + "\",\"e\":\"" + e + "\",\"kid\":\"" + kid + "\"}";
             }
         }

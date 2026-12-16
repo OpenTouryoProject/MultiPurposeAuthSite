@@ -47,6 +47,7 @@
 //*  2026/11/20  玄人 幸道         Request Object・client_assertion を、署名の alg を受ける版（OpenTouryo#709）で作り、PS256 への署名し直しをやめた（#412）
 //*  2026/12/08  玄人 幸道         EC の鍵だけを登録したクライアントの client_assertion を ES256 で作り、CIBA の開始・ポーリングを登録の方法で認証する（#501）
 //*  2026/12/09  玄人 幸道         /ros に預ける Request Object の scope を選べるようにした（FAPI1 のボタンが /ros を使う。#498）
+//*  2026/12/15  玄人 幸道         自己テストの Request Object を、FAPI でない登録では RS256 で署名するようにした（サーバが 1 つの鍵を 1 つの alg でだけ使う。RFC 8725 §3.1。#552）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -250,7 +251,7 @@ namespace MultiPurposeAuthSite.Util.Test
         /// <summary>Request Object の有効期間（秒）。FAPI の上限（60 分）より短くする（#336）</summary>
         private const long RequestObjectLifetimeSeconds = 10 * 60;
 
-        /// <summary>認可リクエストの Request Object（PS256）を作る</summary>
+        /// <summary>認可リクエストの Request Object（FAPI の登録は PS256、ほかは RS256）を作る</summary>
         /// <param name="clientId">client_id（iss に入る）</param>
         /// <param name="responseType">response_type</param>
         /// <param name="responseMode">response_mode</param>
@@ -285,6 +286,8 @@ namespace MultiPurposeAuthSite.Util.Test
         /// FAPI 2.0 Security Profile §5.4.1）。**このクライアントのボタンは、どれも FAPI の登録で預ける。**
         /// **Open棟梁 の `RequestObject.Create` の、署名の alg を受ける版で作る**（OpenTouryo#709。#412）。
         /// **以前は RS256 で作ってから、同じ RSA の鍵で PS256 に署名し直していた**（#370）。
+        /// **FAPI でない登録は RS256 で署名する**（`CreateClientAssertion` と同じ。#552）。
+        /// **サーバは 1 つの鍵を 1 つの alg でだけ使う**（RFC 8725 §3.1）ので、JWK の alg が RS256 の鍵（`TestClient`）の PS256 は断られる。
         /// </remarks>
         public static string CreateRequestObject(
             string clientId, string responseType, string responseMode,
@@ -292,6 +295,7 @@ namespace MultiPurposeAuthSite.Util.Test
             string codeChallenge)
         {
             RSAParameters rsa = SelfTestClient.RsaPrivateKey();
+            string alg = Helper.GetInstance().IsFapiClient(clientId) ? JwtConst.PS256 : JwtConst.RS256;
 
             //  **code_challenge_method は空で渡す**（Open棟梁 が S256 を入れる。code_challenge が空なら、どちらも入らない）。
             string requestObject = RequestObject.Create(
@@ -301,10 +305,10 @@ namespace MultiPurposeAuthSite.Util.Test
                 claims ?? new ClaimsInRO(null, null, null),
                 codeChallenge ?? "", "",
                 TimeSpan.FromSeconds(SelfTestClient.RequestObjectLifetimeSeconds),
-                rsa, JwtConst.PS256);
+                rsa, alg);
 
             // 検証テスト（作ったものを、自分の公開鍵で、期待する aud で検証できるか）
-            JWS verifier = JwsFactory.CreateFromRsaParameters(JwtConst.PS256, new RSAParameters()
+            JWS verifier = JwsFactory.CreateFromRsaParameters(alg, new RSAParameters()
             {
                 Modulus = rsa.Modulus,
                 Exponent = rsa.Exponent

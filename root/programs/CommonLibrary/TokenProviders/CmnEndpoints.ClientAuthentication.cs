@@ -65,6 +65,9 @@
 //*  2026/12/09  玄人 幸道         秘密を持たないクライアントが client_id だけで refresh_token を使えるかを決める IsPublicClientForRefresh を足した（RFC 6749 §6。#506）
 //*  2026/12/09  玄人 幸道         公開クライアントの要求かの判定（IsPublicClientRequest）を足した（refresh_token のグラントと /revoke が使う。#508）
 //*  2026/12/09  玄人 幸道         IsPublicClientRequest を PAR の口でも使うことを、コメントに書いた（#507）
+//*  2026/12/15  玄人 幸道         JWT Bearer グラントの assertion を、jti が在れば client_assertion と同じ記録で 1 回だけ使わせる TryUseJwtBearerAssertionOnce を足した（RFC 8725 §2.8。#550）
+//*  2026/12/15  玄人 幸道         client_assertion の iss が文字列でないときに例外にせず、invalid_client で断るようにした（#551）
+//*  2026/12/15  玄人 幸道         1 つの鍵を 1 つの alg でだけ使うようにした（JWK の alg、無ければ登録の alg、それも無ければ既定。IsTheKeyAlg・UnlabeledRsaAlgOf。RFC 8725 §3.1。#552）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -669,9 +672,11 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                 // **JWT でない値・iss の無い JWT・未登録のクライアントで、例外にしない**（#241）。
                 //   ここは /token・/par・/ciba_authz・/revoke・/introspect の全てから通る（#238 / #239）。
+                //   **iss が文字列でない（オブジェクト・配列）JWT でも、例外にしない**（#551）。
+                //   **以前は `(string)` で変えて例外になり、500 だった**（数値は文字列に変わり、登録の無い iss として断られていた）。
+                //   **文字列でなければ空にして、ほかの読めない JWT と同じく `invalid_client` で断る**（RFC 6749 §5.2）。
                 JObject payload = JwtReader.TryReadPayload(assertion);
-                string assertionIss = (payload == null)
-                    ? "" : (string)payload[OAuth2AndOIDCConst.iss];
+                string assertionIss = JwtUtil.StringClaimOf(payload, OAuth2AndOIDCConst.iss);
 
                 // pubKey
                 //
@@ -728,10 +733,16 @@ namespace MultiPurposeAuthSite.TokenProviders
                     return false;
                 }
 
+                //  **1 つの鍵は 1 つの alg でだけ使う**（RFC 8725 §3.1。#552）。
+                //    **JWK に alg が無い RSA の鍵は、登録の `token_endpoint_auth_signing_alg`、無ければ既定（FAPI は PS256、ほかは RS256）の alg でだけ使う。**
+                string unlabeledRsaAlg = CmnEndpoints.UnlabeledRsaAlgOf(
+                    Helper.GetInstance().GetTokenEndpointAuthSigningAlg(assertionIss),
+                    Helper.GetInstance().IsFapiProfileClient(assertionIss));
+
                 foreach (string pubKey in pubKeys)
                 {
                     //  **その alg に合う種類の鍵だけを使う**（#395。合わなければ、登録されていないのと同じ）。
-                    JWS jws = CmnEndpoints.VerifyingJwsOf(pubKey, assertionAlg);
+                    JWS jws = CmnEndpoints.VerifyingJwsOf(pubKey, assertionAlg, unlabeledRsaAlg);
 
                     if (jws == null)
                     {
@@ -939,9 +950,12 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <summary>JWK（JSON の文字列）と alg から、検証鍵を作る（#395）</summary>
         /// <param name="jwkJson">JWK の JSON（空なら null を返す）</param>
         /// <param name="alg">ヘッダの alg（受けてよいと決めたもの）</param>
-        /// <returns>検証鍵（**鍵の種類が alg と合わない・RSA の鍵が短い・読めなければ null**）</returns>
+        /// <param name="unlabeledRsaAlg">JWK に alg の無い RSA の鍵を使う、ただ 1 つの alg（`UnlabeledRsaAlgOf`。#552）</param>
+        /// <returns>検証鍵（**鍵の種類が alg と合わない・鍵の alg と違う・RSA の鍵が短い・読めなければ null**）</returns>
         /// <remarks>
         /// **鍵の種類が alg と合わなければ、使わない**（`JwsFactory.IsSameKeyType`。EC は曲線まで見る。RFC 8725 §3.1）。
+        /// **鍵の alg と違う alg でも、使わない**（`IsTheKeyAlg`。RFC 8725 §3.1「each key MUST be used with exactly one algorithm」。#552）。
+        /// **以前は鍵の種類しか見ず、1 つの RSA の鍵で RS256 と PS256 の両方を受けていた**（Open棟梁 の `JwsFactory` も JWK の alg を見ない）。
         /// **2048 ビットより短い RSA の鍵も使わない**（`JwsFactory.HasAcceptableKeyLength`。RFC 7518 §3.3・§3.5、FAPI 2.0 Security Profile §5.4.1。#477）。
         /// **登録の種別によらず当て、登録の列の鍵と `jwks_uri` の鍵の両方に当たる**（`jwks_uri` の鍵は登録の後に変わるので、登録のときでなく、検証のときに見る）。
         /// **判定は Open棟梁 の部品に寄せた**（OpenTouryo#749・#754。#477 で置いた同じ判定を外した。#491）。
@@ -949,7 +963,7 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// 短い鍵しか無い登録を「使える鍵が無い」と判じて、Request Object の `error_description` に鍵の長さを書くため（#477）。
         /// **登録の値が壊れていても例外にしない**（#294。Open棟梁 の `JwsFactory` も、外から来る値で例外にしない）。
         /// </remarks>
-        internal static JWS VerifyingJwsOf(string jwkJson, string alg)
+        internal static JWS VerifyingJwsOf(string jwkJson, string alg, string unlabeledRsaAlg)
         {
             if (string.IsNullOrEmpty(jwkJson) || string.IsNullOrEmpty(alg))
             {
@@ -967,8 +981,63 @@ namespace MultiPurposeAuthSite.TokenProviders
                 return null;
             }
 
-            return (jwk != null && JwsFactory.IsSameKeyType(jwk, alg) && JwsFactory.HasAcceptableKeyLength(jwk))
+            return (jwk != null && JwsFactory.IsSameKeyType(jwk, alg)
+                    && CmnEndpoints.IsTheKeyAlg(jwk, alg, unlabeledRsaAlg)
+                    && JwsFactory.HasAcceptableKeyLength(jwk))
                 ? JwsFactory.CreateFromJwk(alg, jwk) : null;
+        }
+
+        /// <summary>alg が、その鍵を使うただ 1 つの alg か（RFC 8725 §3.1。#552）</summary>
+        /// <param name="jwk">JWK（種類は `IsSameKeyType` で alg と合うと確かめたもの）</param>
+        /// <param name="alg">ヘッダの alg</param>
+        /// <param name="unlabeledRsaAlg">JWK に alg の無い RSA の鍵を使う alg（`UnlabeledRsaAlgOf`）</param>
+        /// <returns>その鍵の alg なら true</returns>
+        /// <remarks>
+        /// 鍵の alg は、次の順で 1 つに決める（人の判断。#552）。
+        ///
+        /// | 順 | 鍵の alg |
+        /// |---|---|
+        /// | 1 | **JWK の `alg`**（RFC 7517 §4.4。登録の列の鍵・`jwks_uri` の鍵とも）。**文字列でなければ、どの alg にも使わない** |
+        /// | 2 | JWK に `alg` が無い RSA の鍵は、**登録の `*_signing_alg`**（その JWT の登録項目） |
+        /// | 3 | それも無ければ **既定**：FAPI の登録・CIBA の要求は `PS256`（RS256 を受けない）、ほかは `RS256` |
+        ///
+        /// **JWK に `alg` が無い EC の鍵は、曲線で alg が 1 つに決まる**（P-256 は ES256。`IsSameKeyType` が見る）ので、ここでは絞らない。
+        /// </remarks>
+        internal static bool IsTheKeyAlg(JObject jwk, string alg, string unlabeledRsaAlg)
+        {
+            JToken keyAlg = jwk[JwtConst.alg];
+
+            if (keyAlg != null)
+            {
+                return keyAlg.Type == JTokenType.String && (string)keyAlg == alg;
+            }
+
+            JToken kty = jwk[JwtConst.kty];
+
+            if (kty != null && kty.Type == JTokenType.String && (string)kty == JwtConst.RSA)
+            {
+                return alg == unlabeledRsaAlg;
+            }
+
+            return true;
+        }
+
+        /// <summary>JWK に alg の無い RSA の鍵を使う、ただ 1 つの alg を決める（RFC 8725 §3.1。#552）</summary>
+        /// <param name="registeredAlg">その JWT の登録項目の alg（`token_endpoint_auth_signing_alg`・`request_object_signing_alg`。無ければ空）</param>
+        /// <param name="rs256NotAllowed">RS256 を受けない（FAPI の登録・CIBA の要求）なら true</param>
+        /// <returns>alg（登録が在ればそれ、無ければ `PS256` か `RS256`）</returns>
+        /// <remarks>
+        /// **登録が無いときの既定は、受ける一覧の RSA の alg のうち、先頭のもの**（RS256 を受けなければ PS256）。
+        /// **登録の alg が RSA の alg でなければ（ES256 など）、RSA の鍵はどの alg にも合わない**（ヘッダの alg も登録で絞られるので、元から使われない）。
+        /// </remarks>
+        internal static string UnlabeledRsaAlgOf(string registeredAlg, bool rs256NotAllowed)
+        {
+            if (!string.IsNullOrEmpty(registeredAlg))
+            {
+                return registeredAlg;
+            }
+
+            return rs256NotAllowed ? JwtConst.PS256 : JwtConst.RS256;
         }
 
         /// <summary>JWT Bearer グラント（RFC 7523 §2.1）の `assertion` で受ける alg（#294・#410）</summary>
@@ -990,6 +1059,9 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <remarks>
         /// **鍵は、列の RSA・EC の鍵と、`jwks_uri` から引いた鍵**（`KeysFromJwksUri`。控え・知らない kid の取り直し・行き先の判定は、クライアント認証と同じ）。
         /// **ヘッダの alg と鍵の種類が食い違う鍵は、候補に入れない**（`VerifyingJwsOf`。RFC 8725 §3.1）。
+        /// **JWK に alg の無い RSA の鍵は、登録の `token_endpoint_auth_signing_alg` が RSA の alg（RS・PS）ならその alg、ほかは RS256 でだけ使う**
+        /// （このグラントには登録項目が無い。**同じ鍵を `client_assertion` と同じ 1 つの alg で使う**。RFC 8725 §3.1。#552）。
+        /// **ES256 などを登録したクライアントの RSA の鍵は、`client_assertion` には使われないので、従来どおり RS256 で使う。**
         /// </remarks>
         internal static List<JWS> JwtBearerVerifyingJws(string iss, string assertion)
         {
@@ -1010,9 +1082,14 @@ namespace MultiPurposeAuthSite.TokenProviders
 
             keys.AddRange(CmnEndpoints.KeysFromJwksUri(iss, assertion, "JWT bearer assertion"));
 
+            string registeredAlg = Helper.GetInstance().GetTokenEndpointAuthSigningAlg(iss) ?? "";
+            string unlabeledRsaAlg = CmnEndpoints.UnlabeledRsaAlgOf(
+                (registeredAlg.StartsWith("RS", StringComparison.Ordinal) || registeredAlg.StartsWith("PS", StringComparison.Ordinal))
+                    ? registeredAlg : "", false);
+
             foreach (string key in keys)
             {
-                JWS jws = CmnEndpoints.VerifyingJwsOf(key, alg);
+                JWS jws = CmnEndpoints.VerifyingJwsOf(key, alg, unlabeledRsaAlg);
 
                 if (jws != null)
                 {
@@ -1345,6 +1422,60 @@ namespace MultiPurposeAuthSite.TokenProviders
             return true;
         }
 
+        /// <summary>JWT Bearer グラントの assertion を、`jti` が在れば 1 回だけ使わせる（RFC 8725 §2.8。#550）</summary>
+        /// <param name="assertion">assertion（検証に通ったもの）</param>
+        /// <param name="iss">iss（assertion を署名したクライアント）</param>
+        /// <returns>**初めて使う、または `jti` が無い**なら true。**`jti` が文字列でない、2 回目、記録できない**なら false</returns>
+        /// <remarks>
+        /// - **`client_assertion` と同じ記録（`iss` と `jti` の組）に書く**（`TryUseClientAssertionOnce`）。
+        ///   **2 つの JWT は、同じ鍵・同じ `iss`・`sub` で、`aud` の issuer も両方で通る**ので、受ける側で見分けられない。
+        ///   **以前はこちらの口が記録を見ず、クライアント認証に使った `client_assertion` を、`exp` まで何度でもグラントとして受けた**（#550）。
+        ///   **`client_assertion` は `jti` が必須**なので、どちらの口を先に使っても、もう一方で断られる
+        /// - **`jti` が無ければ記録せずに通す**（RFC 7523 §3 は `jti` を MAY とする。人の判断。**`jti` の無い JWT は `client_assertion` に使えない**ので、流用にはならない）
+        /// - **呼び出し側は、ほかのすべての確かめを終えてから呼ぶ**（断る要求で `jti` を使い済みにしない。#472 と同じ）
+        /// - **断る理由はログに残す**（`jti` の値は出さない）
+        /// </remarks>
+        internal static bool TryUseJwtBearerAssertionOnce(string assertion, string iss)
+        {
+            JObject payload = JwtUtil.TryReadPayloadAsIs(assertion);
+
+            JToken jtiToken = payload?[OAuth2AndOIDCConst.jti];
+
+            if (jtiToken == null || jtiToken.Type == JTokenType.Null)
+            {
+                return true;
+            }
+
+            JValue jti = jtiToken as JValue;
+            decimal exp;
+
+            if (jti == null || jti.Type != JTokenType.String || string.IsNullOrEmpty((string)jti))
+            {
+                //  **在るのに記録できない形**（文字列でない・空）は、通すと使い切りを回り込めるので断る。
+                Logging.MyOperationTrace(string.Format(
+                    "The jwt bearer assertion of {0} was refused. (The jti is not a string)", iss));
+                return false;
+            }
+
+            //  **`exp` は、部品の検証と同じ読み方で読む**（`TryUseClientAssertionOnce` と同じ）。
+            if (!CmnJwtToken.TryReadNumericDate(payload?[OAuth2AndOIDCConst.exp], true, out exp))
+            {
+                // 検証に通っていれば、ここには来ない（念のため）。
+                return false;
+            }
+
+            if (!ClientAssertionProvider.TryRecord(
+                ClientAssertionProvider.CreateId(iss, (string)jti),
+                ClientAssertionProvider.KeepUntil((double)exp)))
+            {
+                Logging.MyOperationTrace(string.Format(
+                    "The jwt bearer assertion of {0} was refused. (The assertion was already used)", iss));
+                return false;
+            }
+
+            return true;
+        }
+
         /// <summary>assertion の署名・iss・aud・期限を検証する（読めない形なら false。#294・#336）</summary>
         /// <param name="assertion">assertion（JWT）</param>
         /// <param name="jws">検証鍵（`VerifyingJwsOf` で、ヘッダの alg と鍵から作ったもの。#395）</param>
@@ -1402,7 +1533,7 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// **aud はトークン エンドポイントの URL か issuer**（`JwtBearerAudiences`。RFC 10070 §4 の 1。#398）。
         /// **検証鍵 `JWS` を受ける版**（OpenTouryo#664）。**ヘッダの alg が鍵の alg と違えば、Open棟梁 が false を返す**（RFC 8725 §3.1）。
         /// **以前は JWK を受ける版で、鍵の種類から alg を決めていた**（RS256 だけ。#410 で `client_assertion` とそろえた）。
-        /// **sub は照合しない**（認可グラントの sub は利用者を指す。RFC 7523 §3 の 2 の A。在ることは Open棟梁 が見る）。
+        /// **sub は、ここでは照合しない**（在ることは Open棟梁 が見る。**値は、呼び出し側が `client_id` と照らす**。#553）。
         /// **登録の鍵が壊れているなど、例外のときは、その候補を失敗として次へ進む**（理由はログに残す。鍵は出さない）。
         /// </remarks>
         internal static bool TryVerifyJwtBearerAssertion(string assertion, List<JWS> candidates, string iss)

@@ -429,6 +429,27 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN AuthorizationSignedResponseAlg varchar(16
   **以前は `RS256` を受けていたので、`RS256` で署名している FAPI のクライアントは `invalid_client` になる**（`PS256` の鍵は `RS256` と同じ RSA の鍵）
 - **JWT Bearer グラント（`grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` の `assertion`）は、`RS256` だけのまま**
 
+### 1 つの鍵は 1 つの alg でだけ使う（#552）
+
+**登録の鍵（`jwk_rsa_publickey`・`jwk_ecdsa_publickey`・`jwks_uri` の鍵）は、それぞれ 1 つの alg でだけ署名を確かめる**（RFC 8725 §3.1 の MUST）。
+**以前は鍵の種類しか見ず、1 つの RSA の鍵で `RS256` と `PS256` の両方を受けていた。**
+`client_assertion`・Request Object・CIBA の署名した要求・JWT Bearer のグラントの `assertion` の、すべてに当てる（`CmnEndpoints.VerifyingJwsOf`）。
+
+| 順 | 鍵の alg |
+|---|---|
+| 1 | **JWK の `alg`**（RFC 7517 §4.4）。**文字列でなければ、その鍵は使わない** |
+| 2 | JWK に `alg` の無い RSA の鍵は、**その JWT の登録項目の alg**（`token_endpoint_auth_signing_alg`・`request_object_signing_alg`）。**JWT Bearer のグラントは登録項目が無いので、`token_endpoint_auth_signing_alg` が RSA の alg（RS・PS）ならそれを使う**（`client_assertion` と同じ alg にそろえる。**このグラントを使えるのは normal の登録だけ**なので、下の既定は `RS256`） |
+| 3 | それも無ければ **既定**：FAPI の登録（`fapi1`・`fapi2`・`fapi_ciba`）と CIBA の要求は **`PS256`**、ほかは **`RS256`** |
+
+- **EC の鍵は、曲線で alg が 1 つに決まる**（P-256 は `ES256`）ので、JWK に `alg` が無くても変わらない
+- **同梱の構成ファイルの FAPI の登録（`FAPI1_Client`・`FAPI1_PrivateKeyJwt_Client`・`FAPI2_Client`・`FAPI2_MTLS_Client`）の `jwk_rsa_publickey` は、JWK の `alg` を `PS256` にした**（鍵は変えていない。以前は `RS256` と書いたまま `PS256` で使っていた）
+- **移行**：JWK の `alg` と違う alg（`RS256` と書いた鍵での `PS256` など）、または `alg` の無い RSA の鍵での既定でない alg で署名している RP は、`invalid_client`（Request Object は `invalid_request`）になる。
+  **JWK の `alg` を、署名に使う alg にする**（`jwks`・`jwks_uri`・管理画面の鍵）か、**登録の alg（`token_endpoint_auth_signing_alg` など）を書く**
+- **JWK の `alg` と登録の alg が食い違う鍵（JWK は `RS256`、`token_endpoint_auth_signing_alg` は `PS256` など）は、どちらの alg でも使えない**（ヘッダの alg は登録の alg で絞られ、鍵は JWK の `alg` でだけ使う）。**登録のときには断らない**ので、両方をそろえる
+- **同じ RSA の鍵を、口ごとに別の alg で使える余地は残る**（JWK に `alg` が無く、`token_endpoint_auth_signing_alg` と `request_object_signing_alg` が違う登録）。**JWK に `alg` を書けば 1 つに決まる**
+
+**E2E** : `RT-552.1`（`client_assertion`。JWK の `alg`・登録の alg・既定の 3 通り）／`RT-552.2`（JWT Bearer のグラント）／`RT-552.3`（Request Object）／`RT-395.1`（JWK の `alg` が `RS256` の鍵の `PS256` は `invalid_client`）。CIBA の要求は、鍵の alg と違う alg を断ることを測っていない（`fapi_ciba` で JWK の `alg` が `RS256` の登録が種データに無い）。
+
 ### `client_assertion` の `aud`（#398）
 
 **クライアント認証の `client_assertion` の `aud` は、issuer（Discovery の `issuer`。設定の `IssuerId`）だけを受ける**（**RFC 10070 §4・§5**。2026 年 11 月。RFC 7523・RFC 9126 を更新）。
@@ -450,6 +471,19 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN AuthorizationSignedResponseAlg varchar(16
 `CmnEndpoints.RequestObjectSigningAlgs` / `CmnEndpoints.CibaRequestSigningAlgs`** にあり、
 **広告（Discovery）と、登録値の検証と、画面の選択肢が、同じものを見る。**
 （発行する側が `SigningKeys` の表 1 か所を見るのと、同じ考え方。#129 の段階 3）
+
+### JWT Bearer グラントの `sub`（#553）
+
+**JWT Bearer グラント（`grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`）の `assertion` の `sub` は、`client_id`（= `iss`）だけを受ける**（RFC 7523 §3 の 2.B・RFC 8725 §3.8）。違えば `invalid_grant`（RFC 7523 §3.1）。
+MPAS は、このグラントをクライアント自身の資格として扱う（出すトークンの `sub` はクライアント。利用者を名乗る形は無い）。
+**以前は `sub` を照らさず、どんな値でもトークンを出していたので、`sub` に `client_id` でない値を入れていたクライアントは、断られるようになる**（Open棟梁 の `JwtAssertion.Create` は `sub` に `iss` を入れるので、それで作る assertion は変わらない）。
+
+### JWT Bearer グラントの `assertion` の使い切り（#550）
+
+**`assertion` に `jti` が在れば、`client_assertion` と同じ使い切りの記録（`iss` と `jti` の組）に書き、記録済みなら `invalid_grant`**（RFC 8725 §2.8）。
+**クライアント認証に使った `client_assertion` を、グラントの `assertion` として送ると断られ、同じ `assertion` の 2 回目も断られる。**
+**`jti` の無い `assertion` は、記録せずに受ける**（RFC 7523 §3 は `jti` を MAY とする）。**同じ `assertion` を使い回していたクライアントは、毎回作り直す必要がある。**
+**記録の表は `client_assertion` と同じ**（DDL は変えていない）。
 
 ### 署名鍵の入れ替え（ローテーション。D-9）
 
@@ -952,7 +986,7 @@ CREATE TABLE [DPoPProof](
 | **DPoP の nonce を求める配備**（`EnableDPoPNonce`） | **`use_dpop_nonce` は、`client_assertion` を使い切る前に返す**（`/token` はもともと DPoP が先。**PAR は、クライアント認証の前に証明を記録せずに下見する**（`CmnDPoP.PreVerify`））。**nonce を入れた証明でやり直すとき、同じ `client_assertion` を送ってよい**（RFC 9449 §8。`RT-472.3`）。**そのため PAR は、`DPoP` ヘッダが通らなければ、クライアント認証の誤りより先に `invalid_dpop_proof`・`use_dpop_nonce` を返す**（`/token` と同じ優先順位。以前の PAR は `invalid_client` が先だった） |
 | **どれだけ持つか** | **JWT の `exp` の 60 秒後まで**（**`exp` を過ぎた JWT は、記録が無くても通らない**。**部品の検証は `exp` と同じ秒も通し、DB を共有するサーバの時計は少しずれうる**ので、余裕を持たせた） |
 | **いつ消すか** | **書き込みのついでに、5 分に 1 回**（`DPoPProof` と同じ） |
-| **JWT Bearer のグラント（RFC 7523 §2.1）の `assertion`** | **当てない**（RFC 7523 §3 は MAY。#472 で見送りを決めた。`ANALYSIS-IdP.function.md`） |
+| **JWT Bearer のグラント（RFC 7523 §2.1）の `assertion`** | **`jti` が在れば、同じ記録に当てる**（#550。クライアント認証に使った JWT をグラントに流用させない。RFC 8725 §2.8）。**`jti` が無ければ当てない**（RFC 7523 §3 は MAY。#472 で見送りを決めた。`ANALYSIS-IdP.function.md`） |
 
 **既に配備された DB には、表を足すこと**（`Create_UserStore.sql` には入っている）。
 **足さないと、`private_key_jwt` のクライアント認証が通らなくなる** — **記録できないものは通さない**ためである
@@ -3377,6 +3411,8 @@ SPRP←(4)←下流IdP←(3)←上流IdP
 | 2 | **メアド** | **引けたら、その利用者に `(iss, sub)` を足す** |
 
 **守りは「メアドが検証済みであること」**である（#140 の段階 1。`AccountLink`）。
+**RP が再認証を求めていれば（`prompt=login`・`max_age`・SAML の `ForceAuthn`）、上流にも求める**（#563。OIDC は `prompt=login`・`max_age=0`、SAML2 は `ForceAuthn="true"`）。**サインインの `auth_time` は上流の認証時刻**（OIDC の `auth_time`（`claims` パラメタで求める）・SAML2 の `AuthnInstant`）で、**返さない上流は戻った時刻のまま**、**再認証を求めたのに認証し直していない上流は断る**（設定で変えられない）。
+**2FA を有効にした利用者には、メアドで自動に結び付けない**（#562。理由の画面を出し、パスワードと 2FA でサインインしてから [ログインの管理] で足してもらう）。**結び付いた後の ID 連携・外部ログインのサインインでも、2FA を求める**（上流の `amr`・`acr` では省かない。設定で変えられない）。
 **測定は `CN-5.6`**（#292 の段階 1）。
 
 #### (3) の検証鍵 — OIDC（#289 / #290）

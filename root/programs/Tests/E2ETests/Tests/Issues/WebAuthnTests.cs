@@ -31,6 +31,7 @@
 //*  2026/10/07  玄人 幸道         新規（#137）
 //*  2026/10/30  玄人 幸道         RT-294.69（資格情報の登録はパスワードを確かめる）を足した（#294）
 //*  2026/12/11  玄人 幸道         RT-488.21（FIDO2 の登録は、読めない attestation で落ちない）を足した（#488）
+//*  2026/12/15  玄人 幸道         RT-137.2 の userVerification の検証の文面を、サーバが required に決める形に直した（#561）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -218,6 +219,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     + "（`GetAssertionOptionsParams`）。"
                     + "**1.x では `UserVerificationRequirement.Discouraged` 固定で、"
                     + "画面の指定を捨てていた**ので、**渡るようにした。**"
+                    + "**#561 で、要求の値によらず required に固定した**（2FA を通らないサインインなので、利用者の確認を求める）。"
                     + "**net48 版は、サインイン画面に WebAuthn のボタンを出さない。**",
                     "W3C WebAuthn Level 2 §5.5 / fido2-net-lib 4.2.0 / #137");
 
@@ -299,7 +301,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 string uv = o.TryGetProperty("userVerification", out JsonElement u)
                     ? u.GetString() : "(無し)";
 
-                r.VerifyEqual("userVerification に画面の指定が渡る", "required", uv);
+                r.VerifyEqual("userVerification は required（#561 から、要求の値によらずサーバが決める。RT-561.1）", "required", uv);
 
                 r.Note("**`allowCredentials` は空である**（この利用者は認証器を登録していない）。"
                     + "**登録には実際の認証器が要る**ので、**この基盤では踏めない。**");

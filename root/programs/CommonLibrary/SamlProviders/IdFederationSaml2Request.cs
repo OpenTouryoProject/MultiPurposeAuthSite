@@ -32,12 +32,14 @@
 //*  2026/11/14  玄人 幸道         送り先（上流の SSO の口）を Destination に入れる版の SAML2Client.CreateRedirectRequest にした（SAML Bindings §3.4.5.2。OpenTouryo#693。#391）
 //*  2026/11/17  玄人 幸道         要求の Issuer（この SP の entityID）を IssuerOf にまとめた（応答の Audience と照合する。#389）
 //*  2026/11/30  玄人 幸道         要求の ProtocolBinding（応答の受け取り方）を HTTP-POST にした（SAML Profiles §4.1.2 の手順 5 は、応答の HTTP-Redirect を禁じる。#445）
+//*  2026/12/15  玄人 幸道         上流に再認証を求める要求（ForceAuthn="true"）を、部品を組んで作れるようにした（SAML Core 3.4.1。#563）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Log;
 
 using System.Security.Cryptography;
+using System.Xml;
 
 using Touryo.Infrastructure.Framework.Authentication;
 using Touryo.Infrastructure.Public.Security;
@@ -71,6 +73,7 @@ namespace MultiPurposeAuthSite.SamlProviders
         /// <param name="destination">送り先（上流の SSO の口。メタデータ → 設定の順で決めたもの。#391）</param>
         /// <param name="relayState">RelayState（送った state）</param>
         /// <param name="id">out 作った要求の ID（応答の `InResponseTo` と照合する）</param>
+        /// <param name="forceAuthn">上流に再認証を求めるなら true（`ForceAuthn="true"`。SAML Core 3.4.1。#563）</param>
         /// <returns>クエリ文字列（`SAMLRequest` ＋ `SigAlg` ＋ `Signature`）</returns>
         /// <remarks>
         /// **`Issuer` は `http://` ＋ 上流に登録された `client_id`**
@@ -89,7 +92,7 @@ namespace MultiPurposeAuthSite.SamlProviders
         /// **送り先が空なら作らない**（Open棟梁 の版も空を受けない。呼び出し側は、空なら送らずにエラー画面にしている）。
         /// </remarks>
         public static string CreateRedirectRequest(
-            IdFederationUpstream upstream, string destination, string relayState, out string id)
+            IdFederationUpstream upstream, string destination, string relayState, out string id, bool forceAuthn = false)
         {
             id = "";
 
@@ -102,6 +105,26 @@ namespace MultiPurposeAuthSite.SamlProviders
             string issuer = IdFederationSaml2Request.IssuerOf(upstream);
 
             DigitalSign digitalSign = IdFederationSaml2Request.SigningKeyOf(upstream);
+
+            if (forceAuthn)
+            {
+                //  **再認証を求める要求は、部品を組んで作る**（#563。人の判断）。
+                //    **Open棟梁 の `SAML2Client.CreateRedirectRequest` に `ForceAuthn` の引数が無い**ので、
+                //    **同じ中身（`SAML2Bindings.CreateRequest` → `EncodeAndSignRedirect`）を組み、間で属性を足す。**
+                //    **鍵は、上流の鍵が無ければ共通設定**（`CreateRedirectRequest` の鍵を渡さない版と同じ）。
+                //    **Open棟梁 に引数が入ったら、そちらの版に移す**（組み方を二重に持つと、部品の側の変更（属性・`Destination` の入れ方）に、この経路だけが取り残される）。
+                XmlDocument request = SAML2Bindings.CreateRequest(
+                    issuer, SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.EmailAddress,
+                    "", destination, out id);
+
+                request.DocumentElement.SetAttribute("ForceAuthn", "true");
+
+                DigitalSign forceAuthnSign = digitalSign ?? new DigitalSignX509(
+                    CmnClientParams.RsaPfxFilePath, CmnClientParams.RsaPfxPassword, HashAlgorithmName.SHA256);
+
+                return SAML2Bindings.EncodeAndSignRedirect(
+                    SAML2Enum.RequestOrResponse.Request, request.OuterXml, relayState, forceAuthnSign);
+            }
 
             if (digitalSign == null)
             {

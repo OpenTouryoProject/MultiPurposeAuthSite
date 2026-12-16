@@ -63,6 +63,8 @@
 //*  2026/12/04  玄人 幸道         ACS URL を 2 件登録した SAML2 の SP（TestClient_51）を追加（#463）
 //*  2026/12/06  玄人 幸道         http の redirect_uri を登録した TestClient_52（fapi2）・_53（fapi1）・_54（normal）を追加（#478）
 //*  2026/12/08  玄人 幸道         TestClient4_5・4_6 を private_key_jwt にし、秘密で認証する fapi_ciba の TestClient4_8 を追加（fapi_ciba は MTLS か private_key_jwt に限る。#501）
+//*  2026/12/15  玄人 幸道         TestClient4_5 の写し元を、RSA の鍵の alg が PS256 の FAPI2_Client にした（RFC 8725 §3.1。#552）
+//*  2026/12/15  玄人 幸道         RSA の鍵の JWK の alg が PS256 の normal の TestClient_55 を追加（RFC 8725 §3.1。#552）
 //**********************************************************************************
 
 using System;
@@ -175,11 +177,13 @@ namespace MultiPurposeAuthSite.Util.Test
             {
                 // **RSA の公開鍵を持つ fapi_ciba のクライアント**（#395）。
                 //   **CIBA の署名した要求を PS256 で受けることを測る**（`RT-395.2`）。
-                //   **`FAPI_CIBA_Client` は ECDSA の公開鍵しか持たない**ので、**RSA と ECDSA の両方を持つ `TestClient` を写す。**
+                //   **`FAPI_CIBA_Client` は ECDSA の公開鍵しか持たない**ので、**RSA と ECDSA の両方を持つ `FAPI2_Client` を写す。**
+                //   **写し元の RSA の鍵は、JWK の alg が PS256 であること**（1 つの鍵は 1 つの alg でだけ使う。RFC 8725 §3.1。#552）。
+                //   **以前は `TestClient`（RSA の鍵の alg は RS256）を写し、その鍵で PS256 を受けていた。**
                 //   **`private_key_jwt` で認証する**（fapi_ciba は MTLS か private_key_jwt に限る。#501。以前は秘密（Basic）だった）。
                 //   アサーションは ES256（写し元の ECDSA の公開鍵は FAPI_CIBA_Client と同じ）。
                 ClientName = "TestClient4_5", ClientId = "e2e0tc45000000000000000000000000",
-                ClientMode = "fapi_ciba", SourceName = "TestClient",
+                ClientMode = "fapi_ciba", SourceName = "FAPI2_Client",
                 Overrides = new Dictionary<string, string>()
                 {
                     { OAuth2AndOIDCConst.token_endpoint_auth_method, "private_key_jwt" }
@@ -893,6 +897,14 @@ namespace MultiPurposeAuthSite.Util.Test
                     { Const.ClientRedirectUriCode, "http://rp478.e2e.example/cb http://127.0.0.1:12347/cb" },
                     { Const.ClientRedirectUriToken, "http://rp478.e2e.example/cb http://127.0.0.1:12347/cb" }
                 }
+            },
+            new Entry()
+            {
+                // **RSA の鍵の JWK の alg が PS256 の normal のクライアント**（#552）。
+                //   **1 つの鍵は 1 つの alg でだけ使う**（RFC 8725 §3.1）ので、**FAPI でない登録が PS256 を受けることは、この登録で測る**
+                //   （`RT-370.1`・`RT-410.2`。`TestClient` の鍵の alg は RS256）。**写し元は FAPI2_Client**（RSA の鍵の alg が PS256。EC の鍵も持つ）。
+                ClientName = "TestClient_55", ClientId = "e2e0tc55000000000000000000000000",
+                ClientMode = "normal", SourceName = "FAPI2_Client"
             }
         };
 

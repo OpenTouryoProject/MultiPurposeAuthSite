@@ -4715,6 +4715,11 @@ curl.exe --config preflight.cfg
 | `RT-230.*` で、入れた `usd1` / `usd2` が**消える** | 端末登録が同じ行を書いた（2） |
 | `RolesAdmin` / `UsersAdmin` の画面が **302**（サインイン画面へ） | もう片方の変更で**認証 Cookie が無効になった**（3。`SecurityStamp`） |
 
+> **サインアウトするテストは、使い捨ての利用者で回す**（#559。`Infrastructure/ThrowawayUser.cs`）。
+> **サインアウト（`/Account/Logout`・`/end_session`）は SecurityStamp を変える**ので、**同じ利用者のほかのセッションも、確かめの間隔（雛形 10 秒）のうちに終わる。**
+> **共有のテスト利用者でサインアウトすると、並列に走るほかのクラスのセッションが切れる。** テストのたびに管理画面から利用者を作り、終わったら消す（管理画面を閉じた配備では Skip になる）。
+> **サインアウトするテストを足すなら、`ThrowawayUser.CreateAsync` の利用者で回す**（`logoutUser.Client()`、`SignedInClientAsync(targetKey, logoutUser.UserName)`）。
+
 > **実行順への依存も 1 つ直した**（#260）。
 > **サイトは `GET /Account/Login` と `GET /Account/Register` でしか種データを作らない。**
 > `RT-210.1` は `/ros` と `/ciba_authz` しか叩かないので、

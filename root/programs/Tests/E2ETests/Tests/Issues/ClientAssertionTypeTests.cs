@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/13  玄人 幸道         新規（#368）
 //*  2026/11/15  玄人 幸道         client_assertion を PS256 で署名し、型を付ければ通る対照を足した（FAPI の登録は RS256 を断るようになった。#395）
+//*  2026/12/15  玄人 幸道         TestClient_24 の client_assertion を RS256 で署名するようにした（鍵の alg が RS256。RFC 8725 §3.1。#552）
 //**********************************************************************************
 
 using System;
@@ -68,17 +69,21 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         {
         }
 
-        /// <summary>PS256 の client_assertion を作る（RFC 7523 §3。aud は issuer）</summary>
-        /// <remarks>**FAPI の登録は RS256 の client_assertion を断る**（#395）ので、PS256 で署名する（alg で先に断られないように）。</remarks>
+        /// <summary>client_assertion を作る（RFC 7523 §3。aud は issuer）</summary>
+        /// <remarks>
+        /// **FAPI の登録は RS256 の client_assertion を断る**（#395）ので、PS256 で署名する（alg で先に断られないように）。
+        /// **JWK の alg が RS256 の鍵（TestClient_24）は、RS256 で署名する**（1 つの鍵は 1 つの alg でだけ使う。RFC 8725 §3.1。#552）。
+        /// </remarks>
         /// <param name="client">IdPClient</param>
         /// <param name="clientId">client_id</param>
         /// <param name="issuer">issuer</param>
+        /// <param name="rs256">RS256 で署名するなら true（既定は PS256）</param>
         /// <returns>client_assertion</returns>
-        private static string ClientAssertion(IdPClient client, string clientId, string issuer)
+        private static string ClientAssertion(IdPClient client, string clientId, string issuer, bool rs256 = false)
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-            return JwsSigner.SignPS256(client, new Dictionary<string, object>()
+            Dictionary<string, object> claims = new Dictionary<string, object>()
             {
                 { "iss", clientId },
                 { "sub", clientId },
@@ -86,7 +91,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 { "jti", Guid.NewGuid().ToString("N") },
                 { "iat", now },
                 { "exp", now + 300 }
-            });
+            };
+
+            return rs256 ? JwsSigner.SignRS256(client, claims) : JwsSigner.SignPS256(client, claims);
         }
 
         #region RT-368.1
@@ -158,7 +165,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 JsonResponse noType = await client.RevokeAsync(new Dictionary<string, string>()
                 {
                     { "token", "not-a-token" },
-                    { "client_assertion", ClientAssertionTypeTests.ClientAssertion(client, pkjwt.ClientId, issuer) }
+                    { "client_assertion", ClientAssertionTypeTests.ClientAssertion(client, pkjwt.ClientId, issuer, true) }
                 });
 
                 r.VerifyEqual("/revoke : invalid_client", "invalid_client", noType.Error ?? "（無し）");
@@ -169,7 +176,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 {
                     { "token", "not-a-token" },
                     { "client_assertion_type", ClientAssertionTypeTests.JwtBearerAssertionType },
-                    { "client_assertion", ClientAssertionTypeTests.ClientAssertion(client, pkjwt.ClientId, issuer) }
+                    { "client_assertion", ClientAssertionTypeTests.ClientAssertion(client, pkjwt.ClientId, issuer, true) }
                 });
 
                 r.VerifyEqual("/revoke : 認証が通る（HTTP 200）", "200", ((int)withType.StatusCode).ToString());

@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/03  玄人 幸道         新規（#455）
 //*  2026/12/03  玄人 幸道         起動していない対象は、対象を使う前に Skip するようにした（Linux で net48 版を Skip せずに落ちた。#457）
+//*  2026/12/15  玄人 幸道         サインアウトするテストを、使い捨ての利用者（ThrowawayUser）で回すようにした（サインアウトが SecurityStamp を変えるため。#559）
 //**********************************************************************************
 
 using System;
@@ -99,6 +100,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
         [MemberData(nameof(Cases))]
         public async Task RT455_1_RPのサイトからPOSTしたend_sessionでもログアウトする(string targetKey, bool crossSite)
         {
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
             TargetInfo target = this.ReachableTarget(targetKey);
             string targetOrigin = new Uri(target.BaseUrl).GetLeftPart(UriPartial.Authority);
 
@@ -113,7 +117,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
             string idToken;
             string registered;
 
-            using (IdPClient c = this.Client(targetKey))
+            using (IdPClient c = logoutUser.Client())
             {
                 idToken = await CrossSiteEndSessionTests.GetIdTokenAsync(c);
                 registered = KnownClients.PostLogoutRedirectUri(c);
@@ -128,7 +132,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
 
                 IPage page = await context.NewPageAsync();
 
-                await WebUi.SignInAsync(page, target, TestEnv.TestUserName(targetKey), target.Config.Get("TestUserPWD"));
+                await WebUi.SignInAsync(page, target, logoutUser.UserName, target.Config.Get("TestUserPWD"));
 
                 //  **Lax+POST の例外（net48）を外す**（クラスのコメント）。
                 await CrossSiteEndSessionTests.MakeLaxExplicitAsync(context, target);
@@ -240,8 +244,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
         [MemberData(nameof(AllTargets))]
         public async Task RT455_2_サインインが見えないPOSTは同じサイトから送り直させる(string targetKey)
         {
-            using (IdPClient c = this.Client(targetKey))
-            using (IdPClient rp = this.Client(targetKey))
+            // **サインアウトするので、使い捨ての利用者で回す**（サインアウトは SecurityStamp を変え、共有のテスト利用者のほかのセッションを終える。#559）。
+            await using ThrowawayUser logoutUser = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_logout_");
+
+            using (IdPClient c = logoutUser.Client())
+            using (IdPClient rp = logoutUser.Client())
             {
                 TestReport r = this.Report("RT-455.2",
                     "サインインが見えない POST の /end_session は、受けた値と印を詰めた自動送信のページで送り直させ、送り直した要求は従来どおり処理する",

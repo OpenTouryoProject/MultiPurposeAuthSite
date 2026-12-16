@@ -373,3 +373,9 @@ __pycache__/
 
 # 作業の見える化のダッシュボード（主のセッションが書き続ける。OpenTouryoCodingAgentAssets#19）
 AGENT-DASHBOARD.md
+
+# エージェント用スキル
+#   本体は OpenTouryoCodingAgentAssets の src/skills にあり、ここに在るのは複製である。
+#   **コミットすると、向こうが更新されたときに古くなる。**
+#   入れるのは OpenTouryoCodingAgentAssets の install/install.ps1 -SkillsOnly（向こうから流す。AGENTS.md）。
+/.claude/skills/

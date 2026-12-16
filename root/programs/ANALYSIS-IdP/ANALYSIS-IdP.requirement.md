@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.requirement.md — 仕様の要求の一覧と、測るテスト
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-13（#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役を足した）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-15（#544 で REQ-RFC9700-4.15.1-1 を直した。#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役、#487 で PAR・DPoP・JARM・FAPI-CIBA・RFC 9700 を足した）
 
 **仕様の MUST・MUST NOT・SHALL を 1 行 1 要求で抜き出し、それぞれを測るテストを対応させる。**
 [`ANALYSIS-IdP.function.md`](ANALYSIS-IdP.function.md) は**標準からのズレ**の側から書くので、ズレていないと思っている所の漏れは見えない。本書は、仕様の文面の側から漏れを探す。
@@ -16,7 +16,7 @@
   **ID は変えない**（テストの根拠から引くため）。要求を足すときは、節の中で次の番号を使う
 - **対象**：認可サーバ（AS）と資源サーバ（RS）が満たすもの。クライアントだけの要求は書かない。
   **ただし、クライアントが送る要求の形の要件（署名した要求の必須のクレームなど）は、OP が確かめる側の行として書く**（OP が確かめなければ、要件は守られない）。原典が OP に断ることまで求めていないものは、その旨を判定に書く。**SHOULD・MAY は書かない**（測る対象ではない）
-- **適合性テスト**：`container/CTS/ResultBaseline.csv` のモジュール名（接頭辞 `fapi2-security-profile-final-`・`fapi-ciba-id1-` は省く）。**基準で SKIPPED のモジュールは、測っていない**として扱う
+- **適合性テスト**：`container/CTS/ResultBaseline.csv` のモジュール名（接頭辞 `fapi2-security-profile-final-`・`fapi-ciba-id1-`・`fapi1-advanced-final-` は省く。FAPI 1.0 Advanced のプランのモジュールには「（fapi1）」と添える）。**基準で SKIPPED のモジュールは、測っていない**として扱う
 - **E2E・単体**：テストの識別子（[`../Tests/TESTCASES.md`](../Tests/TESTCASES.md)）
 - **判定**
 
@@ -134,7 +134,7 @@ MPAS の資源サーバの役は `/userinfo` などの保護された口。
 
 原典：OpenID Connect Client-Initiated Backchannel Authentication Flow - Core 1.0（Final。2021-09-01）<https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html>。
 **MPAS は poll だけを扱う**（Discovery の `backchannel_token_delivery_modes_supported`）。ping・push だけの要求は「測らない（対応しない）」とした。
-FAPI-CIBA（ID1）の要求は、次の範囲で足す。
+**FAPI-CIBA（ID1）の要求は 9 節**に置く。
 
 | ID | 要求 | 適合性テスト | E2E・単体 | 判定 |
 |---|---|---|---|---|
@@ -455,7 +455,177 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`。
 
 ---
 
-## 6. 集計（2026-12-13）
+## 6. PAR（RFC 9126）
+
+原典：OAuth 2.0 Pushed Authorization Requests（RFC 9126。2021-09）<https://www.rfc-editor.org/rfc/rfc9126>。
+**RFC 10070**（2026-11）<https://www.rfc-editor.org/rfc/rfc10070> **§5 が、§2 の最後の段落（クライアント認証の JWT の `aud`）を置き換えた**ので、その行は置き換えた文面で読む（#398）。
+MPAS の PAR の口は `/par`（`CmnRequestObjectEndpoint.PushedAuthorizationRequest`）。**PAR が必須かは登録種別で決まる**（fapi2 は必須。FAPI 2.0 Security Profile の行 `REQ-FAPI2-SP-5.3.2.2-*` と [`ANALYSIS-IdP.profile.md`](ANALYSIS-IdP.profile.md)）。
+ID の `<仕様>` は `PAR`。**RFC 9126 §7（Security Considerations）の MUST も、この表に置く**（攻撃と対策の一覧は #486）。
+
+| ID | 要求 | 適合性テスト | E2E・単体 | 判定 |
+|---|---|---|---|---|
+| REQ-PAR-2-1 | PAR の口の URL は `https` | — | Discovery の `pushed_authorization_request_endpoint`（`SM-1`） | 測らない（配備で決まる。URL は設定 `OAuth2AuthorizationServerEndpointsRootURI` から作る） |
+| REQ-PAR-2-2 | クライアント認証の JWT の `aud` は、issuer を唯一の値とし、そうでない JWT を断る（**RFC 10070 §5 で置き換えた文面**。元の文面は、issuer・トークン エンドポイントの URL・PAR の口の URL を受けることを求めていた） | par-ensure-client-assertion-with-wrong-aud-fails（fapi1）。par-test-pushed-authorization-url-as-audience-for-client-JWT-assertion・par-token-endpoint-url-as-audience-for-client-JWT-assertion（fapi1）は、元の文面で確かめるので FAILED（[`container/CTS/README.md`](../../../container/CTS/README.md)） | `RT-371.2`・`RT-371.3` | 測る |
+| REQ-PAR-2.1-1 | クライアントを、トークン エンドポイントと同じ方法で認証する（RFC 6749 §2.3） | par-ensure-client-assertion-with-invalid-signature-fails・par-ensure-client-assertion-with-wrong-iss-fails・par-ensure-client-assertion-with-wrong-sub-fails（fapi1） | `RT-229.2`・`RT-238.1`・`RT-461.1`・`RT-503.1`・`RT-507.1`・`RT-507.2` | 測る |
+| REQ-PAR-2.1-2 | `request_uri` を含む要求を断る | par-authorization-request-containing-request_uri・par-authorization-request-containing-request_uri-form-param | `RT-229.4`・`RT-380.1`（Request Object の中） | 測る |
+| REQ-PAR-2.1-3 | 預ける要求を、認可エンドポイントへの要求と同じに確かめる（`redirect_uri` の登録・scope など）。PAR で確かめないものは、認可エンドポイントで確かめる | par-attempt-invalid-redirect_uri（fapi1）・par-ensure-pkce-required・par-plain-pkce-rejected | `RT-487.1`・`RT-366.1`・`RT-422.1`・`RT-488.6`・`RT-476.6` | 測る |
+| REQ-PAR-2.2-1 | 確かめが通れば、`201` で `request_uri` を返す（`expires_in` は、定義の上で正の整数の JSON の数値） | happy-flow | `RT-229.1`・`RT-353.2`、形の判定 `SH-PAR-1`〜`3`（#487 で、`expires_in` が正の整数であることも見る） | 測る |
+| REQ-PAR-2.2-2 | `request_uri` に暗号論的な乱数の部分を含め、推測できなくする（細目は RFC 6749 §10.10 を指す。その MUST は、推測できる確率を 2^-128 以下にする） | — | — | 不適合（#541） |
+| REQ-PAR-2.2-3 | `request_uri` を、預けたクライアントに結び付ける | par-attempt-to-use-request_uri-for-different-client（REVIEW。合） | `RT-294.21`・`RT-420.2` | 測る |
+| REQ-PAR-2.3-1 | クライアントの方針（登録）か AS の方針が署名した Request Object を求めるとき、§3 の形（`request`）の要求だけを受け、ほかを `400` ＋ `invalid_request` で断る | ensure-unsigned-request-at-par-endpoint-fails（`fapi2-ms-*`） | `RT-346.3`・`RT-498.1` | 測る |
+| REQ-PAR-3-1 | `request` で預けるとき、認可要求のパラメタは JWT のクレームにある（§3 はクライアントへの MUST）。**OP は、Request Object の中のパラメタだけを使う**（同じパラメタが外にあっても。RFC 9101 §6.3 の MUST） | ensure-different-state-inside-and-outside-request-object・state-only-outside-request-object-not-used（`fapi2-ms-*`・fapi1） | — | 測る |
+| REQ-PAR-3-2 | 暗号化した Request Object を復号する（RFC 9101 §6.1。該当すれば） | — | — | 測らない（対応しない機能。Request Object の暗号化を Discovery で広告していない） |
+| REQ-PAR-3-3 | Request Object の署名を、RFC 9101 §6.2 のとおり確かめる | ensure-request-object-with-invalid-signature-fails・ensure-request-object-signature-algorithm-is-not-none | `RT-229.3`・`RT-370.4`・`RT-408.1`・`RT-477.2` | 測る |
+| REQ-PAR-3-4 | 資格情報を持つクライアントで、認証した `client_id` と Request Object の `client_id` が違えば断る（§3 の手順 3）。**要求の `client_id` と Request Object の `client_id` は同じでなければならない**（RFC 9101 §6.3。クライアントの種類を限らない） | — | `RT-294.57` | 測る |
+| REQ-PAR-4-1 | 期限の過ぎた `request_uri` を、無効として断る | par-attempt-to-use-expired-request_uri（REVIEW。合） | — | 測る（net10.0 版だけ。E2E は、既定の寿命（300 秒）を待たない） |
+| REQ-PAR-4-2 | 預けた要求から来た認可要求を、ほかの認可要求と同じに確かめる | — | `RT-476.6`・`RT-197.5`・`RT-197.6`・`RT-413.2`・`RT-420.1` | 測る |
+| REQ-PAR-7.1-1 | `request_uri` の推測に、RFC 9101 §10.2 (d) の考慮で備える（クライアントの認証と結び付け・短い寿命・十分なエントロピー） | — | `REQ-PAR-2.1-1`・`REQ-PAR-2.2-3` の行、`RT-469.7`（寿命） | 不適合（#541。エントロピー。ほかは測る） |
+| REQ-PAR-7.2-1 | PAR で新しい redirect URI を受けるのは、認証したクライアントからだけ（MPAS は要求ごとの redirect URI を受けず、登録との一致だけを通す） | par-attempt-invalid-redirect_uri（fapi1） | `RT-487.1` | 測る |
+
+---
+
+## 7. DPoP（RFC 9449）
+
+原典：OAuth 2.0 Demonstrating Proof of Possession (DPoP)（RFC 9449。2023-09）<https://www.rfc-editor.org/rfc/rfc9449>（2026-12-13 に、改訂する RFC が無いことを確かめた）。
+**証明の確かめ（§4.3）は、Open棟梁 の部品**（`DPoPProof.Verify`・`VerifyForResource`。#642・#749）**と MPAS**（`CmnDPoP`。使い切り・`nonce`・口ごとの `htu`）**が分けて持つ。** 部品の判定は Open棟梁 の単体テスト（`DPoPProofTests`）が測り、E2E では口ごとに重ねて測る。
+**資源サーバの役は `/userinfo`・`/TestResource`**（適合性テストの `dpop-negative-tests` は `/userinfo` に当てる）。
+**`nonce` は、既定の配備では求めない**（`EnableDPoPNonce`）。求める構成のテストは `-DPoPNonce` で回し、通しの既定では回らない（[`14_TESTING.md`](../../14_TESTING.md)）。
+ID の `<仕様>` は `DPOP`。**§6・§7.1・§11（Security Considerations）の MUST のうち、§4.3 と重なるものは、同じものを指す行として置く**（攻撃と対策の一覧は #486）。
+**§1 の「DPoP は HTTPS と併せて使う」は、配備の約束なので行にしない**（PAR の REQ-PAR-2-1 と同じ扱い。TLS は FAPI 2.0 Security Profile の行が受け持つ）。
+
+| ID | 要求 | 適合性テスト | E2E・単体 | 判定 |
+|---|---|---|---|---|
+| REQ-DPOP-4.3-1 | `DPoP` ヘッダが 2 つ以上なら断る | dpop-negative-tests（資源。ヘッダが 2 つ） | `RT-488.14`（`/token`） | 測る |
+| REQ-DPOP-4.3-2 | ヘッダの値が、1 つの形の正しい JWT | dpop-negative-tests（JWT でない） | `RT-311.4`・`RT-488.14` | 測る |
+| REQ-DPOP-4.3-3 | §4.2 の必須の項目が在る（ヘッダの `typ`・`alg`・`jwk`、クレームの `jti`・`htm`・`htu`・`iat`、資源では `ath`） | dpop-negative-tests（それぞれの欠け） | `RT-488.14`・Open棟梁 の `DPoPProofTests.Verify_Rejects` | 測る |
+| REQ-DPOP-4.3-4 | ヘッダの `typ` が `dpop+jwt` | dpop-negative-tests（違う `typ`） | Open棟梁 の `DPoPProofTests.Verify_Rejects` | 測る |
+| REQ-DPOP-4.3-5 | `alg` は登録された非対称の署名の方式で、`none` でなく、受けると決めたもの | dpop-negative-tests（`none`） | Open棟梁 の `DPoPProofTests.Verify_Rejects`（受ける alg に無い）・`RT-490.1`（鍵の長さ） | 測る（共通鍵の方式は、部品の受ける alg（`JwsFactory.SupportedAlgs`）に入らない） |
+| REQ-DPOP-4.3-6 | `jwk` の公開鍵で署名が合う | dpop-negative-tests（署名が不正） | `RT-311.4`・Open棟梁 の `DPoPProofTests.Verify_Rejects` | 測る |
+| REQ-DPOP-4.3-7 | `jwk` に秘密鍵が無い | dpop-negative-tests（秘密鍵を含む `jwk`） | Open棟梁 の `DPoPProofTests.Verify_Rejects` | 測る |
+| REQ-DPOP-4.3-8 | `htm` が要求の HTTP メソッド | dpop-negative-tests（違う `htm`） | Open棟梁 の `DPoPProofTests.Verify_Rejects` | 測る |
+| REQ-DPOP-4.3-9 | `htu` が要求の URI（クエリと素片を除く） | dpop-negative-tests（`htu` のクエリ・素片、別の URL、スキームとホストの大文字小文字、既定のポート） | `RT-311.6`（資源）・`RT-365.3`（PAR）・Open棟梁 の `DPoPProofTests.Verify_Htu_Same`・`Verify_Htu_Different` | 測る |
+| REQ-DPOP-4.3-10 | サーバが `nonce` を渡したなら、証明の `nonce` がそれと一致する | — | `RT-311.13`・`RT-311.14`（`-DPoPNonce`） | 測る（`nonce` を求める構成だけ） |
+| REQ-DPOP-4.3-11 | 作られた時刻（`iat`）が、受ける窓の中 | dpop-negative-tests（`iat` が 1 時間先・1 時間前）・ensure-dpopproof-with-iat-10seconds-after-succeeds・ensure-dpopproof-with-iat-10seconds-before-succeeds | Open棟梁 の `DPoPProofTests.Verify_Rejects` | 測る |
+| REQ-DPOP-4.3-12.1 | 資源で、`ath` がアクセス トークンのハッシュ | dpop-negative-tests（`ath` の欠け・違い） | `RT-311.6`・`RT-425.2` | 測る |
+| REQ-DPOP-4.3-12.2 | 資源で、トークンを縛った鍵と証明の鍵が同じ | dpop-negative-tests（別の鍵で署名） | `RT-311.6`・`RT-425.2` | 測る |
+| REQ-DPOP-5-1 | トークン要求の `DPoP` ヘッダは、正しい証明（正しくなければ `invalid_dpop_proof`） | — | `RT-311.4`・`RT-490.1`・`RT-488.14` | 測る |
+| REQ-DPOP-5-2 | 証明の鍵に縛ったなら、トークン応答の `token_type` は `DPoP` | — | `RT-311.2`・`RT-311.3`（縛らなければ `bearer`） | 測る |
+| REQ-DPOP-5-3 | 公開クライアントに、正しい証明を添えた要求で `refresh_token` を出すなら、その鍵に縛る | — | `RT-506.2` | 測る |
+| REQ-DPOP-5-4 | その縛りを、`refresh_token` で更新するときに確かめる | — | `RT-506.2` | 測る |
+| REQ-DPOP-5.2-1 | `dpop_bound_access_tokens` が true の登録は、`DPoP` ヘッダの無いトークン要求を断る | — | `RT-346.4`・`RT-346.10` | 測る |
+| REQ-DPOP-6-0 | 資源は、アクセス トークンが DPoP に縛られているかを見分け、縛った公開鍵を確かめる情報を得られる | — | `RT-311.2`（JWT の `cnf.jkt`）・`RT-311.7`（縛らないトークン）・`RT-294.42`（照会の `cnf.jkt`） | 測る |
+| REQ-DPOP-6-1 | 資源は、証明の鍵が、トークンを縛った鍵と同じことを確かめる | `REQ-DPOP-4.3-12.2` の行 | 同じ | 測る |
+| REQ-DPOP-6.1-1 | JWT のトークンの `cnf.jkt` は、DPoP の公開鍵の JWK SHA-256 指紋（RFC 7638）の base64url | — | `RT-311.2`・`RT-294.42`（照会の `cnf.jkt`） | 測る |
+| REQ-DPOP-6.2-1 | 照会の応答に `token_type` を載せるなら、DPoP に縛ったトークンでは `DPoP` | — | — | 不適合（#542） |
+| REQ-DPOP-7.1-1 | 資源は、DPoP のスキームで来たトークンに、証明が在り、§4.3 で正しく、鍵が縛りと合うことを確かめる | dpop-negative-tests（証明なし） | `RT-311.5`・`RT-311.6`・`RT-425.2` | 測る |
+| REQ-DPOP-7.1-2 | 資源は、すべての確かめが通らなければ、資源を渡さない | dpop-negative-tests（正しい証明は、断った後も通る） | `RT-311.6` | 測る |
+| REQ-DPOP-7.1-3 | DPoP の認証スキームを、`Proxy-Authenticate`・`Proxy-Authorization` に使わない | — | — | 測らない（資源の口はプロキシの認証をしない。`Proxy-Authenticate` を返すコードが無い） |
+| REQ-DPOP-7.2-1 | Bearer も受ける資源は、DPoP に縛ったトークンを Bearer で受けない | dpop-negative-tests（スキームを `Bearer` に替える） | `RT-311.6`・`RT-425.2` | 測る |
+| REQ-DPOP-8-1 | 渡す `nonce` は予測できない | — | — | 測らない（コードの設計で決まる。秘密の鍵（`DPoPNonceSecret`。空ならプロセスごとの乱数）と時間帯の HMAC-SHA256。`CmnDPoP.NonceOfSlot`） |
+| REQ-DPOP-8-2 | エラーの応答の `DPoP-Nonce` ヘッダは 1 つまで | — | `RT-311.13`・`RT-311.14`（`-DPoPNonce`。#487 で足した） | 測る（`nonce` を求める構成だけ） |
+| REQ-DPOP-8-3 | 証明の `nonce` が、最近渡した `nonce` と合わなければ断る | — | `RT-311.13` の (3)・`RT-311.14` の (3)（ほかの口の `nonce`。`-DPoPNonce`） | 測る（`nonce` を求める構成だけ） |
+| REQ-DPOP-10-1 | トークン要求の証明の鍵の指紋が、認可要求の `dpop_jkt` と違えば断る | ensure-token-endpoint-fails-with-mismatched-dpop-jkt | `RT-311.10` | 測る |
+| REQ-DPOP-10.1-1 | PAR の `DPoP` ヘッダの証明を §4.3 で確かめ、その鍵の指紋を `dpop_jkt` として扱う | ensure-dpopproof-at-par-endpoint-binding-success・ensure-token-endpoint-fails-with-mismatched-dpop-proof-jkt | `RT-365.1`・`RT-365.3` | 測る |
+| REQ-DPOP-10.1-2 | PAR と DPoP に対応するなら、PAR の `dpop_jkt` と `DPoP` ヘッダの両方に対応する | ensure-mismatched-dpop-jkt-fails | `RT-365.1`（ヘッダ）・`RT-365.2`（`dpop_jkt`） | 測る |
+| REQ-DPOP-10.1-3 | PAR に両方が来て、指紋が違えば断る | — | `RT-365.2` | 測る |
+| REQ-DPOP-11.1-1 | 証明は、作られてから限られた時間だけ受ける | `REQ-DPOP-4.3-11` の行 | 同じ。使い切り（§11.1 の SHOULD の外の対策）は `RT-311.8`・`RT-311.9`・`RT-483.3` | 測る |
+| REQ-DPOP-11.3-1 | `nonce` を渡した後は、`nonce` の無い証明を受けない | — | `RT-311.13`・`RT-311.14` の (1)（`-DPoPNonce`） | 測る（`nonce` を求める構成だけ） |
+| REQ-DPOP-11.5-1 | 証明のヘッダの `typ` が `dpop+jwt` であることを確かめる | `REQ-DPOP-4.3-4` の行 | 同じ | 測る |
+| REQ-DPOP-11.6-1 | 安全な非対称の署名の方式だけを使わせ、`none` を受けない | `REQ-DPOP-4.3-5` の行 | 同じ | 測る |
+
+---
+
+## 8. JARM
+
+原典：JWT Secured Authorization Response Mode for OAuth 2.0 (JARM)（Final。2022-11-08）<https://openid.net/specs/oauth-v2-jarm-final.html>。
+**MPAS は JARM の応答を署名するだけで、暗号化しない**（`authorization_encrypted_response_alg`・`_enc` は、知らない登録の項目として無視する。RFC 7591 §3.2.1）。
+**応答の組み立ては Open棟梁 の部品**（`ResponseObject.Create`）で、MPAS（`CmnResponseObject`）は署名の鍵・alg と値の無いパラメタの省き方を持つ。
+§2.4（クライアントの処理）と §5.1 はクライアントの義務なので、行にしない（MPAS が RP・自己テストの役で確かめるのは、Open棟梁 の `ResponseObject.Verify`。OpenTouryo#644）。ID の `<仕様>` は `JARM`。
+
+| ID | 要求 | 適合性テスト | E2E・単体 | 判定 |
+|---|---|---|---|---|
+| REQ-JARM-2.1-1 | JWT は、成功でもエラーでも `iss`・`aud`（client_id）・`exp` を持つ | fapi2-ms-*-jarm のプランの happy-flow（fapi2-ms-signed-jarm 他） | `EX-6.3`・`EX-6.4`（`exp` は数値）・`RT-294.19`（エラー） | 測る |
+| REQ-JARM-2.1-2 | JWT は、その response_type の認可応答のパラメタを、エラーの応答でも持つ | 同上 | `EX-6.3`・`RT-294.19`・`RT-378.1`（`state`）・`RT-487.2`（Hybrid の `code`・`id_token`・`access_token`） | 測る |
+| REQ-JARM-2.1-3 | パラメタの名前と文字列の値は JSON の文字列、数値（`expires_in` など）は JSON の数値で入れる | — | `RT-487.2` の (3)（`expires_in` の型。観測） | 不適合（OpenTouryo#797。部品の `ResponseObject.Create` が、すべての値を文字列で入れる） |
+| REQ-JARM-2.2-1 | JWT は署名する（署名の無い JWT を返さない） | fapi2-ms-*-jarm のプランの happy-flow | `EX-6.3`（署名を確かめる）・`RT-370.5`・`RT-394.1` | 測る |
+| REQ-JARM-2.2-2 | 署名して暗号化するなら、署名してから暗号化する（Nested JWT） | — | — | 測らない（JARM の暗号化に対応しない） |
+| REQ-JARM-2.3.1-1 | `token`・`id_token` を含む response_type に、暗号化しない JWT の `query.jwt` を使わない | — | `RT-487.2` の (1)（`invalid_request`。クエリで返さない） | 測る |
+| REQ-JARM-2.3.1-2 | `query.jwt` は、JWT を `response` パラメタに入れ、redirect URI のクエリに `application/x-www-form-urlencoded` で足す | fapi2-ms-*-jarm のプランの happy-flow | `EX-6.3` | 測る |
+| REQ-JARM-2.3.2-1 | `fragment.jwt` は、JWT を `response` パラメタに入れ、redirect URI のフラグメントに足す | — | `RT-294.19`・`RT-487.2` の (2)・(3) | 測る |
+| REQ-JARM-2.3.3-1 | `form_post.jwt` は、JWT を `response` という HTML のフォームの値にして、利用者のブラウザから POST で送らせる | — | `RT-231.6` | 測る |
+| REQ-JARM-2.3.4-1 | `jwt` は、`code` なら `query.jwt`、`token` と OIDC の response_type（`none` を除く）は `fragment.jwt` | — | `RT-379.1`（`code`）・`RT-487.2` の (2)（`code id_token`） | 測る |
+| REQ-JARM-3-0 | `authorization_signed_response_alg` を登録したなら、その alg で署名する | — | `RT-370.5`（PS256） | 測る |
+| REQ-JARM-3-1 | `authorization_signed_response_alg` に `none` を認めない | — | `RT-487.4`（動的登録の `invalid_client_metadata`） | 測る |
+| REQ-JARM-3-2 | `authorization_signed_response_alg` の登録が無ければ RS256 で署名する | — | `RT-370.5`（FAPI でない登録） | 測る（FAPI の登録は、FAPI の規定で ES256。`RT-394.1`） |
+| REQ-JARM-3-3 | `authorization_encrypted_response_enc` を登録するなら、`authorization_encrypted_response_alg` も登録する | — | — | 測らない（JARM の暗号化に対応しない。登録の暗号化の項目は受けずに無視し、登録の応答にも返さない） |
+
+---
+
+## 9. FAPI-CIBA（Implementer's Draft 1）
+
+原典：Financial-grade API: Client Initiated Backchannel Authentication Profile（Implementer's Draft 1。2019-08）<https://openid.net/specs/openid-financial-api-ciba-ID1.html>。**Final は無い**ので、適合性テスト（`fapi-ciba-id1` のプラン）と同じ版を使う（この URL の本文の表示は「Draft-02」・2019-08-15）。
+§7.7（認証デバイスの強い方法。小文字の must）は `REQ-FCIBA-5.2.2-7` と、§7.8（push を許さない）は `REQ-FCIBA-5.2.2-4` と同じなので、行にしない。
+**認可サーバの要求（§5.2.2）と、認可サーバにも当たるセキュリティの要求（§7）だけを置く。** §5.2.3・§6.2 はクライアントの義務。
+**`fapi_ciba` の登録の規定**で、CIBA Core の行（3 節）は全部の登録に当たる。適合性テストのモジュールは、接頭辞 `fapi-ciba-id1-` を省いて書く。ID の `<仕様>` は `FCIBA`。
+
+| ID | 要求 | 適合性テスト | E2E・単体 | 判定 |
+|---|---|---|---|---|
+| REQ-FCIBA-5.2.2-1 | FAPI Part 1・Part 2（FAPI 1.0 Baseline・Advanced）の §5.2.2 の認可サーバの規定を満たす | fapi-ciba-id1 のプラン | `RT-499.*`・`RT-501.*`・`RT-502.1`・`RT-504.*`（FAPI 1.0 Advanced §5.2.2 の 5・14・16） | 一部（この一覧は FAPI 1.0 の要求を持たない。登録種別ごとの表は `ANALYSIS-IdP.profile.md`） |
+| REQ-FCIBA-5.2.2-2 | CIBA には、秘密を持つクライアント（Confidential Client）だけを受ける | ensure-without-client-assertion-in-token-endpoint-request | `RT-234.4`（認証の無い要求は `invalid_client`）・`RT-501.1`〜`.3`（MTLS か `private_key_jwt`） | 測る |
+| REQ-FCIBA-5.2.2-3 | 認可要求に一意の認可の文脈があることを確かめるか、`binding_message` を求める | ensure-authorization-request-with-binding-message-succeeds | `RT-294.56`（fapi_ciba の登録の、`binding_message` の無い要求を受ける）・`RT-523.1` | 不適合（#543。一意の認可の文脈を確かめず、`binding_message` も求めない） |
+| REQ-FCIBA-5.2.2-4 | CIBA の push を扱わない | discovery-end-point-verification | `RT-189.2`（Discovery） | 測らない（push の実装が無い。Discovery は poll だけを広告する。`REQ-CIBA-11-3` と同じ） |
+| REQ-FCIBA-5.2.2-5 | CIBA の poll を扱う | fapi-ciba-id1（happy-flow）・multiple-call-to-token-endpoint | `EX-8.1`・`RT-294.43` | 測る |
+| REQ-FCIBA-5.2.2-6 | バックチャネル認証の口の要求に、署名（CIBA Core §7.1.1）を求める | ensure-unsigned-backchannel-authorization-request-fails | `RT-233.4`・`RT-233.3` | 測る（登録種別によらず求める） |
+| REQ-FCIBA-5.2.2-7 | クライアントに認める操作に見合う水準で、利用者を認証する | — | — | 測らない（配備で決まる。認証デバイスでの認証の方法） |
+| REQ-FCIBA-5.2.2-8 | `acr` に対応し、クライアントが求めたなら、ID トークンに `acr` を返す | — | — | 測らない（`acr` に対応しない。`REQ-OIDC-5.5.1.1-1` と同じ） |
+| REQ-FCIBA-5.2.2-9 | 署名した要求に `nbf` と `exp` を求め、寿命を 60 分までに限る | ensure-request-object-missing-nbf-fails・ensure-request-object-missing-exp-fails・ensure-request-object-exp-is-70-minutes-in-future-fails・ensure-request-object-nbf-is-70-minutes-in-past-fails | `RT-388.1`・`RT-388.2`・`RT-336.5` | 測る |
+| REQ-FCIBA-7.6-1 | JWT の署名と暗号化の alg は、FAPI Part 2 の §8.6・§8.6.1 に従う | `REQ-FCIBA-7.10-1`・`7.10-2`・`7.11-1` の行 | 同じ | 測る（§7.10・§7.11 と同じ規定） |
+| REQ-FCIBA-7.9-1 | すべてのやりとりを TLS で暗号化し、BCP 195 に従う（1.2 以上。1.3 未満は 4 つの暗号スイートだけで、DHE は 2048 ビット以上の鍵。サーバ証明書を RFC 6125 で確かめる） | — | — | 測らない（配備で決まる。`1.1` 節（FAPI 2.0 の TLS）と同じ扱い） |
+| REQ-FCIBA-7.10-1 | JWS は PS256 か ES256 を使う | ensure-request-object-signature-algorithm-is-bad-fails・ensure-request-object-signature-algorithm-is-RS256-fails（SKIPPED）・ensure-client-assertion-signature-algorithm-in-token-endpoint-request-is-RS256-fails（SKIPPED） | `RT-487.3`（出すトークン）・`RT-395.2`（署名した要求の RS256 を断る） | 一部（fapi_ciba の登録の `client_assertion` の RS256 を断ることは、E2E では fapi2 の登録（`RT-395.1`）だけを測る。判定は同じ `IsFapiProfileClient`） |
+| REQ-FCIBA-7.10-2 | JWS に `none` を使わない | ensure-request-object-signature-algorithm-is-none-fails | `RT-487.3`・`TC-6.4`・`EX-7.3` | 測る |
+| REQ-FCIBA-7.11-1 | JWE に RSA1_5 を使わない | — | — | 測らない（コードで決まる。暗号化は RSA-OAEP と A256GCM の 1 組だけ。Discovery の `id_token_encryption_alg_values_supported`） |
+
+---
+
+## 10. RFC 9700（OAuth 2.0 Security BCP）
+
+原典：RFC 9700 Best Current Practice for OAuth 2.0 Security（BCP 240。2025-01）<https://www.rfc-editor.org/rfc/rfc9700>。後の RFC による更新は無い（2026-12-14 に rfc-editor.org で確かめた）。
+**§2（最善の実践）と §4（攻撃と対策）の中の、AS・RS の MUST・MUST NOT を行にする。攻撃の手口と、MUST でない対策は、脅威の一覧（#486）に置く。**
+§3 の、実装者があらゆる攻撃者を考えに入れる MUST は、測る対象でないので行にしない（脅威の一覧 #486 の前提）。クライアントだけの要求（CSRF の防止・mix-up の防止・`nonce` と ID トークンの確かめ・トークンをクエリで送らないこと・PKCE の値を取引ごとにすることなど）は行にしない。
+**§4 の MUST のうち、§2 の行と同じ要求は行にしない**：§4.1.3 の完全一致とループバックのポート（2.1-1・2.1-2）、§4.7.1 の PKCE の対応を知らせる手段（2.1.1-4）、§4.8.2 のダウングレード（2.1.1-3）、§4.11.1・§4.11.2 の冒頭のオープン リダイレクタ（2.1-3）、§4.12 の 307（2.1-4）、§4.14.2 の公開クライアントの再利用の検知（2.2.2-1）、§4.17.2 の postMessage（2.6-2）。
+**既存の行と重なるもの**（FAPI 2.0 Security Profile の行など）は、判定を RFC 9700 の文面（登録種別を問わない）で付け直した。ID の `<仕様>` は `RFC9700`。
+
+| ID | 要求 | 適合性テスト | E2E・単体 | 判定 |
+|---|---|---|---|---|
+| REQ-RFC9700-2.1-1 | `redirect_uri` を、登録と完全な文字列の一致（RFC 3986 §6.2.1）で比べる | ensure-registered-redirect-uri（fapi1）・oidcc-ensure-registered-redirect-uri | `TC-1.3`・`RT-306.2` | 測る |
+| REQ-RFC9700-2.1-2 | ネイティブ アプリのループバックの `redirect_uri` は、ポート番号が変わっても受ける（RFC 8252 §7.3） | — | — | 不適合（#545。ポートまで完全一致させ、ポートだけ違う要求をエラー画面にする） |
+| REQ-RFC9700-2.1-3 | 任意の URI へ転送する口（オープン リダイレクタ）を置かない | — | `RT-426.3`・`RT-427.3`・`RT-488.16` | 一部（`REQ-FAPI2-SP-5.3.2.1-7` と同じ。`post_logout_redirect_uri`・サインインの `ReturnUrl` の口は測る） |
+| REQ-RFC9700-2.1-4 | 利用者の資格情報を含みうる要求をリダイレクトするとき、資格情報を転送しない（§4.12：307 を使わない） | — | `ResponseShape`（`SH-RED-1`） | 測る（`REQ-FAPI2-SP-5.3.2.2-10` と同じ） |
+| REQ-RFC9700-2.1.1-1 | PKCE（RFC 7636）を扱う | oidcc-ensure-request-with-valid-pkce-succeeds・ensure-pkce-code-verifier-required | `TC-2.4`・`RT-220.1` | 測る |
+| REQ-RFC9700-2.1.1-2 | 認可要求に正しい `code_challenge` があれば、トークン エンドポイントで `code_verifier` を正しく使わせる | ensure-pkce-code-verifier-required | `TC-2.4`・`RT-245.3`・`RT-294.58` | 測る |
+| REQ-RFC9700-2.1.1-3 | `code_verifier` を含むトークン要求は、認可要求に `code_challenge` があったときだけ受ける（PKCE のダウングレード。§4.8.2） | — | `RT-487.5` | 測る |
+| REQ-RFC9700-2.1.1-4 | PKCE に対応していることを知らせる手段を持つ | — | `RT-189.5`（`code_challenge_methods_supported`） | 測る |
+| REQ-RFC9700-2.2.2-1 | 公開クライアントの refresh_token は、送信者に縛るか、入れ替える（§4.14.2：どちらかで再利用を検知する） | — | `RT-506.1`（入れ替え）・`RT-506.2`（DPoP の鍵に縛る） | 測る |
+| REQ-RFC9700-2.3-1 | 資源サーバは、自分に宛てたものでないアクセス トークンの要求を断る | — | — | 測らない（アクセス トークンを資源サーバに限らない（`aud` は client_id）。資源は MPAS 自身の口（`/userinfo` など）だけ） |
+| REQ-RFC9700-2.4-1 | ROPC（`grant_type=password`）を使わない | — | `FA-1.1`・`21-1.1` | 測らない（配備で決まる。雛形の既定（`_appsettings.json`・`_app.config` の `EnableResourceOwnerPasswordCredentialsGrantType`）は閉じる。開いた配備でも、締めた登録は断る：`REQ-FAPI2-SP-5.3.2.1-2`） |
+| REQ-RFC9700-2.6-1 | 認可応答を暗号化しない接続で送らない。ループバックのネイティブ クライアントのほかは、`http` の `redirect_uri` を許さない | — | `RT-478.1`〜`.3` | 不適合（#546。fapi1・fapi2・Implicit は #478 で断るが、ほかの登録の `code`・Hybrid は、ループバックでない `http` に応答する） |
+| REQ-RFC9700-2.6-2 | 認可応答をブラウザの中の通信（postMessage）で送るなら、受け手のオリジンを登録と完全一致で比べ、信頼したオリジンにだけ送り（`"*"` を使わない）、2.1 節の認可応答の守りを同じく当てる（§4.17.2） | — | — | 測らない（対応しない機能。`response_mode` に postMessage の形（`web_message`）を持たない） |
+| REQ-RFC9700-2.6-3 | 認可エンドポイントで CORS を許さない | — | `RT-265.1`・`RT-469.1` | 測る（`REQ-FAPI2-SP-5.2.3-3` と同じ） |
+| REQ-RFC9700-4.2.4-1 | 認可コードは、トークン エンドポイントで最初に使った後に無効にする（RFC 6749 §4.1.2） | oidcc-codereuse・attempt-reuse-authorization-code-after-one-second | `TC-2.2`・`RT-421.*` | 測る |
+| REQ-RFC9700-4.8.2-1 | PKCE を扱うなら、認可要求に `code_challenge` があるかを確かめ、出す code に結び付ける（RFC 7636） | ensure-pkce-code-verifier-required | `RT-245.3`・`TC-2.4` | 測る |
+| REQ-RFC9700-4.9.3-1 | 資源サーバは、アクセス トークンをほかの秘密と同じく扱い、平文で保管・転送しない | — | — | 測らない（保管と転送の仕方は、テストで測れない） |
+| REQ-RFC9700-4.11.2-1 | `client_id` と `redirect_uri` の組が正しくないときは、自動でリダイレクトしない（RFC 6749 §4.1.2.1） | oidcc-ensure-registered-redirect-uri | `TC-1.3`・`RT-306.2`・`RT-487.1`（PAR） | 測る |
+| REQ-RFC9700-4.11.2-2 | リダイレクトする前に利用者を認証する（`prompt=none` の黙った認証を除き、必要なら資格情報を求める） | — | — | 不適合（#547。サインインしていない利用者の誤った要求を、認証の前に `redirect_uri` へエラーで返す） |
+| REQ-RFC9700-4.13-1 | 逆プロキシは、受けた要求のセキュリティに関わるヘッダを消毒し、アプリケーション サーバとの間の通信を盗聴・挿入・再送から守る | — | — | 測らない（配備で決まる。`UseForwardedHeaders` の扱いは `13_CONFIGURATION.md`） |
+| REQ-RFC9700-4.14.2-1 | refresh_token をクライアントに出すかを、リスクの評価で決める | — | — | 測らない（配備と登録で決まる（登録の `grant_types`）） |
+| REQ-RFC9700-4.14.2-2 | refresh_token を、利用者が同意した scope と資源サーバに縛る | — | `RT-487.6`・`EX-1.1` | 測る（更新の要求の scope を受けず、元の範囲で出し直す） |
+| REQ-RFC9700-4.14.2-3 | refresh_token の値に、それが属するグラントを特定する情報を入れるなら、値の完全性を守る（署名など） | — | — | 測らない（refresh_token は参照の値（`RefreshTokenProvider` の GUID）で、中身を持たない） |
+| REQ-RFC9700-4.15.1-1 | クライアントの識別子と利用者の識別子が同じ名前空間にあり、クライアントが `client_id` などを左右することを避けられないなら、資源サーバが 2 種類のアクセス トークン（利用者の関わるものと関わらないもの）を見分けられる手段を用意する | — | `RT-544.*` | 測る（#544 で直した。利用者の関わらないトークン（client_credentials・JWT Bearer）に印のクレーム `urn:mpas:client_token` を書き、資源の側は印があれば利用者を引かない。以前は、`sub`（クライアントの識別の名前）をまず利用者として引いた） |
+| REQ-RFC9700-4.16-1 | クリックジャッキングを防ぐ | — | `RT-469.2`・`RT-475.1`・`RT-475.2` | 測る |
+
+---
+
+## 11. 集計（2026-12-14）
 
 | 仕様 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -465,7 +635,12 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`。
 | OpenID Connect Core 1.0 | 132 | 89 | 14 | 0 | 0 | 1 | 28 |
 | SAML 2.0（SP の役） | 16 | 14 | 1 | 0 | 0 | 0 | 1 |
 | SAML 2.0（IdP の役） | 31 | 29 | 0 | 0 | 0 | 0 | 2 |
+| PAR（RFC 9126・RFC 10070 §5） | 17 | 13 | 0 | 0 | 0 | 2 | 2 |
+| DPoP（RFC 9449） | 37 | 34 | 0 | 0 | 0 | 1 | 2 |
+| JARM | 14 | 11 | 0 | 0 | 0 | 1 | 2 |
+| FAPI-CIBA（ID1） | 14 | 6 | 2 | 0 | 0 | 1 | 5 |
+| RFC 9700（Security BCP） | 25 | 14 | 1 | 0 | 0 | 3 | 7 |
 
-- **次は PAR（RFC 9126）・DPoP（RFC 9449）・JARM・RFC 9700・FAPI-CIBA**（#469 の後）
+- **#487 で、PAR（RFC 9126）・DPoP（RFC 9449）・JARM・FAPI-CIBA・RFC 9700 の MUST を足している**（PAR は 6 節、DPoP は 7 節、JARM は 8 節、FAPI-CIBA は 9 節、RFC 9700 は 10 節）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：SAML 2.0 の SP の役の OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）と、IdP の役の OpenTouryo#793（メタデータの `validUntil`・`cacheDuration`。部品の雛形）は、部品が直り、#539 で検証に上げた（`RT-485.2`・`RT-539.1`・`RT-484.5`。2026-12-13）。#537（要求の `Subject`）・#535（`ForceAuthn`）・#536（`IsPassive`）・#538（受けられない `NameIDPolicy`）は、2026-12-13 に直した（`RT-537.1`・`RT-535.*`・`RT-536.*`・`RT-538.1`）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）
+- 不適合：RFC 9700 の #545（ループバックのポート）・#546（`http` の `redirect_uri`）・#547（認証の前のエラーのリダイレクト）。#544（client_credentials のトークンを利用者のトークンと見分けられない）は、2026-12-15 に直した（`RT-544.1`）。FAPI-CIBA の #543（`binding_message` を求めない）。JARM の OpenTouryo#797（`expires_in` が文字列。部品）。DPoP の #542（照会の `token_type`）。PAR の #541（`request_uri` の乱数が 122 ビット。2 行（§2.2 と §7.1）が同じ不具合）。SAML 2.0 の SP の役の OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）と、IdP の役の OpenTouryo#793（メタデータの `validUntil`・`cacheDuration`。部品の雛形）は、部品が直り、#539 で検証に上げた（`RT-485.2`・`RT-539.1`・`RT-484.5`。2026-12-13）。#537（要求の `Subject`）・#535（`ForceAuthn`）・#536（`IsPassive`）・#538（受けられない `NameIDPolicy`）は、2026-12-13 に直した（`RT-537.1`・`RT-535.*`・`RT-536.*`・`RT-538.1`）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）

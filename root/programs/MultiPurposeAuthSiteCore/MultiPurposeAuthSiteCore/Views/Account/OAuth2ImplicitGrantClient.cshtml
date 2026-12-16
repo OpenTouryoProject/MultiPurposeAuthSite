@@ -36,6 +36,7 @@
     //*  2017/04/24  西野 大介         新規
     //*  2019/02/18  西野 大介         FAPI2 CC対応実施
     //*  2020/01/07  西野 大介         PPID対応実施
+    //*  2026/12/14  玄人 幸道         フラグメントを innerHTML ではなく textContent で書くようにした（OP のオリジンでスクリプトが動いた。#558）
     //**********************************************************************************
 *@
 
@@ -119,7 +120,9 @@
             //alert("location.hash : " + window.location.hash);
             //alert("Objected fragment : " + JSON.stringify(fragment));
 
-            document.getElementById("debug").innerHTML
+            // **フラグメントは外（URL を作った者）が決める値なので、HTML として書かない**（#558）。
+            //   innerHTML に書くと、`<img onerror=...>` のような値で、OP のオリジンでスクリプトが動いた。
+            document.getElementById("debug").textContent
                 = "Objected fragment : " + JSON.stringify(fragment);
 
             // 「access_token」（Bearer Token）が

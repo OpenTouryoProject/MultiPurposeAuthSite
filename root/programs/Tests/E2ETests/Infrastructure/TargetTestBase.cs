@@ -32,6 +32,7 @@
 //*  2026/10/04  玄人 幸道         クライアント作成時に種データを作らせる（#264）
 //*  2026/12/03  玄人 幸道         起動していない対象を Skip して対象を返す ReachableTarget を足した（ブラウザのテストが Linux で net48 版を Skip せずに落ちた。#457）
 //*  2026/12/04  玄人 幸道         作ったレポータを ResponseShape に控え、すべての応答の形の判定をそのテストの報告に書かせる（#469）
+//*  2026/12/15  玄人 幸道         ほかのクラス（ThrowawayUser）からクライアントを作る口 ClientFor を足した（#559）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -116,6 +117,16 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             Skip.IfNot(target.IsReachable(), target.UnavailableReason ?? "対象が起動していません。");
 
             return target;
+        }
+
+        /// <summary>
+        /// ほかのクラス（`ThrowawayUser`）から、テスト対象のクライアントを作る（`Client` と同じ。#559）。
+        /// </summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>IdPClient</returns>
+        internal IdPClient ClientFor(string targetKey)
+        {
+            return this.Client(targetKey);
         }
 
         /// <summary>

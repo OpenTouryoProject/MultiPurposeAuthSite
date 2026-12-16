@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.function.md — 機能ごとの、標準の仕様からのズレ
 
-対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2026-12-13（#484 で SP のメタデータを読まないことを足した）
+対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2026-12-15（#550 で JWT Bearer のグラントの `jti` の行を直した。#486 の脅威の一覧で「測らない」とした、対応しない機能と設計の選択を足した。6 節を足した）
 
 **機能（OAuth 2.0 / 2.1・OIDC・FAPI・SAML2・ID 連携）ごとに、標準の仕様からどこがズレているかを書く。**
 対応している範囲の一覧ではなく、**RP・SP・運用者が「仕様どおり」と思って当たると困る所**を集める。
@@ -32,6 +32,11 @@
 | Implicit・ROPC | RFC 6749 で定義。OAuth 2.1・RFC 9700 は使わないことを勧める | **持っているが、雛形では無効**（`EnableImplicitGrantType`・`EnableResourceOwnerPasswordCredentialsGrantType`） | 既定が違う | history の D-12（#220） |
 | Token Exchange（RFC 8693）・RAR（RFC 9396）・Grant Management | 任意 | 持たない | 未対応 | 適合性テストの「足さないもの」（[`container/CTS/README.md`](../../../container/CTS/README.md)） |
 | AS のメタデータ（RFC 8414 の `/.well-known/oauth-authorization-server`） | 任意 | **持たない。** メタデータは OIDC Discovery（`/.well-known/openid-configuration`）だけ | 未対応 | コードに口が無い（2026-11-30 に grep で確かめた） |
+| リソース指示子（RFC 8707 の `resource`）・アクセス トークンの宛先を資源ごとに限ること | 任意（RFC 9700 §4.10 は SHOULD、OIDC Core 1.0 §16.8 は SHOULD、ASVS 5.0.0 の 9.2.3・9.2.4・10.3.1 は求める） | **持たない。** `resource` を受けず、アクセス トークンの `aud` は `client_id` | 未対応 | 脅威の一覧 `ANALYSIS-IdP.threat.md` の THR-RFC9700-4.10-2・THR-OIDC-16.8-1・THR-ASVS-9.2.4（#486） |
+| 利用者が、クライアントに出したトークンを失効させる画面 | OIDC Core 1.0 §16.18 は SHOULD、ASVS 5.0.0 の 10.4.9 は求める | **持たない。** 管理画面で取り消すのは同意だけで、出したトークンは失効しない（クライアントの `/revoke` に任せる） | 未対応 | #272 の D-6（`RT-272.7`）。脅威の一覧 `ANALYSIS-IdP.threat.md` の THR-OIDC-16.18-2・THR-ASVS-10.4.9（#486） |
+| アクセス トークンの寿命 | OIDC Core 1.0 §16.18 は、使い切りか、ごく短くすること（SHOULD） | **既定は 360 分**（`OAuth2AccessTokenExpireTimeSpanFromMinutes`）。`/revoke` で失効でき、資源の口は失効を確かめる | 設計の選択（配備で決める） | 脅威の一覧 `ANALYSIS-IdP.threat.md` の THR-OIDC-16.18-1（#486） |
+| `web_message` の応答の形（postMessage） | 任意 | 持たない | 未対応 | 脅威の一覧 `ANALYSIS-IdP.threat.md` の THR-RFC9700-4.17-1（#486） |
+| 登録した `redirect_uri` を信頼しない扱い（審査・警告） | RFC 9700 §4.11.2 は、信頼したものにだけ自動で送ること（SHOULD） | **登録した `redirect_uri` はすべて信頼する。** 拒否・`prompt=none` のエラーも、RFC 6749 §4.1.2.1 どおり返す | 設計の選択 | 脅威の一覧 `ANALYSIS-IdP.threat.md` の THR-RFC9700-4.11-4・THR-RFC9700-4.11-5（#486） |
 | 認可要求の POST | OIDC Core 1.0 §3.1.2.1 は GET と POST の両方を求める | **受けるが、中で GET に詰め替えて処理している**（#359） | 設計の選択 | #372（POST のまま処理する案。**`wontfix`（やらないと決めた）**） |
 | アクセス トークンの `aud` を資源の側でどう扱うか | RFC 9068・RFC 9700 §2.3・RFC 7662 §4 | 整理していない | 要確認 | #288（未着手） |
 
@@ -44,7 +49,7 @@
 | `client_assertion` の `aud` | **RFC 10070 §4 は issuer の唯一の値に限り、トークン エンドポイントの URL を禁じる**（RFC 7523 §3 の 3 を置き換えた）。§5 で PAR の口の URL も外した | **issuer だけを受ける。** 配列の `aud` は断る。**ただし CIBA の口と CIBA のグラントは、トークン エンドポイントの URL と CIBA の URL も受ける**（CIBA Core 1.0 §7.1） | 意図的な違い | #397・#398・#371。**適合性テスト（Conformance Suite 5.3.4）は改訂前の受け方を求めるので、FAPI 1.0 Advanced（`private_key_jwt`）と `oidcc-dynamic` の多くのモジュールが落ちる**（`container/CTS/README.md`「落ちるのが正しいモジュール」）。以前の受け方に戻す設定は作っていない |
 | 1 つの要求に複数の認証の方法 | RFC 6749 §2.3 は MUST NOT（1 要求に 1 つ） | **断らない。** 優先順位で 1 つを使い、残りは無視する（使う 1 つは必ず検証する） | 残っている不適合 | history の E-15（#294 で記録に留めた。断ると、混ぜて送る既存のクライアントが通らなくなる） |
 | `client_assertion` の `jti` による使い切り | **OIDC Core 1.0 §9 は MUST**（`jti` は REQUIRED）。RFC 7523 §3 は MAY | **する。** `iss` と `jti` の組を `exp` の 60 秒後まで記録し、2 回目は口を問わず `invalid_client`。**`jti` の無い JWT は断る** | 対応 | #472（#294 では RFC 7523 §3 の MAY として見送っていた。history の C-46 の後の注記）。DDL に表 `ClientAssertion` が増えた（`13_CONFIGURATION.md`） |
-| JWT Bearer のグラント（RFC 7523 §2.1）の `assertion` の `jti` による使い切り | RFC 7523 §3 は MAY | しない | 未対応 | **#472 で、当てないと決めた**（OIDC Core 1.0 §9 の MUST はクライアント認証の JWT だけに掛かる。グラントの `assertion` は、利用者の名義の主張で、期限の内に同じものを使う運用がありうる。`aud` と期限で縛る） |
+| JWT Bearer のグラント（RFC 7523 §2.1）の `assertion` の `jti` による使い切り | RFC 7523 §3 は MAY | `jti` が在れば、`client_assertion` と同じ記録で使い切りにする。無ければしない | 未対応（一部） | **#550 で、`jti` が在れば当てるようにした**（クライアント認証に使った `client_assertion` をグラントに流用させない。RFC 8725 §2.8。`RT-550.*`）。**`jti` の無い `assertion` は、#472 で当てないと決めたまま**（OIDC Core 1.0 §9 の MUST はクライアント認証の JWT だけに掛かる。グラントの `assertion` は、利用者の名義の主張で、期限の内に同じものを使う運用がありうる。`aud` と期限で縛る） |
 
 ### 1.3 PKCE
 
@@ -52,6 +57,7 @@
 |---|---|---|---|---|
 | `plain` | RFC 7636 は認める。OAuth 2.1・RFC 9700 は S256 を勧める | **既定では受ける。** `RequirePkceS256` で S256 だけにでき、そのときは Discovery の `code_challenge_methods_supported` からも外す | 既定が違う | history の C-7・D-12 |
 | 公開クライアントの PKCE | RFC 6749 は求めない。RFC 9700 §2.1.1 は公開クライアントに求める | **公開クライアントの認可コードは、PKCE が無ければ引き換えない** | 意図的な違い（強めている） | history の C-40。**適合性テストの `client_auth_type=none` は PKCE を送らないので、回さない**（`container/CTS/README.md`） |
+| 秘密を持つクライアントの PKCE | RFC 9700 §2.1.1 は勧める。ASVS 5.0.0 の 10.4.6 は求める | **既定では求めない**（`RequirePkce`・`RequirePkceS256` で、サーバ全体か登録ごとに求める。fapi2 は求める）。`plain` も、`RequirePkceS256` を立てるまで受ける（上の行） | 既定が違う | 脅威の一覧 `ANALYSIS-IdP.threat.md` の THR-ASVS-10.4.6（#486） |
 
 ### 1.4 Device Authorization Grant（RFC 8628）
 
@@ -86,6 +92,8 @@
 | 署名の無い id_token・Request Object（`alg=none`） | 仕様は認める | **出さない・受けない** | 意図的な違い（強めている） | 適合性テストでは SKIPPED になるのが正しい（`container/CTS/README.md`） |
 | id_token の暗号化 | 任意 | **RSA-OAEP ＋ A256GCM の組だけ** | 未対応（一部） | `CmnDiscoveryEndpoint` |
 | Request Object の暗号化 | 任意 | 受けない | 未対応 | コードに無い |
+| クライアントが作る JWT（`client_assertion`・Request Object）の `typ` | RFC 8725 §3.11 は、種類を `typ` で示すことを勧める（RECOMMENDED） | **求めない**（RFC 7523・RFC 9101 §10.8 は受け手に求めない。求めると今の RP が断られる） | 設計の選択 | 脅威の一覧 `ANALYSIS-IdP.threat.md` の THR-RFC8725-2.8-3（#486） |
+| Self-Issued OP | OIDC Core 1.0 §7（任意） | 持たない | 未対応 | 脅威の一覧 `ANALYSIS-IdP.threat.md` の THR-OIDC-16.23-1（#486） |
 | pairwise の Sector（`sector_identifier_uri` が無いとき） | OIDC Core 1.0 §8.1（`redirect_uri` のホスト。ホストが複数なら、クライアントは `sector_identifier_uri` を登録する） | **`client_id` を Sector にする。** ホストが複数でも `sector_identifier_uri` を求めない（Sector が `client_id` なので決まる） | 意図的な違い | `PPIDExtension.GetSector` の remarks（#364。ホストにすると、既存の pairwise のクライアントの `sub` が変わる）。2026-12-04 に #469 で確かめた |
 | `offline_access` の scope | OIDC Core 1.0 §11（任意。使うなら、`prompt=consent` が無ければ無視し、同意を得てからリフレッシュ トークンを出す） | **扱わない（常に無視する）。** リフレッシュ トークンは、`offline_access` の有無によらず OAuth 2.0 の規則で出す | 未対応 | コードに無い（2026-12-04 に #469 で確かめた） |
 | `request_object_endpoint`（`/ros`） | 標準に無い | **Discovery で広告する**（PAR より前の独自の口。後方互換で残す） | 独自拡張 | #229・#379。適合性テストの Discovery の検査で WARNING になる（RFC 8414 §2。設定で 1 つだけ許している） |
@@ -143,13 +151,25 @@
 | 項目 | 標準 | MPAS | 種類 | 根拠・経緯 |
 |---|---|---|---|---|
 | OIDC の上流へのクライアント認証 | 任意の方式 | **`client_secret_post` だけ**（認可コード ＋ PKCE(S256)） | 未対応（一部） | history の 1 節「ID フェデレーション」（#140 の段階 3） |
+| 上流から受ける暗号化した ID トークン（JWE）の alg | 任意 | **RSA-OAEP と RSA1_5 だけ**（ECDH-ES は受けない）。中が JWS でなければ断る | 未対応（一部） | 脅威の一覧 `ANALYSIS-IdP.threat.md` の THR-RFC8725-2.5-1・THR-RFC8725-3.2-1（#486） |
+| 上流のバックチャネル ログアウト | OIDC Back-Channel Logout 1.0（任意） | **受けない**（上流でサインアウトしても、MPAS のサインインは続く） | 未対応 | 脅威の一覧 `ANALYSIS-IdP.threat.md` の THR-ASVS-10.5.5（#486） |
 | 使った SAML2 の応答の送り直し | 断る（SAML Profiles §4.1.4.5。使った ID を、Assertion が有効な間は控える） | **送った要求の ID（照合済みの `InResponseTo`）を、サーバの側に記録し、2 回目は断る**（`IdFederationSaml2Replay`。記録先は `client_assertion` の表） | 直した（#533） | 以前は、開始の状態の Cookie をブラウザから消すだけで、写した Cookie と応答の組を、Cookie の期限（20 分）まで受けていた。OIDC の ID 連携は、上流が認可コードを 1 回だけ引き換えるので当たらない |
 | 戻りを、開始したブラウザに結び付ける | 結び付ける（RFC 6749 §10.12・SAML Profiles §4.1.4.3） | **途中の状態を、包んだ `SameSite=None; Secure` の Cookie に置き、状態が無い戻りは断る** | 直した（#449） | 以前はセッションに置き、上流が別のサイトだと戻りで読めず、状態が無い戻りの照合（`state`・`RelayState`・`InResponseTo`）を飛ばしていた |
 | RP としての適合性 | OpenID の RP の適合性テスト | **回していない**（Conformance Suite を OP にする仕掛けが要る） | 要確認 | 適合性テストの「足さないもの」 |
 
+## 6. 利用者の認証・セッション・画面
+
+| 項目 | 標準 | MPAS | 種類 | 根拠・経緯 |
+|---|---|---|---|---|
+| 自己テストの RP の画面・口のオリジン | ASVS 5.0.0 の 3.5.4 は、別のアプリを別のホスト名に置くことを求める | **OP と同じオリジンに置く**（自己テストの Implicit などの画面、`ValuesController`）。本番の配備は `IsLockedDownTestEndpoints` で閉じる（雛形は false） | 設計の選択（配備で決める） | 脅威の一覧 `ANALYSIS-IdP.threat.md` の THR-ASVS-3.5.4（#486）。自己テストの画面の挿し込みは #558 で直した（`RT-558.1`） |
+| システムが作る初期パスワード・有効化のコード | ASVS 5.0.0 の 6.4.1（作るなら、安全な乱数・規則・短い期限） | **持たない。** 管理者が利用者を作るときは、管理者が入れたパスワードを使い、変更を求めない | 設計の選択 | 脅威の一覧 `ANALYSIS-IdP.threat.md` の THR-ASVS-6.4.1（#486） |
+| SMS の 2FA の危険の説明 | ASVS 5.0.0 の 6.6.1 は、利用者に危険を示すことを求める | **画面に説明を出さない。** 文言（リソース）は配備で足す | 設計の選択（配備で決める） | 脅威の一覧 `ANALYSIS-IdP.threat.md` の THR-ASVS-6.6.1（#486） |
+| サインインの応答での、利用者の有無 | ASVS 5.0.0 の 6.3.8（L3）は、居るかを分からないようにすることを求める | **ロックアウトの画面は、居る利用者がロックされたときだけ出す**（利用者に知らせるため）。パスワードの誤りと居ない利用者は同じ文言。**WebAuthn のサインインは、居ない利用者名にも空の資格情報の一覧を返すが、パスキーを持つ利用者が居ることは一覧から分かる**（#570） | 設計の選択 | 脅威の一覧 `ANALYSIS-IdP.threat.md` の THR-MPAS-ENUM-2（#486・#570） |
+| 登録の応答での、利用者の有無 | 同上 | **使われている利用者名・メアドは、部品のエラーの文言で知らせる** | 設計の選択 | 脅威の一覧 `ANALYSIS-IdP.threat.md` の THR-MPAS-ENUM-3（#486） |
+
 ---
 
-## 6. 本書の直し方
+## 7. 本書の直し方
 
 - **ズレを見つけたら、該当する表に行を足す。** 未修正のセキュリティの弱点は、人に確かめてから（冒頭）
 - **直したら、行を消さずに「種類」を「直した（#NNN）」にし、経緯の列に Issue を書く**（次に読む人が「まだ直っていない」と誤認しないため）

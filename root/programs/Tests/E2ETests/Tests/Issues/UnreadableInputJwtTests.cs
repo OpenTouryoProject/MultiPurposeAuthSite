@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/11  玄人 幸道         新規（#488）
 //*  2026/12/11  玄人 幸道         RT-488.14 の 70000 文字の証明で、接続を切られることも断られたとする旨を書いた（#527）
+//*  2026/12/15  玄人 幸道         RT-551.1（client_assertion の iss がオブジェクト・配列）を足した（#551）
 //**********************************************************************************
 
 using System;
@@ -133,6 +134,64 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 }
 
                 u.Report("/revoke は、client_assertion の中の読めない値で落ちない");
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-551.1 client_assertion の iss
+
+        /// <summary>RT-551.1 client_assertion の iss がオブジェクト・配列でも、500 にせず invalid_client で断る</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT55101_client_assertionのissが文字列でなければinvalid_clientで断る(string targetKey)
+        {
+            using (IdPClient client = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-551.1",
+                    "**client_assertion の iss がオブジェクト・配列なら、/token・/par・/revoke・/introspect は 500 にせず、401 `invalid_client` で断る**",
+                    "**以前は iss を型を見ずに文字列へ変え、オブジェクト・配列で例外になり、500 だった**（数値は文字列に変わり、401 だった）。"
+                    + "**署名を合わせ、iss を読む処理まで届かせる。**",
+                    "#551 / RFC 6749 §5.2 / RFC 7523 §3");
+
+                ClientRegistration reg = Flows.Registration(client, KnownClients.FapiCibaClient);
+
+                r.Target("client_name=" + KnownClients.FapiCibaClient + "（private_key_jwt・ES256）/ POST /token・/par・/revoke・/introspect");
+
+                foreach (KeyValuePair<string, object> iss in new Dictionary<string, object>()
+                {
+                    { "オブジェクト", new Dictionary<string, object>() { { "x", reg.ClientId } } },
+                    { "配列", new object[] { reg.ClientId } }
+                })
+                {
+                    foreach (KeyValuePair<string, Dictionary<string, string>> endpoint in new Dictionary<string, Dictionary<string, string>>()
+                    {
+                        { "/token", new Dictionary<string, string>() { { "grant_type", "client_credentials" }, { "scope", "profile" } } },
+                        { "/par", new Dictionary<string, string>() { { "response_type", "code" }, { "scope", "openid" }, { "redirect_uri", "https://localhost/e2e-551" } } },
+                        { "/revoke", new Dictionary<string, string>() { { "token", "e2e-551-" + Guid.NewGuid().ToString("N") } } },
+                        { "/introspect", new Dictionary<string, string>() { { "token", "e2e-551-" + Guid.NewGuid().ToString("N") } } }
+                    })
+                    {
+                        r.Step("iss が" + iss.Key + "の client_assertion で " + endpoint.Key + " を呼ぶ");
+
+                        Dictionary<string, string> form = new Dictionary<string, string>(endpoint.Value)
+                        {
+                            { "client_id", reg.ClientId },
+                            { "client_assertion_type", IdPClient.JwtBearerClientAssertionType },
+                            { "client_assertion", ClientAssertion(client, reg.ClientId, new KeyValuePair<string, object>("iss", iss.Value)) }
+                        };
+
+                        JsonResponse res = await IdPClient.ToJsonResponseAsync(await client.SendRawAsync(
+                            System.Net.Http.HttpMethod.Post, endpoint.Key, new System.Net.Http.FormUrlEncodedContent(form), null));
+
+                        r.VerifyEqual(endpoint.Key + "（iss が" + iss.Key + "）は HTTP 401 ＋ invalid_client", "401 invalid_client",
+                            ((int)res.StatusCode).ToString() + " " + (res.Error ?? "（無し）"));
+                    }
+                }
+
                 r.Done();
             }
         }

@@ -71,6 +71,7 @@
 //*  2026/12/13  玄人 幸道         ID 連携の途中の状態の Cookie の値を読む口（IdFederationStateCookie）を足した（#533）
 //*  2026/12/13  玄人 幸道         すべての応答の SAML2 の自動送信フォームに、形の規則（Saml2ResponseShape）を当てる（#484）
 //*  2026/12/13  玄人 幸道         ほかのブラウザの Cookie をすべて写す口（CopyCookiesFrom）を足した（#535）
+//*  2026/12/15  玄人 幸道         SignInAsync の既定の利用者を替える DefaultUserName を足した（使い捨ての利用者。#559）
 //**********************************************************************************
 
 using System;
@@ -118,6 +119,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
         /// <summary>サインイン済みか</summary>
         public bool IsSignedIn { get; private set; }
+
+        /// <summary>
+        /// `SignInAsync()`（利用者を渡さない）と `SignInViaSignInPageAsync` でサインインする利用者。**null ならテスト利用者**（`TestEnv.TestUserName`）。
+        /// **サインアウトするテストは、使い捨ての利用者にする**（`ThrowawayUser`。#559）
+        /// </summary>
+        public string DefaultUserName { get; set; }
 
         /// <summary>
         /// いま持っている Cookie の名前（#284）。**値は返さない。**
@@ -863,7 +870,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             }
 
             await this.SignInCoreAsync(
-                userName ?? TestEnv.TestUserName(this.Target.Key), this.Config.Get("TestUserPWD"));
+                userName ?? this.DefaultUserName ?? TestEnv.TestUserName(this.Target.Key), this.Config.Get("TestUserPWD"));
         }
 
         /// <summary>
@@ -989,7 +996,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             Dictionary<string, string> form = new Dictionary<string, string>()
             {
                 { "__RequestVerificationToken", m.Groups["value"].Value },
-                { "Email", TestEnv.TestUserName(this.Target.Key) },
+                { "Email", this.DefaultUserName ?? TestEnv.TestUserName(this.Target.Key) },
                 { "Password", this.Config.Get("TestUserPWD") },
                 { "RememberMe", "false" },
                 { "ReturnUrl", Html.FieldValue(html, "ReturnUrl") },

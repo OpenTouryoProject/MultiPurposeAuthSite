@@ -28,6 +28,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/02  玄人 幸道         新規作成（#324）
+//*  2026/12/15  玄人 幸道         利用者の確認（UV）を求めた要求で、UV のフラグの無いアサーションを断ることを足した（#561）
 //**********************************************************************************
 
 using System;
@@ -99,6 +100,26 @@ namespace MultiPurposeAuthSite.Tests.Unit.Fido
 
             Assert.Equal(11u, result.SignCount);
             Assert.Equal(11u, this.Stored().SignatureCounter);
+        }
+
+        /// <summary>利用者の確認を求めた要求で、UV のフラグの無いアサーションを断る（#561）</summary>
+        /// <remarks>
+        /// **サインインの要求は、常に required で組み立てる**（`WebAuthnHelper.UserVerification`。#561）。
+        /// **required の要求を検証すると、ライブラリが UV のフラグを確かめる**ことを、ここで測る（E2E の通しでは、認証器が無いので踏めない）。
+        /// </remarks>
+        [Fact]
+        [Basis("WebAuthn Level 2 §7.2（UV を求めるなら、authData の UV のフラグを確かめる）/ OWASP ASVS 5.0.0 6.3.4 / #561")]
+        public async Task 利用者の確認を求めたらUVの無いアサーションを断る()
+        {
+            await Assert.ThrowsAsync<Fido2VerificationException>(() => new WebAuthnHelper().AuthenticatorAssertion(
+                this.Assertion(flags: 0x01), this.Options(UserVerificationRequirement.Required)));
+
+            Assert.Equal(10u, this.Stored().SignatureCounter);
+
+            VerifyAssertionResult result = await new WebAuthnHelper().AuthenticatorAssertion(
+                this.Assertion(flags: 0x05), this.Options(UserVerificationRequirement.Required));
+
+            Assert.Equal(11u, result.SignCount);
         }
 
         /// <summary>署名が違えば断り、署名カウンタを進めない</summary>
@@ -208,13 +229,13 @@ namespace MultiPurposeAuthSite.Tests.Unit.Fido
         }
 
         /// <summary>要求の内容</summary>
-        private AssertionOptions Options()
+        private AssertionOptions Options(UserVerificationRequirement userVerification = UserVerificationRequirement.Discouraged)
         {
             return new AssertionOptions
             {
                 Challenge = this._challenge,
                 RpId = RpId,
-                UserVerification = UserVerificationRequirement.Discouraged,
+                UserVerification = userVerification,
                 AllowCredentials = new[] { new PublicKeyCredentialDescriptor(this._credentialId) }
             };
         }
@@ -222,15 +243,15 @@ namespace MultiPurposeAuthSite.Tests.Unit.Fido
         /// <summary>本物の鍵で署名したアサーション（既定で、すべて正しい値）</summary>
         private AuthenticatorAssertionRawResponse Assertion(
             string origin = Origin, string rpId = RpId, uint signCount = 11,
-            ECDsa signer = null, byte[] userHandle = null, byte[] rawId = null)
+            ECDsa signer = null, byte[] userHandle = null, byte[] rawId = null, byte flags = 0x01)
         {
             byte[] clientData = Encoding.UTF8.GetBytes(
                 "{\"type\":\"webauthn.get\",\"challenge\":\""
                 + Base64Url(this._challenge) + "\",\"origin\":\"" + origin + "\"}");
 
-            //  rpIdHash(32) ＋ flags(1 : UP) ＋ signCount(4、ビッグ エンディアン)
+            //  rpIdHash(32) ＋ flags(1 : 既定は UP だけ。UV は 0x04) ＋ signCount(4、ビッグ エンディアン)
             byte[] authData = SHA256.HashData(Encoding.UTF8.GetBytes(rpId))
-                .Concat(new byte[] { 0x01 })
+                .Concat(new byte[] { flags })
                 .Concat(new[] {
                     (byte)(signCount >> 24), (byte)(signCount >> 16),
                     (byte)(signCount >> 8), (byte)signCount })

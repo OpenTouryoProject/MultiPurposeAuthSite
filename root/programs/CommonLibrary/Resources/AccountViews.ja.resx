@@ -141,6 +141,9 @@
   <data name="ExternalLoginNeedsVerifiedEmail" xml:space="preserve">
     <value>この外部サービスがメール アドレスを検証済みと示さなかったため、既存のアカウントには結び付けませんでした。ローカル アカウントでサインインし、[ログインの管理] から追加してください。</value>
   </data>
+  <data name="ExternalLoginNeedsLocalSignInForTwoFactor" xml:space="preserve">
+    <value>この外部サービスのメール アドレスは、2 要素認証を使っている既存のアカウントのものなので、自動では結び付けませんでした。ローカル アカウントでサインインし（2 要素認証を通って）、[ログインの管理] から追加してください。</value>
+  </data>
   <data name="ExternalLoginValueTooLong" xml:space="preserve">
     <value>この外部サービスから受け取った値（メール アドレス・利用者名・識別子）が長すぎるため、アカウントを作成・結び付けできませんでした。</value>
   </data>

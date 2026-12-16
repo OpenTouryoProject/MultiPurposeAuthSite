@@ -30,6 +30,8 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/13  玄人 幸道         新規（#370）
 //*  2026/11/15  玄人 幸道         client_assertion を PS256 で署名する（FAPI の登録は RS256 を断るようになった。#395）
+//*  2026/12/15  玄人 幸道         RT-370.1 の PS256 を、RSA の鍵の alg が PS256 の normal の登録（TestClient_55）で測るようにした（RFC 8725 §3.1。#552）
+//*  2026/12/16  玄人 幸道         RT-552.3（Request Object も、RSA の鍵の 1 つの alg でだけ受ける）を追加（RFC 8725 §3.1。#552）
 //**********************************************************************************
 
 using System;
@@ -182,19 +184,23 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     "FAPI でない登録の /ros は、RS256・PS256（登録の RSA の鍵）と ES256（登録の EC の鍵）の Request Object を預かる。Discovery の request_object_signing_alg_values_supported も 3 つを広告する",
                     "**検証鍵は、ヘッダの alg と登録の鍵から作る**（RS256・PS256 は RSA、ES256 は EC）。"
                     + "**以前は登録の RSA の鍵による RS256 しか検証できず、ES256 の Request Object を断っていた**（適合性テストの FAPI 2.0 Message Signing・FAPI 1.0 Advanced）。"
-                    + "**既存の RS256 の RP は変わらない。**",
+                    + "**既存の RS256 の RP は変わらない。**"
+                    + "**1 つの RSA の鍵は 1 つの alg でだけ使う**（RFC 8725 §3.1。#552）ので、**PS256 は、JWK の alg が PS256 の鍵を持つ登録（" + KnownClients.TestClient_55 + "）で測る**（`TestClient` の鍵の alg は RS256）。",
                     "RFC 9101 §6.2 / RFC 7518 §3.1 / OIDC Discovery 1.0 §3 / #370");
 
                 ClientRegistration reg = Flows.Registration(client, KnownClients.TestClient);
 
-                r.Target("POST /ros（client_name=" + KnownClients.TestClient + "。RSA と EC の鍵を登録している）");
+                ClientRegistration ps256 = Flows.InjectedRegistration(client, KnownClients.TestClient_55);
+
+                r.Target("POST /ros（client_name=" + KnownClients.TestClient + "。RSA と EC の鍵を登録している。PS256 は "
+                    + KnownClients.TestClient_55 + "（normal。RSA の鍵の alg が PS256））");
 
                 foreach (string alg in new string[] { "RS256", "PS256", "ES256" })
                 {
                     r.Step(alg);
 
                     RequestObjectSigningAlgTests.VerifyAccepted(r, alg,
-                        await RequestObjectSigningAlgTests.RosAsync(client, reg, alg, "state-rt3701-" + alg));
+                        await RequestObjectSigningAlgTests.RosAsync(client, alg == "PS256" ? ps256 : reg, alg, "state-rt3701-" + alg));
                 }
 
                 r.Step("Discovery の広告");
@@ -253,6 +259,46 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     await RequestObjectSigningAlgTests.RosAsync(client, fapi1, "RS256", "state-rt3702-4"));
                 RequestObjectSigningAlgTests.VerifyAccepted(r, "fapi1 の PS256",
                     await RequestObjectSigningAlgTests.RosAsync(client, fapi1, "PS256", "state-rt3702-5"));
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-552.3
+
+        /// <summary>RT-552.3 Request Object も、RSA の鍵の 1 つの alg でだけ受ける</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT55203_Request_Objectも鍵の1つのalgでだけ受ける(string targetKey)
+        {
+            using (IdPClient client = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-552.3",
+                    "**/ros は、JWK の alg と違う alg で署名した Request Object を断る**（JWK の alg が RS256 の鍵の PS256、PS256 の鍵の RS256）。",
+                    "**RFC 8725 §3.1 は、1 つの鍵を、ちょうど 1 つのアルゴリズムで使うことを求める**（MUST）。"
+                    + "**以前は鍵の種類しか見ず、同じ RSA の鍵で RS256 と PS256 の両方を受けていた**（#552）。"
+                    + "**どちらの登録も FAPI でなく、request_object_signing_alg も登録していない**（alg の絞り込みでは断られない）。**鍵の alg の通る側は RT-370.1 が測る。**",
+                    "RFC 8725 §3.1 / RFC 7517 §4.4 / #552");
+
+                ClientRegistration rs256 = Flows.Registration(client, KnownClients.TestClient);
+                ClientRegistration ps256 = Flows.InjectedRegistration(client, KnownClients.TestClient_55);
+
+                r.Target("POST /ros（client_name=" + KnownClients.TestClient + "（RSA の鍵の alg は RS256）・"
+                    + KnownClients.TestClient_55 + "（RSA の鍵の alg は PS256）。どちらも normal）");
+
+                r.Step("(1) JWK の alg が RS256 の鍵に、PS256 の Request Object");
+
+                RequestObjectSigningAlgTests.VerifyRejected(r, KnownClients.TestClient + " の PS256",
+                    await RequestObjectSigningAlgTests.RosAsync(client, rs256, "PS256", "state-rt5523-1"));
+
+                r.Step("(2) JWK の alg が PS256 の鍵に、RS256 の Request Object");
+
+                RequestObjectSigningAlgTests.VerifyRejected(r, KnownClients.TestClient_55 + " の RS256",
+                    await RequestObjectSigningAlgTests.RosAsync(client, ps256, "RS256", "state-rt5523-2"));
 
                 r.Done();
             }
