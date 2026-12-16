@@ -31,6 +31,7 @@
 //*  2026/12/01  玄人 幸道         新規（#450）
 //*  2026/12/03  玄人 幸道         RT-453.2（NotBefore が未来の応答を断り、理由を出す）を足した（#453）
 //*  2026/12/13  玄人 幸道         RT-539.1（署名した応答の Destination が違う・無い応答を断り、理由を出す。OpenTouryo#792）を足した（#539）
+//*  2026/12/16  玄人 幸道         RT-573.1（bearer でない Assertion・評価できない条件の付いた Assertion を断り、理由を出す。OpenTouryo#798）を足した（#573）
 //**********************************************************************************
 
 using System;
@@ -65,6 +66,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | 別の開始の応答を、正しく署名して渡す | 受けない（`InResponseTo` が合わない。POST の応答と同じ照合が効く） |
     /// | `NotBefore` を未来にして、正しく署名して渡す（RT-453.2） | 受けない。理由に `NotBefore` を出す（OpenTouryo#733） |
     /// | `Destination` を別の ACS にする・外して、正しく署名して渡す（RT-539.1） | 受けない。理由に `Destination` を出す（OpenTouryo#792） |
+    /// | 照合する `SubjectConfirmation` を holder-of-key にする・`Conditions` に評価できない条件を足して、正しく署名して渡す（RT-573.1） | 受けない。理由に、bearer でないこと・評価できない条件を出す（OpenTouryo#798） |
     /// </remarks>
     public class AcsRedirectResponseTests : TargetTestBase
     {
@@ -254,6 +256,61 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
                     r.Verify(step + " **理由に、Destination の違いと、受けた値を出す**（「署名が不正」ではない）", reason,
                         "Destination の違いと " + shown,
+                        html.Contains("署名または XML（スキーマ）の検証で落ちた") ? "**「署名が不正」の理由**" : "理由が違う");
+                }
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-573.1 自己テストの ACS が、bearer でない Assertion・評価できない条件の付いた Assertion を断り、その理由を出す</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT573_1_自己テストのACSがbearerでないAssertionや評価できない条件を断り理由を出す(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            using (X509Certificate2 cert = Saml2.LoadIdPCertificate(client))
+            using (RSA rsa = cert.GetRSAPrivateKey())
+            {
+                TestReport r = this.Report("RT-573.1",
+                    "自己テストの ACS が、照合する SubjectConfirmation が bearer でない Assertion・評価できない条件の付いた Assertion を断り、それぞれの理由を出す",
+                    "**Web SSO の Assertion は bearer の確認を持つ**（SAML Profiles §4.1.4.2・§4.1.4.3）。"
+                    + "**評価できない条件の付いた Assertion は Indeterminate で、拒否する**（SAML Core 2.5.1.1 の MUST）。"
+                    + "**OpenTouryo#798 から、Open棟梁 の SP 側の検証が断る**（理由 `NotBearer`・`ConditionIndeterminate`）。"
+                    + "**理由の表示に場合が無いと、「署名が不正」と出る**。"
+                    + "**IdP の鍵で署名し直した Redirect の応答**（RT-450 の足場）で、Assertion だけを替えて渡す",
+                    "SAML Profiles §4.1.4.3・SAML Core 2.5.1.1 / OpenTouryo#798 / #573");
+
+                r.Target(client.Target.DisplayName + " GET /Account/AssertionConsumerService");
+
+                (string step, string what, Func<string, string> edit, string reason)[] cases = new (string, string, Func<string, string>, string)[]
+                {
+                    ("(1)", "SubjectConfirmationData を持つ SubjectConfirmation の Method を holder-of-key にする",
+                        xml => Saml2XmlSigner.WithSubjectConfirmationMethod(xml, "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key"),
+                        "SubjectConfirmation が bearer でない"),
+                    ("(2)", "Assertion の Conditions に、評価できない条件（saml:Condition）を足す",
+                        xml => Saml2XmlSigner.WithUnknownCondition(xml),
+                        "評価できない条件が付いている"),
+                };
+
+                foreach ((string step, string what, Func<string, string> edit, string reason) in cases)
+                {
+                    r.Step(step + " " + what + "。IdP の鍵で署名し直して渡す");
+
+                    SelfTestResponse res = await SelfTestPostResponseAsync(client);
+                    string html = await GetHtmlAsync(client,
+                        res.AcsUrl, Saml2.ToSignedRedirectResponseQuery(edit(res.Xml), rsa, res.RelayState));
+
+                    r.Verify(step + " 受けない（ABNORMAL_END）", !IsNormal(html) && html.Contains("ABNORMAL_END"),
+                        "ABNORMAL_END", Judge(html));
+
+                    bool shown = html.Contains(reason)
+                        && !html.Contains("署名または XML（スキーマ）の検証で落ちた");
+
+                    r.Verify(step + " **理由に「" + reason + "」を出す**（「署名が不正」ではない）", shown,
+                        reason,
                         html.Contains("署名または XML（スキーマ）の検証で落ちた") ? "**「署名が不正」の理由**" : "理由が違う");
                 }
 

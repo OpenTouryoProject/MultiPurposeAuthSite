@@ -156,6 +156,12 @@
   <data name="Saml2DestinationMismatch" xml:space="preserve">
     <value>署名した応答の Destination が自分の ACS URL と違う、または無い : {0}（期待 : {1}）</value>
   </data>
+  <data name="Saml2NotBearer" xml:space="preserve">
+    <value>アサーションの SubjectConfirmation が bearer でない（Web SSO は bearer のアサーションだけを受ける）。</value>
+  </data>
+  <data name="Saml2ConditionIndeterminate" xml:space="preserve">
+    <value>アサーションに、評価できない条件が付いている（Conditions に、AudienceRestriction・OneTimeUse・ProxyRestriction のほかの条件か、知らない属性が在る）。</value>
+  </data>
   <data name="Saml2InResponseToMismatch" xml:space="preserve">
     <value>InResponseTo が、送った要求の ID と違う : {0}（期待 : {1}）</value>
   </data>

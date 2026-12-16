@@ -178,6 +178,24 @@ namespace MultiPurposeAuthSite.Resources {
         }
 
         /// <summary>
+        ///   The SubjectConfirmation of the assertion is not bearer (Web SSO accepts only a bearer assertion). に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string Saml2NotBearer {
+            get {
+                return ResourceManager.GetString("Saml2NotBearer", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   The assertion has a condition that cannot be evaluated (Conditions other than AudienceRestriction, OneTimeUse and ProxyRestriction, or an unknown attribute). に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string Saml2ConditionIndeterminate {
+            get {
+                return ResourceManager.GetString("Saml2ConditionIndeterminate", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   InResponseTo differs from the ID of the sent request: {0} (expected: {1}) に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string Saml2InResponseToMismatch {
