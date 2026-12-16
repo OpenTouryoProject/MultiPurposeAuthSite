@@ -33,6 +33,7 @@
 //*  2026/12/13  玄人 幸道         SAML2 の ID 連携の ACS で、検証に通った応答を 1 回だけ使わせる（送った要求の ID を記録する。SAML Profiles §4.1.4.5。#533）
 //*  2026/12/15  玄人 幸道         ID 連携・外部ログインでも、2FA を有効にした利用者には 2FA を求め、メアドで自動に結び付けないようにした（#562）
 //*  2026/12/15  玄人 幸道         ID 連携で、再認証を求められていれば上流にも求め（OIDC は prompt=login・max_age=0、SAML2 は ForceAuthn）、サインインの auth_time を上流の認証時刻にした（再認証を求めたのに上流が認証し直していなければ断る。#563）
+//*  2026/12/16  玄人 幸道         上流の証明書の鍵を IdFederationJwks.KeyFromCertificate で作り、短い鍵（OpenTouryo#816）・読めない証明書で 500 にせず断る（#573・#554）
 //**********************************************************************************
 
 /*
@@ -333,11 +334,12 @@ namespace MultiPurposeAuthSite.Controllers
                             // 上流の JWK Set（上の表の 1）から kid で引き、RS256 の鍵にする（#289 / #290）。
                             upstreamKey = await IdFederationJwks.GetKeyAsync(id_token, upstream);
 
-                            // 引けなければ（届かない・kid が無い）、上流の証明書（上の表の 2）に倒す。
+                            // 引けなければ（届かない・kid が無い・使えない鍵）、上流の証明書（上の表の 2）に倒す。
+                            //   **短い鍵（OpenTouryo#816）・読めない証明書は、例外にせず null**（理由を残す。この後、断る。#573）。
                             if (upstreamKey == null
                                 && !string.IsNullOrEmpty(upstream.CerFilePath))
                             {
-                                upstreamKey = new JWS_RS256_X509(upstream.CerFilePath, "");
+                                upstreamKey = IdFederationJwks.KeyFromCertificate(upstream.CerFilePath);
                             }
                         }
                         else if (!string.IsNullOrEmpty(upstream.CerFilePath))
