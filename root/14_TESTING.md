@@ -1768,6 +1768,19 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **測っていない分岐**：JWK に `alg` の無い鍵は従来どおり使う（部品の振る舞い。OpenTouryo#819 の単体テストが測る。MPAS の `JwkSet.json` の JWK は、どれも `alg` を持つ）。ID 連携の上流の JWK の `alg` が `RS256` でないときに、設定の証明書に倒す分岐（E2E の上流は、MPAS も Keycloak も `alg`=RS256 の鍵で署名する）
 - **同じ鍵を 2 つの alg に設定する誤りは、起動の警告（`UserStoreType` が `mem` 以外）と `CreateJwkSetJson` の拒否に留まり、起動・署名は止めない**（設定の誤りで復旧できなくならないよう、`ProductionCheck` の既存の方針に合わせた）
 
+##### サインインの画面に、第三者のオリジンのスクリプト・スタイルを置かない（`RT-548.*`。#548）
+
+| | 測ること |
+|---|---|
+| **`RT-548.1`** | **サインインの画面（両版。未サインイン）と WebAuthn の登録の画面（net10.0 版。サインイン済み）の `script` の `src`・`link` の `href` に、ほかのオリジンを指すものが無い**（RFC 9700 §4.2.4） |
+| **`RT-548.2`**（ブラウザ。net10.0 版） | **仮想の認証器（Chrome DevTools Protocol の `WebAuthn.addVirtualAuthenticator`）で、使い捨ての利用者に WebAuthn の資格情報を登録し、Cookie を消してから WebAuthn でサインインする。** キーに触れるまでの待ち（`Registering...`・`Logging In...`）と登録の成功（`Registration Successful!`）が画面の中（`#webauthn-progress`）に出ること、第三者のオリジンへ要求しないこと、画面のスクリプトで例外が起きないことを見る |
+
+- **以前は、両版のサインインの画面と net10.0 版の WebAuthn の登録の画面が、第三者の CDN から SweetAlert（版を固定しない）・popper.js・SweetAlert 6.10.1 の CSS を、SRI なしで読んでいた。** 人の判断で、サイトに置くのでも SRI を付けるのでもなく、**依存を外した**（net48 版は WebAuthn の導線が無く（#137）、どれも使っていなかった。popper.js はどこでも使っていなかった）。net10.0 版の `ffWebauthn.js` の 3 つのダイアログは、画面の中の表示（`showProgress`・`hideProgress`。文言は `textContent`）にした。以前のダイアログの「キャンセル」は WebAuthn の呼び出しを止めていなかったので、置き換えでは出さない
+- **WebAuthn の E2E（`RT-137.*` など）は HttpClient で直に送るので、`ffWebauthn.js` を通らない。** `RT-548.2` は、ブラウザで `ffWebauthn.js` を通す、はじめての E2E である。表示は一瞬で消えることがあるので、画面の変化を `sessionStorage` に書き残すスクリプトを、各画面の読み込みの前に入れて読む。仮想の認証器を使えないブラウザでは Skip する
+- **直す前に落ちることを確かめた**：画面 3 つと `ffWebauthn.js` を直す前の版に戻すと、`RT-548.1` は両版とも 3 つの CDN の資源で、`RT-548.2` は画面の中の表示が出ないことで落ちた
+- **`Referrer-Policy` を付けない分は #565 に残る**（脅威の一覧の `THR-RFC9700-4.2-1` は一部）
+- **`RT-548.1` が見るのは `script` の `src` と `link` の `href` だけ**（`img`・`iframe`・CSS の `@import`・スクリプトが後から作る要素は見ない）。**画面を読み込んだときのほかのオリジンへの要求は、`RT-548.2` が WebAuthn の流れの中でだけ見る。** **未サインインで認可の要求から来たサインインの画面は、クライアントのロゴ（`logo_uri`）を、クライアントのサイトから `img` で読む**（#427。測っていない。`RT-548.1` は認可の要求を付けずに開く）
+
 ##### Open棟梁 の部品（OpenTouryo#827）への追随：bearer でない確認・評価できない条件の理由と、短い鍵（`RT-573.*`。#573）
 
 | | 測ること |

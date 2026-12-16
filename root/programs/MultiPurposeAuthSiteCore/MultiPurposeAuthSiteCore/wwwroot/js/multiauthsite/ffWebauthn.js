@@ -31,6 +31,7 @@
 //*  2019/03/0?  西野 大介         新規作成
 //*  2026/10/07  玄人 幸道         fido2-net-lib 4.2.0 に合わせた（#137）
 //*  2026/12/15  玄人 幸道         userVerification を画面で選ばせず、送らないようにした（サーバが required に決める。#561）。UV のプラットフォーム認証器の検出の typeof の抜けを直した
+//*  2026/12/16  玄人 幸道         SweetAlert（第三者の CDN から読んでいた）のダイアログを、画面の中の表示（showProgress / hideProgress）に置き換えた（RFC 9700 §4.2.4。#548）
 //**********************************************************************************
 
 //**********************************************************************************
@@ -154,6 +155,69 @@ function markPlatformAuthenticatorUnavailable() {
 // Alert
 //**********************************************************************************
 // ---------------------------------------------------------------
+// showProgress
+// ---------------------------------------------------------------
+// 引数    title, text, imageUrl（無ければ null）, cssClass（無ければ alert-info）
+// 戻り値  －
+// ---------------------------------------------------------------
+// **以前は SweetAlert のダイアログを、第三者の CDN から読んで出していた**（#548）。
+// **サインインの画面に第三者のスクリプトを置かない**（RFC 9700 §4.2.4）ため、画面の中に出す。
+// **文言は textContent で入れる**（HTML として書かない）。**画面（cshtml）に要素を足さずに済むよう、ここで作る。**
+function showProgress(title, text, imageUrl, cssClass) {
+    hideProgress();
+
+    // **出している間は、登録・サインインのボタンを押せなくする**（#548）。
+    //   **以前のダイアログはモーダルで、待っている間にボタンをもう一度押せなかった**
+    //   （押せると navigator.credentials.create / get が重なって走る）。**hideProgress で戻す。**
+    $('#register-button').prop("disabled", true);
+    $('#webauthn_signin').prop("disabled", true);
+
+    let box = document.createElement("div");
+    box.id = "webauthn-progress";
+    box.className = "alert " + (cssClass ? cssClass : "alert-info");
+    box.setAttribute("role", "status");
+
+    let heading = document.createElement("strong");
+    heading.textContent = title;
+    box.appendChild(heading);
+
+    let message = document.createElement("div");
+    message.textContent = text;
+    box.appendChild(message);
+
+    if (imageUrl) {
+        let image = document.createElement("img");
+        image.src = imageUrl;
+        image.alt = "";
+        image.style.maxWidth = "120px";
+        box.appendChild(image);
+    }
+
+    // **エラーの表示（#error-alert）の前に置く。** 無い画面では、本文の末尾に置く。
+    let anchor = document.getElementById("error-alert");
+    if (anchor && anchor.parentNode) {
+        anchor.parentNode.insertBefore(box, anchor);
+    } else {
+        document.body.appendChild(box);
+    }
+}
+// ---------------------------------------------------------------
+// hideProgress
+// ---------------------------------------------------------------
+// 引数    －
+// 戻り値  －
+// ---------------------------------------------------------------
+function hideProgress() {
+    let box = document.getElementById("webauthn-progress");
+    if (box && box.parentNode) {
+        box.parentNode.removeChild(box);
+
+        // **showProgress が止めたボタンを戻す**（表示が無いときは触らない。detectFIDOSupport が止めたものを戻さない）。
+        $('#register-button').prop("disabled", false);
+        $('#webauthn_signin').prop("disabled", false);
+    }
+}
+// ---------------------------------------------------------------
 // showErrorAlert
 // ---------------------------------------------------------------
 // 引数    msg
@@ -264,27 +328,11 @@ function makeCredential2() {
     // 引数
     Fx_DebugOutput("registerNewCredential - publicKeyCredentialCreationOptions 2:", publicKeyCredentialCreationOptions);
 
-    // SweetAlert
+    // 進み具合の表示（#548。以前は SweetAlert のダイアログ）。
+    //   **以前のダイアログの「キャンセル」は、WebAuthn の呼び出しを止めていなかった**（閉じるだけ）ので、出さない。
+    //   **止めるのは、ブラウザ（認証器）のダイアログ**である。
     let confirmed = true;
-    Swal.fire({
-        title: 'Registering...',
-        text: 'Tap your security key to finish registration.',
-        imageUrl: "/images/securitykey.min.svg",
-        showCancelButton: true,
-        showConfirmButton: false,
-        focusConfirm: false,
-        focusCancel: false
-
-    }).then(function (result) {
-        if (!result.value) {
-            confirmed = false;
-            Fx_DebugOutput('Registration cancelled', null);
-        }
-
-    }).catch(function (error) {
-        confirmed = false;
-        Fx_DebugOutput("SweetAlert Error:", error);
-    });
+    showProgress('Registering...', 'Tap your security key to finish registration.', "/images/securitykey.min.svg");
 
     // Credential Management API (navigator.credentials.create)
     if (confirmed) {
@@ -300,7 +348,7 @@ function makeCredential2() {
         }).catch(function (err) {
             // 戻り値
             Fx_DebugOutput("registerNewCredential - err:", err);
-            Swal.closeModal();
+            hideProgress();
             showErrorAlert(err.message ? err.message : err);
 
         });
@@ -361,20 +409,16 @@ function registeredNewCredential() {
     Fx_DebugOutput("registerNewCredential - responseJson:", responseJson);
 
     if (responseJson.status !== "ok") {
-        Swal.closeModal();
+        hideProgress();
         showErrorAlert(responseJson.errorMessage);
         return;
     }
 
-    // SweetAlert
-    Swal.fire({
-        title: 'Registration Successful!',
-        text: 'You\'ve registered successfully.',
-        type: 'success',
-        timer: 2000
-    }).then(function (result) {
+    // 成功の表示（#548。以前は SweetAlert のダイアログ。2 秒出してから送るのは同じ）。
+    showProgress('Registration Successful!', 'You\'ve registered successfully.', null, "alert-success");
+    setTimeout(function () {
         $("form").submit();
-    });
+    }, 2000);
 }
 
 // ---------------------------------------------------------------
@@ -437,27 +481,8 @@ function getAssertion2() {
 
     Fx_DebugOutput("getAssertion - publicKeyCredentialRequestOptions 2:", publicKeyCredentialRequestOptions);
 
-    // SweetAlert
-    let confirmed = true;
-    Swal.fire({
-        title: 'Logging In...',
-        text: 'Tap your security key to login.',
-        imageUrl: "/images/securitykey.min.svg",
-        showCancelButton: true,
-        showConfirmButton: false,
-        focusConfirm: false,
-        focusCancel: false
-
-    }).then(function (result) {
-        if (!result.value) {
-            confirmed = false;
-            Fx_DebugOutput('Login cancelled', null);
-        }
-
-    }).catch(function (error) {
-        confirmed = false;
-        Fx_DebugOutput("SweetAlert Error:", error);
-    });
+    // 進み具合の表示（#548。以前は SweetAlert のダイアログ。「キャンセル」を出さない理由は、登録と同じ）。
+    showProgress('Logging In...', 'Tap your security key to login.', "/images/securitykey.min.svg");
 
     // Credential Management API (navigator.credentials.get)
     navigator.credentials.get({
@@ -473,7 +498,7 @@ function getAssertion2() {
     }).catch(function (err) {
         console.log(err);
         showErrorAlert(err.message ? err.message : err);
-        Swal.closeModal();
+        hideProgress();
     });
 }
 
@@ -534,7 +559,7 @@ function verifiedAssertion() {
     Fx_DebugOutput("verifyAssertion - responseJson:", responseJson);
 
     if (responseJson.status !== "ok") {
-        Swal.closeModal();
+        hideProgress();
         showErrorAlert(responseJson.errorMessage);
         return;
     }

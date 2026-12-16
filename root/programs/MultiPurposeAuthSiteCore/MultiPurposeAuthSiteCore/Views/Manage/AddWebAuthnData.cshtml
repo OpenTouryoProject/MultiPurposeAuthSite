@@ -20,6 +20,7 @@
     //*  2026/10/09  玄人 幸道         登録オプションの説明を出した（#277 の段階 2）
     //*  2026/10/30  玄人 幸道         パスワードの入力欄を足した（#294）
     //*  2026/12/15  玄人 幸道         userVerification の選択肢を消した（サーバが required にする。#561）
+    //*  2026/12/16  玄人 幸道         第三者の CDN から読んでいた SweetAlert・popper.js・その CSS を消した（ダイアログは ffWebauthn.js の画面の中の表示にした。RFC 9700 §4.2.4。#548）
     //**********************************************************************************
 *@
 
@@ -30,9 +31,7 @@
 @* スクリプト・セクション（RenderSection("HeaderScriptsSection", required: true)に出力されます） *@
 @section HeaderScriptsSection{
     <!-- Head 部の section -->
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.11.0/umd/popper.min.js"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/limonte-sweetalert2/6.10.1/sweetalert2.min.css" />
+    @* **第三者の CDN のスクリプト・スタイル（SweetAlert・popper.js）を読まない**（RFC 9700 §4.2.4。#548） *@
 }
 
 <h2>@ViewBag.Title</h2>

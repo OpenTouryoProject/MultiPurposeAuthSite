@@ -24,6 +24,7 @@
     //*  2026/11/24  玄人 幸道         認可の要求から来たときは、クライアントのロゴ・ポリシー・利用規約を出す（#427）
     //*  2026/11/28  玄人 幸道         ボタンのハンドラを、jQuery の ready を待たずに付ける（#440）
     //*  2026/12/15  玄人 幸道         WebAuthn の userVerification の選択肢を消した（サーバが required にする。#561）
+    //*  2026/12/16  玄人 幸道         第三者の CDN から読んでいた SweetAlert・popper.js・その CSS を消した（ダイアログは ffWebauthn.js の画面の中の表示にした。RFC 9700 §4.2.4。#548）
     //**********************************************************************************
 *@
 
@@ -38,9 +39,7 @@
 @* スクリプト・セクション（RenderSection("HeaderScriptsSection", required: true)に出力されます） *@
 @section HeaderScriptsSection{
     <!-- Head 部の section -->
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.11.0/umd/popper.min.js"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/limonte-sweetalert2/6.10.1/sweetalert2.min.css" />
+    @* **第三者の CDN のスクリプト・スタイル（SweetAlert・popper.js）を読まない**（RFC 9700 §4.2.4。#548） *@
 }
 
 <h2>@ViewBag.Title</h2>
