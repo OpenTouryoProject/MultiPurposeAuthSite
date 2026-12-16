@@ -5855,6 +5855,7 @@ The ID federation did not complete. (the error view was returned)
 | `RT-294.57` | **PAR の Request Object の `client_id` が、認証したクライアントと違えば `invalid_request_object`** | **受け付けて、別のクライアントの名義で預けた**（C-41） |
 | `RT-294.58` | **合わない `code_verifier` は `invalid_grant`**（PKCE だけ・`client_secret` ＋ PKCE とも。秘密が違えば `invalid_client`） | **`invalid_client`**（A-17） |
 | `RT-294.59` | **`/ros` の Request Object の `client_id` が、署名したクライアント（`iss`）と違えば預からない**（同じなら従来どおり） | **預けて、別のクライアントの名義になった**（C-46） |
+| `RT-542.1` | **DPoP で縛ったアクセス トークンを `/introspect` で照会すると、`token_type` が `DPoP`**（縛っていないものは `bearer` のまま。RFC 9449 §6.2。#542） | **縛りの有無を見ずに `bearer` を返していた**（直す前は、両版とも `bearer` で落ちることを確かめた）。**測るのは authorization_code で出したトークンだけ**（refresh_token の更新・client_credentials などで DPoP に縛ったもの、mTLS と DPoP の両方で縛ったものは測っていない。縛りの印は、どの口でも JWT の `cnf.jkt` から 1 か所（`CmnAccessToken.Create.cs`）で付くので、同じに決まると読んだ） |
 
 > **`client_registration` 専用トークンの `expires_in`**（以前は配備ぜんたいの期限を返していた）は、**`RT-307.5` に足した。**
 > **`response_type=id_token` を Implicit を閉じた配備で断る**ことは、**`RT-314.4`**（`-NoImplicit` で回す）。

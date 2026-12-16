@@ -46,6 +46,7 @@
 //*  2026/12/09  玄人 幸道         RT-294.51 は、認可コードを PAR に預けてから取る（fapi2 は PAR が必須になった。#497）
 //*  2026/12/09  玄人 幸道         RT-294.49 で、revocation_endpoint_auth_methods_supported に none が在ることを確かめるようにした（#508）
 //*  2026/12/16  玄人 幸道         RT-294.54 の client_assertion を RS256 で署名するようにした（TestClient_24 の鍵の alg が RS256。RFC 8725 §3.1。#552）
+//*  2026/12/16  玄人 幸道         RT-542.1（DPoP で縛ったアクセス トークンの照会の token_type）を足した（RFC 9449 §6.2。#542）
 //**********************************************************************************
 
 using System;
@@ -89,6 +90,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | RT-294.59 /ros の Request Object の client_id | **署名（iss）だけを確かめ、中の client_id は照合していなかった**（F5） |
     ///
     /// **`client_registration` 専用トークンの `expires_in`** は、`RT-307.5` に足した。
+    ///
+    /// **RT-542.1**（照会の `token_type` を、DPoP で縛ったトークンでは `DPoP` にする。#542）も、RT-294.42 と同じ手順なので、ここに置く。
     ///
     /// **CIBA の利用者の端末を登録するテストがある**ので、**EX-8 と同じコレクションに入れる**
     /// （既定の利用者の端末の登録を奪い合わないため）。
@@ -268,6 +271,102 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 }
 
                 r.VerifyEqual("cnf.jkt が、証明の鍵の指紋と一致する", expectedJkt, jkt ?? "（無い）");
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-542.1
+
+        /// <summary>RT-542.1 DPoP で縛ったアクセス トークンの照会の token_type は DPoP</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        /// <remarks>
+        /// **以前は、照会の応答の `token_type` を、縛りの有無を見ずに `bearer` にしていた**（#542）。
+        /// 手順は RT-294.42 と同じ。**縛っていないアクセス トークンは `bearer` のまま**であることも、対照として確かめる。
+        /// </remarks>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT5421_DPoPで縛ったトークンの照会のtoken_typeはDPoP(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-542.1",
+                    "**DPoP で縛ったアクセス トークンを /introspect で照会すると、`token_type` が `DPoP` になる。縛っていないものは `bearer` のまま**",
+                    "**照会の応答に `token_type` を載せるなら、DPoP に縛ったトークンでは `DPoP` にする**（RFC 9449 §6.2 の MUST）。"
+                    + "**以前は縛りの有無を見ずに `bearer` を返していた**ので、"
+                    + "**`token_type` で縛りを判断するリソース サーバは、DPoP の確かめを飛ばしえた**。",
+                    "RFC 9449 §6.2 / RFC 7662 §2.2 / #542");
+
+                ClientRegistration reg = Flows.Registration(client, KnownClients.TestClient);
+                string tokenEndpoint = await CmnEndpointsReviewTests.TokenEndpointAsync(client);
+
+                r.Target("POST /introspect（DPoP で縛った access_token と、縛っていない access_token）");
+
+                r.Step("(1) 証明を添えて、認可コードを交換する（DPoP で縛る）");
+
+                AuthZResponse authz = await Flows.AuthorizeCodeAsync(
+                    client, reg, "openid email", "state1", "nonce-rt5421a", reg.RedirectUri);
+
+                Assert.False(string.IsNullOrEmpty(authz.Code),
+                    "前提: 認可コードが取得できること（" + authz.ToString() + "）");
+
+                JsonResponse bound = await client.PostJsonAsync(
+                    client.ToLocalUrl(tokenEndpoint),
+                    new Dictionary<string, string>()
+                    {
+                        { "grant_type", "authorization_code" },
+                        { "code", authz.Code },
+                        { "client_id", reg.ClientId },
+                        { "client_secret", reg.ClientSecret },
+                        { "redirect_uri", reg.RedirectUri }
+                    },
+                    new Dictionary<string, string>()
+                    {
+                        { "DPoP", CmnEndpointsReviewTests.DPoPProof(client, tokenEndpoint) }
+                    });
+
+                Assert.Equal("DPoP", bound.String("token_type"));
+                Assert.False(string.IsNullOrEmpty(bound.AccessToken), "前提: access_token が返ること");
+
+                r.Step("(2) 発行先の資格情報で照会する");
+
+                JsonResponse boundRes = await Flows.IntrospectAsync(client, reg, bound.AccessToken, "access_token");
+
+                r.VerifyEqual("縛ったトークン : active が true", "true", (boundRes.String("active") ?? "なし").ToLower());
+                r.VerifyEqual("縛ったトークン : token_type が DPoP", "DPoP", boundRes.String("token_type") ?? "（返らない）");
+
+                r.Step("(3) 証明を添えずに、別の認可コードを交換する（縛らない）");
+
+                AuthZResponse authz2 = await Flows.AuthorizeCodeAsync(
+                    client, reg, "openid email", "state2", "nonce-rt5421b", reg.RedirectUri);
+
+                Assert.False(string.IsNullOrEmpty(authz2.Code),
+                    "前提: 認可コードが取得できること（" + authz2.ToString() + "）");
+
+                JsonResponse plain = await client.PostJsonAsync(
+                    client.ToLocalUrl(tokenEndpoint),
+                    new Dictionary<string, string>()
+                    {
+                        { "grant_type", "authorization_code" },
+                        { "code", authz2.Code },
+                        { "client_id", reg.ClientId },
+                        { "client_secret", reg.ClientSecret },
+                        { "redirect_uri", reg.RedirectUri }
+                    });
+
+                Assert.Equal("bearer", (plain.String("token_type") ?? "").ToLower());
+                Assert.False(string.IsNullOrEmpty(plain.AccessToken), "前提: access_token が返ること");
+
+                r.Step("(4) 発行先の資格情報で照会する");
+
+                JsonResponse plainRes = await Flows.IntrospectAsync(client, reg, plain.AccessToken, "access_token");
+
+                r.VerifyEqual("縛っていないトークン : active が true", "true", (plainRes.String("active") ?? "なし").ToLower());
+                r.VerifyEqual("縛っていないトークン : token_type が bearer", "bearer",
+                    (plainRes.String("token_type") ?? "（返らない）").ToLower());
 
                 r.Done();
             }
