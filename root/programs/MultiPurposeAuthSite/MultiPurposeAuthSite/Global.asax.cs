@@ -28,6 +28,7 @@
 //*  2026/11/18  玄人 幸道         起動のときの HttpClient にも、時間と大きさの上限（既定の値）を掛けるようにした（#375）
 //*  2026/11/18  玄人 幸道         Helper を起動のときに初期化し、共有の HttpClient（ID 連携のプロキシの組）を最初の要求から使うようにした（#406）
 //*  2026/12/05  玄人 幸道         AntiForgery に X-Frame-Options を付けさせないようにした（グローバル フィルタが付ける。#475）
+//*  2026/12/16  玄人 幸道         起動のときに、JWK の alg と違う alg ではその JWK で検証しないようにした（MatchJwkAlg。#571）
 //**********************************************************************************
 
 // System
@@ -112,6 +113,10 @@ namespace MultiPurposeAuthSite
                 MultiPurposeAuthSite.Log.Logging.MyOperationTrace(string.Format(
                     "The shared HttpClient could not be initialized at startup. ({0})", ex.GetType().Name));
             }
+
+            // **JWK の alg と違う alg では、その JWK で検証しない**（Open棟梁 の JwsFactory.MatchJwkAlg。RFC 8725 §3.1。#571）。
+            //   プロセス全体に効く。どの口に効くかは SigningKeys.UseOneAlgPerJwk の remarks。
+            MultiPurposeAuthSite.TokenProviders.SigningKeys.UseOneAlgPerJwk();
 
             // **開発向けの設定が残っていないかを確かめる**（#219。13_CONFIGURATION.md 11 節）。
             //   起動は止めない。警告を OPERATION ログに出すだけ。

@@ -49,6 +49,7 @@
 //*  2026/11/18  玄人 幸道         設定を読み込んだ直後に Helper を初期化し、共有の HttpClient（ID 連携のプロキシの組）を最初の要求から使うようにした（#406）
 //*  2026/11/24  玄人 幸道         テスト用の資源の経路を足した（#425）
 //*  2026/12/05  玄人 幸道         画面の応答に、枠への埋め込みを防ぐヘッダを付けるフィルタを足した（#475）
+//*  2026/12/16  玄人 幸道         起動のときに、JWK の alg と違う alg ではその JWK で検証しないようにした（MatchJwkAlg。#571）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -146,6 +147,10 @@ namespace MultiPurposeAuthSite
         /// </summary>
         public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
         {            
+            // **JWK の alg と違う alg では、その JWK で検証しない**（Open棟梁 の JwsFactory.MatchJwkAlg。RFC 8725 §3.1。#571）。
+            //   プロセス全体に効く。どの口に効くかは SigningKeys.UseOneAlgPerJwk の remarks。
+            SigningKeys.UseOneAlgPerJwk();
+
             // **開発向けの設定が残っていないかを確かめる**（#219。13_CONFIGURATION.md 11 節）。
             //   起動は止めない。警告を OPERATION ログに出すだけ。
             ProductionCheck.WarnIfRisky();

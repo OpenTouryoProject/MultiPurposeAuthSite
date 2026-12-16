@@ -29,9 +29,14 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/16  玄人 幸道         新規（#571）
+//*  2026/12/16  玄人 幸道         RT-571.2（RS256 の鍵の kid で PS256 を名乗るトークンを受けない）を足した（#571）
 //**********************************************************************************
 
 using System.Collections.Generic;
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -182,6 +187,157 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Done();
             }
+        }
+
+        /// <summary>RT-571.2 RS256 の鍵（kid）で PS256 を名乗るトークンを、/userinfo と id_token_hint で受けない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT57102_RS256の鍵でPS256を名乗るトークンを受けない(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-571.2",
+                    "この認可サーバが RS256 で出した access_token・id_token を、**同じ RS256 の鍵で PS256 として署名し直し、ヘッダの alg を PS256・kid を RS256 の鍵のまま**にしたものは、"
+                    + "`/userinfo` が 401 で断り、`id_token_hint` としても `invalid_request` で断る（元のトークンは通る）",
+                    "**1 つの鍵は、1 つの alg でだけ使い、暗号の処理のときにそれを確かめる**（RFC 8725 §3.1 の MUST）。"
+                    + "**以前は kid で引いた JWK の鍵の種類（RSA）だけを見て、ヘッダの alg（PS256）で検証していた**ので、RS256 の鍵で作った PS256 の署名も通った。"
+                    + "**JWK の `alg`（RFC 7517 §4.4）がヘッダの alg と違えば、その JWK で検証しない**（Open棟梁 の `JwsFactory.MatchJwkAlg`）。",
+                    "RFC 8725 §3.1 / RFC 7517 §4.4 / OIDC Core 1.0 §3.1.2.2 / #571");
+
+                ClientRegistration reg = Flows.Registration(client, KnownClients.TestClient);
+
+                r.Target("GET /userinfo・GET /authorize（id_token_hint。prompt=none）/ client_name=" + KnownClients.TestClient
+                    + "（id_token_signed_response_alg は RS256）/ 署名し直す鍵は構成ファイルの RsaPfxFilePath（この認可サーバの RS256 の鍵）");
+
+                await Flows.EnsureConsentAsync(client, reg, "openid");
+
+                r.Step("(1) RS256 の access_token・id_token を取る（kid は alg=RS256 の JWK）");
+
+                AuthZResponse res = await client.AuthorizeAsync(new Dictionary<string, string>()
+                {
+                    { "response_type", "code id_token token" },
+                    { "client_id", reg.ClientId },
+                    { "scope", "openid" },
+                    { "redirect_uri", reg.RedirectUriToken },
+                    { "state", State },
+                    { "nonce", "nonce-rt57102" },
+                    { "prompt", "none" }
+                });
+
+                string accessToken = res.Get("access_token");
+                string idToken = res.Get("id_token");
+
+                Assert.False(string.IsNullOrEmpty(accessToken) || string.IsNullOrEmpty(idToken),
+                    "前提: access_token と id_token が返ること：" + res.ToString());
+
+                JsonResponse jwks = await client.GetJsonAsync("/jwkcerts");
+
+                foreach (KeyValuePair<string, string> t in new Dictionary<string, string>()
+                {
+                    { "access_token", accessToken }, { "id_token", idToken }
+                })
+                {
+                    string kid = Jwt.String(Jwt.Header(t.Value), "kid") ?? "（無し）";
+
+                    Assert.True(Jwt.String(Jwt.Header(t.Value), "alg") == "RS256",
+                        "前提: " + t.Key + " の alg が RS256 であること");
+                    Assert.True(SigningKeyPerAlgTests.AlgOfKid(jwks.Json, kid) == "RS256",
+                        "前提: " + t.Key + " の kid の JWK の alg が RS256 であること（kid=" + kid + "）");
+                }
+
+                string forgedAccessToken = SigningKeyPerAlgTests.ResignAsPS256(client, accessToken);
+                string forgedIdToken = SigningKeyPerAlgTests.ResignAsPS256(client, idToken);
+
+                r.Step("(2) /userinfo：元の access_token は 200、PS256 を名乗るものは 401");
+
+                JsonResponse ok = await client.UserInfoAsync(accessToken);
+
+                r.VerifyEqual("元の access_token（RS256）は通る", "200", ((int)ok.StatusCode).ToString());
+
+                JsonResponse ng = await client.UserInfoAsync(forgedAccessToken);
+
+                r.VerifyEqual("**RS256 の鍵の kid で PS256 を名乗る access_token は 401**",
+                    ((int)HttpStatusCode.Unauthorized).ToString(), ((int)ng.StatusCode).ToString());
+
+                r.Step("(3) id_token_hint（prompt=none）：元の id_token は認可コードを返し、PS256 を名乗るものは invalid_request");
+
+                AuthZResponse hinted = await client.AuthorizeAsync(
+                    SigningKeyPerAlgTests.HintParameters(reg, "state-rt57102-ok", idToken));
+
+                r.Verify("元の id_token（RS256）のヒントは通る", !string.IsNullOrEmpty(hinted.Code),
+                    "code あり", string.IsNullOrEmpty(hinted.Code) ? "**なし**（" + (hinted.Get("error") ?? "") + "）" : "あり");
+
+                AuthZResponse rejected = await client.AuthorizeAsync(
+                    SigningKeyPerAlgTests.HintParameters(reg, "state-rt57102-ng", forgedIdToken));
+
+                r.Verify("**PS256 を名乗る id_token のヒントでは、認可コードを返さない**", string.IsNullOrEmpty(rejected.Code),
+                    "code なし", string.IsNullOrEmpty(rejected.Code) ? "なし" : "**発行された**");
+
+                r.VerifyEqual("error", "invalid_request", rejected.Get("error") ?? "（無し）");
+
+                r.Note("**署名し直す鍵は、この認可サーバの RS256 の鍵そのもの**（構成ファイルの `RsaPfxFilePath`）。"
+                    + "**署名は PS256 として正しい**ので、断る理由は、JWK の `alg`（RS256）とヘッダの alg（PS256）の食い違いだけである。");
+
+                r.Done();
+            }
+        }
+
+        /// <summary>この認可サーバの RS256 の鍵で、ヘッダの alg を PS256 にして署名し直す（kid・typ・payload はそのまま）</summary>
+        /// <param name="client">IdPClient（鍵の場所を構成ファイルから読む）</param>
+        /// <param name="jwt">元の JWT（RS256）</param>
+        /// <returns>JWT（PS256 を名乗る）</returns>
+        /// <remarks>
+        /// 実装側の JWS クラスは使わず、System.Security.Cryptography だけで組む（`JwsSigner` と同じ方針）。
+        /// PS256 は RSASSA-PSS・SHA-256・salt はハッシュの長さ（RFC 7518 §3.5）。
+        /// </remarks>
+        private static string ResignAsPS256(IdPClient client, string jwt)
+        {
+            string[] segments = jwt.Split('.');
+
+            Dictionary<string, object> header = new Dictionary<string, object>();
+
+            using (JsonDocument doc = JsonDocument.Parse(Base64Url.Decode(segments[0])))
+            {
+                foreach (JsonProperty p in doc.RootElement.EnumerateObject())
+                {
+                    header[p.Name] = (p.Name == "alg") ? (object)"PS256" : p.Value.Clone();
+                }
+            }
+
+            string signingInput = Base64Url.Encode(JsonSerializer.SerializeToUtf8Bytes(header)) + "." + segments[1];
+
+            using (X509Certificate2 cert = JwsSigner.LoadCertificate(client, "RsaPfxFilePath", "RsaPfxPassword"))
+            using (RSA rsa = cert.GetRSAPrivateKey())
+            {
+                Assert.True(rsa != null, "前提: RsaPfxFilePath から RSA の秘密鍵を取り出せること");
+
+                byte[] signature = rsa.SignData(
+                    Encoding.UTF8.GetBytes(signingInput), HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+
+                return signingInput + "." + Base64Url.Encode(signature);
+            }
+        }
+
+        /// <summary>id_token_hint を付けた認可要求（prompt=none）</summary>
+        /// <param name="reg">ClientRegistration</param>
+        /// <param name="state">state</param>
+        /// <param name="idTokenHint">id_token_hint</param>
+        /// <returns>パラメタ</returns>
+        private static Dictionary<string, string> HintParameters(ClientRegistration reg, string state, string idTokenHint)
+        {
+            return new Dictionary<string, string>()
+            {
+                { "response_type", "code" },
+                { "client_id", reg.ClientId },
+                { "redirect_uri", reg.RedirectUri },
+                { "scope", "openid" },
+                { "state", state },
+                { "nonce", "nonce-" + state },
+                { "prompt", "none" },
+                { "id_token_hint", idTokenHint }
+            };
         }
 
         /// <summary>JWK Set の、`alg` がその値の JWK の数</summary>

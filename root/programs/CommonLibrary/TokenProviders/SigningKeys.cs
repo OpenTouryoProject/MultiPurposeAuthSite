@@ -33,7 +33,7 @@
 //*  2026/10/20  玄人 幸道         任意のパスの .cer から検証鍵を作る口を追加（#307 の段階 4）
 //*  2026/10/21  玄人 幸道         RSA の公開鍵のパラメタから検証する JWS を作る口を追加（#308 の段階 1）
 //*  2026/11/06  玄人 幸道         自分の証明書を、サーバ側のキー（RsaCerFilePath ほか）で読む。空なら SpRp_*CerFilePath（#339）
-//*  2026/12/16  玄人 幸道         RSA の鍵を alg ごとに分け、鍵を設定していない alg を扱わないようにした（RFC 8725 §3.1。#571）
+//*  2026/12/16  玄人 幸道         RSA の鍵を alg ごとに分け、鍵を設定していない alg を扱わないようにした。起動のときに JWK の alg を照合させる口（UseOneAlgPerJwk）を足した（RFC 8725 §3.1。#571）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -482,6 +482,26 @@ namespace MultiPurposeAuthSite.TokenProviders
             }
 
             return shared;
+        }
+
+        /// <summary>JWK の alg と違う alg では、その JWK で検証しないようにする（起動のときに 1 回呼ぶ。#571）</summary>
+        /// <remarks>
+        /// **Open棟梁 の `JwsFactory.MatchJwkAlg` を true にする**（OpenTouryo#819。既定は false）。
+        /// **`JwsFactory.CreateFromJwk` は、JWK の `alg`（RFC 7517 §4.4）がヘッダの alg と違えば null を返す**（RFC 8725 §3.1）。
+        /// **JWK に `alg` が無ければ、従来どおり作る**（鍵の種類と長さは見る）。
+        ///
+        /// | 効く口 | 何が変わるか |
+        /// |---|---|
+        /// | この認可サーバが発行したトークンの検証（`CmnAccessToken.SelectJws`。access_token・`id_token_hint`・`/userinfo` など） | **RS256 の鍵（`kid`）で PS256 などを名乗るトークンを受けない**（#571 で鍵を alg ごとに分けたので、正しく発行したトークンは当たらない） |
+        /// | クライアントの鍵（`CmnEndpoints.VerifyingJwsOf`） | 変わらない（`IsTheKeyAlg` が先に同じことを見る。#552） |
+        /// | ID 連携の上流の JWK（`IdFederationJwks.KeyFromJwk`。RS256 に固定） | **上流の JWK の `alg` が RS256 でなければ使わない**（設定の証明書に倒す） |
+        /// | Open棟梁 の部品の中（`CmnJwtToken`・`DPoPProof` など） | JWK の `alg` が在り、違えば検証しない |
+        ///
+        /// **プロセス全体に効く**（静的プロパティ）。**両版の起動（`Startup`・`Global.asax`）から呼ぶ。**
+        /// </remarks>
+        public static void UseOneAlgPerJwk()
+        {
+            JwsFactory.MatchJwkAlg = true;
         }
 
         /// <summary>この認可サーバの RSA の証明書（*.cer）のパス</summary>
