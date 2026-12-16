@@ -49,7 +49,7 @@
 //*  2026/10/31  玄人 幸道         partial に分割した（Create / Verify / Binding / SecurityStamp。#294）
 //*  2026/10/31  玄人 幸道         S256 / S512 を readonly に（#294）
 //*  2026/11/18  玄人 幸道         検証の鍵を、控えた鍵の表（SigningJwkSet）から引くようにした（ファイルの置き換えと重なっても 500 にしない。#407）
-//*  2026/12/16  玄人 幸道         検証で、JWK の alg とヘッダの alg が違えば受けないことを書いた（MatchJwkAlg。RFC 8725 §3.1。#571）
+//*  2026/12/16  玄人 幸道         検証で、JWK の alg とヘッダの alg が違えば受けないことを書き、署名の鍵を SigningKeys.ForSigning で引くようにした（RFC 8725 §3.1。#571）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -93,7 +93,8 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// </remarks>
         private static JWS SelectJwsForSigning(string alg)
         {
-            SigningKeys.Entry key = SigningKeys.Of(alg);
+            //  **署名できる鍵だけを引く**（証明書だけの alg は null。#571）。
+            SigningKeys.Entry key = SigningKeys.ForSigning(alg);
 
             if (key == null)
             {

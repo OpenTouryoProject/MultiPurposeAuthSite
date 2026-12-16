@@ -308,29 +308,27 @@ E2E テストが、**メールでしか届かない値**（メアドの確認・
 | 値 | ダイジェスト | パディング | 鍵 | 設定キー | |
 |---|---|---|---|---|---|
 | **`RS256`** | SHA-256 | PKCS #1 v1.5 | RSA | `RsaPfxFilePath` | **既定**（書かなければこれ。**FAPI の登録は `ES256`**。下の注） |
-| `RS384` | SHA-384 | 同上 | **同じ RSA の鍵** | 同上 | |
-| `RS512` | SHA-512 | 同上 | **同じ RSA の鍵** | 同上 | |
-| `PS256` | SHA-256 | **RSASSA-PSS** | **同じ RSA の鍵** | 同上 | #129 の段階 4。**FAPI が求める値** |
-| `PS384` | SHA-384 | **RSASSA-PSS** | **同じ RSA の鍵** | 同上 | 同上 |
-| `PS512` | SHA-512 | **RSASSA-PSS** | **同じ RSA の鍵** | 同上 | 同上 |
+| `RS384` | SHA-384 | 同上 | **RSA（alg ごとに別の鍵。#571）** | `Rs384PfxFilePath` | |
+| `RS512` | SHA-512 | 同上 | 同上 | `Rs512PfxFilePath` | |
+| `PS256` | SHA-256 | **RSASSA-PSS** | 同上 | `Ps256PfxFilePath` | #129 の段階 4。**FAPI が求める値** |
+| `PS384` | SHA-384 | **RSASSA-PSS** | 同上 | `Ps384PfxFilePath` | 同上 |
+| `PS512` | SHA-512 | **RSASSA-PSS** | 同上 | `Ps512PfxFilePath` | 同上 |
 | `ES256` | SHA-256 | － | EC（**P-256**） | `EcdsaPfxFilePath` | **FAPI の登録の既定**（書かなければこれ。#394） |
 | `ES384` | SHA-384 | － | EC（**P-384**） | `Ecdsa384PfxFilePath` | #129 の段階 3 |
 | `ES512` | SHA-512 | － | EC（**P-521**） | `Ecdsa512PfxFilePath` | 同上。**曲線は 521**（512 ではない） |
 
 **access_token と id_token の両方に効く**（2 つは同じ alg になる）。
 **既知でない値を書いた登録は、入口で拒否される**（`unauthorized_client`。#224 と同じ方針）。
-**画面（`Manage/AddSaml2OAuth2Data`）からも選べる**（選択肢も下の表から作る）。
+**画面（`Manage/AddSaml2OAuth2Data`）からも選べる**（選択肢は、上の表のうち鍵を設定した alg。#571）。
 
-**鍵は 4 本で、alg は 9 つある。**
+**鍵は alg ごとに 1 本で、9 本ある**（RFC 8725 §3.1。#571。下の「この認可サーバの署名の鍵も、1 つの alg でだけ使う」）。
 
 | | |
 |---|---|
-| **RSA は 1 本**（`RS*` と `PS*` の 6 つが共有） | **`kid` は kty / n / e から作る**ので、**6 つで同じ値**になる。RP は同じ鍵で検証でき、**どのダイジェストとパディングかはヘッダの `alg` が伝える**。**`jwkcerts` に鍵を足す必要は無い** |
+| **RSA は 6 本**（`RS*` と `PS*` が alg ごとに別） | **#571 より前は 1 本を 6 つの alg で共有していた。** `kid` は kty / n / e から作る（RFC 7638）ので、**alg ごとに違う値**になる |
 | **EC は 3 本**（`ES256` / `ES384` / `ES512`） | **曲線が alg に紐づく**（JWA）ので、**鍵そのものが別**。`kid` も別になる |
 
-> **`jwkcerts` の JWK の `alg` は `RS256` のまま**である（RSA の 1 本に対して 1 件なので、
-> 6 つを書き分けられない）。**それでよい** ——
-> RFC 7517 の `alg` は「用途」で任意であり、**この実装は `kty` で照合する。**
+> **`jwkcerts` の JWK は、どれも `alg` にその鍵の alg を持つ**（RFC 7517 §4.4。#571。以前は RSA の 1 件の `alg` が `RS256` で、PS256 などの署名と食い違っていた）。
 
 **alg → 鍵の対応は `SigningKeys`（`CommonLibrary/TokenProviders`）の表 1 か所**にあり、
 **発行・検証・Discovery の広告・`jwkcerts` の生成が、すべてその表を見る**（#129 の段階 3 / D-9）。
@@ -348,6 +346,32 @@ E2E テストが、**メールでしか届かない値**（メアドの確認・
 > id_token の中の JWS も access_token も `ES256` になる**（#355 では、中の JWS だけ `ES256` で access_token と食い違っていた。#394 でそろった）。
 > **書けば、中の JWS も access_token も、その alg になる。**
 
+### この認可サーバの署名の鍵も、1 つの alg でだけ使う（#571）
+
+**1 つの鍵は、ちょうど 1 つの alg で使う**（RFC 8725 §3.1 の MUST）。**以前は 1 本の RSA の鍵（`RsaPfxFilePath`）を `RS256`・`RS384`・`RS512`・`PS256`・`PS384`・`PS512` の 6 つで使っていた**（登録の鍵の側は #552 で直した）。
+
+| alg | 署名の鍵（pfx・パスワード） | 証明書（cer） |
+|---|---|---|
+| `RS256` | `RsaPfxFilePath`・`RsaPfxPassword`（以前のまま） | `RsaCerFilePath`（空なら `SpRp_RsaCerFilePath`） |
+| `RS384`・`RS512` | `Rs384PfxFilePath`・`Rs384PfxPassword`／`Rs512…` | `Rs384CerFilePath`／`Rs512CerFilePath` |
+| `PS256`・`PS384`・`PS512` | `Ps256PfxFilePath`・`Ps256PfxPassword`／`Ps384…`／`Ps512…` | `Ps256CerFilePath`／`Ps384CerFilePath`／`Ps512CerFilePath` |
+
+- **鍵（pfx）を設定していない alg は、扱わない**（`SigningKeys.AvailableAlgs`）：Discovery の `id_token_signing_alg_values_supported`・`authorization_signing_alg_values_supported` に載せず、その alg の登録（`id_token_signed_response_alg`・`authorization_signed_response_alg`）は断り（`unauthorized_client`。動的登録は `invalid_client_metadata`）、管理画面の選択肢にも出さない
+- **同梱の雛形には、6 本とも入れた**（`root/files/resource/X509` の `RS384_Server`・`RS512_Server`・`PS256_Server`・`PS384_Server`・`PS512_Server`。パスワードは `test`。作り方は `GenRsaCertPerAlgByOpenSSL.bat`。**テスト用の鍵なので、本番では作り直す**）
+- **同じ鍵を 2 つ以上の alg に設定していたら**（同じ pfx・cer を 2 つのキーに書くなど）、**起動時に `ProductionCheck` が警告し**（`UserStoreType` が `mem` 以外のとき）、**`CreateJwkSetJson` は `JwkSet.json` を作らずに終わる**（終了コード 1）
+- **検証でも確かめる**：この認可サーバが発行したトークン（access_token・`id_token_hint`）は、**`kid` で引いた JWK の `alg` がヘッダの `alg` と違えば受けない**（Open棟梁 の `JwsFactory.MatchJwkAlg`。両版の起動で `SigningKeys.UseOneAlgPerJwk` が立てる。OpenTouryo#819）。**プロセス全体に効く**ので、ID 連携の上流の JWK（RS256 に固定）も、JWK の `alg` が `RS256` でなければ使わず、設定の証明書（`IdFederationOidcCerFilePath`）に倒す。**JWK に `alg` が無ければ、従来どおり使う**
+- **SAML2 の署名は `RS256` の鍵のまま**（`RsaPfxFilePath`。メタデータの証明書も `RsaCerFilePath`）
+- **E2E の上流のコンテナ（`container/E2E/docker-compose.yml`）は、`RS256` でない RSA の鍵のキーを空にしている**（下流と同じ鍵にしないため。上流は RS256・ES* だけを扱う）
+
+**移行**（#571 より前の構成ファイルのまま動かすとき）：
+
+| 状態 | 振る舞い | すること |
+|---|---|---|
+| 新しいキー（`Rs384PfxFilePath` ほか）が無い | **`RS384`・`RS512`・`PS256`・`PS384`・`PS512` を広告せず、その alg を登録したクライアント（FAPI の `PS256` を含む）は `unauthorized_client` になる** | **鍵を作って 5 つのキーを書き**（同じ鍵を使い回さない）、**`CreateJwkSetJson` で `JwkSet.json` に足す**（下の「署名鍵の入れ替え」の 1・2 の順で、RP が新しい `kid` を引けるようにしてから） |
+| `JwkSet.json` が以前のまま（RSA の JWK の `alg` が `RS256` だけ） | 以前の鍵で `PS256` などとして発行したトークンは、**検証で断る**（JWK の `alg` が `RS256` のため） | 寿命の短いトークンなので、作り直した後は発行し直しになる |
+
+**E2E** : `RT-571.1`（Discovery の alg ごとに JWK が 1 本ずつ、id_token の `kid` が `alg` の一致する JWK を指す）／`RT-571.2`（RS256 の鍵の `kid` で `PS256` を名乗る access_token・`id_token_hint` を断る）／`RT-129.3`・`RT-129.7`（RS512・PS* の `kid` が RS256 と違う）。**単体テスト** : `SigningKeysTests`。
+
 ### `authorization_signed_response_alg` — JARM の署名アルゴリズム（#370）
 
 **JARM の応答（`response_mode` が `*.jwt` のときの `response`）の署名 alg**（JARM §3）。
@@ -355,11 +379,11 @@ E2E テストが、**メールでしか届かない値**（メアドの確認・
 | 登録 | 署名 alg |
 |---|---|
 | 書かない | **`RS256`**（JARM §3 の既定。従来どおり）。**FAPI の登録は `ES256`**（#394。理由は上の注と同じ） |
-| 書く | **その alg**（**上の表の 9 つ**。鍵も上の表と同じ） |
+| 書く | **その alg**（**上の表のうち、鍵を設定したもの**。鍵も上の表と同じ。#571） |
 | **書ける値の外** | **入口で拒否する**（`unauthorized_client`。id_token と同じ） |
 
 - **以前は `RS256` に固定で、登録で選べなかった**（FAPI 2.0 Message Signing の JARM を満たせなかった。#370）
-- **画面・動的登録（RFC 7591）・構成ファイルで書ける。** Discovery の `authorization_signing_alg_values_supported` は上の表の 9 つ
+- **画面・動的登録（RFC 7591）・構成ファイルで書ける。** Discovery の `authorization_signing_alg_values_supported` は上の表のうち、鍵を設定したもの（#571）
 - **列 `AuthorizationSignedResponseAlg` が増える**（`Saml2OAuth2Data`。`Create_UserStore.sql` には入っている）。**既に配備された DB には、列を足すこと**（空 ＝ 既定）
 
 ```sql
@@ -3925,7 +3949,9 @@ ALTER TABLE CibaData ADD COLUMN ClientID varchar(256) NULL;
 | キー | 誰の鍵か | 誰が読むか |
 |---|---|---|
 | `RsaPfx*` / `EcdsaPfx*` / `Ecdsa384Pfx*` / `Ecdsa512Pfx*` | **サーバの秘密鍵**（`*_Server.pfx`） | **サーバだけ。** SAML2 と JWT の署名 |
+| `Rs384Pfx*` / `Rs512Pfx*` / `Ps256Pfx*` / `Ps384Pfx*` / `Ps512Pfx*` | **サーバの秘密鍵**（`RS384_Server.pfx` ほか。#571） | **サーバだけ。** その alg の JWT の署名（**RSA の鍵は alg ごとに別**。4 節の「この認可サーバの署名の鍵も、1 つの alg でだけ使う」） |
 | `RsaCerFilePath` / `EcdsaCerFilePath` / `Ecdsa384CerFilePath` / `Ecdsa512CerFilePath` | **サーバの公開鍵**（`*_Server.cer`。上の `.pfx` と対） | **サーバだけ**（`SigningKeys`）。JWK Set の素・SAML2 のメタデータ・検証の控え・自己テストの検証（#339） |
+| `Rs384CerFilePath` / `Rs512CerFilePath` / `Ps256CerFilePath` / `Ps384CerFilePath` / `Ps512CerFilePath` | **サーバの公開鍵**（`RS384_Server.cer` ほか。#571） | **サーバだけ**（`SigningKeys`）。JWK Set の素・検証の控え。**以前のキー（`SpRp_*`）は無い** |
 | `SpRp_RsaCerFilePath` / `SpRp_EcdsaCerFilePath` | **相手（OP / IdP）の公開鍵** | **クライアントだけ**（Open棟梁 の `CmnClientParams`）。**自己テストでは相手が自分なので、`*_Server.cer` を指す** |
 | `SpRp_RsaPfx*` / `SpRp_EcdsaPfx*` | **クライアントの秘密鍵**（`*_Client.pfx`） | クライアントだけ。`client_assertion` と Request Object の署名 |
 | `SpRp_ClientCertPfx*` | **クライアント証明書** | クライアントだけ。mTLS |
@@ -3984,7 +4010,7 @@ ALTER TABLE CibaData ADD COLUMN ClientID varchar(256) NULL;
 （`alg` に対して `pfx`（署名）と `cer`（検証・JWK Set）を組で持たせてある。#129 の段階 3 / D-9）。
 
 > **実測（2026/10/15）** : 発行されるトークンは **`kid` を持ち**（**`jku` は持たない**。#302）、
-> `JwkSet.json`（RSA 1 本 ＋ EC 3 本）に載っているので、**通常は JWK の経路を通る。**
+> `JwkSet.json`（RSA 1 本 ＋ EC 3 本。**#571 の後は RSA 6 本 ＋ EC 3 本**）に載っているので、**通常は JWK の経路を通る。**
 > **`.cer` は、鍵リングが欠けたときに落ちる先**として在る。
 >
 > **`jku`（ヘッダに書く JWK Set の URL）は、入れない**（#302 の段階 1。`ANALYSIS-IdP.md` の D-10）。
@@ -4425,6 +4451,7 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | `FacebookAuthentication` / `TwitterAuthentication` | `false` | **触らない** | **サポートを取り下げた**（#249）。**`true` にしても有効にならない**（アプリ側の登録をコメント アウトしてある）。**動かないからではなく、維持コストが便益に見合わないため。** キーを残してあるのは戻せるようにするため（`CommonLibrary/ANALYSIS.md` 12 節） |
 | `ServiceDocumentation` | `""`（空） | **任意** | Discovery の `service_documentation`。**空なら出さない**（#228）。文書を公開しているなら、その URL |
 | `AuthRequestPushUri` | `/par` | 既定のまま | PAR（RFC 9126）の口（#229）。独自の `/ros`（`RequestObjectRegUri`）とは別。**改名した**（旧 `PushedAuthorizationRequestEndpoint`。下の 12 節） |
+| `Rs384PfxFilePath` / `Rs512PfxFilePath` / `Ps256PfxFilePath` / `Ps384PfxFilePath` / `Ps512PfxFilePath`（と `*PfxPassword`・`*CerFilePath`） | 同梱のテスト用の鍵（#571 で追加） | **本番の鍵を alg ごとに作る**（同じ鍵を 2 つの alg に書かない） | **RSA の alg ごとの署名の鍵**（4 節）。**空なら、その alg を広告・登録・発行しない**。同じ鍵を 2 つの alg に書くと起動時に警告する |
 | `RsaCerFilePath` / `EcdsaCerFilePath` / `Ecdsa384CerFilePath` / `Ecdsa512CerFilePath` | `*_Server.cer`（#339 で追加） | **署名鍵（`*PfxFilePath`）と対の証明書** | **この認可サーバの証明書**（JWK Set の素・SAML2 のメタデータ・検証の控え）。**空なら `SpRp_*CerFilePath` を読む**（配備済みの設定は直さなくても動く。起動時に警告する。8 節） |
 | `OAuth2AuthorizationCodeExpireTimeSpanFromSeconds` | `600` | 既定のまま（または短く） | 認可コードの寿命（#188）。RFC 6749 §4.1.2 は 10 分以内を推奨。**fapi2 の登録に認可エンドポイントで出すコードは、この値と 60 秒の短い方**（FAPI 2.0 Security Profile §5.3.2.1 の 11。CIBA・デバイスの認可のコードには当てない。#471） |
 | `RequestObjectExpireTimeSpanFromSeconds` | `300` | 既定のまま（または短く） | `/ros` に預けた Request Object の寿命（#188）。応答の `exp` にも出る |

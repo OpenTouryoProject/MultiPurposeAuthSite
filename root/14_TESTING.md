@@ -1738,6 +1738,23 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **Single Logout**（SAML Profiles §4.1.4.2 の `SessionIndex`） | 持たない（`ANALYSIS-IdP.function.md` の 4 節） |
 | **要求の検証の判定そのもの**（部品の XML の扱い） | 部品の判定は OpenTouryo#756 が測る |
 
+##### この認可サーバの署名の鍵を、1 つの alg でだけ使う（`RT-571.*`。#571）
+
+| | 測ること |
+|---|---|
+| **`RT-571.1`** | **jwks_uri に、Discovery の `id_token_signing_alg_values_supported` の alg ごとに、`alg` を書いた JWK が 1 本ずつ載る。RSA の JWK はどれも `alg` を持ち、`kid` が互いに違う。** RS256・RS512・PS256・PS384・PS512・ES384・ES512 で署名した id_token の `kid` は、`alg` の一致する JWK を指し、その鍵で検証でき、7 つの `kid` が互いに違う。同じ alg の access_token を `/userinfo` が受ける（`MatchJwkAlg` の対照）（RFC 8725 §3.1・RFC 7517 §4.4） |
+| **`RT-571.2`** | **この認可サーバが RS256 で出した access_token・id_token を、同じ RS256 の鍵（構成ファイルの `RsaPfxFilePath`）で PS256 として署名し直し、`kid` は RS256 の鍵のままにしたものは、`/userinfo` が 401、`id_token_hint`（`prompt=none`）が `invalid_request` で断る。** 元のトークンは通る（`JwsFactory.MatchJwkAlg`。RFC 8725 §3.1） |
+| **`RT-129.3` の (4)・`RT-129.7`**（#571 で変えた） | RS512・PS* の id_token の `kid` が、RS256 の `kid` と**違う**（以前は同じことを確かめていた） |
+| **単体 `SigningKeysTests`** | RSA の鍵は alg ごとに別で、JWK の `alg` がその alg。鍵を設定していない alg は引けず、一覧（`AvailableAlgs`）に載らない。証明書だけの alg は一覧に載らず、署名する呼び出し元の口（`ForSigning`）でも引けない。同じ鍵を 2 つの alg に設定すると、その組を返す（`KeysSharedAcrossAlgs`。証明書が無くても、同じ pfx なら返す）。RS256 の鍵が無ければ、SAML2 の証明書のパスは空 |
+
+- **以前は 1 本の RSA の鍵を RS256〜PS512 の 6 つで使い、jwks_uri には `alg`=RS256 の JWK 1 件だけを載せていた。** 検証は、`kid` で引いた JWK の鍵の種類だけを見て、ヘッダの alg で検証していた
+- **E2E の検証の部品（`Jwks.Verify`・`HasKeyFor`）も、JWK の `alg` がヘッダの alg と違えば検証しない**ようにした（RP の立場の確かめ。`RT-129.*`・`RT-352.1`・`RT-355.1` などが通る）
+- **直す前に落ちることを確かめた**：`MatchJwkAlg` を立てないと、`RT-571.2` は両版とも、偽のトークンの `/userinfo` が 200 で落ちた。`/userinfo` の確かめを一時的に外して回すと、`id_token_hint` の段も、両版とも偽のヒントに認可コードを返して落ちた（別モデルのレビューの指摘で確かめた）。`RT-571.1` は、直す前の `JwkSet.json`（RSA の JWK が 1 件）で (1) が落ちる（読んで確かめた。回していない）
+- **E2E の上流のコンテナは、RS256 でない RSA の鍵を空にしている**ので、上流は RS256・ES* だけを広告する。RS384〜PS512 の鍵が無い配備（鍵を設定していない alg を広告・登録・発行しない）は、単体テストで測る
+- **CIBA の要求の、鍵の alg と違う alg を断ることは、測っていない**（#552 と同じ。`fapi_ciba` で JWK の `alg` が `RS256` の登録が種データに無い）
+- **測っていない分岐**：JWK に `alg` の無い鍵は従来どおり使う（部品の振る舞い。OpenTouryo#819 の単体テストが測る。MPAS の `JwkSet.json` の JWK は、どれも `alg` を持つ）。ID 連携の上流の JWK の `alg` が `RS256` でないときに、設定の証明書に倒す分岐（E2E の上流は、MPAS も Keycloak も `alg`=RS256 の鍵で署名する）
+- **同じ鍵を 2 つの alg に設定する誤りは、起動の警告（`UserStoreType` が `mem` 以外）と `CreateJwkSetJson` の拒否に留まり、起動・署名は止めない**（設定の誤りで復旧できなくならないよう、`ProductionCheck` の既存の方針に合わせた）
+
 ##### Open棟梁 の部品（OpenTouryo#827）への追随：bearer でない確認・評価できない条件の理由と、短い鍵（`RT-573.*`。#573）
 
 | | 測ること |
@@ -1754,7 +1771,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **上流の JWK Set の鍵が使えない（短い）ときは、設定の証明書（`cer_file_path`）が在ればそれに倒す**（無ければ断る）。倒したことは、理由のログで分かる
 - **MPAS 自身の署名の鍵（`SigningKeys`・設定の pfx・cer）は対象外**：同梱の鍵は 2048 ビット（OpenTouryo#827 の影響の分析で確かめた）。短い鍵を設定すると、トークンを出す口が部品の例外で断る（配備の設定の誤りで、外から来る値ではない）
 - **直す前に落ちることを確かめた**：`ReasonOf` の 2 つの場合を外すと、`RT-573.1` が両版とも「署名が不正」の理由で落ちた。`RT-573.2` は、前の部品で落ちることを確かめていない（判定は部品に在る）
-- **#803（`nbf`）・#807・#813・#814・#818・#820、#819（`DecryptionAlg`・`MatchJwkAlg`）は、MPAS の使い方では手を入れる所が無かった**（部品の更新の前後で、両版の通しの数が同じだった）。`MatchJwkAlg` を `true` にするのは、#571 を直した後
+- **#803（`nbf`）・#807・#813・#814・#818・#820、#819（`DecryptionAlg`・`MatchJwkAlg`）は、MPAS の使い方では手を入れる所が無かった**（部品の更新の前後で、両版の通しの数が同じだった）。`MatchJwkAlg` を `true` にするのは、#571 を直した後（#571 で、両版の起動で `true` にした）
 
 ##### Open棟梁 の部品（OpenTouryo#795）への追随：`Destination` の照合・メタデータの有効期間・2 段目の状態コード（`RT-539.*`。#539）
 

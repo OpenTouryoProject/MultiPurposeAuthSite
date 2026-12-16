@@ -29,7 +29,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/02  玄人 幸道         新規作成（#324）
 //*  2026/11/06  玄人 幸道         自分の証明書を、サーバ側のキー（RsaCerFilePath ほか）で読むことを足した（#339）
-//*  2026/12/16  玄人 幸道         RSA の鍵を alg ごとに分けたことを足した（#571）
+//*  2026/12/16  玄人 幸道         RSA の鍵を alg ごとに分けたこと、署名できる鍵だけを引く ForSigning、同じ pfx の判定を足した（#571）
 //**********************************************************************************
 
 using System;
@@ -320,6 +320,9 @@ namespace MultiPurposeAuthSite.Tests.Unit.Sts
             Assert.NotNull(SigningKeys.Of("RS512"));
             Assert.False(SigningKeys.Of("RS512").CanSign);
             Assert.False(SigningKeys.IsAvailable("RS512"));
+            //  **署名する呼び出し元が使う口は、証明書だけの alg を返さない**（`CreateJwsFromPfx` の例外にしない。#571）。
+            Assert.Null(SigningKeys.ForSigning("RS512"));
+            Assert.NotNull(SigningKeys.ForSigning("RS256"));
             Assert.Equal(new List<string> { "RS256", "ES256" }, SigningKeys.AvailableAlgs);
         }
 
@@ -336,6 +339,33 @@ namespace MultiPurposeAuthSite.Tests.Unit.Sts
             TestConfig.Set(this._config);
 
             Assert.Equal(new List<string> { "RS256 / PS256" }, SigningKeys.KeysSharedAcrossAlgs());
+        }
+
+        /// <summary>同じ署名の鍵（*.pfx）を 2 つの alg に設定すると、証明書（*.cer）が無くても、その組を返す</summary>
+        [Fact]
+        [Basis("RFC 8725 §3.1（1 つの鍵は 1 つの alg でだけ使う）/ #571")]
+        public void 同じpfxを2つのalgに設定すると証明書が無くてもその組を返す()
+        {
+            this._config["Ps256PfxFilePath"] = this._config["RsaPfxFilePath"];
+            this._config["Ps256PfxPassword"] = this._config["RsaPfxPassword"];
+            this._config["Ps256CerFilePath"] = "";
+            TestConfig.Set(this._config);
+
+            Assert.Equal(new List<string> { "RS256 / PS256" }, SigningKeys.KeysSharedAcrossAlgs());
+        }
+
+        /// <summary>RS256 の鍵を設定していなければ、SAML2 の証明書のパスは空（例外にしない）</summary>
+        [Fact]
+        [Basis("設計：SigningKeys.RsaCerFilePath の remarks（RS256 の鍵を設定していなければ空。#571 より前と同じ値） / #571")]
+        public void RS256の鍵が無ければSAMLの証明書のパスは空()
+        {
+            this._config["RsaPfxFilePath"] = "";
+            this._config["RsaCerFilePath"] = "";
+            this._config["SpRp_RsaCerFilePath"] = "";
+            TestConfig.Set(this._config);
+
+            Assert.Null(SigningKeys.Of("RS256"));
+            Assert.Equal("", SigningKeys.RsaCerFilePath);
         }
 
         /// <summary>別の鍵の証明書（*.cer）を書く</summary>

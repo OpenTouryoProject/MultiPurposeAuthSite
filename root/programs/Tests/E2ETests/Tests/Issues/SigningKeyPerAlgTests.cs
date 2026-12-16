@@ -29,7 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/16  玄人 幸道         新規（#571）
-//*  2026/12/16  玄人 幸道         RT-571.2（RS256 の鍵の kid で PS256 を名乗るトークンを受けない）を足した（#571）
+//*  2026/12/16  玄人 幸道         RT-571.2（RS256 の鍵の kid で PS256 を名乗るトークンを受けない）と、RT-571.1 の alg ごとの access_token の /userinfo を足した（#571）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -88,7 +88,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-571.1",
-                    "jwks_uri に、広告する署名の alg ごとに `alg` を書いた JWK が 1 本ずつ載り、その alg で署名した id_token の kid は、`alg` の一致する JWK を指す（RSA の鍵も alg ごとに別）",
+                    "jwks_uri に、広告する署名の alg ごとに `alg` を書いた JWK が 1 本ずつ載り、その alg で署名した id_token の kid は、`alg` の一致する JWK を指す（RSA の鍵も alg ごとに別）。その alg の access_token を `/userinfo` が受ける",
                     "**1 つの鍵は、1 つの alg でだけ使う**（RFC 8725 §3.1 の MUST）。"
                     + "**以前は 1 本の RSA の鍵を 6 つの alg で使い**、jwks_uri には `alg`=RS256 の JWK 1 件だけだったので、"
                     + "**PS256・RS512 などの id_token は、JWK の `alg`（RFC 7517 §4.4）と食い違っていた。**"
@@ -135,7 +135,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Verify("RSA の JWK の kid が互いに違う（" + rsaKids.Count + " 本）",
                     new HashSet<string>(rsaKids).Count == rsaKids.Count, "違う", string.Join(" / ", rsaKids));
 
-                r.Step("(3) 登録の alg ごとに id_token を取り、kid が `alg` の一致する JWK を指し、その鍵で検証できる");
+                r.Step("(3) 登録の alg ごとに id_token を取り、kid が `alg` の一致する JWK を指し、その鍵で検証できる。同じ alg の access_token を、この認可サーバの `/userinfo` が受ける");
 
                 HashSet<string> kids = new HashSet<string>();
 
@@ -177,6 +177,18 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     Jwks.Result verify = Jwks.Verify(idToken, jwks.Json);
 
                     r.Verify(alg + "：kid の JWK で検証できる", verify.Verified, "検証できる", verify.Detail);
+
+                    //  **正しく発行したトークンは、JWK の `alg` を照らす検証（`JwsFactory.MatchJwkAlg`）でも通る**（RT-571.2 の対照。別モデルのレビューの指摘）。
+                    string accessToken = res.Get("access_token");
+
+                    Assert.False(string.IsNullOrEmpty(accessToken), "前提: access_token が返ること（" + alg + "）");
+
+                    r.VerifyEqual(alg + "：access_token の alg が登録の値",
+                        alg, Jwt.String(Jwt.Header(accessToken), "alg") ?? "（無し）");
+
+                    JsonResponse userInfo = await client.UserInfoAsync(accessToken);
+
+                    r.VerifyEqual(alg + "：その access_token で /userinfo が通る", "200", ((int)userInfo.StatusCode).ToString());
                 }
 
                 r.Verify("**7 つの alg の id_token の kid が、互いに違う**（alg ごとに別の鍵）",

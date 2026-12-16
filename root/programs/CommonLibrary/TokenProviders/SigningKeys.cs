@@ -33,7 +33,7 @@
 //*  2026/10/20  玄人 幸道         任意のパスの .cer から検証鍵を作る口を追加（#307 の段階 4）
 //*  2026/10/21  玄人 幸道         RSA の公開鍵のパラメタから検証する JWS を作る口を追加（#308 の段階 1）
 //*  2026/11/06  玄人 幸道         自分の証明書を、サーバ側のキー（RsaCerFilePath ほか）で読む。空なら SpRp_*CerFilePath（#339）
-//*  2026/12/16  玄人 幸道         RSA の鍵を alg ごとに分け、鍵を設定していない alg を扱わないようにした。起動のときに JWK の alg を照合させる口（UseOneAlgPerJwk）を足した（RFC 8725 §3.1。#571）
+//*  2026/12/16  玄人 幸道         RSA の鍵を alg ごとに分け、鍵を設定していない alg を扱わないようにした。起動のときに JWK の alg を照合させる口（UseOneAlgPerJwk）と、署名できる鍵だけを引く口（ForSigning）を足し、同じ鍵の判定で pfx も見るようにした（RFC 8725 §3.1。#571）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -395,14 +395,27 @@ namespace MultiPurposeAuthSite.TokenProviders
             return null;
         }
 
+        /// <summary>alg に対応する、署名できる鍵を引く（#571）</summary>
+        /// <param name="alg">alg</param>
+        /// <returns>Entry（署名の鍵（*.pfx）を設定していない alg なら null）</returns>
+        /// <remarks>
+        /// **署名する呼び出し元は、`Of` ではなくこちらを使う**（`Of` は証明書（*.cer）だけの alg も返す。検証の控えに使うため）。
+        /// **入口（登録・`CheckClientMode`）で断っていても、そこを通らない経路**（JARM のエラー応答・Back-Channel Logout の
+        /// logout_token・#571 より前の登録）が在るので、**null で「扱わない」とし、`CreateJwsFromPfx` の例外にしない**（別モデルのレビューの指摘）。
+        /// </remarks>
+        public static Entry ForSigning(string alg)
+        {
+            Entry entry = SigningKeys.Of(alg);
+
+            return (entry != null && entry.CanSign) ? entry : null;
+        }
+
         /// <summary>この認可サーバが署名できる alg（鍵を設定したもの）か</summary>
         /// <param name="alg">alg</param>
         /// <returns>bool</returns>
         public static bool IsAvailable(string alg)
         {
-            Entry entry = SigningKeys.Of(alg);
-
-            return entry != null && entry.CanSign;
+            return SigningKeys.ForSigning(alg) != null;
         }
 
         /// <summary>この認可サーバが署名できる alg の一覧（#571）</summary>
@@ -434,8 +447,10 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <returns>同じ鍵の alg の組（「RS256 / PS256」の形。無ければ空）</returns>
         /// <remarks>
         /// **RFC 8725 §3.1 は、1 つの鍵を 1 つの alg でだけ使うことを求める。** 鍵は設定キーで分けたが、
-        /// **同じ *.cer を 2 つのキーに書けば、同じ鍵を 2 つの alg で使える**ので、`kid`（鍵の thumbprint）で確かめる。
-        /// 起動の確かめ（`ProductionCheck`）が警告し、`CreateJwkSetJson` が断る。**証明書を読めない行は飛ばす**（読めないことは別に分かる）。
+        /// **同じ *.cer・*.pfx を 2 つのキーに書けば、同じ鍵を 2 つの alg で使える**ので、`kid`（鍵の thumbprint）で確かめる。
+        /// **証明書（*.cer）と署名の鍵（*.pfx）の両方の `kid` を見る**（署名は pfx、JWK Set は cer から作る。cer だけを見ると、
+        /// 同じ pfx を 2 つの alg に書いた構成を見逃す。別モデルのレビューの指摘）。
+        /// 起動の確かめ（`ProductionCheck`）が警告し、`CreateJwkSetJson` が断る。**読めない鍵は飛ばす**（読めないことは別に分かる）。
         /// </remarks>
         public static List<string> KeysSharedAcrossAlgs()
         {
@@ -443,32 +458,32 @@ namespace MultiPurposeAuthSite.TokenProviders
 
             foreach (Entry entry in SigningKeys._entries)
             {
-                if (string.IsNullOrEmpty(entry.CerFilePath))
+                HashSet<string> kids = new HashSet<string>();
+
+                if (!string.IsNullOrEmpty(entry.CerFilePath))
                 {
-                    continue;
+                    kids.Add(SigningKeys.KidOrNull(entry.JwkFromCer));
                 }
 
-                string kid;
-                try
+                if (entry.CanSign)
                 {
-                    kid = (string)entry.JwkFromCer()[JwtConst.kid];
-                }
-                catch
-                {
-                    continue;
+                    kids.Add(SigningKeys.KidOrNull(entry.JwkFromPfx));
                 }
 
-                if (string.IsNullOrEmpty(kid))
+                foreach (string kid in kids)
                 {
-                    continue;
-                }
+                    if (string.IsNullOrEmpty(kid))
+                    {
+                        continue;
+                    }
 
-                if (!algsOfKid.ContainsKey(kid))
-                {
-                    algsOfKid.Add(kid, new List<string>());
-                }
+                    if (!algsOfKid.ContainsKey(kid))
+                    {
+                        algsOfKid.Add(kid, new List<string>());
+                    }
 
-                algsOfKid[kid].Add(entry.Alg);
+                    algsOfKid[kid].Add(entry.Alg);
+                }
             }
 
             List<string> shared = new List<string>();
@@ -504,14 +519,34 @@ namespace MultiPurposeAuthSite.TokenProviders
             JwsFactory.MatchJwkAlg = true;
         }
 
+        /// <summary>JWK の kid（読めなければ null）</summary>
+        /// <param name="jwk">JWK を作る処理</param>
+        /// <returns>kid</returns>
+        private static string KidOrNull(System.Func<JObject> jwk)
+        {
+            try
+            {
+                return (string)jwk()[JwtConst.kid];
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         /// <summary>この認可サーバの RSA の証明書（*.cer）のパス</summary>
         /// <remarks>
         /// **SAML2 のメタデータに載せる証明書**と、**自己テスト（SP 役）が応答を検証する証明書**（#339）。
         /// **`RS256` の行の鍵を使う**（#571 で RSA の鍵を alg ごとに分けた後も、SAML2 の署名は RS256 の鍵のまま）。
+        /// **RS256 の鍵を設定していなければ空**（#571 より前と同じ値。`Of` が null を返すようになったので、例外にしない）。
         /// </remarks>
         public static string RsaCerFilePath
         {
-            get { return SigningKeys.Of(JwtConst.RS256).CerFilePath; }
+            get
+            {
+                Entry entry = SigningKeys.Of(JwtConst.RS256);
+                return (entry == null) ? "" : entry.CerFilePath;
+            }
         }
 
         /// <summary>以前のキー（`SpRp_*CerFilePath`）だけで読んでいる証明書（起動時の警告に使う。#339）</summary>

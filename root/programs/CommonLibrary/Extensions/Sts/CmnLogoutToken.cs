@@ -31,6 +31,7 @@
 //*  2026/10/21  玄人 幸道         新規（#310 の段階 2）
 //*  2026/10/31  玄人 幸道         TokenProviders から Extensions/Sts へ移した（配置の見直し。#294）
 //*  2026/11/06  玄人 幸道         Open棟梁 の OAuth2AndOIDCConst に在る名前は、そちらを使うようにした（OpenTouryo#663。#337）
+//*  2026/12/16  玄人 幸道         署名の鍵を SigningKeys.ForSigning で引き、署名の鍵（pfx）の無い alg を例外にしないようにした（#571）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -137,7 +138,8 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
             // 署名（**鍵は SigningKeys の表が持つ**。#129 の段階 3 / D-9）
             string alg = Helper.GetInstance().GetIdTokenSignedResponseAlg(clientId);
-            SigningKeys.Entry key = SigningKeys.Of(alg);
+            //  **署名できる鍵だけを引く**（#571。鍵を設定していない alg の登録（#571 より前の登録）は、ここで空を返す）。
+            SigningKeys.Entry key = SigningKeys.ForSigning(alg);
 
             if (key == null)
             {

@@ -1593,12 +1593,12 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - **(2) 〜 (4) は、別々の関門である。** トークンは `RS256` で署名してあり、`kid` は RSA の鍵を指す。**(2)** は `SupportedAlgs` に無いので**即、拒否**。**(3)** は `ES*` なので**鍵の種類（`kty`）が食い違って拒否**。**(4)** は `PS*` で**鍵は同じ RSA の 1 本**だから `kty` では弾けず、**パディング（RSASSA-PSS）が違うので署名の検証で落ちる。****`ES*` 同士の食い違い（曲線）は `RT-129.5`**、**`PS*` が正しく通ること自体は `RT-129.7`** で見る。
 - **`alg=none` は `TC-6.4` でも見ている。**あちらは**ヘッダを丸ごと作り替えて署名を落とす**（`kid` も消える）。**こちらは `kid` を残す**ので、**鍵が引けたうえで alg だけが違う**形になり、**alg の判定そのもの**を測れる。
 
-## RT-129.3 登録した alg（RS512）で署名され、jwkcerts の同じ鍵で検証できる
+## RT-129.3 登録した alg（RS512）で署名され、jwkcerts の RS512 の鍵で検証できる
 
 | | |
 |---|---|
-| 観点 | **#129 の段階 2 で RS384 / RS512 を足した。****鍵は RS256 と同じ**で、**ダイジェストだけが違う。****`kid` は鍵から作る**（RFC 7638）ので**同じ値**になり、**RP は `jwkcerts` の同じ鍵で検証できる**（どのダイジェストかは `alg` が伝える）。**自分の検証経路（C-8 で固定した受ける集合）も、これを受けること**まで見る。 |
-| 根拠 | OIDC Dynamic Registration §2（id_token_signed_response_alg）/ RFC 7638 / #129 の段階 2 |
+| 観点 | **#129 の段階 2 で RS384 / RS512 を足した。****鍵は alg ごとに別**（1 つの鍵は 1 つの alg でだけ使う。RFC 8725 §3.1。#571）で、**`kid` は鍵から作る**（RFC 7638）ので **RS256 と違う値**になり、**RP は `jwkcerts` の、`alg`=RS512 の JWK で検証できる。****#571 より前は、RS256 と同じ 1 本の鍵（JWK の `alg` は RS256）で署名していた。****自分の検証経路（C-8 で固定した受ける集合）も、これを受けること**まで見る。 |
+| 根拠 | OIDC Dynamic Registration §2（id_token_signed_response_alg）/ RFC 7638 / RFC 8725 §3.1 / #129 の段階 2 / #571 |
 | テスト | `RT12903_登録したalgで署名され同じ鍵で検証できる` |
 
 **手順**
@@ -1606,16 +1606,16 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 1. 認可コード フローでトークンを取る
 1. ヘッダの alg を見る
 1. jwkcerts の公開鍵で、RP の立場で検証する
-1. kid は RS256 のクライアントと同じ（鍵が 1 つだから）
+1. kid は RS256 のクライアントと違う（alg ごとに鍵が別だから。#571）
 1. 自分の検証経路も、RS512 の access_token を受ける
 
 **検証（合否を判定する）**
 
 - access_token の alg が RS512
 - id_token の alg も RS512（access_token に揃う）
-- JWK Set の公開鍵で検証できる
+- JWK Set の公開鍵（JWK の alg も RS512）で検証できる
 - RS256 のクライアントの alg は RS256（対照）
-- **kid は 2 つのクライアントで同じ**
+- **kid は 2 つのクライアントで違う**
 - /userinfo が応答する（受ける集合に RS512 が入っている）
 
 **補足**
@@ -1674,7 +1674,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- **`RS256` / `RS384` / `RS512` は kid が同じ**（1 本の鍵で、ダイジェストだけが違う。`RT-129.3` で見ている）。**EC は曲線ごとに鍵が違う**ので、**kid も違う。**＝ **`jwkcerts` に載る鍵は 4 本**（RSA 1 本 ＋ EC 3 本。`RT-129.6`）。
+- **RSA も alg ごとに鍵が違う**（#571。`RT-129.3` で見ている）。**EC は曲線ごとに鍵が違う**ので、**kid も違う。**＝ **`jwkcerts` に載る鍵は、alg ごとに 1 本**（同梱の構成で RSA 6 本 ＋ EC 3 本。`RT-129.6`）。
 - **`kty` だけで判定していると、ここが通ってしまう**（どちらも `kty=EC`）。**`crv` まで突き合わせる**ようにした（`JwsFactory.IsSameKeyType`）。**実害が出る前に入れた**（ES384 / ES512 を発行し始めるのと同じ段階）。
 
 ## RT-129.6 Discovery が広告する alg すべてについて、jwkcerts に検証できる鍵が在る
@@ -1703,15 +1703,15 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- **鍵の本数は alg の数と一致しない。****`RS256` / `RS384` / `RS512` は 1 本の鍵を共有する**ので、**6 つの alg に対して鍵は 4 本**（RSA 1 本 ＋ EC 3 本）である。
+- **鍵は alg ごとに 1 本**（RFC 8725 §3.1。#571）。**#571 より前は、RSA の 6 つの alg が 1 本の鍵を共有していた**（6 つの alg に対して鍵は 4 本だった）。**JWK の `alg` が在れば、その alg の鍵だけを数える**（`Jwks.HasKeyFor`）。
 - **鍵を入れ替えるとき（D-9）も、この関係は変わらない。****新しい鍵を `jwkcerts` に先に載せ、RP のキャッシュが切れてから署名に使う**（手順は `13_CONFIGURATION.md`）。**`JwkSet.json` は追記式**なので、**退役した鍵も、消すまで載り続ける。**
 
-## RT-129.7 PS256 / PS384 / PS512 で署名され、jwkcerts の同じ RSA 鍵で検証できる
+## RT-129.7 PS256 / PS384 / PS512 で署名され、jwkcerts の、その alg の RSA 鍵で検証できる
 
 | | |
 |---|---|
-| 観点 | **FAPI 1.0 Advanced / FAPI-CIBA は `PS256` または `ES256` を求める。****`PS*` は RSASSA-PSS** で、**鍵は `RS*` と同じ 1 本**（違いはパディング）。**`kid` も `RS256` と同じ**（RFC 7638 は kty / n / e から作る）ので、**`jwkcerts` に鍵を足す必要が無い。****自分の検証経路（C-8 で固定した受ける集合）も、これを受けること**まで見る。 |
-| 根拠 | FAPI 1.0 Advanced §8.6 / JWA（RFC 7518）§3.5 / RFC 7638 / #129 の段階 4 |
+| 観点 | **FAPI 1.0 Advanced / FAPI-CIBA は `PS256` または `ES256` を求める。****`PS*` は RSASSA-PSS** で、**鍵は alg ごとに別**（1 つの鍵は 1 つの alg でだけ使う。RFC 8725 §3.1。#571）。**`kid` は鍵から作る**（RFC 7638）ので **RS256 と違う値**になる。**#571 より前は、`RS*` と同じ 1 本の鍵（JWK の `alg` は RS256）で署名していた。****自分の検証経路（C-8 で固定した受ける集合）も、これを受けること**まで見る。 |
+| 根拠 | FAPI 1.0 Advanced §8.6 / JWA（RFC 7518）§3.5 / RFC 7638 / RFC 8725 §3.1 / #129 の段階 4 / #571 |
 | テスト | `RT12907_PSSで署名され同じ鍵で検証できる` |
 
 **手順**
@@ -1724,23 +1724,23 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - access_token の alg が PS256
 - id_token の alg も PS256（access_token に揃う）
-- **kid は RS256 と同じ**（鍵が 1 本だから）
-- JWK Set の RSA 公開鍵で検証できる（RSASSA-PSS として）
+- **kid は RS256 と違う**（alg ごとに鍵が別だから。#571）
+- JWK Set の RSA 公開鍵（JWK の alg も PS256）で検証できる（RSASSA-PSS として）
 - /userinfo が応答する（受ける集合に PS256 が入っている）
 - access_token の alg が PS384
 - id_token の alg も PS384（access_token に揃う）
-- **kid は RS256 と同じ**（鍵が 1 本だから）
-- JWK Set の RSA 公開鍵で検証できる（RSASSA-PSS として）
+- **kid は RS256 と違う**（alg ごとに鍵が別だから。#571）
+- JWK Set の RSA 公開鍵（JWK の alg も PS384）で検証できる（RSASSA-PSS として）
 - /userinfo が応答する（受ける集合に PS384 が入っている）
 - access_token の alg が PS512
 - id_token の alg も PS512（access_token に揃う）
-- **kid は RS256 と同じ**（鍵が 1 本だから）
-- JWK Set の RSA 公開鍵で検証できる（RSASSA-PSS として）
+- **kid は RS256 と違う**（alg ごとに鍵が別だから。#571）
+- JWK Set の RSA 公開鍵（JWK の alg も PS512）で検証できる（RSASSA-PSS として）
 - /userinfo が応答する（受ける集合に PS512 が入っている）
 
 **補足**
 
-- **`jwkcerts` の鍵は 4 本のまま**である（RSA 1 本 ＋ EC 3 本）。**`PS*` は `RS*` と同じ鍵を使う**ので、**9 つの alg に対して鍵は 4 本**になる。**JWK の `alg` は `RS256` のまま**だが、**それでよい**（RFC 7517 の `alg` は「用途」で任意。照合は `kty` で行う）。
+- **`jwkcerts` の鍵は alg ごとに 1 本**（同梱の構成で RSA 6 本 ＋ EC 3 本。#571）。**以前は `PS*` も `RS*` と同じ鍵を使い、JWK の `alg` は `RS256` のままだった**（RFC 7517 §4.4 の `alg` を照らす RP は、PS* の id_token を断りうる。RFC 8725 §3.1 は 1 つの鍵を 1 つの alg でだけ使うことを求める）。
 - **パディングが違えば、鍵が合っていても通らない。**`RS256` で署名したトークンの alg を `PS256` に書き換えても受けないことは、**`RT-129.2` の (4)** で見ている。
 
 ## RT-137.1 WebAuthn の登録画面が、CredentialCreateOptions を組み立てて返す
@@ -19030,7 +19030,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 資格情報を持たない、居る利用者の名前で、options を受け取る
-1. 居ない利用者の名前（e2e_nobody_56f397bb）で、options を受け取る
+1. 居ない利用者の名前（e2e_nobody_dccb2a00）で、options を受け取る
 1. パスキーを持つ利用者でサインインし（種の資格情報を作る）、その名前で options を受け取る（残りの記録）
 
 **検証（合否を判定する）**
@@ -19070,6 +19070,100 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - allowCredentials の件数（NUL を含む）
 - status（300 文字）
 - allowCredentials の件数（300 文字）
+
+## RT-571.1 jwks_uri に、広告する署名の alg ごとに `alg` を書いた JWK が 1 本ずつ載り、その alg で署名した id_token の kid は、`alg` の一致する JWK を指す（RSA の鍵も alg ごとに別）。その alg の access_token を `/userinfo` が受ける
+
+| | |
+|---|---|
+| 観点 | **1 つの鍵は、1 つの alg でだけ使う**（RFC 8725 §3.1 の MUST）。**以前は 1 本の RSA の鍵を 6 つの alg で使い**、jwks_uri には `alg`=RS256 の JWK 1 件だけだったので、**PS256・RS512 などの id_token は、JWK の `alg`（RFC 7517 §4.4）と食い違っていた。****検証は RP の立場で行い、JWK の `alg` がヘッダの alg と違えば検証しない**（`Jwks.Verify`）。 |
+| 根拠 | RFC 8725 §3.1 / RFC 7517 §4.4 / OIDC Core 1.0 §10.1 / #571 |
+| テスト | `RT57101_algごとの鍵でid_tokenを署名する` |
+
+**手順**
+
+1. Discovery の id_token_signing_alg_values_supported の alg ごとに、jwkcerts に `alg` の一致する JWK が 1 本ずつ在る
+1. RSA の JWK は、どれも `alg` を持ち、kid が互いに違う
+1. 登録の alg ごとに id_token を取り、kid が `alg` の一致する JWK を指し、その鍵で検証できる。同じ alg の access_token を、この認可サーバの `/userinfo` が受ける
+
+**検証（合否を判定する）**
+
+- alg=RS256 の JWK が 1 本
+- alg=RS384 の JWK が 1 本
+- alg=RS512 の JWK が 1 本
+- alg=PS256 の JWK が 1 本
+- alg=PS384 の JWK が 1 本
+- alg=PS512 の JWK が 1 本
+- alg=ES256 の JWK が 1 本
+- alg=ES384 の JWK が 1 本
+- alg=ES512 の JWK が 1 本
+- RSA の JWK がすべて `alg` を持つ
+- RSA の JWK の kid が互いに違う（6 本）
+- RS256：id_token の alg が登録の値
+- **RS256：kid の指す JWK の `alg` が、ヘッダの alg と同じ**
+- RS256：kid の JWK で検証できる
+- RS256：access_token の alg が登録の値
+- RS256：その access_token で /userinfo が通る
+- RS512：id_token の alg が登録の値
+- **RS512：kid の指す JWK の `alg` が、ヘッダの alg と同じ**
+- RS512：kid の JWK で検証できる
+- RS512：access_token の alg が登録の値
+- RS512：その access_token で /userinfo が通る
+- PS256：id_token の alg が登録の値
+- **PS256：kid の指す JWK の `alg` が、ヘッダの alg と同じ**
+- PS256：kid の JWK で検証できる
+- PS256：access_token の alg が登録の値
+- PS256：その access_token で /userinfo が通る
+- PS384：id_token の alg が登録の値
+- **PS384：kid の指す JWK の `alg` が、ヘッダの alg と同じ**
+- PS384：kid の JWK で検証できる
+- PS384：access_token の alg が登録の値
+- PS384：その access_token で /userinfo が通る
+- PS512：id_token の alg が登録の値
+- **PS512：kid の指す JWK の `alg` が、ヘッダの alg と同じ**
+- PS512：kid の JWK で検証できる
+- PS512：access_token の alg が登録の値
+- PS512：その access_token で /userinfo が通る
+- ES384：id_token の alg が登録の値
+- **ES384：kid の指す JWK の `alg` が、ヘッダの alg と同じ**
+- ES384：kid の JWK で検証できる
+- ES384：access_token の alg が登録の値
+- ES384：その access_token で /userinfo が通る
+- ES512：id_token の alg が登録の値
+- **ES512：kid の指す JWK の `alg` が、ヘッダの alg と同じ**
+- ES512：kid の JWK で検証できる
+- ES512：access_token の alg が登録の値
+- ES512：その access_token で /userinfo が通る
+- **7 つの alg の id_token の kid が、互いに違う**（alg ごとに別の鍵）
+
+**補足**
+
+- **同梱の構成ファイルは、RSA の 6 つの alg に別々の鍵を持つ**（`RsaPfxFilePath`・`Rs384PfxFilePath` ほか）。**鍵を設定していない alg は、広告・登録・発行しない**（`SigningKeys.AvailableAlgs`）。
+
+## RT-571.2 この認可サーバが RS256 で出した access_token・id_token を、**同じ RS256 の鍵で PS256 として署名し直し、ヘッダの alg を PS256・kid を RS256 の鍵のまま**にしたものは、`/userinfo` が 401 で断り、`id_token_hint` としても `invalid_request` で断る（元のトークンは通る）
+
+| | |
+|---|---|
+| 観点 | **1 つの鍵は、1 つの alg でだけ使い、暗号の処理のときにそれを確かめる**（RFC 8725 §3.1 の MUST）。**以前は kid で引いた JWK の鍵の種類（RSA）だけを見て、ヘッダの alg（PS256）で検証していた**ので、RS256 の鍵で作った PS256 の署名も通った。**JWK の `alg`（RFC 7517 §4.4）がヘッダの alg と違えば、その JWK で検証しない**（Open棟梁 の `JwsFactory.MatchJwkAlg`）。 |
+| 根拠 | RFC 8725 §3.1 / RFC 7517 §4.4 / OIDC Core 1.0 §3.1.2.2 / #571 |
+| テスト | `RT57102_RS256の鍵でPS256を名乗るトークンを受けない` |
+
+**手順**
+
+1. RS256 の access_token・id_token を取る（kid は alg=RS256 の JWK）
+1. /userinfo：元の access_token は 200、PS256 を名乗るものは 401
+1. id_token_hint（prompt=none）：元の id_token は認可コードを返し、PS256 を名乗るものは invalid_request
+
+**検証（合否を判定する）**
+
+- 元の access_token（RS256）は通る
+- **RS256 の鍵の kid で PS256 を名乗る access_token は 401**
+- 元の id_token（RS256）のヒントは通る
+- **PS256 を名乗る id_token のヒントでは、認可コードを返さない**
+- error
+
+**補足**
+
+- **署名し直す鍵は、この認可サーバの RS256 の鍵そのもの**（構成ファイルの `RsaPfxFilePath`）。**署名は PS256 として正しい**ので、断る理由は、JWK の `alg`（RS256）とヘッダの alg（PS256）の食い違いだけである。
 
 ## RT-573.1 自己テストの ACS が、照合する SubjectConfirmation が bearer でない Assertion・評価できない条件の付いた Assertion を断り、それぞれの理由を出す
 
