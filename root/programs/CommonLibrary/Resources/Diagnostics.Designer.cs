@@ -410,6 +410,15 @@ namespace MultiPurposeAuthSite.Resources {
                 return ResourceManager.GetString("CheckLegacyCerFilePathKey", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   The same signing key is set for more than one alg ({0}). Set a different key for each alg (RFC 8725 section 3.1). に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string CheckSigningKeySharedAcrossAlgs {
+            get {
+                return ResourceManager.GetString("CheckSigningKeySharedAcrossAlgs", resourceCulture);
+            }
+        }
 
         /// <summary>
         ///   EnableDebugTraceLog is true. に類似しているローカライズされた文字列を検索します。

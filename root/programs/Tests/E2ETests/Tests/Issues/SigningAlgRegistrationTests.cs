@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/02  玄人 幸道         新規（#129 の段階 2）
+//*  2026/12/16  玄人 幸道         RSA の鍵を alg ごとに分けたので、RS512・PS* の kid が RS256 と違うことを確かめるようにした（#571）
 //**********************************************************************************
 
 using System.Text.Json;
@@ -76,13 +77,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 ClientRegistration rs512 = Flows.InjectedRegistration(client, KnownClients.TestClient_8);
 
                 TestReport r = this.Report("RT-129.3",
-                    "登録した alg（RS512）で署名され、jwkcerts の同じ鍵で検証できる",
+                    "登録した alg（RS512）で署名され、jwkcerts の RS512 の鍵で検証できる",
                     "**#129 の段階 2 で RS384 / RS512 を足した。**"
-                    + "**鍵は RS256 と同じ**で、**ダイジェストだけが違う。**"
-                    + "**`kid` は鍵から作る**（RFC 7638）ので**同じ値**になり、"
-                    + "**RP は `jwkcerts` の同じ鍵で検証できる**（どのダイジェストかは `alg` が伝える）。"
+                    + "**鍵は alg ごとに別**（1 つの鍵は 1 つの alg でだけ使う。RFC 8725 §3.1。#571）で、"
+                    + "**`kid` は鍵から作る**（RFC 7638）ので **RS256 と違う値**になり、"
+                    + "**RP は `jwkcerts` の、`alg`=RS512 の JWK で検証できる。**"
+                    + "**#571 より前は、RS256 と同じ 1 本の鍵（JWK の `alg` は RS256）で署名していた。**"
                     + "**自分の検証経路（C-8 で固定した受ける集合）も、これを受けること**まで見る。",
-                    "OIDC Dynamic Registration §2（id_token_signed_response_alg）/ RFC 7638 / #129 の段階 2");
+                    "OIDC Dynamic Registration §2（id_token_signed_response_alg）/ RFC 7638 / RFC 8725 §3.1 / #129 の段階 2 / #571");
 
                 r.Target("client_name=" + KnownClients.TestClient_8 + "（id_token_signed_response_alg=RS512）");
 
@@ -112,10 +114,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 JsonResponse jwks = await client.GetJsonAsync("/jwkcerts");
                 Jwks.Result verify = Jwks.Verify(token.IdToken, jwks.Json);
 
-                r.Verify("JWK Set の公開鍵で検証できる",
+                r.Verify("JWK Set の公開鍵（JWK の alg も RS512）で検証できる",
                     verify.Verified, "検証できる", verify.Detail);
 
-                r.Step("(4) kid は RS256 のクライアントと同じ（鍵が 1 つだから）");
+                r.Step("(4) kid は RS256 のクライアントと違う（alg ごとに鍵が別だから。#571）");
 
                 ClientRegistration rs256 = Flows.Registration(client, KnownClients.TestClient);
 
@@ -128,9 +130,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.VerifyEqual("RS256 のクライアントの alg は RS256（対照）",
                     "RS256", Jwt.String(Jwt.Header(token2.IdToken), "alg") ?? "（無し）");
 
-                r.VerifyEqual("**kid は 2 つのクライアントで同じ**",
-                    Jwt.String(Jwt.Header(token2.IdToken), "kid") ?? "（無し）",
-                    Jwt.String(Jwt.Header(token.IdToken), "kid") ?? "（無し）");
+                string rs256Kid = Jwt.String(Jwt.Header(token2.IdToken), "kid") ?? "（無し）";
+                string rs512Kid = Jwt.String(Jwt.Header(token.IdToken), "kid") ?? "（無し）";
+
+                r.Verify("**kid は 2 つのクライアントで違う**",
+                    rs256Kid != rs512Kid, "違う", "RS256=" + rs256Kid + " / RS512=" + rs512Kid);
 
                 r.Step("(5) 自分の検証経路も、RS512 の access_token を受ける");
 
@@ -272,9 +276,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     es384Kid != es512Kid, "違う",
                     "ES384=" + es384Kid + " / ES512=" + es512Kid);
 
-                r.Note("**`RS256` / `RS384` / `RS512` は kid が同じ**（1 本の鍵で、ダイジェストだけが違う。"
-                    + "`RT-129.3` で見ている）。**EC は曲線ごとに鍵が違う**ので、**kid も違う。**"
-                    + "＝ **`jwkcerts` に載る鍵は 4 本**（RSA 1 本 ＋ EC 3 本。`RT-129.6`）。");
+                r.Note("**RSA も alg ごとに鍵が違う**（#571。`RT-129.3` で見ている）。**EC は曲線ごとに鍵が違う**ので、**kid も違う。**"
+                    + "＝ **`jwkcerts` に載る鍵は、alg ごとに 1 本**（同梱の構成で RSA 6 本 ＋ EC 3 本。`RT-129.6`）。");
 
                 r.Step("(crv) ES384 のトークンの alg を ES512 に書き換えると受けない（#129 の段階 3）");
 
@@ -330,9 +333,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         "在る", Jwks.HasKeyFor(jwks.Json, alg) ? "在る" : "**無い**");
                 }
 
-                r.Note("**鍵の本数は alg の数と一致しない。**"
-                    + "**`RS256` / `RS384` / `RS512` は 1 本の鍵を共有する**ので、"
-                    + "**6 つの alg に対して鍵は 4 本**（RSA 1 本 ＋ EC 3 本）である。");
+                r.Note("**鍵は alg ごとに 1 本**（RFC 8725 §3.1。#571）。**#571 より前は、RSA の 6 つの alg が 1 本の鍵を共有していた**"
+                    + "（6 つの alg に対して鍵は 4 本だった）。**JWK の `alg` が在れば、その alg の鍵だけを数える**（`Jwks.HasKeyFor`）。");
 
                 r.Note("**鍵を入れ替えるとき（D-9）も、この関係は変わらない。**"
                     + "**新しい鍵を `jwkcerts` に先に載せ、RP のキャッシュが切れてから署名に使う**"
@@ -353,13 +355,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-129.7",
-                    "PS256 / PS384 / PS512 で署名され、jwkcerts の同じ RSA 鍵で検証できる",
+                    "PS256 / PS384 / PS512 で署名され、jwkcerts の、その alg の RSA 鍵で検証できる",
                     "**FAPI 1.0 Advanced / FAPI-CIBA は `PS256` または `ES256` を求める。**"
-                    + "**`PS*` は RSASSA-PSS** で、**鍵は `RS*` と同じ 1 本**（違いはパディング）。"
-                    + "**`kid` も `RS256` と同じ**（RFC 7638 は kty / n / e から作る）ので、"
-                    + "**`jwkcerts` に鍵を足す必要が無い。**"
+                    + "**`PS*` は RSASSA-PSS** で、**鍵は alg ごとに別**（1 つの鍵は 1 つの alg でだけ使う。RFC 8725 §3.1。#571）。"
+                    + "**`kid` は鍵から作る**（RFC 7638）ので **RS256 と違う値**になる。"
+                    + "**#571 より前は、`RS*` と同じ 1 本の鍵（JWK の `alg` は RS256）で署名していた。**"
                     + "**自分の検証経路（C-8 で固定した受ける集合）も、これを受けること**まで見る。",
-                    "FAPI 1.0 Advanced §8.6 / JWA（RFC 7518）§3.5 / RFC 7638 / #129 の段階 4");
+                    "FAPI 1.0 Advanced §8.6 / JWA（RFC 7518）§3.5 / RFC 7638 / RFC 8725 §3.1 / #129 の段階 4 / #571");
 
                 r.Target(client.Target.DisplayName);
 
@@ -404,12 +406,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     r.VerifyEqual("id_token の alg も " + alg + "（access_token に揃う）",
                         alg, Jwt.String(Jwt.Header(token.IdToken), "alg") ?? "（無し）");
 
-                    r.VerifyEqual("**kid は RS256 と同じ**（鍵が 1 本だから）",
-                        kidRs256, Jwt.String(Jwt.Header(token.IdToken), "kid") ?? "（無し）");
+                    string kidPs = Jwt.String(Jwt.Header(token.IdToken), "kid") ?? "（無し）";
+
+                    r.Verify("**kid は RS256 と違う**（alg ごとに鍵が別だから。#571）",
+                        kidRs256 != kidPs, "違う", "RS256=" + kidRs256 + " / " + alg + "=" + kidPs);
 
                     Jwks.Result verify = Jwks.Verify(token.IdToken, jwks.Json);
 
-                    r.Verify("JWK Set の RSA 公開鍵で検証できる（RSASSA-PSS として）",
+                    r.Verify("JWK Set の RSA 公開鍵（JWK の alg も " + alg + "）で検証できる（RSASSA-PSS として）",
                         verify.Verified, "検証できる", verify.Detail);
 
                     JsonResponse userinfo = await client.UserInfoAsync(token.AccessToken);
@@ -419,10 +423,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         "sub を含む JSON", userinfo.ToString());
                 }
 
-                r.Note("**`jwkcerts` の鍵は 4 本のまま**である（RSA 1 本 ＋ EC 3 本）。"
-                    + "**`PS*` は `RS*` と同じ鍵を使う**ので、**9 つの alg に対して鍵は 4 本**になる。"
-                    + "**JWK の `alg` は `RS256` のまま**だが、**それでよい**"
-                    + "（RFC 7517 の `alg` は「用途」で任意。照合は `kty` で行う）。");
+                r.Note("**`jwkcerts` の鍵は alg ごとに 1 本**（同梱の構成で RSA 6 本 ＋ EC 3 本。#571）。"
+                    + "**以前は `PS*` も `RS*` と同じ鍵を使い、JWK の `alg` は `RS256` のままだった**"
+                    + "（RFC 7517 §4.4 の `alg` を照らす RP は、PS* の id_token を断りうる。RFC 8725 §3.1 は 1 つの鍵を 1 つの alg でだけ使うことを求める）。");
 
                 r.Note("**パディングが違えば、鍵が合っていても通らない。**"
                     + "`RS256` で署名したトークンの alg を `PS256` に書き換えても受けないことは、"

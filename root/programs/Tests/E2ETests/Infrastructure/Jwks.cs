@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/09/09  玄人 幸道         新規（基本テストの追加に伴う）
 //*  2026/10/02  玄人 幸道         alg だけを書き換える口を追加（C-8）（#129 の段階 1）
+//*  2026/12/16  玄人 幸道         JWK の alg がヘッダの alg と食い違えば、検証しないようにした（RFC 7517 §4.4。#571）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -94,7 +95,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             //
             //   | alg | kty | crv | ダイジェスト | パディング |
             //   |---|---|---|---|---|
-            //   | RS256 / RS384 / RS512 | RSA | （無し。**1 本の鍵で 6 つ**） | SHA-256 / 384 / 512 | PKCS #1 v1.5 |
+            //   | RS256 / RS384 / RS512 | RSA | （無し。**alg ごとに別の鍵**。#571） | SHA-256 / 384 / 512 | PKCS #1 v1.5 |
             //   | PS256 / PS384 / PS512 | RSA | 同上 | SHA-256 / 384 / 512 | **RSASSA-PSS** |
             //   | ES256 | EC | P-256 | SHA-256 | － |
             //   | ES384 | EC | P-384 | SHA-384 | － |
@@ -110,10 +111,20 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             }
 
             JsonElement key;
-            if (!Jwks.TryFindKey(jwkSet, result.Kid, kty, crv, out key))
+            if (!Jwks.TryFindKey(jwkSet, result.Kid, kty, crv, null, out key))
             {
                 result.Detail = "JWK Set に kid=" + (result.Kid ?? "なし")
                     + " の " + kty + (crv == null ? "" : "（" + crv + "）") + " 公開鍵が無い";
+                return result;
+            }
+
+            // **JWK の `alg` が在れば、ヘッダの alg と一致すること**（RFC 7517 §4.4・RFC 8725 §3.1。#571）。
+            //   **RP として、JWK の `alg` を照らす実装の側から確かめる。**
+            //   **以前は、1 本の RSA の鍵（`alg`=RS256）で、PS256・RS384 などの id_token も通していた。**
+            string jwkAlg = Jwt.String(key, "alg");
+            if (!string.IsNullOrEmpty(jwkAlg) && jwkAlg != result.Alg)
+            {
+                result.Detail = "JWK（kid=" + result.Kid + "）の alg（" + jwkAlg + "）と、ヘッダの alg（" + result.Alg + "）が食い違う";
                 return result;
             }
 
@@ -132,7 +143,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 }
 
                 // **RS* は PKCS #1 v1.5、PS* は RSASSA-PSS**（#129 の段階 4）。
-                //   **鍵は同じ 1 本**で、パディングとダイジェストだけが違う。
+                //   **鍵は alg ごとに別**（#571）。
                 RSASignaturePadding padding = result.Alg.StartsWith("PS")
                     ? RSASignaturePadding.Pss : RSASignaturePadding.Pkcs1;
 
@@ -277,10 +288,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <summary>JWK Set から RSA 公開鍵を探す</summary>
         /// <param name="jwkSet">JWK Set</param>
         /// <param name="kid">kid（null なら最初の RSA 鍵）</param>
+        /// <param name="alg">alg（null でなければ、`alg` の違う JWK を飛ばす。`alg` の無い JWK は飛ばさない。#571）</param>
         /// <param name="key">見つかった鍵</param>
         /// <returns>見つかれば true</returns>
         private static bool TryFindKey(
-            JsonElement jwkSet, string kid, string kty, string crv, out JsonElement key)
+            JsonElement jwkSet, string kid, string kty, string crv, string alg, out JsonElement key)
         {
             key = default(JsonElement);
 
@@ -300,6 +312,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 // **EC は曲線まで合っていること**（#129 の段階 3）。
                 //   kty だけで選ぶと、P-256 の鍵で ES512 を検証しようとして落ちる。
                 if (crv != null && Jwt.String(k, "crv") != crv)
+                {
+                    continue;
+                }
+
+                if (alg != null && !string.IsNullOrEmpty(Jwt.String(k, "alg")) && Jwt.String(k, "alg") != alg)
                 {
                     continue;
                 }
@@ -369,6 +386,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <remarks>
         /// **広告（Discovery）と公開鍵（jwkcerts）が揃っていること**を測るために使う（`RT-129.6`）。
         /// **kid は見ない**（どの鍵かではなく、「その alg 用の鍵が在るか」を見る）。
+        /// **JWK に `alg` が在れば、その alg の鍵だけを数える**（#571）。
         /// </remarks>
         public static bool HasKeyFor(JsonElement jwkSet, string alg)
         {
@@ -382,7 +400,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             }
 
             JsonElement key;
-            return Jwks.TryFindKey(jwkSet, null, kty, crv, out key);
+            return Jwks.TryFindKey(jwkSet, null, kty, crv, alg, out key);
         }
 
         /// <summary>crv から ECCurve を引く</summary>

@@ -42,6 +42,7 @@
 //*  2026/11/19  玄人 幸道         require_request_uri_registration（true）を広告するようにした（外部の request_uri は登録の request_uris だけ。#374）
 //*  2026/12/09  玄人 幸道         コメントの RFC 7662 §2.1 の引き方を直した（「何らかの認可」を求めるだけ。#505）
 //*  2026/12/09  玄人 幸道         revocation_endpoint_auth_methods_supported に none を足した（公開クライアントの失効を受ける。#508）
+//*  2026/12/16  玄人 幸道         id_token・JARM の署名の alg を、鍵を設定したものだけ広告するようにした（#571）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -152,10 +153,11 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             // response_types は、上の SupportedResponseTypes で追加済み（#314）
 
             #region id_token
-            // **一覧は JwsFactory.SupportedAlgs が持つ**（#129 の段階 2）。
+            // **一覧は SigningKeys.AvailableAlgs が持つ**（JwsFactory.SupportedAlgs のうち、鍵を設定したもの。#571）。
             //   **発行・検証・広告が同じ一覧を見る**ので、増やしても食い違わない。
+            //   **鍵の無い alg を広告しない**（RSA の鍵を alg ごとに分けた。RFC 8725 §3.1）。
             OpenIDConfig.Add("id_token_signing_alg_values_supported",
-                new List<string>(JwsFactory.SupportedAlgs));
+                SigningKeys.AvailableAlgs);
 
             // **alg と enc は対で広告する**（OIDC Discovery 1.0 §3。#189 の 5）。
             //   実装は JWE_RsaOaepAesGcm（Open棟梁）で、鍵の暗号化が RSA-OAEP、本文が A256GCM。
@@ -251,9 +253,9 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             // **応答の署名アルゴリズムを広告していなかった**（JARM §4。#189 の 8）。
             //   *.jwt の response_mode を出しているのに、RP は何で検証すればよいか分からなかった。
             //   **登録の authorization_signed_response_alg で選べる**（#370。以前は RS256 だけ）。
-            //   **一覧は id_token と同じ JwsFactory.SupportedAlgs**（鍵も同じ SigningKeys の表）。
+            //   **一覧は id_token と同じ SigningKeys.AvailableAlgs**（鍵も同じ SigningKeys の表。#571）。
             OpenIDConfig.Add("authorization_signing_alg_values_supported",
-                new List<string>(JwsFactory.SupportedAlgs));
+                SigningKeys.AvailableAlgs);
             #endregion
 
             #region RP-Initiated Logout（#232）

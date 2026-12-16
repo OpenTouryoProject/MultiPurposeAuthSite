@@ -32,6 +32,7 @@
 //*  2026/11/10  玄人 幸道         中の JWS の alg も確かめ、登録の alg で署名されることの RT-355.1 を追加（#355）
 //*  2026/11/24  玄人 幸道         RT-352.1・RT-355.1 は、fapi2 の登録でトークンを取るときに DPoP の証明を添える（fapi2 は送信者の拘束が必須になった。#429）
 //*  2026/12/09  玄人 幸道         RT-352.1 は自己テストの FAPI2 の PAR のボタンで、RT-355.1 は PAR に預けて code を得る（fapi2 は PAR が必須になった。#497）
+//*  2026/12/16  玄人 幸道         RSA の鍵の kid を、alg の合う JWK から引くようにした（#571）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -261,11 +262,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
             // **kid の有無と値を、直に確かめる**（別モデルのレビューの指摘）。
             //   `Jwks.Verify` は kid が無いと、種類と曲線の合う最初の鍵を使うので、**kid が抜けても通ってしまう。**
-            //   ES256 の鍵（P-256）も RSA の鍵も JWK Set に 1 本なので、その kid と一致すること（OIDC Core 1.0 §10.1）。
+            //   ES256 の鍵（P-256）は JWK Set に 1 本、RSA の鍵は alg ごとに 1 本（#571）なので、その kid と一致すること（OIDC Core 1.0 §10.1）。
             bool rsa = expectedAlg.StartsWith("PS") || expectedAlg.StartsWith("RS");
 
             r.VerifyEqual(label + "：中の JWS の kid は、jwks_uri の " + (rsa ? "RSA " : "ES256（P-256）") + "の鍵の kid",
-                (rsa ? IdTokenEncryptionTests.RsaKid(jwkSet) : IdTokenEncryptionTests.EcP256Kid(jwkSet))
+                (rsa ? IdTokenEncryptionTests.RsaKid(jwkSet, expectedAlg) : IdTokenEncryptionTests.EcP256Kid(jwkSet))
                     ?? "（jwks_uri に " + (rsa ? "RSA" : "P-256") + " の鍵が無い）",
                 sig.Kid ?? "（kid が無い）");
 
@@ -274,11 +275,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 sig.Detail + "（alg=" + (sig.Alg ?? "なし") + " / kid=" + (sig.Kid ?? "なし") + "）");
         }
 
-        /// <summary>JWK Set の RSA の鍵の kid を引く（#355）</summary>
+        /// <summary>JWK Set の、その alg の RSA の鍵の kid を引く（#355）</summary>
         /// <param name="jwkSet">JWK Set</param>
+        /// <param name="alg">alg（RS* / PS*）</param>
         /// <returns>kid（無ければ null）</returns>
-        /// <remarks>**RSA の鍵は 1 本で、RS* と PS* の 6 つが共有する**（kid も同じ。`13_CONFIGURATION.md`）。</remarks>
-        private static string RsaKid(JsonElement jwkSet)
+        /// <remarks>**RSA の鍵は alg ごとに 1 本**（#571。以前は 1 本を 6 つの alg が共有していた）。**JWK の `alg` で選ぶ。**</remarks>
+        private static string RsaKid(JsonElement jwkSet, string alg)
         {
             JsonElement keys;
             if (!jwkSet.TryGetProperty("keys", out keys) || keys.ValueKind != JsonValueKind.Array)
@@ -288,7 +290,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
             foreach (JsonElement k in keys.EnumerateArray())
             {
-                if (Jwt.String(k, "kty") == "RSA")
+                if (Jwt.String(k, "kty") == "RSA" && Jwt.String(k, "alg") == alg)
                 {
                     return Jwt.String(k, "kid");
                 }

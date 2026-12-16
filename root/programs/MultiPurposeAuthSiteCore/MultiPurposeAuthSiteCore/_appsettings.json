@@ -250,12 +250,29 @@
     "Ecdsa384PfxFilePath": "C:/root/files/resource/X509/SHA384ECDSA.pfx",
     "Ecdsa512PfxPassword": "test",
     "Ecdsa512PfxFilePath": "C:/root/files/resource/X509/SHA521ECDSA.pfx",
+    // RSA も alg ごとに鍵を分ける（1 つの鍵は 1 つの alg でだけ使う。RFC 8725 §3.1。#571）。
+    //   **鍵を設定していない alg は、広告・登録・発行しない。** RS256 は上の RsaPfxFilePath。
+    "Rs384PfxPassword": "test",
+    "Rs384PfxFilePath": "C:/root/files/resource/X509/RS384_Server.pfx",
+    "Rs512PfxPassword": "test",
+    "Rs512PfxFilePath": "C:/root/files/resource/X509/RS512_Server.pfx",
+    "Ps256PfxPassword": "test",
+    "Ps256PfxFilePath": "C:/root/files/resource/X509/PS256_Server.pfx",
+    "Ps384PfxPassword": "test",
+    "Ps384PfxFilePath": "C:/root/files/resource/X509/PS384_Server.pfx",
+    "Ps512PfxPassword": "test",
+    "Ps512PfxFilePath": "C:/root/files/resource/X509/PS512_Server.pfx",
     // 上の .pfx と対になる証明書（公開鍵）。JWK Set・SAML2 のメタデータ・自己テストの検証に使う（#339）。
     //   **空なら、以前のキー（SpRp_*CerFilePath）を読む**（配備済みの設定は、直さなくても動く）。
     "RsaCerFilePath": "C:/root/files/resource/X509/SHA256RSA_Server.cer",
     "EcdsaCerFilePath": "C:/root/files/resource/X509/SHA256ECDSA_Server.cer",
     "Ecdsa384CerFilePath": "C:/root/files/resource/X509/SHA384ECDSA.cer",
     "Ecdsa512CerFilePath": "C:/root/files/resource/X509/SHA521ECDSA.cer",
+    "Rs384CerFilePath": "C:/root/files/resource/X509/RS384_Server.cer",
+    "Rs512CerFilePath": "C:/root/files/resource/X509/RS512_Server.cer",
+    "Ps256CerFilePath": "C:/root/files/resource/X509/PS256_Server.cer",
+    "Ps384CerFilePath": "C:/root/files/resource/X509/PS384_Server.cer",
+    "Ps512CerFilePath": "C:/root/files/resource/X509/PS512_Server.cer",
     "JwkSetFilePath": "C:/root/files/resource/MultiPurposeAuthSite/JwkSet.json",
 
     // 退役させる途中の署名証明書（#292 の段階 3）

@@ -234,6 +234,9 @@
   <data name="CheckLegacyCerFilePathKey" xml:space="preserve">
     <value>この認可サーバの証明書を、クライアント役のキー（{0}）から読んでいます。{1}（署名の .pfx と対になるキー）を設定してください。</value>
   </data>
+  <data name="CheckSigningKeySharedAcrossAlgs" xml:space="preserve">
+    <value>同じ署名の鍵を、2 つ以上の alg に設定しています（{0}）。alg ごとに別の鍵を設定してください（RFC 8725 §3.1）。</value>
+  </data>
   <data name="CheckDebugTraceLog" xml:space="preserve">
     <value>EnableDebugTraceLog が true です。</value>
   </data>

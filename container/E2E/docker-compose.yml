@@ -73,6 +73,19 @@ services:
       - appSettings__RsaPfxFilePath=/resource/X509/SHA256RSA_Upstream.pfx
       - appSettings__RsaCerFilePath=/resource/X509/SHA256RSA_Upstream.cer
       - appSettings__SpRp_RsaCerFilePath=/resource/X509/SHA256RSA_Upstream.cer
+      #   **RS256 でない RSA の鍵（#571 で alg ごとに分けた）は、上流では使わない**（空にする）。
+      #   mpas-common.env の既定は下流と同じ `*_Server.pfx` なので、そのままだと上流と下流が同じ鍵になり、上流の JwkSet にも載っていない。
+      #   **空なら、その alg は広告・登録・発行しない**（`SigningKeys.Of`）。
+      - appSettings__Rs384PfxFilePath=
+      - appSettings__Rs384CerFilePath=
+      - appSettings__Rs512PfxFilePath=
+      - appSettings__Rs512CerFilePath=
+      - appSettings__Ps256PfxFilePath=
+      - appSettings__Ps256CerFilePath=
+      - appSettings__Ps384PfxFilePath=
+      - appSettings__Ps384CerFilePath=
+      - appSettings__Ps512PfxFilePath=
+      - appSettings__Ps512CerFilePath=
       - appSettings__JwkSetFilePath=/resource/MultiPurposeAuthSite/JwkSet_Upstream.json
 
       # ---------------------------------------------------------------- 鍵の入れ替え（#292 の段階 3）
@@ -269,6 +282,19 @@ services:
       - appSettings__RsaPfxFilePath=/resource/X509/SHA256RSA_Upstream2.pfx
       - appSettings__RsaCerFilePath=/resource/X509/SHA256RSA_Upstream2.cer
       - appSettings__SpRp_RsaCerFilePath=/resource/X509/SHA256RSA_Upstream2.cer
+      #   **RS256 でない RSA の鍵（#571 で alg ごとに分けた）は、上流では使わない**（空にする）。
+      #   mpas-common.env の既定は下流と同じ `*_Server.pfx` なので、そのままだと上流と下流が同じ鍵になり、上流の JwkSet にも載っていない。
+      #   **空なら、その alg は広告・登録・発行しない**（`SigningKeys.Of`）。
+      - appSettings__Rs384PfxFilePath=
+      - appSettings__Rs384CerFilePath=
+      - appSettings__Rs512PfxFilePath=
+      - appSettings__Rs512CerFilePath=
+      - appSettings__Ps256PfxFilePath=
+      - appSettings__Ps256CerFilePath=
+      - appSettings__Ps384PfxFilePath=
+      - appSettings__Ps384CerFilePath=
+      - appSettings__Ps512PfxFilePath=
+      - appSettings__Ps512CerFilePath=
       - appSettings__JwkSetFilePath=/resource/MultiPurposeAuthSite/JwkSet_Upstream2.json
 
       - appSettings__UserStoreType=mem

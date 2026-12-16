@@ -42,6 +42,7 @@
 //*  2026/11/24  玄人 幸道         fapi2 の登録は、登録の項目によらず、送信者に縛れないトークン要求を断る（FAPI 2.0 Security Profile §5.3.2.1 の 4。#429）
 //*  2026/12/08  玄人 幸道         fapi1・fapi_ciba の登録も、登録の項目によらず、送信者に縛れないトークン要求を断るようにした（#499・#502）
 //*  2026/12/10  玄人 幸道         id_token を暗号化する RSA の鍵が 2048 ビットより短ければ、その登録の要求を unauthorized_client で断るようにした（#482）
+//*  2026/12/16  玄人 幸道         登録の署名の alg は、鍵を設定したものだけ受けるようにした（#571）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -280,7 +281,8 @@ namespace MultiPurposeAuthSite.TokenProviders
             //   ここで止めないと、**発行の直前で既定（RS256）に落ちて、設定の誤りが分からない。**
             string signingAlg = Helper.GetInstance().GetIdTokenSignedResponseAlg(client_id);
 
-            if (!JwsFactory.IsSupported(signingAlg))
+            //   **鍵を設定していない alg も断る**（RSA の鍵は alg ごと。#571）。
+            if (!SigningKeys.IsAvailable(signingAlg))
             {
                 err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.unauthorized_client);
                 err.Add(OAuth2AndOIDCConst.error_description,
@@ -289,7 +291,7 @@ namespace MultiPurposeAuthSite.TokenProviders
             }
 
             // **JARM の署名 alg も同じく確かめる**（#370）。**応答を返す直前に例外にしないため。**
-            if (!JwsFactory.IsSupported(Helper.GetInstance().GetAuthorizationSignedResponseAlg(client_id)))
+            if (!SigningKeys.IsAvailable(Helper.GetInstance().GetAuthorizationSignedResponseAlg(client_id)))
             {
                 err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.unauthorized_client);
                 err.Add(OAuth2AndOIDCConst.error_description,

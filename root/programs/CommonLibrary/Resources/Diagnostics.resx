@@ -234,6 +234,9 @@
   <data name="CheckLegacyCerFilePathKey" xml:space="preserve">
     <value>The certificate of this authorization server is read from the client-side key ({0}). Set {1} (the key paired with the signing .pfx).</value>
   </data>
+  <data name="CheckSigningKeySharedAcrossAlgs" xml:space="preserve">
+    <value>The same signing key is set for more than one alg ({0}). Set a different key for each alg (RFC 8725 section 3.1).</value>
+  </data>
   <data name="CheckDebugTraceLog" xml:space="preserve">
     <value>EnableDebugTraceLog is true.</value>
   </data>

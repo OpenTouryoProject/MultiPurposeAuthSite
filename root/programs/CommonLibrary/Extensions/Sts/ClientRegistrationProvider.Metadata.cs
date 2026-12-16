@@ -43,6 +43,7 @@
 //*  2026/11/27  玄人 幸道         redirect_uris を、整形された絶対 URI に限り、file のスキームを断るようにした（Linux で相対パスが通っていた。#437）
 //*  2026/11/27  玄人 幸道         redirect_uris は ASCII の印字できる文字だけを受ける（符号化していない非 ASCII で、net48 と net10.0 の結果が分かれたため。#437）
 //*  2026/12/03  玄人 幸道         URI の項目を Open棟梁 の UriOperator.TryCreateAbsoluteUri で読み、redirect_uris 以外は http・https に限るようにした（OpenTouryo#728。#459）
+//*  2026/12/16  玄人 幸道         id_token・JARM の署名の alg は、鍵を設定したものだけ受けるようにした（#571）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -776,7 +777,8 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
             if (!string.IsNullOrEmpty(signingAlg))
             {
-                if (!JwsFactory.IsSupported(signingAlg))
+                //  **鍵を設定していない alg も断る**（RSA の鍵は alg ごと。#571）。
+                if (!SigningKeys.IsAvailable(signingAlg))
                 {
                     description = string.Format(
                         "The id_token_signed_response_alg ({0}) is not supported.", signingAlg);
@@ -792,7 +794,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
             if (!string.IsNullOrEmpty(jarmAlg))
             {
-                if (!JwsFactory.IsSupported(jarmAlg))
+                if (!SigningKeys.IsAvailable(jarmAlg))
                 {
                     description = string.Format(
                         "The authorization_signed_response_alg ({0}) is not supported.", jarmAlg);

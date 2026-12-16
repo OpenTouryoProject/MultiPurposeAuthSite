@@ -41,10 +41,12 @@
 //*  2026/11/24  玄人 幸道         ClientDisplayName（画面に出す名前）を足した（#430）
 //*  2026/11/25  玄人 幸道         PostLogoutRedirectUri を n 件（空白区切り）持てるようにした（#426）
 //*  2026/12/04  玄人 幸道         RedirectUriSaml を n 件（空白区切り）持てるようにした（#463）
+//*  2026/12/16  玄人 幸道         発行する側の alg の選択肢を、鍵を設定したものだけにした（#571）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Util.Sts;
+using MultiPurposeAuthSite.TokenProviders;
 
 #if NETFX
 using System.Web.Mvc;
@@ -353,7 +355,8 @@ namespace MultiPurposeAuthSite.ViewModels
         {
             List<SelectListItem> items = new List<SelectListItem>();
 
-            foreach (string alg in JwsFactory.SupportedAlgs)
+            // **鍵を設定した alg だけ**（#571）。
+            foreach (string alg in SigningKeys.AvailableAlgs)
             {
                 items.Add(new SelectListItem()
                 {
