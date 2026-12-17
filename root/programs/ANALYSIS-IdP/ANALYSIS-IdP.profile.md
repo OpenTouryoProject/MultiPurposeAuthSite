@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.profile.md — プロファイルの要件が、どの登録種別 × どの口に掛かるか
 
-対象: `root/programs/CommonLibrary`（`TokenProviders`・`Extensions.Sts`。両版で共通） / 最終更新: 2026-12-08（#496）
+対象: `root/programs/CommonLibrary`（`TokenProviders`・`Extensions.Sts`。両版で共通） / 最終更新: 2026-12-17（#543 で CIBA の `binding_message` の行を足した。#496 で作成）
 
 **プロファイル（FAPI 1.0・FAPI 2.0・FAPI-CIBA など）の要件が、どの登録種別のどの口に掛かり、どこには掛からないかを、口ごとの表にする。**
 要件は、コードの中では各所の分岐（`client_mode` を名指す `if`、登録の項目、サーバ全体の設定）に散っている。
@@ -184,6 +184,7 @@
 | **`client_assertion` の alg を絞る**（FAPI-CIBA §7.10） | — | — | — | — | ✅ PS256・ES256 だけ（`CmnEndpoints.AllowsClientAssertionAlg`。`IsFapiProfileClient`。テストは無い） |
 | **署名した要求の alg を絞る**（FAPI-CIBA §7.10） | — | — | — | — | ✅ PS256・ES256 だけ（`CmnEndpoints.CibaRequestSigningAlgs`。`RT-395.2`） |
 | **署名した要求の寿命（60 分以内）**（FAPI-CIBA §5.2.2 の 9） | — | — | — | — | ✅（`CmnCibaEndpoint.IsWithinCibaRequestLifetime`。CIBA のすべての要求に掛ける。`RT-388.1`・`RT-388.2`） |
+| **`binding_message` を求める**（FAPI-CIBA §5.2.2 の「一意の認可の文脈を確かめるか、`binding_message` を求める」） | — | — | — | — | ✅ 無い・空白だけなら `invalid_request`（`CmnCibaEndpoint.ValidateCibaAuthZReqParam`。`RT-543.1`。**以前は CIBA Core §7.1 の OPTIONAL のまま受けていた**。#543） |
 | **送信者に縛ったトークンだけを出す**（FAPI 1.0 Advanced §5.2.2 の 5） | — | — | — | — | ✅ 登録によらず（`CheckSenderConstraint`。`RT-502.1`。**以前は強制が fapi2 だけで、DPoP の証明か証明書があれば縛るだけだった**。#502） |
 | **署名の alg**（access_token・id_token。FAPI-CIBA §7.10） | — | — | — | — | ✅ ES256 の固定（CIBA の引き換えが ES256 で作る。id_token は access_token の alg にそろう。`CreateAccessTokenResponse`。テストは無い） |
 | **refresh_token を出す** | — | — | — | — | — 出さない（CIBA の引き換えは refresh_token を作らない） |

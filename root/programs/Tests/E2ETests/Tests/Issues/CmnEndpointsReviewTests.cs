@@ -47,6 +47,7 @@
 //*  2026/12/09  玄人 幸道         RT-294.49 で、revocation_endpoint_auth_methods_supported に none が在ることを確かめるようにした（#508）
 //*  2026/12/16  玄人 幸道         RT-294.54 の client_assertion を RS256 で署名するようにした（TestClient_24 の鍵の alg が RS256。RFC 8725 §3.1。#552）
 //*  2026/12/16  玄人 幸道         RT-542.1（DPoP で縛ったアクセス トークンの照会の token_type）を足した（RFC 9449 §6.2。#542）
+//*  2026/12/17  玄人 幸道         RT-294.56 は binding_message を入れ、client_notification_token が無いことだけを測る。RT-328.1 の要求にも binding_message を入れた（fapi_ciba は binding_message を求める。#543）
 //**********************************************************************************
 
 using System;
@@ -84,7 +85,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | RT-294.53 scope を省いた認可要求 | **HTTP 500**（N2） |
     /// | RT-294.54 client_assertion の aud | **トークン エンドポイントの URL しか受けなかった**（issuer を断った。配列は 500。N4） |
     /// | RT-294.55 登録の grant_types（Implicit / Hybrid） | **認可エンドポイントで見ず、同意の後で server_error になった** |
-    /// | RT-294.56 poll の CIBA | **client_notification_token と binding_message を必須にしていた**（N5） |
+    /// | RT-294.56 poll の CIBA | **client_notification_token と binding_message を必須にしていた**（N5。binding_message は、#543 で fapi_ciba の登録には再び求める） |
     /// | RT-294.57 PAR の Request Object の client_id | **iss だけを照合し、中の client_id は照合していなかった**（C-41） |
     /// | RT-294.58 合わない code_verifier | **invalid_client で返していた**（RFC 7636 §4.6 は invalid_grant。F1） |
     /// | RT-294.59 /ros の Request Object の client_id | **署名（iss）だけを確かめ、中の client_id は照合していなかった**（F5） |
@@ -1164,7 +1165,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         #region RT-294.56
 
-        /// <summary>RT-294.56 poll の CIBA は、client_notification_token も binding_message も要らない</summary>
+        /// <summary>RT-294.56 poll の CIBA は、client_notification_token が要らない</summary>
         /// <param name="targetKey">core / netfx</param>
         /// <returns>Task</returns>
         [SkippableTheory]
@@ -1176,16 +1177,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 FcmOutbox.SkipIfUnavailable(client.Target);
 
                 TestReport r = this.Report("RT-294.56",
-                    "**poll の CIBA は、client_notification_token も binding_message も無い request で受け付ける**",
-                    "**client_notification_token は ping / push のときだけ REQUIRED、binding_message は OPTIONAL**（CIBA Core §7.1）。"
-                    + "**この実装は poll だけを扱う**のに、**以前は両方を必須にしていた**ので、"
-                    + "**標準の poll のクライアントは invalid_request で断られた**（N5）。",
+                    "**poll の CIBA は、client_notification_token の無い request で受け付ける**",
+                    "**client_notification_token は ping / push のときだけ REQUIRED**（CIBA Core §7.1）。"
+                    + "**この実装は poll だけを扱う**のに、**以前は必須にしていた**ので、"
+                    + "**標準の poll のクライアントは invalid_request で断られた**（N5）。"
+                    + "**binding_message は、CIBA Core では OPTIONAL だが、fapi_ciba の登録には FAPI-CIBA ID1 §5.2.2 で求める**（#543。RT-543.1）ので、入れて送る。",
                     "CIBA Core §7.1 / #294");
 
                 ClientRegistration reg = Flows.Registration(client, KnownClients.FapiCibaClient);
                 long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-                r.Target("POST /ciba_authz（client_name=" + KnownClients.FapiCibaClient + "。request に 2 つを入れない）");
+                r.Target("POST /ciba_authz（client_name=" + KnownClients.FapiCibaClient + "。request に client_notification_token を入れない）");
 
                 (string AccessToken, string DeviceToken) device = await CibaTests.RegisterDeviceAsync(r, client);
 
@@ -1198,6 +1200,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     { "exp", now + 600 },
                     { "jti", Guid.NewGuid().ToString("N") },
                     { "scope", "openid" },
+                    { "binding_message", "E2E-294.56" },
                     { "login_hint", TestEnv.TestUserName(targetKey) }
                 });
 
@@ -1266,6 +1269,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         { "exp", now + 600 },
                         { "jti", Guid.NewGuid().ToString("N") },
                         { "scope", "openid" },
+                        //  **fapi_ciba の登録は binding_message を求める**（FAPI-CIBA ID1 §5.2.2。#543）。
+                        { "binding_message", "E2E-328.1" },
                         { "login_hint", TestEnv.TestUserName(targetKey) }
                     };
 

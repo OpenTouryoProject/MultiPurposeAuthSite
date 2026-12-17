@@ -7266,11 +7266,11 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 同意画面を出さない
 - unauthorized_client
 
-## RT-294.56 **poll の CIBA は、client_notification_token も binding_message も無い request で受け付ける**
+## RT-294.56 **poll の CIBA は、client_notification_token の無い request で受け付ける**
 
 | | |
 |---|---|
-| 観点 | **client_notification_token は ping / push のときだけ REQUIRED、binding_message は OPTIONAL**（CIBA Core §7.1）。**この実装は poll だけを扱う**のに、**以前は両方を必須にしていた**ので、**標準の poll のクライアントは invalid_request で断られた**（N5）。 |
+| 観点 | **client_notification_token は ping / push のときだけ REQUIRED**（CIBA Core §7.1）。**この実装は poll だけを扱う**のに、**以前は必須にしていた**ので、**標準の poll のクライアントは invalid_request で断られた**（N5）。**binding_message は、CIBA Core では OPTIONAL だが、fapi_ciba の登録には FAPI-CIBA ID1 §5.2.2 で求める**（#543。RT-543.1）ので、入れて送る。 |
 | 根拠 | CIBA Core §7.1 / #294 |
 | テスト | `RT29456_pollのCIBAはclient_notification_tokenを要らない` |
 
@@ -18587,6 +18587,29 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 縛っていないトークン : active が true
 - 縛っていないトークン : token_type が bearer
 
+## RT-543.1 /ciba_authz : fapi_ciba の登録の要求は、binding_message が無い・空・空白だけなら invalid_request（400）で断る。binding_message の在る要求は、その理由では断らない
+
+| | |
+|---|---|
+| 観点 | **FAPI-CIBA は、一意の認可の文脈を確かめるか、binding_message を求めることを、認可サーバに求める**（MPAS は文脈を確かめる手段を持たないので、binding_message を求める）。**以前は CIBA Core §7.1 の OPTIONAL のまま、無い要求も受けていた。** 確かめは利用者を引く前なので、利用者の居ない login_hint で測る。 |
+| 根拠 | FAPI-CIBA ID1 §5.2.2 / CIBA Core §13 / #543 |
+| テスト | `RT54301_fapi_cibaの要求はbinding_messageが無ければ断る` |
+
+**手順**
+
+1. binding_message が無い・空・空白だけの要求
+1. 対照：binding_message の在る要求
+
+**検証（合否を判定する）**
+
+- 無い : HTTP 400
+- 無い : **invalid_request で、理由は binding_message が要ること**
+- 空 : HTTP 400
+- 空 : **invalid_request で、理由は binding_message が要ること**
+- 空白だけ : HTTP 400
+- 空白だけ : **invalid_request で、理由は binding_message が要ること**
+- binding_message が要ることでは断らない（利用者が居ないので、ほかの理由で断る）
+
 ## RT-544.1 利用者名をほかの利用者の Users.Id にした利用者のクライアントで、client_credentials のトークンを取って /userinfo を呼んでも、その利用者の値は返らない
 
 | | |
@@ -19279,7 +19302,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 資格情報を持たない、居る利用者の名前で、options を受け取る
-1. 居ない利用者の名前（e2e_nobody_147450f0）で、options を受け取る
+1. 居ない利用者の名前（e2e_nobody_372aed46）で、options を受け取る
 1. パスキーを持つ利用者でサインインし（種の資格情報を作る）、その名前で options を受け取る（残りの記録）
 
 **検証（合否を判定する）**

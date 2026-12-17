@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.requirement.md — 仕様の要求の一覧と、測るテスト
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-16（#541 で REQ-PAR-2.2-2・REQ-PAR-7.1-1 を直した。#542 で REQ-DPOP-6.2-1 を直した。#573 で REQ-SAML-CORE-2.5.1.1-1 を測るにした。#544 で REQ-RFC9700-4.15.1-1 を直した。#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役、#487 で PAR・DPoP・JARM・FAPI-CIBA・RFC 9700 を足した）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-17（#543 で REQ-FCIBA-5.2.2-3 を直した。#541 で REQ-PAR-2.2-2・REQ-PAR-7.1-1 を直した。#542 で REQ-DPOP-6.2-1 を直した。#573 で REQ-SAML-CORE-2.5.1.1-1 を測るにした。#544 で REQ-RFC9700-4.15.1-1 を直した。#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役、#487 で PAR・DPoP・JARM・FAPI-CIBA・RFC 9700 を足した）
 
 **仕様の MUST・MUST NOT・SHALL を 1 行 1 要求で抜き出し、それぞれを測るテストを対応させる。**
 [`ANALYSIS-IdP.function.md`](ANALYSIS-IdP.function.md) は**標準からのズレ**の側から書くので、ズレていないと思っている所の漏れは見えない。本書は、仕様の文面の側から漏れを探す。
@@ -572,7 +572,7 @@ ID の `<仕様>` は `DPOP`。**§6・§7.1・§11（Security Considerations）
 |---|---|---|---|---|
 | REQ-FCIBA-5.2.2-1 | FAPI Part 1・Part 2（FAPI 1.0 Baseline・Advanced）の §5.2.2 の認可サーバの規定を満たす | fapi-ciba-id1 のプラン | `RT-499.*`・`RT-501.*`・`RT-502.1`・`RT-504.*`（FAPI 1.0 Advanced §5.2.2 の 5・14・16） | 一部（この一覧は FAPI 1.0 の要求を持たない。登録種別ごとの表は `ANALYSIS-IdP.profile.md`） |
 | REQ-FCIBA-5.2.2-2 | CIBA には、秘密を持つクライアント（Confidential Client）だけを受ける | ensure-without-client-assertion-in-token-endpoint-request | `RT-234.4`（認証の無い要求は `invalid_client`）・`RT-501.1`〜`.3`（MTLS か `private_key_jwt`） | 測る |
-| REQ-FCIBA-5.2.2-3 | 認可要求に一意の認可の文脈があることを確かめるか、`binding_message` を求める | ensure-authorization-request-with-binding-message-succeeds | `RT-294.56`（fapi_ciba の登録の、`binding_message` の無い要求を受ける）・`RT-523.1` | 不適合（#543。一意の認可の文脈を確かめず、`binding_message` も求めない） |
+| REQ-FCIBA-5.2.2-3 | 認可要求に一意の認可の文脈があることを確かめるか、`binding_message` を求める | ensure-authorization-request-with-binding-message-succeeds | `RT-543.1`（fapi_ciba の登録の、`binding_message` の無い・空白だけの要求を `invalid_request` で断る）・`RT-523.1` | 測る（#543。一意の認可の文脈は、仕様が形を決めておらず確かめる手段が無いので、`binding_message` を求める。以前は無い要求も受けていた） |
 | REQ-FCIBA-5.2.2-4 | CIBA の push を扱わない | discovery-end-point-verification | `RT-189.2`（Discovery） | 測らない（push の実装が無い。Discovery は poll だけを広告する。`REQ-CIBA-11-3` と同じ） |
 | REQ-FCIBA-5.2.2-5 | CIBA の poll を扱う | fapi-ciba-id1（happy-flow）・multiple-call-to-token-endpoint | `EX-8.1`・`RT-294.43` | 測る |
 | REQ-FCIBA-5.2.2-6 | バックチャネル認証の口の要求に、署名（CIBA Core §7.1.1）を求める | ensure-unsigned-backchannel-authorization-request-fails | `RT-233.4`・`RT-233.3` | 測る（登録種別によらず求める） |
@@ -625,7 +625,7 @@ ID の `<仕様>` は `DPOP`。**§6・§7.1・§11（Security Considerations）
 
 ---
 
-## 11. 集計（2026-12-16）
+## 11. 集計（2026-12-17）
 
 | 仕様 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -638,9 +638,9 @@ ID の `<仕様>` は `DPOP`。**§6・§7.1・§11（Security Considerations）
 | PAR（RFC 9126・RFC 10070 §5） | 17 | 15 | 0 | 0 | 0 | 0 | 2 |
 | DPoP（RFC 9449） | 37 | 35 | 0 | 0 | 0 | 0 | 2 |
 | JARM | 14 | 11 | 0 | 0 | 0 | 1 | 2 |
-| FAPI-CIBA（ID1） | 14 | 6 | 2 | 0 | 0 | 1 | 5 |
+| FAPI-CIBA（ID1） | 14 | 7 | 2 | 0 | 0 | 0 | 5 |
 | RFC 9700（Security BCP） | 25 | 17 | 1 | 0 | 0 | 0 | 7 |
 
 - **#487 で、PAR（RFC 9126）・DPoP（RFC 9449）・JARM・FAPI-CIBA・RFC 9700 の MUST を足している**（PAR は 6 節、DPoP は 7 節、JARM は 8 節、FAPI-CIBA は 9 節、RFC 9700 は 10 節）
 - 「無い」「要確認」の行は、#469 の否定のテスト（testcase.md 2.2 節。`Tests/Issues/RequirementTests.cs` の `RT-469.*`）で埋めるか、不適合なら起票した（2026-12-04 に 0 件）。**不適合の行は、直す Issue で `RT-<Issue>` を足し、「測る」に変える**
-- 不適合：RFC 9700 の #546（`http` の `redirect_uri`）・#545（ループバックのポート）・#547（認証の前のエラーのリダイレクト）は、2026-12-17 に直した（`RT-546.1`・`RT-545.1`・`RT-547.1`。RFC 9700 の不適合は 0 件）。#544（client_credentials のトークンを利用者のトークンと見分けられない）は、2026-12-15 に直した（`RT-544.1`）。FAPI-CIBA の #543（`binding_message` を求めない）。JARM の OpenTouryo#797（`expires_in` が文字列。部品）。DPoP の #542（照会の `token_type`）は、2026-12-16 に直した（`RT-542.1`）。PAR の #541（`request_uri` の乱数が 122 ビット。2 行（§2.2 と §7.1）が同じ不具合）は、2026-12-16 に直した（`RT-541.1`）。SAML 2.0 の SP の役の OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）と、IdP の役の OpenTouryo#793（メタデータの `validUntil`・`cacheDuration`。部品の雛形）は、部品が直り、#539 で検証に上げた（`RT-485.2`・`RT-539.1`・`RT-484.5`。2026-12-13）。#537（要求の `Subject`）・#535（`ForceAuthn`）・#536（`IsPassive`）・#538（受けられない `NameIDPolicy`）は、2026-12-13 に直した（`RT-537.1`・`RT-535.*`・`RT-536.*`・`RT-538.1`）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）
+- 不適合：RFC 9700 の #546（`http` の `redirect_uri`）・#545（ループバックのポート）・#547（認証の前のエラーのリダイレクト）は、2026-12-17 に直した（`RT-546.1`・`RT-545.1`・`RT-547.1`。RFC 9700 の不適合は 0 件）。#544（client_credentials のトークンを利用者のトークンと見分けられない）は、2026-12-15 に直した（`RT-544.1`）。FAPI-CIBA の #543（`binding_message` を求めない）は、2026-12-17 に直した（`RT-543.1`。FAPI-CIBA の不適合は 0 件）。JARM の OpenTouryo#797（`expires_in` が文字列。部品）。DPoP の #542（照会の `token_type`）は、2026-12-16 に直した（`RT-542.1`）。PAR の #541（`request_uri` の乱数が 122 ビット。2 行（§2.2 と §7.1）が同じ不具合）は、2026-12-16 に直した（`RT-541.1`）。SAML 2.0 の SP の役の OpenTouryo#792（`Destination`。部品。2 行（Core と Bindings）が同じ不具合）と、IdP の役の OpenTouryo#793（メタデータの `validUntil`・`cacheDuration`。部品の雛形）は、部品が直り、#539 で検証に上げた（`RT-485.2`・`RT-539.1`・`RT-484.5`。2026-12-13）。#537（要求の `Subject`）・#535（`ForceAuthn`）・#536（`IsPassive`）・#538（受けられない `NameIDPolicy`）は、2026-12-13 に直した（`RT-537.1`・`RT-535.*`・`RT-536.*`・`RT-538.1`）。#533（送り直し）は、2026-12-13 に直した（`RT-533.1`）。OIDC Core は #273（`prompt=select_account`）。FAPI 2.0 Security Profile の #497（PAR の必須。#496 の棚卸しで見つけた。2026-12-08）は、2026-12-09 に直した（`RT-497.1`）

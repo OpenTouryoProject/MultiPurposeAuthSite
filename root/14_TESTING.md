@@ -2672,6 +2672,20 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`/ros` で預けた `request_uri`** | **預け先・消し方・判定（`RequestObjectProvider`・`ConsumeRequestObject`）が PAR と同じ**なので、PAR で代表させた |
 | **負けた要求が作った認可コード** | 誰にも渡らない（値を知る者がいない）ので、期限で消えるに任せる。外からは見えない |
 
+##### fapi_ciba の登録の CIBA の要求は `binding_message` を求める（`RT-543.1`。#543）
+
+| | 測ること |
+|---|---|
+| **`RT-543.1`** | **`/ciba_authz` : fapi_ciba の登録の要求で、`binding_message` が無い・空・空白だけなら、`invalid_request`（400）で断り、理由（`error_description`）は `binding_message` が要ること。** 対照として、`binding_message` の在る要求は、その理由では断らない（利用者の居ない `login_hint` なので、ほかの理由で断る）（FAPI-CIBA ID1 §5.2.2・CIBA Core §13） |
+
+- **以前は、CIBA Core §7.1 の OPTIONAL のまま、`binding_message` の無い要求も受けていた。** FAPI-CIBA は「一意の認可の文脈を確かめるか、`binding_message` を求める」ことを求める。一意の認可の文脈は、仕様が形を決めておらず、MPAS には確かめる手段が無いので、`binding_message` を求める
+- **エラー コードは、人の判断で `invalid_request`**（CIBA Core §13 の「必須のパラメタが無い」）。値が誤っているとき（制御文字。`RT-523.1`）は `invalid_binding_message` のまま。**制御文字の確かめが先**なので、改行・タブだけの `binding_message` は `invalid_binding_message` になり、`invalid_request` になるのは、無い・空・制御文字でない空白（半角空白など）だけのとき（別モデルのレビューの指摘。改行だけの値は `RT-523.1` の改行を含む値と同じ分岐）
+- **`binding_message` の無い要求を断る前に、`jti` は使い切りの記録に書かれる**（後段のほかの確かめと同じ。直した要求は新しい `jti` で作り直す前提）
+- **CIBA は fapi_ciba の登録にしか許していない**（`ClientModePolicy`）ので、実際にはすべての CIBA の要求に当たる。同梱の自己テストの CIBA は 4 文字の `binding_message` を付ける。適合性テストの FAPI-CIBA のプランは、送信箱の記録（231 件）のすべてに `binding_message` を付けていた（受け付けた要求だけが残るので、断られる要求を送るモジュールが無いことは推測）
+- **期待値の変更**：`RT-294.56` は、`client_notification_token` も `binding_message` も無い要求を受けることを測っていたので、`binding_message` を入れ、`client_notification_token` が無いことだけを測るようにした。`RT-328.1` の要求にも `binding_message` を入れた（入力だけ。検証は変えていない）
+- **直す前に落ちることを確かめた**：`CmnCibaEndpoint.cs` を直す前の版に戻すと、`RT-543.1` は両版とも、`binding_message` の無い要求が先へ進んで `unknown_user_id` になり、落ちた
+- **判定の位置**：`binding_message` の確かめは、署名した要求の `aud`・`exp`・`nbf`・`jti`・寿命の確かめより前にある。`binding_message` を入れずにほかの理由の拒否を測るテストが、この確かめで先に断られて「通って」いないかを見た（CIBA の要求を作る部品 `RequestObjectBuilder.CreateCibaAsync` は既定で `binding_message` を入れる。自前で組み立てるのは `RT-294.56`・`RT-328.1` だけで、どちらも受けることを測る）
+
 ##### CIBA の binding_message の制御文字（`RT-523.*`。#523）
 
 | | 測ること |
@@ -5945,7 +5959,7 @@ The ID federation did not complete. (the error view was returned)
 | `RT-294.53` | **scope を省いた認可要求**でも code が返る | **500** |
 | `RT-294.54` | **client_assertion の `aud` は issuer だけを受ける**（トークン エンドポイントの URL・配列は 500 にせず `invalid_client`。**issuer を含む要素 2 つ以上の配列も断る**（RFC 10070 §4。#397・#398）） | **issuer は `invalid_client`、配列は 500** |
 | `RT-294.55` | **grant_types に `implicit` が無いクライアントの Hybrid** は、同意の前に `unauthorized_client` | **同意の後で `server_error`** |
-| `RT-294.56` | **poll の CIBA は、`client_notification_token` も `binding_message` も無い request で受け付ける** | **`invalid_request`** |
+| `RT-294.56` | **poll の CIBA は、`client_notification_token` の無い request で受け付ける**（`binding_message` は、#543 で fapi_ciba の登録に求めるので入れて送る。`RT-543.1`） | **`invalid_request`** |
 | `RT-294.57` | **PAR の Request Object の `client_id` が、認証したクライアントと違えば `invalid_request_object`** | **受け付けて、別のクライアントの名義で預けた**（C-41） |
 | `RT-294.58` | **合わない `code_verifier` は `invalid_grant`**（PKCE だけ・`client_secret` ＋ PKCE とも。秘密が違えば `invalid_client`） | **`invalid_client`**（A-17） |
 | `RT-294.59` | **`/ros` の Request Object の `client_id` が、署名したクライアント（`iss`）と違えば預からない**（同じなら従来どおり） | **預けて、別のクライアントの名義になった**（C-46） |
