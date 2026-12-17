@@ -31,6 +31,7 @@
 //*  2026/09/12  玄人 幸道         新規（認証デバイスの代わりに、プッシュ通知を受け取る）（#196）
 //*  2026/10/29  玄人 幸道         宛先（デバイス・トークン）で待つ WaitForTokenAsync を追加（#294）
 //*  2026/11/26  玄人 幸道         ほかのプロセスが開いていて読めないファイルは、その周回では飛ばし、次の周回で読み直す（#373）
+//*  2026/12/17  玄人 幸道         読んだ通知を飛ばして、宛先で次の通知を待てるようにした（同じ端末への 2 つ目の 2FA。#560）
 //**********************************************************************************
 
 using System;
@@ -72,6 +73,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
             /// <summary>アプリが受け取るデータ</summary>
             public Dictionary<string, string> Data { get; set; }
+
+            /// <summary>送信箱のファイルのパス（読んだ通知を飛ばすのに使う。#560）</summary>
+            public string Path { get; set; }
         }
 
         /// <summary>送信箱が設定されていなければ Skip する</summary>
@@ -133,8 +137,21 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <param name="timeout">待つ時間</param>
         /// <returns>Message</returns>
         /// <remarks>**2FA のプッシュは、data に識別子が無い**（`code` だけ）ので、宛先で探す（#294）。</remarks>
-        public static async Task<Message> WaitForTokenAsync(
+        public static Task<Message> WaitForTokenAsync(
             TargetInfo target, string token, TimeSpan timeout)
+        {
+            return FcmOutbox.WaitForTokenAsync(target, token, timeout, null);
+        }
+
+        /// <summary>宛先（デバイス・トークン）が一致し、まだ読んでいないプッシュ通知を待つ（届かなければ null）</summary>
+        /// <param name="target">テスト対象</param>
+        /// <param name="token">宛先のデバイス・トークン</param>
+        /// <param name="timeout">待つ時間</param>
+        /// <param name="seen">読んだ通知（Message.Path）。飛ばす。null なら飛ばさない</param>
+        /// <returns>Message</returns>
+        /// <remarks>**同じ端末に 2 つ目の 2FA の通知を待つ**のに使う（#560）。</remarks>
+        public static async Task<Message> WaitForTokenAsync(
+            TargetInfo target, string token, TimeSpan timeout, ICollection<string> seen)
         {
             DateTime limit = DateTime.UtcNow + timeout;
 
@@ -150,7 +167,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                             continue;
                         }
 
-                        if (message.Token == token)
+                        if (message.Token == token && (seen == null || !seen.Contains(path)))
                         {
                             return message;
                         }
@@ -175,6 +192,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             try
             {
                 message = Read(path);
+                message.Path = path;
                 return true;
             }
             catch (IOException)

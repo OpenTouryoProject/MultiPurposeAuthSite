@@ -67,6 +67,9 @@ class MessageView extends StatelessWidget {
         },
         body: {
           "code" : message?.data["code"],
+          // サインインの試みの値をそのまま送り返す。
+          // 承認は、この値の試み（通知を出したブラウザ）だけが受け取れる（#560）。
+          "attempt" : message?.data["attempt"] ?? "",
         });
     } catch (e) {
       // 接続できない（接続先の誤り、CORS、サーバの停止など）

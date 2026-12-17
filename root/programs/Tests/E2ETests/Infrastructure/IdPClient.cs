@@ -72,6 +72,7 @@
 //*  2026/12/13  玄人 幸道         すべての応答の SAML2 の自動送信フォームに、形の規則（Saml2ResponseShape）を当てる（#484）
 //*  2026/12/13  玄人 幸道         ほかのブラウザの Cookie をすべて写す口（CopyCookiesFrom）を足した（#535）
 //*  2026/12/15  玄人 幸道         SignInAsync の既定の利用者を替える DefaultUserName を足した（使い捨ての利用者。#559）
+//*  2026/12/17  玄人 幸道         /2fa_result にサインインの試みの値（attempt）を添えて送る口を足した（#560）
 //**********************************************************************************
 
 using System;
@@ -1808,8 +1809,24 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <returns>JsonResponse（本文は "OK" / "NG"）</returns>
         public Task<JsonResponse> TwoFactorPushResultAsync(string accessToken, string code)
         {
-            return this.PostJsonWithAuthorizationAsync("/2fa_result",
-                new Dictionary<string, string>() { { "code", code } },
+            return this.TwoFactorPushResultAsync(accessToken, code, null);
+        }
+
+        /// <summary>/2fa_result に、サインインの試みの値（attempt）も添えて承認を送る（#560）</summary>
+        /// <param name="accessToken">認証デバイスのクライアントの access_token</param>
+        /// <param name="code">2FA のコード</param>
+        /// <param name="attempt">プッシュの data の attempt（null なら送らない）</param>
+        /// <returns>JsonResponse</returns>
+        public Task<JsonResponse> TwoFactorPushResultAsync(string accessToken, string code, string attempt)
+        {
+            Dictionary<string, string> form = new Dictionary<string, string>() { { "code", code } };
+
+            if (attempt != null)
+            {
+                form["attempt"] = attempt;
+            }
+
+            return this.PostJsonWithAuthorizationAsync("/2fa_result", form,
                 accessToken == null ? null : "Bearer " + accessToken);
         }
 
