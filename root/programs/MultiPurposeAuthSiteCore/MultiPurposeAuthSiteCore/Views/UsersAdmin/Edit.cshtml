@@ -17,6 +17,7 @@
     //*  日時        更新者            内容
     //*  ----------  ----------------  -------------------------------------------------
     //*  2026/10/02  玄人 幸道         新規（net48 版から移植。#258）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -36,7 +37,7 @@
 <h4>@AdminViews.UsersAdminEditH4</h4>
 <hr />
 <div class="form-horizontal">
-    @using (Html.BeginForm("Edit", "UsersAdmin", FormMethod.Post, new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+    @using (Html.BeginForm("Edit", "UsersAdmin", FormMethod.Post, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
     {
         @Html.AntiForgeryToken()
         @Html.ValidationSummary(true)

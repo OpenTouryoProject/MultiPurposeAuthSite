@@ -25,6 +25,7 @@
     //*  2026/10/09  玄人 幸道         net10.0 版に合わせて、同じ導線を落とした（#277）
     //*  2026/10/20  玄人 幸道         クライアント登録を件数＋一覧への導線にした（#307 の段階 5-a-2）
     //*  2026/10/30  玄人 幸道         2FA の無効化・電話番号の削除に、パスワードの入力欄を足した（#294）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -143,7 +144,7 @@
                         <text>@Model.PhoneNumber</text><br />
                         <text>[&nbsp;&nbsp;@Html.ActionLink(ManageViews.IndexPhoneNumberAddActionLink, "AddPhoneNumber")&nbsp;&nbsp;]</text>
 
-                        using (Html.BeginForm("RemovePhoneNumber", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+                        using (Html.BeginForm("RemovePhoneNumber", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
                         {
                             @Html.AntiForgeryToken()
                             if (Model.HasPassword)
@@ -167,7 +168,7 @@
                 <dd>
                     @if (Model.TwoFactor)
                     {
-                        using (Html.BeginForm("DisableTwoFactorAuthentication", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+                        using (Html.BeginForm("DisableTwoFactorAuthentication", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
                         {
                             @Html.AntiForgeryToken()
                             if (Model.HasPassword)
@@ -181,7 +182,7 @@
                     }
                     else
                     {
-                        using (Html.BeginForm("EnableTwoFactorAuthentication", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+                        using (Html.BeginForm("EnableTwoFactorAuthentication", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
                         {
                             @Html.AntiForgeryToken()
                             <text>
@@ -229,7 +230,7 @@
                         <text>XXXXXXXXXX</text><br />
                         <text>[&nbsp;&nbsp;@Html.ActionLink(ManageViews.IndexUnstructuredDataChangeActionLink, "AddUnstructuredData")&nbsp;&nbsp;]</text>
 
-                        using (Html.BeginForm("RemoveUnstructuredData", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+                        using (Html.BeginForm("RemoveUnstructuredData", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
                         {
                             @Html.AntiForgeryToken()
                             <text>[<input type="submit" value="@ManageViews.IndexUnstructuredDataRemoveButton" class="btn btn-link" />]</text>

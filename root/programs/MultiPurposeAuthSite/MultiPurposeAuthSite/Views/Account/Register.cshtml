@@ -18,6 +18,7 @@
     //*  ----------  ----------------  -------------------------------------------------
     //*  2017/04/24  西野 大介         新規
     //*  2026/10/01  玄人 幸道         利用者名の入力欄を追加した（#151 の段階 3）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -41,7 +42,7 @@
     <div class="col-md-8">
         <h4>@AccountViews.RegisterH4</h4>
         <hr />
-        @using (Html.BeginForm("Register", "Account", FormMethod.Post, new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+        @using (Html.BeginForm("Register", "Account", FormMethod.Post, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
         {
             @Html.AntiForgeryToken()
             @Html.ValidationSummary("", new { @class = "text-danger" })

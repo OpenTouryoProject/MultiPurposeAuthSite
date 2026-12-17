@@ -29,6 +29,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/02  玄人 幸道         新規（#324）
 //*  2026/12/09  玄人 幸道         RT-324.7 は、FAPI1 の入口が /ros の request_uri で送ることを確かめる（パラメタは Request Object の中に移った。#498）
+//*  2026/12/17  玄人 幸道         画面の access_token を、JS の文字列（token = '…'）ではなく data-access-token の属性から読む（画面のスクリプトを外のファイルに出した。#576）
 //**********************************************************************************
 
 using System;
@@ -375,7 +376,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                     r.VerifyEqual(starter + " : HTTP 200", "200", ((int)res.StatusCode).ToString());
 
-                    Match token = Regex.Match(body, "token = '(?<jwt>[^']*)'");
+                    Match token = Regex.Match(body, "data-access-token=\"(?<jwt>[^\"]*)\"");
                     int segments = token.Groups["jwt"].Value.Split('.').Length;
 
                     r.Verify(starter + " : JWT の access_token が出る", segments == 3,

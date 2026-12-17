@@ -22,6 +22,7 @@
     //*  2026/12/15  玄人 幸道         userVerification の選択肢を消した（サーバが required にする。#561）
     //*  2026/12/16  玄人 幸道         第三者の CDN から読んでいた SweetAlert・popper.js・その CSS を消した（ダイアログは ffWebauthn.js の画面の中の表示にした。RFC 9700 §4.2.4。#548）
     //*  2026/12/17  玄人 幸道         インラインのスクリプト・onclick・onchange を、外のファイル（addwebauthn.js）に移した（CSP の script-src 'self'。#576）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -37,7 +38,7 @@
 
 <h2>@ViewBag.Title</h2>
 
-@using (Html.BeginForm("AddWebAuthnData", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+@using (Html.BeginForm("AddWebAuthnData", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
 {
     @Html.AntiForgeryToken()
     <input type="hidden" id="sequenceNo" name="sequenceNo" value="@ViewBag.SequenceNo" />

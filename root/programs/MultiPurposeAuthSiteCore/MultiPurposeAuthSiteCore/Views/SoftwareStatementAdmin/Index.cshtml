@@ -17,6 +17,7 @@
     //*  日時        更新者            内容
     //*  ----------  ----------------  -------------------------------------------------
     //*  2026/10/21  玄人 幸道         新規（#308 の段階 2）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -70,7 +71,7 @@
             <td>
                 @Html.ActionLink("Edit", "Edit", new { key = issuer.IssuerKey })
                 @using (Html.BeginForm("Delete", "SoftwareStatementAdmin", FormMethod.Post,
-                    new { style = "display:inline", onsubmit = "Fx_OnSubmit();" }))
+                    new { style = "display:inline", data_mpas_onsubmit = "1" }))
                 {
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="key" value="@issuer.IssuerKey" />

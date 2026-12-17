@@ -1782,6 +1782,25 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **直す前に落ちることを確かめた**：製品のコード（`RefreshTokenProvider.cs`・`CmnEndpoints.Token.cs`・`CmnEndpoints.Revocation.cs`・`Const.cs`）を直す前の版に戻すと、`RT-556.1` は両版とも、照会の応答に `exp` が無く落ちた（**直す前に落ちたのは、照会が `exp` を返さなかったため**で、期限が延びることそのものを E2E で見たわけではない。期限が延びないことは、直した後の `exp` の一致と単体テストで測る）
 - **測っていないもの**：期限を過ぎた refresh_token を、E2E で断ること（日の単位のため。単体テストで測る）。E2E は認可コードのフローの normal の登録だけで、ROPC・入れ替えない登録（fapi2）の経路は測っていない（どれも同じ `RefreshTokenProvider.Create` を通る。入れ替えない登録は 1 本を使い続けるので、行ごとの期限がそのまま絶対の期限になる（今までと同じ））。#556 の前に出した、時刻を持たない行そのものは、公開の口からは作れないので測っていない（外す処理が null を返すことと、null なら発行の時刻にすることは、別々に単体テストで測る）
 
+##### CSP でスクリプトの出どころを同じオリジンに絞り、画面のスクリプトを外のファイルに出す（`RT-576.*`。#576）
+
+| | 測ること |
+|---|---|
+| **`RT-576.1`** | **両版で、画面（サインインの画面）・API（Discovery）・静的ファイル（サインインの画面が読む `login.js`）・ルートに合わない要求（404）の応答の CSP の `script-src` が `'self'` で、`'unsafe-inline'`・`'unsafe-eval'` を許さないこと**（`ScriptSourceTests`） |
+| **`RT-576.2`**（ブラウザ） | **両版で、CSP が付いた画面で、サインインのボタン（`login.js`）・共通の初期化（`layout.js` の load のハンドラと、Open棟梁 の `common.js` の `setTimeout`。`Fx_AjaxProgressDialog` ができる・`baseUrl` が在る）・メニュー（`data-mpas-href`）・form_post の応答の自動の送信（`autosubmit.js`。RP の `redirect_uri` へ `code` と `state` が届く）・自己テストの Implicit の画面（`implicitclient.js`）が動き、ブラウザのコンソールに CSP の違反が出ないこと**（`ScriptSourceBrowserTests`） |
+| 単体テスト `ViewScriptPolicyTests` | **両版の画面（`Views`）に、インラインの `script` 要素・`on*` 属性（HTML ヘルパの属性のオブジェクト `new { onsubmit = … }` を含む）・`javascript:` の URL が無いこと。サイトの JS（第三者のライブラリを除く）が `eval`・`new Function`・文字列を渡す `setTimeout` / `setInterval` を使わないこと** |
+| 単体テスト `SecurityHeadersTests` | **CSP に `script-src 'self'` を足すこと、設定 `ContentSecurityPolicyScriptSrc` の元を後ろに足すこと、既に `script-src` が在れば足さないこと、設定の読み方（https のホストの元とハッシュの元だけを残し、`'unsafe-inline'`・`'unsafe-eval'`・`*`・`data:` などの弱める元と「;」「,」を含む元を捨てる）** |
+
+- **以前は、CSP に `script-src` が無く、両版の画面がインラインのスクリプト（15 個）・`on*` 属性・`javascript:` の URL を使っていた**（#565 は `object-src`・`base-uri` まで。OWASP ASVS 5.0.0 3.4.3）
+- **人の判断で、nonce は使わず `'self'`（許す一覧）だけで絞る**（3.4.3 の L2 は許す一覧でよい）。サーバの値は `data-*` 属性で渡す。**外す設定は作らない**（`ContentSecurityPolicyScriptSrc` は元を足すだけ）
+- **1 回目の書き換えは、HTML の属性だけを探し、HTML ヘルパの属性のオブジェクトで出るフォームの `onsubmit = "Fx_OnSubmit();"`（両版の 74 ファイル・83 か所）を見落とした。`RT-576.2` がブラウザのコンソールの違反（「Executing inline event handler」）で見つけた**ので、印（`data-mpas-onsubmit`）と `layout.js` の `submit` のハンドラに移し、`ViewScriptPolicyTests` の探し方を広げた（`Fx_OnSubmit` の戻り値は以前も使っていなかったので、送信を止めない振る舞いは同じ）
+- **Open棟梁 の雛形から写した `touryo/common.js` は、`setTimeout` に文字列を渡していた**ので、関数を渡す形に直した（雛形は OpenTouryo#832）
+- **直す前に落ちることを確かめた**：`ViewScriptPolicyTests` は、直す前の版の `Login.cshtml`・`common.js` に戻すと落ち、`onsubmit` を見落としていた版でも落ちた（探し方を広げた後）。`RT-576.1`・`RT-576.2` は、`script-src` が無ければ前提で落ちる（`RT-576.2` は `script-src` を足した直後に、`onsubmit` の違反で 2 件落ちた）
+- **ほかのブラウザのテストも、CSP の下で外に出したスクリプトを通る**（違反の数は数えないが、動かなければ落ちる）：RP-Initiated Logout の送り直し（`EndSessionResubmit` の `autosubmit.js`。`RT-455.*`）、SAML2 の HTTP-POST Binding（`PostBinding` の `autosubmit.js`。`RT-456.1`・`RT-457.1`）、WebAuthn の登録（net10.0 の `addwebauthn.js`。`WebAuthnProgressTests`）。フォームの `data-mpas-onsubmit`（`Fx_OnSubmit`）は、`RT-576.2` のサインインのフォームで通る
+- **ブラウザのテストで `WaitForFunctionAsync` を使わない**：待つ間の判定を、画面の中で文字列から関数を作って動かすので、**CSP の `script-src 'self'` の画面では断られて例外になる**（#576 の後の通しで、`RT-449.1` が ID 連携の上流の画面で落ちた）。**`WebUi.WaitUntilAsync`（`EvaluateAsync` で繰り返し確かめる。画面の CSP を受けない）で待つ**
+- **設定で弱めさせない**：設定 `ContentSecurityPolicyScriptSrc` は、はじめ「;」「,」を含む元だけを捨て、`'unsafe-inline'`・`*` なども足せた（別モデルのレビューの指摘）。https のホストの元とハッシュの元だけを残すようにした
+- **測っていないもの**：2FA のプッシュの待ち受け（`verifycode.js`）・認証アプリの QR コード（`enable2fa.js`）・Client Credentials の自己テスト（`clientauthflow.js`）の画面を、CSP の下のブラウザで通すこと（端末・認証器・2FA の有効化が要る。外に出したことは `ViewScriptPolicyTests` が画面のソースで見る。`RT-560.1`・`RT-294.40` は HttpClient で待ち受けの口を測る）。管理画面（`UsersAdmin` など）の `data-mpas-onsubmit` のフォームを送ること。設定 `ContentSecurityPolicyScriptSrc` に元を書いた構成（単体テストで測る）
+
 ##### すべての応答に、ブラウザ向けのセキュリティ ヘッダを付ける（`RT-565.*`。#565）
 
 | | 測ること |
@@ -1795,7 +1814,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **枠に入れてよい画面（form_post）の判定は、MVC のフィルタ（`FrameOptionsFilter`）が応答の印（`urn:mpas:framable`）で渡す**（画面の名前でしか分からない）
 - **直す前に落ちることを確かめた**：両版の `Startup.cs`・`FrameOptionsFilter.cs`・`Web.config` を直す前の版に戻すと、`RT-565.1`・`RT-565.2` は両版とも `nosniff` が無くて落ちた
 - **HSTS は E2E で「付かない」ことしか測れない**（E2E のサイトは localhost で動き、ループバックには付けない）。付ける側は単体テストで測る。**配備（localhost でないホスト・https）で付くこと（net48 のモジュールが渡す `IsSecureConnection`・`Request.Url.Host` の結線を含む）は、E2E では確かめていない**。**net48 は、前段で TLS を終端すると要求が http に見えて付かない**（`13_CONFIGURATION.md` の `HstsMaxAge`）
-- **測っていないもの**：CSP のスクリプトの出どころ（`script-src`。**画面がインラインのスクリプト・`onclick`・`javascript:` を使うので絞っていない**。#576）。ブラウザが CSP を実際に当てたときの画面の振る舞い（`object-src`・`base-uri` を使う画面は無いことを grep で確かめた）。リダイレクト（302）の応答（同じ部品を通る）
+- **測っていないもの**：ブラウザが CSP を実際に当てたときの画面の振る舞い（`object-src`・`base-uri` を使う画面は無いことを grep で確かめた。**`script-src` は #576 で足し、`RT-576.2` がブラウザで測る**）。リダイレクト（302）の応答（同じ部品を通る）
 
 ##### Cookie に `Secure`・`HttpOnly`・`__Host-` を付け、認証 Cookie を `SameSite=Lax` にする（`RT-566.1`。#566）
 

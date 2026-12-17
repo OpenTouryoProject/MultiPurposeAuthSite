@@ -20,7 +20,8 @@
 //* ファイル名        ：layout.js
 //* ファイル日本語名  ：画面の共通の処理
 //*
-//* **_Layout が head で読む。** 以前は _Layout のインラインのスクリプト・body の onload・ボタンの onclick だった。
+//* **_Layout が head で読む。** 以前は _Layout のインラインのスクリプト・body の onload・ボタンの onclick・フォームの onsubmit だった。
+//*   フォームの onsubmit（HTML ヘルパの属性）も、ここで付ける。
 //*   **CSP の script-src 'self' はインラインのスクリプトと on* 属性を動かさない**ので、ここで付ける。
 //*
 //* 作成日時        ：－
@@ -49,5 +50,15 @@ document.addEventListener("click", function (e) {
     var el = (e.target && e.target.closest) ? e.target.closest("[data-mpas-href]") : null;
     if (el) {
         window.location.href = el.getAttribute("data-mpas-href");
+    }
+});
+
+// **フォームを送るときの Open棟梁 の処理**（送信中のダイアログなど）。
+//   以前は、HTML ヘルパの属性で onsubmit="Fx_OnSubmit();" だった（戻り値は使っていなかったので、送信は止めない）。
+//   **印（data-mpas-onsubmit）の付いたフォームだけ**に呼ぶ（以前と同じフォーム）。
+document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (form && form.hasAttribute && form.hasAttribute("data-mpas-onsubmit")) {
+        Fx_OnSubmit();
     }
 });

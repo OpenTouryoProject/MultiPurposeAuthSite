@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/17  玄人 幸道         新規作成（#565）
+//*  2026/12/17  玄人 幸道         CSP に script-src 'self' が付くことと、設定 ContentSecurityPolicyScriptSrc の読み方を測るようにした（#576）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -92,24 +93,60 @@ namespace MultiPurposeAuthSite.Tests.Unit.Sts
             Assert.Equal(expected, SecurityHeaders.IsLoopbackHost(host));
         }
 
-        /// <summary>CSP は、在る指令を残し、object-src・base-uri・frame-ancestors のうち無いものだけを足す</summary>
+        /// <summary>CSP は、在る指令を残し、object-src・base-uri・script-src・frame-ancestors のうち無いものだけを足す</summary>
         /// <param name="current">応答に既に在る値</param>
         /// <param name="framable">枠に入れてよい応答か</param>
         /// <param name="expected">付ける値</param>
         [Theory]
-        [Basis("OWASP ASVS 5.0.0 3.4.3・3.4.6 / CSP Level 3 §2.2.1・§8.1 / #565（設計：SecurityHeaders の remarks）")]
-        [InlineData(null, false, "object-src 'none'; base-uri 'none'; frame-ancestors 'self'")]
-        [InlineData("", false, "object-src 'none'; base-uri 'none'; frame-ancestors 'self'")]
-        [InlineData(null, true, "object-src 'none'; base-uri 'none'")]
-        [InlineData("default-src 'self';", false, "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'")]
-        [InlineData("OBJECT-SRC 'self'", false, "OBJECT-SRC 'self'; base-uri 'none'; frame-ancestors 'self'")]
-        [InlineData("frame-ancestors 'none'", false, "frame-ancestors 'none'; object-src 'none'; base-uri 'none'")]
-        [InlineData("frame-ancestors 'none'", true, "frame-ancestors 'none'; object-src 'none'; base-uri 'none'")]
-        [InlineData("img-src base-uri.example", false, "img-src base-uri.example; object-src 'none'; base-uri 'none'; frame-ancestors 'self'")]
-        [InlineData("object-src 'none'; base-uri 'none'; frame-ancestors 'self'", false, "object-src 'none'; base-uri 'none'; frame-ancestors 'self'")]
+        [Basis("OWASP ASVS 5.0.0 3.4.3・3.4.6 / CSP Level 3 §2.2.1・§8.1 / #565・#576（設計：SecurityHeaders の remarks）")]
+        [InlineData(null, false, "object-src 'none'; base-uri 'none'; script-src 'self'; frame-ancestors 'self'")]
+        [InlineData("", false, "object-src 'none'; base-uri 'none'; script-src 'self'; frame-ancestors 'self'")]
+        [InlineData(null, true, "object-src 'none'; base-uri 'none'; script-src 'self'")]
+        [InlineData("default-src 'self';", false, "default-src 'self'; object-src 'none'; base-uri 'none'; script-src 'self'; frame-ancestors 'self'")]
+        [InlineData("OBJECT-SRC 'self'", false, "OBJECT-SRC 'self'; base-uri 'none'; script-src 'self'; frame-ancestors 'self'")]
+        [InlineData("frame-ancestors 'none'", false, "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; script-src 'self'")]
+        [InlineData("frame-ancestors 'none'", true, "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; script-src 'self'")]
+        [InlineData("img-src base-uri.example", false, "img-src base-uri.example; object-src 'none'; base-uri 'none'; script-src 'self'; frame-ancestors 'self'")]
+        [InlineData("object-src 'none'; base-uri 'none'; frame-ancestors 'self'", false, "object-src 'none'; base-uri 'none'; frame-ancestors 'self'; script-src 'self'")]
+        [InlineData("Script-Src https://a.example", false, "Script-Src https://a.example; object-src 'none'; base-uri 'none'; frame-ancestors 'self'")]
         public void CSPは無い指令だけを足す(string current, bool framable, string expected)
         {
             Assert.Equal(expected, SecurityHeaders.ContentSecurityPolicy(current, framable));
+        }
+
+        /// <summary>script-src：設定の元を 'self' の後ろに足す。既に script-src が在れば、設定の元も足さない</summary>
+        /// <param name="current">応答に既に在る値</param>
+        /// <param name="sources">設定の元（読んだ後の値）</param>
+        /// <param name="expected">付ける値</param>
+        [Theory]
+        [Basis("OWASP ASVS 5.0.0 3.4.3 / CSP Level 3 §6.1.10 / #576（設計：SecurityHeaders・Config.ContentSecurityPolicyScriptSrc の remarks）")]
+        [InlineData(null, "", "object-src 'none'; base-uri 'none'; script-src 'self'")]
+        [InlineData(null, "https://cdn.example.com", "object-src 'none'; base-uri 'none'; script-src 'self' https://cdn.example.com")]
+        [InlineData(null, "https://a.example 'sha256-abc='", "object-src 'none'; base-uri 'none'; script-src 'self' https://a.example 'sha256-abc='")]
+        [InlineData("script-src 'none'", "https://cdn.example.com", "script-src 'none'; object-src 'none'; base-uri 'none'")]
+        public void CSPのscript_srcに設定の元を足す(string current, string sources, string expected)
+        {
+            Assert.Equal(expected, SecurityHeaders.ContentSecurityPolicy(current, true, sources));
+        }
+
+        /// <summary>設定 ContentSecurityPolicyScriptSrc の読み方：空白で区切り、https のホストの元とハッシュの元だけを残す（弱める元・「;」「,」を含む元は捨てる）</summary>
+        /// <param name="text">設定の値</param>
+        /// <param name="expected">読んだ値</param>
+        [Theory]
+        [Basis("CSP Level 3 §2.2.1（指令は「;」、方針は「,」で区切る）・§2.3.1（host-source・hash-source）/ #576（設計：Config.ContentSecurityPolicyScriptSrc の remarks。script-src を外す口・弱める口は作らない）")]
+        [InlineData(null, "")]
+        [InlineData("", "")]
+        [InlineData("   ", "")]
+        [InlineData(" https://a.example   https://b.example ", "https://a.example https://b.example")]
+        [InlineData("https://a.example; script-src *", "")]
+        [InlineData("https://a.example;", "")]
+        [InlineData("https://a.example, script-src *", "")]
+        [InlineData("'self'\t'unsafe-inline'", "")]
+        [InlineData("'unsafe-eval' 'unsafe-hashes' 'strict-dynamic' 'wasm-unsafe-eval' 'nonce-abc' * data: blob: https: http://a.example https://* https://", "")]
+        [InlineData("https://*.cdn.example:8443/js/app.js 'sha256-AbC+/9=' 'sha512-x_y-z'", "https://*.cdn.example:8443/js/app.js 'sha256-AbC+/9=' 'sha512-x_y-z'")]
+        public void ContentSecurityPolicyScriptSrcの設定を読む(string text, string expected)
+        {
+            Assert.Equal(expected, Config.ParseContentSecurityPolicyScriptSrc(text));
         }
 
         /// <summary>Apply：空の応答に、すべてのヘッダを付ける（https・ループバックでないホストなら HSTS も）</summary>
@@ -122,7 +159,7 @@ namespace MultiPurposeAuthSite.Tests.Unit.Sts
             Assert.Equal("max-age=31536000; includeSubDomains", h["Strict-Transport-Security"]);
             Assert.Equal("nosniff", h["X-Content-Type-Options"]);
             Assert.Equal("strict-origin-when-cross-origin", h["Referrer-Policy"]);
-            Assert.Equal("object-src 'none'; base-uri 'none'; frame-ancestors 'self'", h["Content-Security-Policy"]);
+            Assert.Equal("object-src 'none'; base-uri 'none'; script-src 'self'; frame-ancestors 'self'", h["Content-Security-Policy"]);
             Assert.Equal("SAMEORIGIN", h["X-Frame-Options"]);
         }
 
@@ -164,7 +201,7 @@ namespace MultiPurposeAuthSite.Tests.Unit.Sts
             Dictionary<string, string> h = SecurityHeadersTests.ApplyTo(start, true, "idp.example.com", true, 31536000L, true);
 
             Assert.Equal(expected, h.ContainsKey("X-Frame-Options") ? h["X-Frame-Options"] : null);
-            Assert.Equal("object-src 'none'; base-uri 'none'", h["Content-Security-Policy"]);
+            Assert.Equal("object-src 'none'; base-uri 'none'; script-src 'self'", h["Content-Security-Policy"]);
             Assert.Equal("nosniff", h["X-Content-Type-Options"]);
         }
 

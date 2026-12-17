@@ -33,11 +33,14 @@
 //*  2026/11/20  玄人 幸道         jwks_uri が ProxyForClientRegisteredUrls の組を使うようになったことを書いた（#405）
 //*  2026/12/17  玄人 幸道         CookieSecurePolicy の既定（空）を強制にし、外すのは sameasrequest だけにした。両版で強制するかを返す CookieSecureRequired を足した（ASVS 5.0.0 3.3.1。#566）
 //*  2026/12/17  玄人 幸道         HSTS の max-age と includeSubDomains の設定（HstsMaxAge・HstsIncludeSubDomains）を足した（#565）
+//*  2026/12/17  玄人 幸道         CSP の script-src に足す元の設定（ContentSecurityPolicyScriptSrc）を足した（#576）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Data;
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 using Touryo.Infrastructure.Public.Util;
 
@@ -462,6 +465,60 @@ namespace MultiPurposeAuthSite.Co
         {
             return (text ?? "").Trim().ToLower() != "off";
         }
+
+        /// <summary>
+        /// **CSP の `script-src 'self'` の後ろに足す元**（#576）。
+        /// </summary>
+        /// <remarks>
+        /// **設定キーは `ContentSecurityPolicyScriptSrc`。既定（空）は足さない**（`script-src 'self'` だけ）。
+        /// **画面に、ほかのオリジンのスクリプト（解析のタグなど）を足した配備のための設定**で、空白で区切って書く（`https://cdn.example.com 'sha256-…'`）。
+        /// **`script-src` を外す口は無い**（OWASP ASVS 5.0.0 3.4.3。弱める分岐を増やさない）。
+        /// **足せるのは、https のホストの元と、ハッシュの元だけ**（`ParseContentSecurityPolicyScriptSrc`）。
+        /// **`'unsafe-inline'`・`'unsafe-eval'`・`*`・`data:` などを書いても捨てる**（足すことで、実質的に外せないようにする。別モデルのレビューの指摘）。
+        /// </remarks>
+        public static string ContentSecurityPolicyScriptSrc
+        {
+            get
+            {
+                return Config.ParseContentSecurityPolicyScriptSrc(GetConfigParameter.GetConfigValue("ContentSecurityPolicyScriptSrc"));
+            }
+        }
+
+        /// <summary>`ContentSecurityPolicyScriptSrc` の値を読む（#576。単体テストで測る）</summary>
+        /// <param name="text">設定の値</param>
+        /// <returns>
+        /// 空白で区切った元のうち、**足してよいもの**を 1 つの空白でつないだ値（無ければ空）。
+        /// **足してよいのは、https のホストの元（`https://cdn.example.com`・`https://*.example.com/js/`）と、
+        /// ハッシュの元（`'sha256-…'`・`'sha384-…'`・`'sha512-…'`）だけ**（CSP Level 3 §2.3.1 の host-source・hash-source）。
+        /// **ほかは捨てる**：`'unsafe-inline'`・`'unsafe-eval'`・`'unsafe-hashes'`・`'strict-dynamic'`・`'nonce-…'`（決まった値の nonce は意味が無い）、
+        /// `*`・スキームだけの元（`data:`・`https:` など）・http のホスト、「;」「,」を含むもの（ほかの指令・方針を足させない。§2.2.1）
+        /// </returns>
+        public static string ParseContentSecurityPolicyScriptSrc(string text)
+        {
+            List<string> sources = new List<string>();
+
+            foreach (string token in (text ?? "").Split(new char[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (Config.ScriptSrcHostSource.IsMatch(token) || Config.ScriptSrcHashSource.IsMatch(token))
+                {
+                    sources.Add(token);
+                }
+            }
+
+            return string.Join(" ", sources);
+        }
+
+        /// <summary>足してよい https のホストの元（ホストの名前は必須。先頭のラベルだけ `*.` を許す。ポートとパスは任意）</summary>
+        private static readonly System.Text.RegularExpressions.Regex ScriptSrcHostSource =
+            new System.Text.RegularExpressions.Regex(
+                @"\Ahttps://(\*\.)?[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*(?::[0-9]{1,5})?(?:/[A-Za-z0-9\-._~%!$&()*+=:@/]*)?\z",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        /// <summary>足してよいハッシュの元</summary>
+        private static readonly System.Text.RegularExpressions.Regex ScriptSrcHashSource =
+            new System.Text.RegularExpressions.Regex(
+                @"\A'sha(?:256|384|512)-[A-Za-z0-9+/\-_]+={0,2}'\z",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
 #if NETFX
         /// <summary>`Web.config` の `<httpCookies requireSSL>`（#566）</summary>

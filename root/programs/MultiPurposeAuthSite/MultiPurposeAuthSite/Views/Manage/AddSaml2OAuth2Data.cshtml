@@ -30,6 +30,7 @@
     //*  2026/10/21  玄人 幸道         backchannel / frontchannel_logout_uri の欄を追加（#310 の段階 2・3）
     //*  2026/11/08  玄人 幸道         プロファイルを強制する登録の項目（4 つ）の欄を追加（#346 の段階 1）
     //*  2026/11/24  玄人 幸道         表示名（client_name）の欄を足した（#430）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -50,7 +51,7 @@
 
 <h2>@ViewBag.Title</h2>
 
-@using (Html.BeginForm("AddSaml2OAuth2Data", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+@using (Html.BeginForm("AddSaml2OAuth2Data", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
 {
     @Html.AntiForgeryToken()
     <h4>@ManageViews.AddSaml2OAuth2DataH4</h4>

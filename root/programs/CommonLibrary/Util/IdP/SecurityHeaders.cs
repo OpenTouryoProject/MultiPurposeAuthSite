@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/17  玄人 幸道         新規（#565）
+//*  2026/12/17  玄人 幸道         CSP に script-src 'self'（設定 ContentSecurityPolicyScriptSrc で元を足す）を足した（画面のインラインのスクリプトを外に出した。#576）
 //**********************************************************************************
 
 using System;
@@ -48,7 +49,7 @@ namespace MultiPurposeAuthSite.Util.IdP
     /// | ヘッダ | 値 | 根拠 |
     /// |---|---|---|
     /// | `Strict-Transport-Security` | `max-age=31536000; includeSubDomains`（設定 `HstsMaxAge`・`HstsIncludeSubDomains`）。**https の応答だけ**、**ループバックのホストには付けない** | 3.4.1（L1・L2）・RFC 6797 §7.2・§8.1 |
-    /// | `Content-Security-Policy` | `object-src 'none'; base-uri 'none'; frame-ancestors 'self'` | 3.4.3（**一部**。スクリプトの出どころは絞っていない。#576）・3.4.6 |
+    /// | `Content-Security-Policy` | `object-src 'none'; base-uri 'none'; script-src 'self'; frame-ancestors 'self'`（`script-src` は設定 `ContentSecurityPolicyScriptSrc` の元を足す。#576） | 3.4.3（L2。許す一覧）・3.4.6 |
     /// | `X-Content-Type-Options` | `nosniff` | 3.4.4 |
     /// | `Referrer-Policy` | `strict-origin-when-cross-origin`（ほかのオリジンへはオリジンだけ。URL の `ReturnUrl` などを送らない） | 3.4.5 |
     /// | `X-Frame-Options` | `SAMEORIGIN`（CSP の `frame-ancestors` を知らない古いブラウザ向け） | 3.4.6・RFC 7034 |
@@ -87,6 +88,11 @@ namespace MultiPurposeAuthSite.Util.IdP
         public const string CspBaseUriNone = "base-uri 'none'";
 
         /// <summary>
+        /// CSP の script-src 'self'（同じオリジンのファイルのスクリプトだけを動かす。インラインのスクリプト・on* 属性・文字列の実行は動かさない。ASVS 5.0.0 3.4.3・#576）
+        /// </summary>
+        public const string CspScriptSrcSelf = "script-src 'self'";
+
+        /// <summary>
         /// 応答の印（`HttpContext.Items` のキー）：この応答は枠に入れてよい（`frame-ancestors`・`X-Frame-Options` を付けない）
         /// </summary>
         public const string FramableItemKey = "urn:mpas:framable";
@@ -106,7 +112,8 @@ namespace MultiPurposeAuthSite.Util.IdP
             Func<string, string> get, Action<string, string> set, Action<string> remove,
             bool isHttps, string host, bool framable)
         {
-            SecurityHeaders.Apply(get, set, remove, isHttps, host, framable, Config.HstsMaxAge, Config.HstsIncludeSubDomains);
+            SecurityHeaders.Apply(get, set, remove, isHttps, host, framable,
+                Config.HstsMaxAge, Config.HstsIncludeSubDomains, Config.ContentSecurityPolicyScriptSrc);
         }
 
         /// <summary>
@@ -120,9 +127,11 @@ namespace MultiPurposeAuthSite.Util.IdP
         /// <param name="framable">枠に入れてよい応答か（form_post の応答の画面）</param>
         /// <param name="hstsMaxAge">HSTS の max-age（`Config.HstsMaxAge`）</param>
         /// <param name="hstsIncludeSubDomains">HSTS の includeSubDomains（`Config.HstsIncludeSubDomains`）</param>
+        /// <param name="scriptSrcSources">`script-src 'self'` の後ろに足す元（`Config.ContentSecurityPolicyScriptSrc`。空なら足さない）</param>
         public static void Apply(
             Func<string, string> get, Action<string, string> set, Action<string> remove,
-            bool isHttps, string host, bool framable, long hstsMaxAge, bool hstsIncludeSubDomains)
+            bool isHttps, string host, bool framable, long hstsMaxAge, bool hstsIncludeSubDomains,
+            string scriptSrcSources = "")
         {
             string hsts = SecurityHeaders.StrictTransportSecurity(isHttps, host, hstsMaxAge, hstsIncludeSubDomains);
 
@@ -142,7 +151,7 @@ namespace MultiPurposeAuthSite.Util.IdP
             }
 
             set(Const.HeaderContentSecurityPolicy,
-                SecurityHeaders.ContentSecurityPolicy(get(Const.HeaderContentSecurityPolicy), framable));
+                SecurityHeaders.ContentSecurityPolicy(get(Const.HeaderContentSecurityPolicy), framable, scriptSrcSources));
 
             if (framable)
             {
@@ -163,17 +172,25 @@ namespace MultiPurposeAuthSite.Util.IdP
         /// </summary>
         /// <param name="current">応答に既に在る値（無ければ空か null）</param>
         /// <param name="framable">枠に入れてよい応答か（true なら `frame-ancestors` を足さない）</param>
+        /// <param name="scriptSrcSources">`script-src 'self'` の後ろに足す元（空なら足さない。読み方は `Config.ParseContentSecurityPolicyScriptSrc`）</param>
         /// <returns>
-        /// **在る指令は残し、`object-src`・`base-uri`・`frame-ancestors` のうち無いものだけを足した値**。
+        /// **在る指令は残し、`object-src`・`base-uri`・`script-src`・`frame-ancestors` のうち無いものだけを足した値**。
+        /// **既に `script-src` が在れば、設定の元も足さない**（先に決めた側が勝つ）。
         /// **指令の名前は、大文字小文字を区別しない**（CSP Level 3 §2.2.1）。
         /// **複数の方針（「,」でつながる）は、すべてが適用される**（CSP Level 3 §8.1）ので、どれかに在れば足さない。
         /// </returns>
-        public static string ContentSecurityPolicy(string current, bool framable)
+        public static string ContentSecurityPolicy(string current, bool framable, string scriptSrcSources = "")
         {
             string value = (current ?? "").Trim().TrimEnd(';').TrimEnd();
 
             value = SecurityHeaders.AddDirectiveIfAbsent(value, "object-src", SecurityHeaders.CspObjectSrcNone);
             value = SecurityHeaders.AddDirectiveIfAbsent(value, "base-uri", SecurityHeaders.CspBaseUriNone);
+
+            //  **画面はインラインのスクリプトを使わない**（#576。`ViewScriptPolicyTests`）。**外す口は作らない**（足すだけ）。
+            value = SecurityHeaders.AddDirectiveIfAbsent(value, "script-src",
+                string.IsNullOrEmpty(scriptSrcSources)
+                ? SecurityHeaders.CspScriptSrcSelf
+                : SecurityHeaders.CspScriptSrcSelf + " " + scriptSrcSources);
 
             if (!framable)
             {

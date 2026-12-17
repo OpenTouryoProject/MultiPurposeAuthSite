@@ -32,6 +32,7 @@
 //*  2026/11/01  玄人 幸道         サインイン後の遷移で load を待たない（#325）
 //*  2026/11/27  玄人 幸道         ブラウザの言語を日本語にする（Locale = ja-JP。英語の OS の GitHub Actions のランナーでも同じ画面になるように。#348）
 //*  2026/12/10  玄人 幸道         リダイレクトで移った画面のボタンを、スクリプトが動いてから押し、送信が出なければ押し直す ClickToSendAsync を足した（#509）
+//*  2026/12/17  玄人 幸道         WaitForFunctionAsync をやめ、EvaluateAsync で待つ WaitUntilAsync を足した（CSP の script-src 'self' の画面で eval が断られる。#576）
 //**********************************************************************************
 
 using System;
@@ -242,6 +243,45 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         }
 
         /// <summary>
+        /// 画面の中の条件（関数の文字列）が true になるまで待つ（#576）。
+        /// </summary>
+        /// <param name="page">IPage</param>
+        /// <param name="predicate">条件（`() => …` の形の関数の文字列）</param>
+        /// <param name="timeoutMilliseconds">待つ上限（ミリ秒）</param>
+        /// <returns>上限までに true になれば true</returns>
+        /// <remarks>
+        /// **`WaitForFunctionAsync` を使わない。** 待つ間の判定を、画面の中で文字列から関数を作って（`eval`）動かすので、
+        /// **CSP の `script-src 'self'` を付けた画面では断られ、例外になる**（#576 の後の通しで、ID 連携の上流の画面で落ちた）。
+        /// **`EvaluateAsync` は画面の CSP を受けない**ので、それで繰り返し確かめる。画面の移動の最中の例外は、読み直す。
+        /// </remarks>
+        public static async Task<bool> WaitUntilAsync(IPage page, string predicate, int timeoutMilliseconds)
+        {
+            DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMilliseconds);
+
+            while (true)
+            {
+                try
+                {
+                    if (await page.EvaluateAsync<bool>(predicate))
+                    {
+                        return true;
+                    }
+                }
+                catch (PlaywrightException)
+                {
+                    //  画面の移動の最中（読み直す）。
+                }
+
+                if (deadline < DateTime.UtcNow)
+                {
+                    return false;
+                }
+
+                await Task.Delay(100);
+            }
+        }
+
+        /// <summary>
         /// リダイレクトで移った画面のボタンを、画面のスクリプトが動いてから押し、送信が出なければ 1 回だけ押し直す（#509）。
         /// </summary>
         /// <param name="page">IPage</param>
@@ -260,8 +300,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// </remarks>
         public static async Task<bool> ClickToSendAsync(IPage page, string selector, PageDiagnostics diag, string label)
         {
-            await page.WaitForFunctionAsync("document.readyState !== 'loading'", null,
-                new PageWaitForFunctionOptions() { Timeout = WebUi.ScriptReadySeconds * 1000 });
+            if (!await WebUi.WaitUntilAsync(page, "() => document.readyState !== 'loading'", WebUi.ScriptReadySeconds * 1000))
+            {
+                throw new TimeoutException("画面のスクリプトが動き終わらなかった : " + page.Url);
+            }
 
             bool sent = false;
             EventHandler<IRequest> onRequest = (sender, req) => { sent = true; };

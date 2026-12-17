@@ -25,6 +25,7 @@
     //*  2026/11/28  玄人 幸道         ボタンのハンドラを、jQuery の ready を待たずに付ける（#440）
     //*  2026/12/16  玄人 幸道         第三者の CDN から読んでいた、使っていない SweetAlert・popper.js・その CSS を消した（RFC 9700 §4.2.4。#548）
     //*  2026/12/17  玄人 幸道         インラインのスクリプトを、外のファイル（login.js）に移した（CSP の script-src 'self'。#576）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -61,7 +62,7 @@
             @Html.Partial("_ClientDisplayPartial", clientDisplay)
         }
         <section id="loginForm">
-            @using (Html.BeginForm("Login", "Account", FormMethod.Post, new { id = "LoginForm", @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+            @using (Html.BeginForm("Login", "Account", FormMethod.Post, new { id = "LoginForm", @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
             {
                 @Html.AntiForgeryToken()
                 @Html.ValidationSummary(true, "", new { @class = "text-danger" })

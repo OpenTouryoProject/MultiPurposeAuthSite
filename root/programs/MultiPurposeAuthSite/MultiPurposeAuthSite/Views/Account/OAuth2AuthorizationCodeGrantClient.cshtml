@@ -37,6 +37,7 @@
     //*  2019/02/18  西野 大介         FAPI2 CC対応実施
     //*  2026/09/27  玄人 幸道         RP-Initiated Logout を試すボタンを追加（#232）
     //*  2026/09/28  玄人 幸道         クライアント認証の方式を出す（#246 の項目 3）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -57,7 +58,7 @@
 
 <h2>@ViewBag.Title.</h2>
 <hr />
-@using (Html.BeginForm("OAuth2AuthorizationCodeGrantClient2", "Account", FormMethod.Post, new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+@using (Html.BeginForm("OAuth2AuthorizationCodeGrantClient2", "Account", FormMethod.Post, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
 {
     @Html.AntiForgeryToken()
     @Html.HiddenFor(model => model.ClientId)<br />

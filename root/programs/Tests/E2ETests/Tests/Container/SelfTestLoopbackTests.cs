@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/08  玄人 幸道         新規（#284）
+//*  2026/12/17  玄人 幸道         画面の access_token を、JS の文字列（token = '…'）ではなく data-access-token の属性から読む（画面のスクリプトを外のファイルに出した。#576）
 //**********************************************************************************
 
 using System.Net.Http;
@@ -108,9 +109,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
                 r.Step("(3) トークンが空でない");
 
                 //  **値は出さない。** 長さだけを見る（`14_TESTING.md` 9 節）。
-                //    画面は `token = '<値>';` として埋め込むので、
+                //    画面は `data-access-token="<値>"` として埋め込むので（#576 の前は JS の `token = '<値>';`）、
                 //    **失敗しているとここが空になる。**
-                Match m = Regex.Match(html, @"token\s*=\s*'([^']*)'");
+                Match m = Regex.Match(html, "data-access-token=\"([^\"]*)\"");
 
                 int length = m.Success ? m.Groups[1].Value.Length : 0;
 

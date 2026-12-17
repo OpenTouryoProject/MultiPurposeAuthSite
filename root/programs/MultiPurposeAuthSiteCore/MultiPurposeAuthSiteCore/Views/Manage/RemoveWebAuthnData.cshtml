@@ -19,6 +19,7 @@
     //*  2019/03/15  西野 大介         新規
     //*  2026/10/07  玄人 幸道         残っていた MsPass / Fido2NetLib の痕跡を落とした（#137）
     //*  2026/10/09  玄人 幸道         重複した id を外し、チェックボックスを見えるようにした（#277 の段階 6）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -34,7 +35,7 @@
 
 <h2>@ViewBag.Title</h2>
 
-@using (Html.BeginForm("RemoveWebAuthnData", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+@using (Html.BeginForm("RemoveWebAuthnData", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
 {
     @Html.AntiForgeryToken()
     <h4>@ManageViews.RemoveWebAuthnDataH4</h4>

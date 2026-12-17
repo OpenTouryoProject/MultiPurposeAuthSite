@@ -14354,7 +14354,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 | | |
 |---|---|
-| 観点 | **form_post の画面は form の action を `onload` で自動 submit する**ので、**`http` / `https` 以外（`javascript:` など）は、OP のオリジンのスクリプトとして動く**（登録経由の XSS）。**`redirect_uris` はネイティブ アプリのカスタム スキームを正当に含む**ので登録側では絞らず、**出す側（form_post のシンク）で絞る**（#426 の post_logout とは違い、登録は通す）。 |
+| 観点 | **form_post の画面は form の action を自動 submit する**（印 `data-mpas-autosubmit` の付いた form。#576 の前は `onload`）ので、**`http` / `https` 以外（`javascript:` など）は、OP のオリジンのスクリプトとして動く**（登録経由の XSS）。**`redirect_uris` はネイティブ アプリのカスタム スキームを正当に含む**ので登録側では絞らず、**出す側（form_post のシンク）で絞る**（#426 の post_logout とは違い、登録は通す）。 |
 | 根拠 | OAuth 2.0 Form Post Response Mode / 設計：CreateAuthorizationResponse（form_post のシンクを http・https に限る。#433） |
 | テスト | `RT433_formpostの応答はhttpかhttpsのredirect_uriのときだけ出す` |
 
@@ -19461,7 +19461,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 資格情報を持たない、居る利用者の名前で、options を受け取る
-1. 居ない利用者の名前（e2e_nobody_a593c105）で、options を受け取る
+1. 居ない利用者の名前（e2e_nobody_c7d5bb71）で、options を受け取る
 1. パスキーを持つ利用者でサインインし（種の資格情報を作る）、その名前で options を受け取る（残りの記録）
 
 **検証（合否を判定する）**
@@ -19634,6 +19634,67 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (1) HTTP の状態は 201（2048 ビットの鍵の発行者の statement で登録できる）
 - (2) HTTP の状態は 400（1024 ビットの鍵の発行者の statement では登録できない）
 - (2) error は unapproved_software_statement（使える鍵が無い発行者）
+
+## RT-576.1 画面・API・静的ファイル・ルートに合わない要求（404）の応答の CSP に、`script-src 'self'` が付き、`'unsafe-inline'`・`'unsafe-eval'` を許さない
+
+| | |
+|---|---|
+| 観点 | **`script-src 'self'` は、同じオリジンのファイルのスクリプトだけを動かす**。**インラインのスクリプト・`on*` 属性・文字列の実行（`eval` など）は動かない**ので、挿し込まれたスクリプトが動かない。**`'unsafe-inline'`・`'unsafe-eval'` を足すと、その効きが無くなる**。 |
+| 根拠 | OWASP ASVS 5.0.0 3.4.3 / CSP Level 3 §6.1.10 / #576 |
+| テスト | `RT57601_すべての応答のCSPでスクリプトを同じオリジンに絞る` |
+
+**手順**
+
+1. 画面：サインインの画面
+1. API：Discovery
+1. 静的ファイル：サインインの画面が読むスクリプト
+1. ルートに合わない要求（404）
+
+**検証（合否を判定する）**
+
+- 画面（GET /Account/Login。HTTP 200）：CSP の script-src
+- 画面（GET /Account/Login。HTTP 200）：'unsafe-inline'・'unsafe-eval' を許さない
+- API（GET Discovery。HTTP 200）：CSP の script-src
+- API（GET Discovery。HTTP 200）：'unsafe-inline'・'unsafe-eval' を許さない
+- 前提：サインインの画面が、ハンドラを外のファイル（login.js）で読む
+- 前提：静的ファイルが返る
+- 静的ファイル（/js/multiauthsite/pages/login.js）：CSP の script-src
+- 静的ファイル（/js/multiauthsite/pages/login.js）：'unsafe-inline'・'unsafe-eval' を許さない
+- 404（GET /rt576-no-such-path。HTTP 404）：CSP の script-src
+- 404（GET /rt576-no-such-path。HTTP 404）：'unsafe-inline'・'unsafe-eval' を許さない
+
+## RT-576.2 CSP の `script-src 'self'` の下で、サインイン・共通の初期化・メニュー・form_post の応答・自己テストの Implicit の画面のスクリプトが動き、CSP の違反が出ない
+
+| | |
+|---|---|
+| 観点 | **インラインのスクリプトと `on*` 属性は、`script-src 'self'` では動かない**。**外のファイルに出したスクリプトが動いたこと**（画面の結果）と、**ブラウザが CSP の違反を出さないこと**を見る。 |
+| 根拠 | OWASP ASVS 5.0.0 3.4.3 / CSP Level 3 §6.1.10 / #576 |
+| テスト | `RT57602_CSPの下で画面のスクリプトが動く` |
+
+**手順**
+
+1. サインインの画面を開く（CSP が付いていることを確かめる）
+1. 入力してサインインのボタンを押す（login.js）
+1. 共通の初期化（layout.js の load のハンドラと、Open棟梁 の common.js の setTimeout）が動く
+1. メニュー（data-mpas-href）を押す
+1. form_post の応答の画面が、RP の redirect_uri へ自動で送る（autosubmit.js）
+1. 自己テストの Implicit の画面（implicitclient.js）
+1. ここまでの画面で、CSP の違反が出ていない
+
+**検証（合否を判定する）**
+
+- 前提：画面の CSP に script-src 'self' が付く
+- サインインの画面から移る
+- Open棟梁 の初期化が動いた（Fx_AjaxProgressDialog ができる）
+- baseUrl（layout.js が data-base-url で受ける）
+- メニューのトップへ移る
+- RP の redirect_uri へ code と state が POST で届く
+- #debug にフラグメントが出る
+- CSP の違反の数
+
+**観測（判定しない）**
+
+- 使っているブラウザ
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

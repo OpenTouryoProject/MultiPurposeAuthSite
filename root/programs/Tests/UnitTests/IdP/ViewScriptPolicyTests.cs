@@ -86,9 +86,12 @@ namespace MultiPurposeAuthSite.Tests.Unit.IdP
                     }
                 }
 
-                foreach (Match m in Regex.Matches(text, @"<[a-zA-Z][^>]*\son[a-z]+\s*=", RegexOptions.IgnoreCase))
+                //  **on* 属性は、HTML の属性だけでなく、HTML ヘルパの属性のオブジェクト（`new { onsubmit = "…" }`）からも出る**
+                //  （#576 の 1 回目の書き換えでは HTML の属性しか見ておらず、フォームの `onsubmit` を見落とした。`RT-576.2` で見つかった）。
+                foreach (Match m in Regex.Matches(text, @"(?<![\w-])on[a-z]{3,}\s*=", RegexOptions.IgnoreCase))
                 {
-                    found.Add(Path.GetFileName(file) + " : " + m.Value);
+                    int start = Math.Max(0, m.Index - 30);
+                    found.Add(Path.GetFileName(file) + " : …" + text.Substring(start, m.Index + m.Length - start).Replace("\r", "").Replace("\n", " "));
                 }
 
                 foreach (Match m in Regex.Matches(text, @"javascript\s*:", RegexOptions.IgnoreCase))

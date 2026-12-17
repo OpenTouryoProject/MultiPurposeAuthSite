@@ -17,6 +17,7 @@
     //*  日時        更新者            内容
     //*  ----------  ----------------  -------------------------------------------------
     //*  2026/10/21  玄人 幸道         新規（#308 の段階 2）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -33,7 +34,7 @@
 <h2>@ViewBag.Title</h2>
 
 @using (Html.BeginForm("Edit", "SoftwareStatementAdmin", FormMethod.Post,
-    new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+    new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
 {
     @Html.AntiForgeryToken()
     @Html.ValidationSummary(true, "", new { @class = "text-danger" })

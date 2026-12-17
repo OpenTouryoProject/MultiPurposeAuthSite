@@ -100,6 +100,8 @@
     "HstsMaxAge": "",
     // 空・on で HSTS に includeSubDomains を付ける。http でしか動かないサブドメインが在るなら off（#565）
     "HstsIncludeSubDomains": "",
+    // CSP の script-src 'self' の後ろに足す元（空白で区切る。空なら 'self' だけ。書けるのは https のホストの元とハッシュの元だけ（'unsafe-inline'・* などは捨てる）。画面にほかのオリジンのスクリプトを足した配備のため。#576）
+    "ContentSecurityPolicyScriptSrc": "",
 
     // ==== 通知 : Config.Notification.cs ====
     // [SMTP (Eメール)]

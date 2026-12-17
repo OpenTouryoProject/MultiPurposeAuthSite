@@ -20,6 +20,7 @@
     //*  2026/09/16  玄人 幸道         プッシュ承認の待ち受けを追加（#216）
     //*  2026/10/28  玄人 幸道         ReturnUrl を JavaScript の文字列として符号化する、rememberMe を渡す（#294）
     //*  2026/12/17  玄人 幸道         プッシュの承認の待ち受けのインラインのスクリプトを、外のファイル（verifycode.js）と data-* 属性に移した（CSP の script-src 'self'。#576）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -40,7 +41,7 @@
 
 <h2>@ViewBag.Title</h2>
 
-@using (Html.BeginForm("VerifyCode", "Account", new { ReturnUrl = Model.ReturnUrl }, FormMethod.Post, new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" })) {
+@using (Html.BeginForm("VerifyCode", "Account", new { ReturnUrl = Model.ReturnUrl }, FormMethod.Post, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" })) {
     @Html.AntiForgeryToken()
     @Html.Hidden("provider", @Model.Provider)
     @Html.Hidden("rememberMe", @Model.RememberMe)
