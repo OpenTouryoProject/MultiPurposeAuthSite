@@ -68,6 +68,7 @@
 //*  2026/12/15  玄人 幸道         JWT Bearer グラントの assertion を、jti が在れば client_assertion と同じ記録で 1 回だけ使わせる TryUseJwtBearerAssertionOnce を足した（RFC 8725 §2.8。#550）
 //*  2026/12/15  玄人 幸道         client_assertion の iss が文字列でないときに例外にせず、invalid_client で断るようにした（#551）
 //*  2026/12/15  玄人 幸道         1 つの鍵を 1 つの alg でだけ使うようにした（JWK の alg、無ければ登録の alg、それも無ければ既定。IsTheKeyAlg・UnlabeledRsaAlgOf。RFC 8725 §3.1。#552）
+//*  2026/12/17  玄人 幸道         秘密を持たない（身元を確かめられない）クライアントかを返す IsClientWithoutCredentials を足した（#555）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1247,6 +1248,20 @@ namespace MultiPurposeAuthSite.TokenProviders
                 && string.IsNullOrEmpty(helper.GetJwkRsaPublickey(client_id))
                 && string.IsNullOrEmpty(helper.GetJwkECDsaPublickey(client_id))
                 && string.IsNullOrEmpty(helper.GetJwksUri(client_id));
+        }
+
+        /// <summary>秘密を持たない（身元を確かめられない）クライアントか（#555）</summary>
+        /// <param name="client_id">client_id</param>
+        /// <returns>そうなら true</returns>
+        /// <remarks>
+        /// **判定は `IsPublicClientForRefresh`（#506）と同じ**（方法が空か `none` で、`client_secret`・鍵・`jwks_uri` のどれも持たない）。
+        /// **認可エンドポイントは、このクライアントの要求では、記録した同意で同意の画面を飛ばさない**
+        /// （ASVS 5.0.0 10.7.1・RFC 6749 §10.2。ほかのアプリが `redirect_uri` を横取りして認可を始めても、PKCE は攻撃者が作るので防げない）。
+        /// **秘密を持ったまま PKCE だけで引き換える登録（雛形の `Native_Application`）は当たらない**（#506 の判定で、秘密を持つ側になる）。
+        /// </remarks>
+        public static bool IsClientWithoutCredentials(string client_id)
+        {
+            return CmnEndpoints.IsPublicClientForRefresh(client_id);
         }
 
         /// <summary>資格情報を何も添えない、公開クライアントの要求か（refresh_token のグラント・`/revoke`・PAR。#506・#508・#507）</summary>
