@@ -54,6 +54,7 @@
 //*  2026/12/09  玄人 幸道         公開クライアントの判定を IsPublicClientRequest にまとめた（/revoke と共有。#508）
 //*  2026/12/15  玄人 幸道         JWT Bearer のグラントの assertion の sub を、client_id（= iss）だけ受けるようにした（RFC 7523 §3 の 2.B・RFC 8725 §3.8。#553）
 //*  2026/12/15  玄人 幸道         JWT Bearer のグラントの assertion を、jti が在れば 1 回だけ使わせるようにした（RFC 8725 §2.8。#550）
+//*  2026/12/17  玄人 幸道         入れ替えで、一族の最初の発行の時刻を引き継ぐ（絶対の期限。ASVS 5.0.0 10.4.8。#556）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -522,9 +523,11 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                     // **一族（FamilyId）を引き継ぐ**（#188 の段階 3）。
                     //   使用済みが再び提示されたら、Receive の中で一族ごと失効させ、空を返す。
+                    //   **一族の最初の発行の時刻も引き継ぐ**（絶対の期限。入れ替えても延びない。ASVS 5.0.0 10.4.8。#556）。
                     string familyId = "";
+                    long? familyIssuedAt = null;
                     string tokenPayload = rotate
-                        ? RefreshTokenProvider.Receive(refresh_token, out familyId)
+                        ? RefreshTokenProvider.Receive(refresh_token, out familyId, out familyIssuedAt)
                         : RefreshTokenProvider.Refer(refresh_token);
 
                     //  **利用者が消された・SecurityStamp が変わった（パスワードの変更など）なら、断る**（#294）。
@@ -580,7 +583,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                             ? RefreshTokenProvider.Create(
                                 CmnEndpoints.BindUserOfRefreshToken(client_id, sub,
                                     CmnAccessToken.BindJkt(tokenPayload,
-                                        CmnEndpoints.IsConfidentialProof(proof) ? "" : jkt)), familyId)
+                                        CmnEndpoints.IsConfidentialProof(proof) ? "" : jkt)), familyId, familyIssuedAt)
                             : "";
 
                         // オペレーション・トレース・ログ出力

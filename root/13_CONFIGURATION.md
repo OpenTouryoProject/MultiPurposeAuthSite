@@ -4459,7 +4459,7 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | `RequestObjectExpireTimeSpanFromSeconds` | `300` | 既定のまま（または短く） | `/ros` に預けた Request Object の寿命（#188）。応答の `exp` にも出る |
 | `RequestObjectMaxCount` | `10000`（#511 で追加。未設定・数でない値も 10000） | 既定のまま（メモリ・DB に合わせて） | **預ける口（`/par`・`/ros`・外部の `request_uri`）で、期限の内に預かる要求の数の上限**（全体）。超えたら `503` ＋ `Retry-After`（`/authorize` は `temporarily_unavailable`）。**0 で上限なし**（#511 より前と同じ） |
 | `RequestObjectMaxLength` | `65536`（#513 で追加。未設定・数でない値も 65536） | 既定のまま | **預ける要求 1 件の大きさの上限（文字数）。** 超えたら預けずに断る（`/par` は 413、`/ros` は 400）。**0 以下は上限なし**（HTTP の要求の上限まで受ける） |
-| `OAuth2RefreshTokenExpireTimeSpanFromDays` | `14` | 運用に合わせる | **#188 で、実際に検証するようになった**（以前は事実上の無期限）。短くすると、既存のトークンが失効する |
+| `OAuth2RefreshTokenExpireTimeSpanFromDays` | `14` | 運用に合わせる | **#188 で、実際に検証するようになった**（以前は事実上の無期限）。短くすると、既存のトークンが失効する。**#556 で、一族の最初の発行から数える絶対の期限にもなった**（入れ替えても延びない。使われ続けていても、最初の発行からこの日数で再認証が要る。ASVS 5.0.0 10.4.8） |
 | `FcmOutboxDirectory` | `""`（空） | **空のまま** | 設定すると、プッシュ通知を FCM に送らずファイルに書く（テスト用。2 節） |
 | `AuthenticationDeviceClientIds` | 同梱の `AuthenticationDevice` / `AuthenticationDevice_Web` | **実運用の認証デバイスの client_id** | 認証デバイス用の口は、ここに挙げたクライアントのトークンだけを受ける（#294。4 節） |
 | `MailOutboxDirectory` | `""`（空） | **空のまま** | `IsDebug` のとき設定すると、メールをファイルに書く（テスト用。2 節） |
