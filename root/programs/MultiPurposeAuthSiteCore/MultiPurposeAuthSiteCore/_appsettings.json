@@ -89,7 +89,8 @@
     // [.NET Core / HTTPS・逆プロキシ（#279）]
     // on で HTTP を HTTPS へリダイレクト（ポートも決める。ASPNETCORE_HTTPS_PORT は**単数**）
     "UseHttpsRedirection": "",
-    // always で Cookie に Secure 属性を必ず付ける（平文 HTTP の環境で付けるとサインインできなくなる）
+    // 空・always で Cookie に Secure 属性を必ず付け、名前に __Host- を付ける（#566。既定）
+    // 平文 HTTP で動かす環境だけ sameasrequest にする（強制するとサインインできなくなる）
     "CookieSecurePolicy": "",
     // on で X-Forwarded-Proto / -For を取り込む（前段で TLS を終端する構成。詐称を許すので、アプリを直に叩ける環境では使わない）
     "UseForwardedHeaders": "",
@@ -159,6 +160,7 @@
 
     // [SetするCookie名]
     //  Cookie の名前に付ける接頭辞（同じホストに 2 つ立てるときだけ指定
+    //  Secure を強制する配備（CookieSecurePolicy）では、さらに先頭に __Host- が付く（#566）
     "CookieNamePrefix": "",
 
     // [Cookie 認証チケット]

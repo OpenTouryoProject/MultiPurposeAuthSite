@@ -29,6 +29,7 @@
 //*  2026/11/18  玄人 幸道         Helper を起動のときに初期化し、共有の HttpClient（ID 連携のプロキシの組）を最初の要求から使うようにした（#406）
 //*  2026/12/05  玄人 幸道         AntiForgery に X-Frame-Options を付けさせないようにした（グローバル フィルタが付ける。#475）
 //*  2026/12/16  玄人 幸道         起動のときに、JWK の alg と違う alg ではその JWK で検証しないようにした（MatchJwkAlg。#571）
+//*  2026/12/17  玄人 幸道         Secure を強制する配備では、AntiForgery の Cookie の名前にも __Host- を付ける（#566）
 //**********************************************************************************
 
 // System
@@ -144,7 +145,9 @@ namespace MultiPurposeAuthSite
             //   net10.0 版は `PostConfigure<AntiforgeryOptions>`（Startup）で行っている。
             //
             //   **接頭辞が空なら、名前は従来どおりである**（PrefixCookieName がそのまま返す）。
-            if (!string.IsNullOrEmpty(Config.CookieNamePrefix))
+            //   **Secure を強制する配備（`<httpCookies requireSSL="true">`）では、接頭辞が空でも `__Host-` を付ける**（#566）。
+            //   Secure とパス（`/`）は、`<httpCookies>` の既定で付く。
+            if (Config.CookieNamesArePrefixed)
             {
                 AntiForgeryConfig.CookieName =
                     Config.PrefixedCookieName(AntiForgeryConfig.CookieName);

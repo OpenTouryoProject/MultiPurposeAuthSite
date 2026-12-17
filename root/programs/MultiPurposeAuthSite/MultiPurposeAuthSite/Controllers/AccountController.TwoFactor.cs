@@ -19,6 +19,7 @@
 //*  2026/10/28  玄人 幸道         ブラウザ記憶の既定を外し、アカウント記憶は RememberMe で決める、2FA のサインインをログに残す（#294）
 //*  2026/10/28  玄人 幸道         SendCode で選択肢を照合する（net10.0 版に揃えた。#294）
 //*  2026/12/17  玄人 幸道         プッシュの 2FA の承認を、サインインの試み（attempt）に結び付けた（#560）
+//*  2026/12/17  玄人 幸道         プッシュの 2FA の試みの Cookie の名前に、配備の接頭辞と __Host- を掛けた（#566）
 //**********************************************************************************
 
 /*
@@ -26,6 +27,7 @@
 （TOTP の認証アプリ・回復コードは net10.0 版だけ）
 */
 
+using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Entity;
 using MultiPurposeAuthSite.ViewModels;
 using MultiPurposeAuthSite.Manager;
@@ -352,7 +354,7 @@ namespace MultiPurposeAuthSite.Controllers
             // 認証デバイスからの承認（無ければ null）
             //  **このブラウザの試み（Cookie）と、2FA の途中の利用者の両方が合う承認だけを受け取る**（#560）。
             //    以前は利用者の Id だけで引いたので、同じ利用者の 2FA の途中にあるほかのブラウザでも受け取れた。
-            System.Web.HttpCookie attemptCookie = this.Request.Cookies[TwoFactorPushProvider.AttemptCookieName];
+            System.Web.HttpCookie attemptCookie = this.Request.Cookies[TwoFactorPushProvider.AttemptCookie];
             string code = TwoFactorPushProvider.Receive(userId, attemptCookie == null ? null : attemptCookie.Value);
 
             if (string.IsNullOrEmpty(code))
@@ -416,7 +418,7 @@ namespace MultiPurposeAuthSite.Controllers
 
             string code = await UserManager.GenerateTwoFactorTokenAsync(userId, MobileAppTokenProvider.ProviderName);
             //  **このブラウザの前の試みは捨てる**（前の通知の承認を、受け取る者の無いまま受け付けない）。
-            System.Web.HttpCookie previous = this.Request.Cookies[TwoFactorPushProvider.AttemptCookieName];
+            System.Web.HttpCookie previous = this.Request.Cookies[TwoFactorPushProvider.AttemptCookie];
             TwoFactorPushProvider.Discard(userId, previous == null ? null : previous.Value);
             string attempt = TwoFactorPushProvider.Issue(userId);
 
@@ -444,10 +446,12 @@ namespace MultiPurposeAuthSite.Controllers
         /// </remarks>
         private void SetTwoFactorPushAttempt(string attempt, DateTime expires)
         {
-            this.Response.Cookies.Add(new System.Web.HttpCookie(TwoFactorPushProvider.AttemptCookieName, attempt ?? "")
+            this.Response.Cookies.Add(new System.Web.HttpCookie(TwoFactorPushProvider.AttemptCookie, attempt ?? "")
             {
                 HttpOnly = true,
-                Secure = this.Request.IsSecureConnection,
+                //  **配備が Secure を強制するなら、要求のスキームを問わず付ける**（#566。名前に `__Host-` が付くので、
+                //   Secure が無いとブラウザが捨てる。前段で TLS を終端すると IsSecureConnection は false になる）。
+                Secure = Config.CookieSecureRequired || this.Request.IsSecureConnection,
                 SameSite = System.Web.SameSiteMode.Strict,
                 Path = "/",
                 Expires = expires

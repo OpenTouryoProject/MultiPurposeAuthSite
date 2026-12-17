@@ -27,6 +27,7 @@
 //*  2026/09/16  玄人 幸道         新規（#213）
 //*  2026/10/31  玄人 幸道         Extensions/Sts から Util/IdP へ移した（配置の見直し。#294）
 //*  2026/12/17  玄人 幸道         承認を、利用者ではなくサインインの試み（attempt）に結び付けた（#560）
+//*  2026/12/17  玄人 幸道         試みの Cookie の名前に、配備の接頭辞と __Host- を掛ける AttemptCookie を足した（#566）
 //**********************************************************************************
 
 using System;
@@ -34,6 +35,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 
+using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Util.Sts;
 
 namespace MultiPurposeAuthSite.Util.IdP
@@ -92,8 +94,17 @@ namespace MultiPurposeAuthSite.Util.IdP
         /// </remarks>
         public const int ExpireMinutes = 5;
 
-        /// <summary>待っているブラウザに、試みの値を控える Cookie の名前（#560）</summary>
+        /// <summary>待っているブラウザに、試みの値を控える Cookie の名前の元（#560）。**書く・読むときは <see cref="AttemptCookie"/> を使う**</summary>
         public const string AttemptCookieName = "mpas_2fa_push_attempt";
+
+        /// <summary>待っているブラウザに、試みの値を控える Cookie の名前（配備の接頭辞と、Secure を強制する配備の `__Host-` を掛けたもの。#566）</summary>
+        public static string AttemptCookie
+        {
+            get
+            {
+                return Config.PrefixedCookieName(TwoFactorPushProvider.AttemptCookieName);
+            }
+        }
 
         /// <summary>プッシュの data で、試みの値を運ぶ項目の名前（#560。認証デバイスが `/2fa_result` へ送り返す）</summary>
         public const string AttemptDataKey = "attempt";

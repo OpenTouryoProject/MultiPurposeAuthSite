@@ -31,6 +31,7 @@
 //*  2026/10/23  玄人 幸道         新規（Config.cs から partial に分割。#294）
 //*  2026/11/18  玄人 幸道         要求先の分類ごとのプロキシの組の設定（ProxyFor*）を足した（#406）
 //*  2026/11/20  玄人 幸道         jwks_uri が ProxyForClientRegisteredUrls の組を使うようになったことを書いた（#405）
+//*  2026/12/17  玄人 幸道         CookieSecurePolicy の既定（空）を強制にし、外すのは sameasrequest だけにした。両版で強制するかを返す CookieSecureRequired を足した（ASVS 5.0.0 3.3.1。#566）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Data;
@@ -371,23 +372,52 @@ namespace MultiPurposeAuthSite.Co
             }
         }
 
-        /// <summary>Cookie に Secure 属性を必ず付けるか（#279）</summary>
+        /// <summary>Cookie に Secure 属性を必ず付けるか（#279・#566）</summary>
         /// <remarks>
-        /// **設定キーは `CookieSecurePolicy`**（`always` のときだけ true）。
+        /// **設定キーは `CookieSecurePolicy`。** **既定（空）と `always` は強制する。外すのは `sameasrequest` だけ**（要求に合わせる）。
         ///
-        /// **既定は空＝各 Cookie の設定に従う。**
-        /// **平文 HTTP の環境で `always` にすると、Cookie が送られずサインインできなくなる**
+        /// **#566 で既定を強制にした**（OWASP ASVS 5.0.0 3.3.1。以前は `always` のときだけ強制し、空は各 Cookie の設定に従った）。
+        /// **強制すると、Cookie の名前に `__Host-` の接頭辞も付く**（<see cref="CookieSecureRequired"/>・<see cref="PrefixedCookieName"/>）。
+        /// **平文 HTTP の環境で強制すると、Cookie が送られずサインインできなくなる**
         /// （AntiForgery の Cookie も返らないので、
-        /// 症状は「サインイン画面は出るが POST が 400」になる）。
+        /// 症状は「サインイン画面は出るが POST が 400」になる）。**平文 HTTP で動かすなら `sameasrequest` にする。**
         /// </remarks>
         public static bool CookieSecurePolicyAlways
         {
             get
             {
                 return (GetConfigParameter.GetConfigValue("CookieSecurePolicy") ?? "")
-                    .ToLower() == "always";
+                    .Trim().ToLower() != "sameasrequest";
             }
         }
+
+        /// <summary>Cookie に Secure 属性を必ず付ける配備か（両版。#566）</summary>
+        /// <remarks>
+        /// **net10.0 版は <see cref="CookieSecurePolicyAlways"/>（設定キー `CookieSecurePolicy`）、
+        /// net48 版は `Web.config` の `<httpCookies requireSSL="true">` で決まる。**
+        /// **true なら、Cookie の名前に `__Host-` の接頭辞を付ける**（<see cref="PrefixedCookieName"/>。ASVS 5.0.0 3.3.3）。
+        /// **`__Host-` は、`Secure` 付き・`Path=/`・`Domain` なしでなければ、ブラウザが捨てる**（RFC 6265bis §4.1.3.2）ので、
+        /// 強制しない配備（平文 HTTP）では付けない。
+        /// </remarks>
+        public static bool CookieSecureRequired
+        {
+            get
+            {
+#if NETFX
+                //  **`HttpCookie` は、作ったときに `<httpCookies>` の既定（`requireSSL`）を `Secure` に入れる**ので、それを読む
+                //  （設定の節を直に読むには System.Configuration の参照が要る）。`Web.config` を変えるとアプリが再起動するので、控えてよい。
+                return Config.RequireSslOfHttpCookies.Value;
+#else
+                return Config.CookieSecurePolicyAlways;
+#endif
+            }
+        }
+
+#if NETFX
+        /// <summary>`Web.config` の `<httpCookies requireSSL>`（#566）</summary>
+        private static readonly Lazy<bool> RequireSslOfHttpCookies =
+            new Lazy<bool>(() => new System.Web.HttpCookie("mpas_require_ssl_probe").Secure);
+#endif
 
         /// <summary>転送ヘッダ（X-Forwarded-Proto / -For）を取り込むか（#279）</summary>
         /// <remarks>

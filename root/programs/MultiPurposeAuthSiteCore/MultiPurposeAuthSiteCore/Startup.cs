@@ -50,6 +50,7 @@
 //*  2026/11/24  玄人 幸道         テスト用の資源の経路を足した（#425）
 //*  2026/12/05  玄人 幸道         画面の応答に、枠への埋め込みを防ぐヘッダを付けるフィルタを足した（#475）
 //*  2026/12/16  玄人 幸道         起動のときに、JWK の alg と違う alg ではその JWK で検証しないようにした（MatchJwkAlg。#571）
+//*  2026/12/17  玄人 幸道         Secure の強制を既定にし、強制する配備では枠組みが名前を決める Cookie にも __Host- を付けて Path を / にした（ASVS 5.0.0 3.3.1・3.3.3。#566）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -635,10 +636,10 @@ namespace MultiPurposeAuthSite
                 //   **`RT-279.1` が、この属性を見て固定している。**
                 options.MinimumSameSitePolicy = SameSiteMode.None;
 
-                // **Cookie の Secure 属性**（既定は空＝各 Cookie の設定に従う）。
-                //   TLS で公開するなら `always` にする。
-                //   **平文 HTTP の環境で `always` にすると、Cookie が送られず
-                //   サインインできなくなる**ので、既定では変えない。
+                // **Cookie の Secure 属性**（#566 で既定（空）を強制にした。ASVS 5.0.0 3.3.1）。
+                //   **平文 HTTP の環境で強制すると、Cookie が送られず
+                //   サインインできなくなる**ので、そのときだけ `sameasrequest` にする。
+                //   **強制すると、Cookie の名前に `__Host-` も付く**（`Config.PrefixedCookieName`）。
                 if (Config.CookieSecurePolicyAlways)
                 {
                     options.Secure = CookieSecurePolicy.Always;
@@ -751,11 +752,16 @@ namespace MultiPurposeAuthSite
             //   **net10.0 版だけの話。** net48 版の TempData はセッションに載る。
             //   **PostConfigure で掛ける。** 既定の名前が入った後に読みたいため
             //   （Configure だと、既定が入る前に走る余地がある）。
-            if (!string.IsNullOrEmpty(Config.CookieNamePrefix))
+            //
+            //   **Secure を強制する配備では、`CookieNamePrefix` が空でも掛ける**（`__Host-` を付ける。#566）。
+            //   **`__Host-` は `Path=/` でなければブラウザが捨てる**ので、パスも `/` にする
+            //   （枠組みの既定は、アプリのパス（`/MultiPurposeAuthSite`）。`UseHostCookiePath`）。
+            if (Config.CookieNamesArePrefixed)
             {
                 services.PostConfigure<CookieTempDataProviderOptions>(options =>
                 {
                     options.Cookie.Name = Config.PrefixedCookieName(options.Cookie.Name);
+                    Startup.UseHostCookiePath(options.Cookie);
                 });
 
                 // **AntiForgery の Cookie にも掛ける**（#282）。
@@ -771,6 +777,7 @@ namespace MultiPurposeAuthSite
                 services.PostConfigure<AntiforgeryOptions>(options =>
                 {
                     options.Cookie.Name = Config.PrefixedCookieName(options.Cookie.Name);
+                    Startup.UseHostCookiePath(options.Cookie);
                 });
 
                 // **Identity が使う Cookie すべてに掛ける**（#255）。
@@ -818,6 +825,7 @@ namespace MultiPurposeAuthSite
                                 : options.Cookie.Name;
 
                             options.Cookie.Name = Config.PrefixedCookieName(baseCookieName);
+                            Startup.UseHostCookiePath(options.Cookie);
                         });
                 }
             }
@@ -1117,6 +1125,21 @@ namespace MultiPurposeAuthSite
         }
 
         #endregion
+
+        /// <summary>`__Host-` を付ける配備なら、Cookie のパスを `/` にする（#566）</summary>
+        /// <param name="cookie">CookieBuilder</param>
+        /// <remarks>
+        /// **`__Host-` の接頭辞の Cookie は、`Path=/` でなければブラウザが捨てる**（RFC 6265bis §4.1.3.2）。
+        /// 枠組みの既定のパスは、アプリのパス（仮想ディレクトリ `/MultiPurposeAuthSite`）なので、そろえる。
+        /// **同じホストのほかのアプリにも送られるようになる**が、名前は `CookieNamePrefix` で分ける（net48 版はもとから `/`）。
+        /// </remarks>
+        private static void UseHostCookiePath(CookieBuilder cookie)
+        {
+            if (Config.CookieSecureRequired)
+            {
+                cookie.Path = "/";
+            }
+        }
 
         /// <summary>外部ログインの、プロバイダへの要求（トークン・ユーザー情報）の handler（#406）</summary>
         /// <returns>HttpMessageHandler</returns>

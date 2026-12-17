@@ -6043,7 +6043,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- **`CookieSecurePolicy` は既定（空）のままなので、`Secure` 属性は各 Cookie の宣言に従う。**`always` にすると全部に付くが、**平文 HTTP ではサインインできなくなる**ので既定では変えない（#279）。
+- **`CookieSecurePolicy` の既定（空）は、`Secure` を強制する**（#566。以前は各 Cookie の宣言に従った）。**平文 HTTP では サインインできなくなる**ので、そのときだけ `sameasrequest` にする。強制する配備では、名前の先頭に `__Host-` が付く。
 
 ## RT-292.1 上流 IdP の管理画面で、登録を足して・直して・消せる
 
@@ -19322,6 +19322,63 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - **上流でも認証し直す**（上流のサインインの画面が出る）
 - 認可コードが出て、auth_time は再認証を求めた後の時刻
 
+## RT-566.1 サインインと自己テストの開始で書く Cookie が、Secure・HttpOnly・__Host- の接頭辞（Path=/・Domain なし）を持ち、認証 Cookie は SameSite=Lax である
+
+| | |
+|---|---|
+| 観点 | **ASVS 5.0.0 3.3.1・3.3.3 は `Secure` と `__Host-` の接頭辞を、3.3.4 は `HttpOnly` を、3.3.2 は用途に合う `SameSite` を求める。****以前は接頭辞が無く、`Secure` は強制せず、net48 の認証 Cookie に `SameSite`、`auth_time` に `HttpOnly` が無かった**（#566）。**`__Host-` は `Secure`・`Path=/`・`Domain` なしでなければブラウザが捨てる**ので、それも測る。 |
+| 根拠 | OWASP ASVS 5.0.0 3.3.1・3.3.2・3.3.3・3.3.4 / RFC 6265bis §4.1.3.2 / #566 |
+| テスト | `RT56601_Cookieが接頭辞と属性を持つ` |
+
+**手順**
+
+1. サインインの画面を開いてサインインし、自己テストを始める
+1. すべての Cookie が Secure・HttpOnly を持つ
+1. すべての Cookie の名前が __Host- で始まり、Path=/・Domain なしである
+1. 認証 Cookie は SameSite=Lax である
+
+**検証（合否を判定する）**
+
+- Set-Cookie を受けた
+- すべての Cookie が secure を持つ
+- すべての Cookie が httponly を持つ
+- すべての Cookie が 名前が __Host- で始まる（Open棟梁 の SessionTimeOut を除く）
+- すべての Cookie が path=/ である（Open棟梁 の SessionTimeOut を除く）
+- すべての Cookie が domain を持たない
+- 認証 Cookie の Set-Cookie を受けた
+- すべての Cookie が 認証 Cookie が samesite=lax である
+
+**補足**
+
+- **受けた Cookie の名前**（値は出さない）：__Host-Identity.External, __Host-.AspNetCore.Antiforgery.uu5xcaoYyDU, __Host-.AspNetCore.Identity.Application, SessionTimeOut, __Host-MultiPurposeAuthSiteCoreSession, __Host-auth_time, __Host-op_session, __Host-test_client_id, __Host-test_redirect_uri, __Host-test_state, __Host-test_saml_request_id
+
+## RT-566.2 2FA を有効にした利用者が、パスワードでサインインして MobileApp でコードを送るまでに受けた Cookie（2FA の途中・プッシュの試み）も、Secure・HttpOnly・__Host- の接頭辞（Path=/・Domain なし）を持つ
+
+| | |
+|---|---|
+| 観点 | **ASVS 5.0.0 3.3.1・3.3.3・3.3.4 は、すべての Cookie に `Secure`・`__Host-`・`HttpOnly` を求める。**`RT-566.1` が通らない 2FA の途中の Cookie と、プッシュの 2FA の試みの Cookie（#560）を見る（#566）。 |
+| 根拠 | OWASP ASVS 5.0.0 3.3.1・3.3.3・3.3.4 / RFC 6265bis §4.1.3.2 / #566 |
+| テスト | `RT56602_2FAの途中とプッシュの試みのCookieも接頭辞と属性を持つ` |
+
+**手順**
+
+1. パスワードでサインインし、MobileApp でコードを送る
+1. すべての Cookie が Secure・HttpOnly を持つ
+1. すべての Cookie の名前が __Host- で始まり、Path=/・Domain なしである
+
+**検証（合否を判定する）**
+
+- プッシュの 2FA の試みの Cookie を受けた
+- すべての Cookie が secure を持つ
+- すべての Cookie が httponly を持つ
+- すべての Cookie が 名前が __Host- で始まる（Open棟梁 の SessionTimeOut を除く）
+- すべての Cookie が path=/ である（Open棟梁 の SessionTimeOut を除く）
+- すべての Cookie が domain を持たない
+
+**補足**
+
+- **受けた Cookie の名前**（値は出さない）：__Host-Identity.External, __Host-.AspNetCore.Antiforgery.uu5xcaoYyDU, __Host-Identity.TwoFactorUserId, __Host-mpas_2fa_push_attempt
+
 ## RT-570.1 WebAuthn のサインインの手順 1 は、居ない利用者名にも、資格情報を持たない利用者と同じ形の options（challenge と空の allowCredentials）を返す
 
 | | |
@@ -19333,7 +19390,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 資格情報を持たない、居る利用者の名前で、options を受け取る
-1. 居ない利用者の名前（e2e_nobody_48c86518）で、options を受け取る
+1. 居ない利用者の名前（e2e_nobody_db33dad1）で、options を受け取る
 1. パスキーを持つ利用者でサインインし（種の資格情報を作る）、その名前で options を受け取る（残りの記録）
 
 **検証（合否を判定する）**

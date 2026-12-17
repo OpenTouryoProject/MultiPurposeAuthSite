@@ -1782,6 +1782,22 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **直す前に落ちることを確かめた**：製品のコード（`RefreshTokenProvider.cs`・`CmnEndpoints.Token.cs`・`CmnEndpoints.Revocation.cs`・`Const.cs`）を直す前の版に戻すと、`RT-556.1` は両版とも、照会の応答に `exp` が無く落ちた（**直す前に落ちたのは、照会が `exp` を返さなかったため**で、期限が延びることそのものを E2E で見たわけではない。期限が延びないことは、直した後の `exp` の一致と単体テストで測る）
 - **測っていないもの**：期限を過ぎた refresh_token を、E2E で断ること（日の単位のため。単体テストで測る）。E2E は認可コードのフローの normal の登録だけで、ROPC・入れ替えない登録（fapi2）の経路は測っていない（どれも同じ `RefreshTokenProvider.Create` を通る。入れ替えない登録は 1 本を使い続けるので、行ごとの期限がそのまま絶対の期限になる（今までと同じ））。#556 の前に出した、時刻を持たない行そのものは、公開の口からは作れないので測っていない（外す処理が null を返すことと、null なら発行の時刻にすることは、別々に単体テストで測る）
 
+##### Cookie に `Secure`・`HttpOnly`・`__Host-` を付け、認証 Cookie を `SameSite=Lax` にする（`RT-566.1`。#566）
+
+| | 測ること |
+|---|---|
+| **`RT-566.2`** | **両版で、2FA（MobileApp）を有効にした使い捨ての利用者が、パスワードでサインインしてコードを送るまでに受けたすべての `Set-Cookie`（2FA の途中の Cookie・プッシュの 2FA の試みの Cookie を含む）が、`RT-566.1` と同じ属性と名前を持つこと**（`AccountFlowTests`。#560 の部品を使う） |
+| **`RT-566.1`** | **両版で、サインインの画面・サインイン・自己テストの開始（`Saml2RedirectPostBinding`）で受けたすべての `Set-Cookie` が、`Secure` と `HttpOnly` を持ち、名前が `__Host-` で始まり、`Path=/` で `Domain` を持たないこと。認証 Cookie（`Identity.Application`・`ApplicationCookie`）が `SameSite=Lax` であること**（OWASP ASVS 5.0.0 3.3.1〜3.3.4・RFC 6265bis §4.1.3.2） |
+
+- **以前は、接頭辞がどの Cookie にも無く、`Secure` は雛形で強制していなかった**（net10.0 は `CookieSecurePolicy` が空なら要求に合わせた。net48 は `<httpCookies>` が無く、セッション・偽造防止・`auth_time`・自己テストの値の Cookie に付かなかった）。**net48 の認証 Cookie には `SameSite` が無く、`auth_time` の Cookie には `HttpOnly` が無かった**
+- **直し方は、人の判断で、`Secure` を強制する配備でだけ `__Host-` を付けた**（net10.0 は `CookieSecurePolicy` の空を強制にし、外すのは `sameasrequest` だけ。net48 は `Web.config` の `<httpCookies httpOnlyCookies="true" requireSSL="true">` と、`sessionState` の `cookieName="__Host-mas_session"`）。**名前は `Config.PrefixedCookieName` が付ける**（`CookieNamePrefix` の前に付く。`__Host-upstream_auth_time`）。**`__Host-` は `Path=/` でなければブラウザが捨てる**ので、net10.0 の枠組みの Cookie（認証・偽造防止・TempData）のパスを、アプリのパスから `/` にした。net48 の外部ログイン・2FA の Cookie は、部品の拡張メソッドでは名前と `Secure` を変えられないので、同じ形の `UseCookieAuthentication` に置き換えた
+- **HttpClient は接頭辞の規則も `Secure` も見ない**ので、受けた `Set-Cookie` の属性を直に見る（`IdPClient.SetCookiesSeen`。値は控えない）
+- **Open棟梁 の `SessionTimeOut` だけは、名前とパスの確かめから外す**（部品がアプリのパス（`/MultiPurposeAuthSite/`）で書き、`Secure` を要求のスキームで決めるので、`__Host-` を付けられない。名前は Open棟梁 の `FxCookieNamePrefix` で変えられる。OpenTouryo#831。雛形は `FxSessionTimeOutCheck` を `off` にしており、サインインのときに値を空にして書くだけ。`Secure`・`HttpOnly` は付く）
+- **`RT-279.1` は、`test_state` の Cookie を名前の末尾で探すようにした**（`__Host-` が付くため。検証は変えていない）
+- **直す前に落ちることを確かめた**：直す前の版で `RT-566.1` を回すと、両版とも `Secure` の無い Cookie で落ちた（net10.0 は偽造防止・セッション・`auth_time`・`op_session`・自己テストの値など 9 件、net48 はセッション・偽造防止・`auth_time`・自己テストの値の 7 件）
+- **net48 のプッシュの 2FA の試みの Cookie は、要求のスキームで `Secure` を決めていた**（`IsSecureConnection`。明示すると `<httpCookies requireSSL>` の既定を上書きする）ので、前段で TLS を終端すると `Secure` の無い `__Host-` の Cookie になり、ブラウザに捨てられるところだった。**配備の強制（`Config.CookieSecureRequired`）でも付けるようにした**（両版。別モデルのレビューで見つかった。E2E は IIS Express が直に https で受けるので、直す前でも `RT-566.2` は通る）
+- **測っていないもの**：ID 連携の途中の状態・SAML2 の預けた要求・再認証の印の Cookie（同じ `Config.PrefixedCookieName` で名前を決め、`Secure`・`HttpOnly` はもとから付けている。ID 連携の状態の Cookie の名前と `SameSite` は、`RT-449.1` の観測に `__Host-id_federation_state=None` と出る）。net10.0 の TempData の Cookie（通しの流れでは書かれなかった）。外部ログイン（Google など。雛形は無効）の部品が書く途中の Cookie（相関・nonce。**`__Host-` は付かない**ので、脅威の一覧の 3.3.1・3.3.3 は一部）。平文の http の配備（強制を外したとき、名前に `__Host-` が付かないこと。`sameasrequest`・`requireSSL="false"` の分岐）。`CookieNamePrefix` と `__Host-` の並び（`__Host-upstream_…`）は、ID 連携の上流・下流のコンテナの観測（`RT-457.1` など）に出る
+
 ##### プッシュの 2FA の承認は、通知を出したサインインの試みだけが受け取る（`RT-560.1`。#560）
 
 | | 測ること |

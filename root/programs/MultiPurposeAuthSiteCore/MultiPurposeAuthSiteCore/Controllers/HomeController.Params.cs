@@ -18,6 +18,7 @@
 //*  2026/10/31  玄人 幸道         新規（HomeController.cs から partial に分割。#294）
 //*  2026/10/31  玄人 幸道         コメントの誤りを直した（#294）
 //*  2026/10/31  玄人 幸道         ClientName が利用者名かを持ち、client_id の引き方を分けた（#294）
+//*  2026/12/17  玄人 幸道         自己テストの途中の値の Cookie の名前に、配備の接頭辞と __Host- を掛けた（#566）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -147,19 +148,19 @@ namespace MultiPurposeAuthSite.Controllers
 
             // client_id → Issuer
             HttpContext.Session.SetString(Const.TestClientId, this.ClientId);
-            responseCookies.Set(Const.TestClientId, this.ClientId, this._cookieOptions);
+            responseCookies.Set(Config.PrefixedCookieName(Const.TestClientId), this.ClientId, this._cookieOptions);
 
             // redirect_uri → AssertionConsumerService
             HttpContext.Session.SetString(Const.TestRedirectUri, this.RedirectUri);
-            responseCookies.Set(Const.TestRedirectUri, this.RedirectUri, this._cookieOptions);
+            responseCookies.Set(Config.PrefixedCookieName(Const.TestRedirectUri), this.RedirectUri, this._cookieOptions);
 
             // state → RelayState
             HttpContext.Session.SetString(Const.TestState, this.State);
-            responseCookies.Set(Const.TestState, this.State, this._cookieOptions);
+            responseCookies.Set(Config.PrefixedCookieName(Const.TestState), this.State, this._cookieOptions);
 
             // **AuthnRequest の ID**（#276。応答の InResponseTo と照合する）
             HttpContext.Session.SetString(Const.TestSamlRequestId, this.SamlRequestId);
-            responseCookies.Set(Const.TestSamlRequestId, this.SamlRequestId, this._cookieOptions);
+            responseCookies.Set(Config.PrefixedCookieName(Const.TestSamlRequestId), this.SamlRequestId, this._cookieOptions);
         }
 
         #endregion
@@ -195,24 +196,24 @@ namespace MultiPurposeAuthSite.Controllers
 
             // client_id
             HttpContext.Session.SetString(Const.TestClientId, this.ClientId);
-            responseCookies.Set(Const.TestClientId, this.ClientId, this._cookieOptions);
+            responseCookies.Set(Config.PrefixedCookieName(Const.TestClientId), this.ClientId, this._cookieOptions);
 
             // state
             HttpContext.Session.SetString(Const.TestState, this.State);
-            responseCookies.Set(Const.TestState, this.State, this._cookieOptions);
+            responseCookies.Set(Config.PrefixedCookieName(Const.TestState), this.State, this._cookieOptions);
 
             // redirect_uri
             // OIDCでもTokenリクエストにredirect_uriを指定する（OIDC Core 3.1.3.1）（#186）。
             HttpContext.Session.SetString(Const.TestRedirectUri, this.RedirectUri);
-            responseCookies.Set(Const.TestRedirectUri, this.RedirectUri, this._cookieOptions);
+            responseCookies.Set(Config.PrefixedCookieName(Const.TestRedirectUri), this.RedirectUri, this._cookieOptions);
 
             // nonce
             HttpContext.Session.SetString(Const.TestNonce, this.Nonce);
-            responseCookies.Set(Const.TestNonce, this.Nonce, this._cookieOptions);
+            responseCookies.Set(Config.PrefixedCookieName(Const.TestNonce), this.Nonce, this._cookieOptions);
 
             // code_verifier
             HttpContext.Session.SetString(Const.TestCodeVerifier, this.CodeVerifier);
-            responseCookies.Set(Const.TestCodeVerifier, this.CodeVerifier, this._cookieOptions);
+            responseCookies.Set(Config.PrefixedCookieName(Const.TestCodeVerifier), this.CodeVerifier, this._cookieOptions);
         }
 
         #endregion

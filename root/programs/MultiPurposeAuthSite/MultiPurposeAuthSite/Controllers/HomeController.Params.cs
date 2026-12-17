@@ -18,6 +18,7 @@
 //*  2026/10/31  玄人 幸道         新規（HomeController.cs から partial に分割。#294）
 //*  2026/10/31  玄人 幸道         コメントの誤りを直した（#294）
 //*  2026/10/31  玄人 幸道         ClientName が利用者名かを持ち、client_id の引き方を分けた（#294）
+//*  2026/12/17  玄人 幸道         自己テストの途中の値の Cookie の名前に、配備の接頭辞と __Host- を掛けた（#566）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -143,19 +144,19 @@ namespace MultiPurposeAuthSite.Controllers
 
             // client_id → Issuer
             Session[Const.TestClientId] = this.ClientId;
-            Response.Cookies[Const.TestClientId].Value = this.ClientId;
+            Response.Cookies[Config.PrefixedCookieName(Const.TestClientId)].Value = this.ClientId;
 
             // redirect_uri → AssertionConsumerService
             Session[Const.TestRedirectUri] = this.RedirectUri;
-            Response.Cookies[Const.TestRedirectUri].Value = this.RedirectUri;
+            Response.Cookies[Config.PrefixedCookieName(Const.TestRedirectUri)].Value = this.RedirectUri;
 
             // state → RelayState
             Session[Const.TestState] = this.State;
-            Response.Cookies[Const.TestState].Value = this.State;
+            Response.Cookies[Config.PrefixedCookieName(Const.TestState)].Value = this.State;
 
             // **AuthnRequest の ID**（#276。応答の InResponseTo と照合する）
             Session[Const.TestSamlRequestId] = this.SamlRequestId;
-            Response.Cookies[Const.TestSamlRequestId].Value = this.SamlRequestId;
+            Response.Cookies[Config.PrefixedCookieName(Const.TestSamlRequestId)].Value = this.SamlRequestId;
         }
 
         #endregion
@@ -189,24 +190,24 @@ namespace MultiPurposeAuthSite.Controllers
 
             // client_id
             Session[Const.TestClientId] = this.ClientId;
-            Response.Cookies[Const.TestClientId].Value = this.ClientId;
+            Response.Cookies[Config.PrefixedCookieName(Const.TestClientId)].Value = this.ClientId;
 
             // state
             Session[Const.TestState] = this.State;
-            Response.Cookies[Const.TestState].Value = this.State;
+            Response.Cookies[Config.PrefixedCookieName(Const.TestState)].Value = this.State;
 
             // redirect_uri
             // OIDCでもTokenリクエストにredirect_uriを指定する（OIDC Core 3.1.3.1）（#186）。
             Session[Const.TestRedirectUri] = this.RedirectUri;
-            Response.Cookies[Const.TestRedirectUri].Value = this.RedirectUri;
+            Response.Cookies[Config.PrefixedCookieName(Const.TestRedirectUri)].Value = this.RedirectUri;
 
             // nonce
             Session[Const.TestNonce] = this.Nonce;
-            Response.Cookies[Const.TestNonce].Value = this.Nonce;
+            Response.Cookies[Config.PrefixedCookieName(Const.TestNonce)].Value = this.Nonce;
 
             // code_verifier
             Session[Const.TestCodeVerifier] = this.CodeVerifier;
-            Response.Cookies[Const.TestCodeVerifier].Value = this.CodeVerifier;
+            Response.Cookies[Config.PrefixedCookieName(Const.TestCodeVerifier)].Value = this.CodeVerifier;
         }
 
         #endregion

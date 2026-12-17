@@ -27,6 +27,7 @@
 //*  2026/11/08  玄人 幸道         FAPI2 の引き換えと、結果の画面の更新・取り消し・照会を、登録の方法で送る。FAPI2 は code_verifier も送る（OpenTouryo#676。#345）
 //*  2026/11/17  玄人 幸道         自己テストの SP 役は、応答の Audience を自分の entityID と照合する（#389）
 //*  2026/12/03  玄人 幸道         IdToken.Verify を、必須のハッシュ・クレームを受ける版にし、None を明示した（トークン エンドポイントの ID トークンでは任意。OpenTouryo#734。#459）
+//*  2026/12/17  玄人 幸道         自己テストの途中の値の Cookie の名前に、配備の接頭辞と __Host- を掛けた（#566）
 //**********************************************************************************
 
 /*
@@ -88,10 +89,10 @@ namespace MultiPurposeAuthSite.Controllers
             }
             else
             {
-                clientId = requestCookies.Get(Const.TestClientId);
+                clientId = requestCookies.Get(Config.PrefixedCookieName(Const.TestClientId));
                 if (!string.IsNullOrEmpty(clientId))
                 {
-                    responseCookies.Set(Const.TestClientId, "", this._cookieOptions);
+                    responseCookies.Set(Config.PrefixedCookieName(Const.TestClientId), "", this._cookieOptions);
                 }
             }
 
@@ -103,10 +104,10 @@ namespace MultiPurposeAuthSite.Controllers
             }
             else
             {
-                state = requestCookies.Get(Const.TestState);
+                state = requestCookies.Get(Config.PrefixedCookieName(Const.TestState));
                 if (!string.IsNullOrEmpty(state)) // #294 : 以前は、どの値でも clientId で判定していた
                 {
-                    responseCookies.Set(Const.TestState, "", this._cookieOptions);
+                    responseCookies.Set(Config.PrefixedCookieName(Const.TestState), "", this._cookieOptions);
                 }
             }
 
@@ -118,10 +119,10 @@ namespace MultiPurposeAuthSite.Controllers
             }
             else
             {
-                redirect_uri = requestCookies.Get(Const.TestRedirectUri);
+                redirect_uri = requestCookies.Get(Config.PrefixedCookieName(Const.TestRedirectUri));
                 if (!string.IsNullOrEmpty(redirect_uri)) // #294 : 以前は、どの値でも clientId で判定していた
                 {
-                    responseCookies.Set(Const.TestRedirectUri, "", this._cookieOptions);
+                    responseCookies.Set(Config.PrefixedCookieName(Const.TestRedirectUri), "", this._cookieOptions);
                 }
             }
 
@@ -133,10 +134,10 @@ namespace MultiPurposeAuthSite.Controllers
             }
             else
             {
-                nonce = requestCookies.Get(Const.TestNonce);
+                nonce = requestCookies.Get(Config.PrefixedCookieName(Const.TestNonce));
                 if (!string.IsNullOrEmpty(nonce)) // #294 : 以前は、どの値でも clientId で判定していた
                 {
-                    responseCookies.Set(Const.TestNonce, "", this._cookieOptions);
+                    responseCookies.Set(Config.PrefixedCookieName(Const.TestNonce), "", this._cookieOptions);
                 }
             }
 
@@ -148,10 +149,10 @@ namespace MultiPurposeAuthSite.Controllers
             }
             else
             {
-                code_verifier = requestCookies.Get(Const.TestCodeVerifier);
+                code_verifier = requestCookies.Get(Config.PrefixedCookieName(Const.TestCodeVerifier));
                 if (!string.IsNullOrEmpty(code_verifier)) // #294 : 以前は、どの値でも clientId で判定していた
                 {
-                    responseCookies.Set(Const.TestCodeVerifier, "", this._cookieOptions);
+                    responseCookies.Set(Config.PrefixedCookieName(Const.TestCodeVerifier), "", this._cookieOptions);
                 }
             }
         }
@@ -176,11 +177,11 @@ namespace MultiPurposeAuthSite.Controllers
             }
             else
             {
-                id = requestCookies.Get(Const.TestSamlRequestId);
+                id = requestCookies.Get(Config.PrefixedCookieName(Const.TestSamlRequestId));
 
                 if (!string.IsNullOrEmpty(id))
                 {
-                    responseCookies.Set(Const.TestSamlRequestId, "", this._cookieOptions);
+                    responseCookies.Set(Config.PrefixedCookieName(Const.TestSamlRequestId), "", this._cookieOptions);
                 }
             }
 

@@ -477,6 +477,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 | ファイル | 識別子 | 対象 |
 |---|---|---|
 | `Tests/Issues/CookiePolicyTests.cs` | `RT-279` | **Cookie ポリシー**（`CookiePolicyOptions`）。**`SameSite=None` を宣言した Cookie が、属性ごと消えたり格上げされたりしないこと**と `HttpOnly`。**net10.0 版だけ**（net48 版は `Web.config` の `<httpCookies>`） |
+| `Tests/Issues/CookieAttributeTests.cs` | `RT-566` | **Cookie に `Secure`・`HttpOnly`・`__Host-` の接頭辞（`Path=/`・`Domain` なし）を付け、認証 Cookie を `SameSite=Lax` にする**（#566。OWASP ASVS 5.0.0 3.3.1〜3.3.4）。**両版のサインインと自己テストの開始で受けたすべての `Set-Cookie` を見る**（`IdPClient.SetCookiesSeen`。値は控えない）。**Open棟梁 の `SessionTimeOut` だけは、パスを `/` にできず `__Host-` を付けられないので（OpenTouryo#831）、その 2 つから外す****2FA の途中とプッシュの 2FA の試みの Cookie は `RT-566.2`（`AccountFlowTests.cs`）で測る**（[`14_TESTING.md`](../../14_TESTING.md) の `RT-566.1`・`RT-566.2`） |
 
 > **`RT-279` は、E2E がこれまで測っていなかったところを測る。**
 > **Cookie の属性を見ているテストは、まだこれだけである。**

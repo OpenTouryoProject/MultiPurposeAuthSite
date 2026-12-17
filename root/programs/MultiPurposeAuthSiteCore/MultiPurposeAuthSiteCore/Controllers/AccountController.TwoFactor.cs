@@ -19,6 +19,7 @@
 //*  2026/10/28  玄人 幸道         TOTP・回復コードでセッションを初期化、コードの誤りの文言、ロックアウトの画面、
 //*                                戻り先の保持、選択肢の照合、ブラウザ記憶の既定を直した（#294）
 //*  2026/12/17  玄人 幸道         プッシュの 2FA の承認を、サインインの試み（attempt）に結び付けた（#560）
+//*  2026/12/17  玄人 幸道         プッシュの 2FA の試みの Cookie の名前に、配備の接頭辞と __Host- を掛けた（#566）
 //**********************************************************************************
 
 /*
@@ -26,6 +27,7 @@
 TOTP の認証アプリ・回復コード）を担うAccountControllerの一部
 */
 
+using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.ViewModels;
 using MultiPurposeAuthSite.Notifications;
 using MultiPurposeAuthSite.Log;
@@ -213,7 +215,7 @@ namespace MultiPurposeAuthSite.Controllers
                         //    このブラウザの Cookie（`TwoFactorPushStatus` が照らす）の両方に渡す。
                         //    **コードでは試みを見分けられない**（同じ窓の中の 2 つの試みに同じコードが出る）。
                         //    **このブラウザの前の試みは捨てる**（前の通知の承認を、受け取る者の無いまま受け付けない）。
-                        TwoFactorPushProvider.Discard(user.Id, this.Request.Cookies[TwoFactorPushProvider.AttemptCookieName]);
+                        TwoFactorPushProvider.Discard(user.Id, this.Request.Cookies[TwoFactorPushProvider.AttemptCookie]);
                         string attempt = TwoFactorPushProvider.Issue(user.Id);
 
                         await FcmService.GetInstance().SendAsync(
@@ -414,7 +416,7 @@ namespace MultiPurposeAuthSite.Controllers
             //  **このブラウザの試み（Cookie）と、2FA の途中の利用者の両方が合う承認だけを受け取る**（#560）。
             //    以前は利用者の Id だけで引いたので、同じ利用者の 2FA の途中にあるほかのブラウザでも受け取れた。
             string code = TwoFactorPushProvider.Receive(
-                user.Id, this.Request.Cookies[TwoFactorPushProvider.AttemptCookieName]);
+                user.Id, this.Request.Cookies[TwoFactorPushProvider.AttemptCookie]);
 
             if (string.IsNullOrEmpty(code))
             {
@@ -437,7 +439,7 @@ namespace MultiPurposeAuthSite.Controllers
                 this.InitSessionAfterlogin();
 
                 // 試みは使い終えた（#560）
-                this.Response.Cookies.Delete(TwoFactorPushProvider.AttemptCookieName, new CookieOptions() { Path = "/" });
+                this.Response.Cookies.Delete(TwoFactorPushProvider.AttemptCookie, new CookieOptions() { Path = "/" });
 
                 // オペレーション・トレース・ログ出力
                 Logging.MyOperationTrace(string.Format("{0}({1}) has signed in with 2FA.", user.Id, user.UserName));
@@ -465,11 +467,12 @@ namespace MultiPurposeAuthSite.Controllers
         /// </remarks>
         private void SetTwoFactorPushAttempt(string attempt)
         {
-            this.Response.Cookies.Append(TwoFactorPushProvider.AttemptCookieName, attempt ?? "",
+            this.Response.Cookies.Append(TwoFactorPushProvider.AttemptCookie, attempt ?? "",
                 new CookieOptions()
                 {
                     HttpOnly = true,
-                    Secure = this.Request.IsHttps,
+                    //  **配備が Secure を強制するなら、要求のスキームを問わず付ける**（#566。Cookie ポリシーも付けるが、net48 版とそろえる）。
+                    Secure = Config.CookieSecureRequired || this.Request.IsHttps,
                     SameSite = SameSiteMode.Strict,
                     Path = "/",
                     MaxAge = TimeSpan.FromMinutes(TwoFactorPushProvider.ExpireMinutes)

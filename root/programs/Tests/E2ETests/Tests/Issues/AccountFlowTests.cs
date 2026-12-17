@@ -35,6 +35,7 @@
 //*  2026/12/08  玄人 幸道         RT-294.33 の手順と検証の文面に、実行のたびに変わる利用者の Id を書かない（対象に出す。#492）
 //*  2026/12/15  玄人 幸道         2FA の部品（EnableTwoFactorAsync ほか）を、ID 連携の 2FA のテストから使えるようにした（#562）
 //*  2026/12/17  玄人 幸道         RT-560.1 を足し、RT-294.40 の承認にサインインの試みの値（attempt）を添えた（#560）
+//*  2026/12/17  玄人 幸道         RT-566.2（2FA の途中とプッシュの試みの Cookie の属性と名前）を足した（#566）
 //**********************************************************************************
 
 using System;
@@ -1421,6 +1422,83 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                             "A = " + (string.IsNullOrEmpty(attemptA) ? "**無い**" : "在る")
                             + "、B = " + (string.IsNullOrEmpty(attemptB) ? "**無い**" : "在る")
                             + ((!string.IsNullOrEmpty(attemptA) && attemptA == attemptB) ? "（**同じ**）" : ""));
+                    }
+                }
+                finally
+                {
+                    await AccountFlowTests.CleanUpAsync(this, targetKey, userName);
+                }
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-566.2 2FA の途中とプッシュの 2FA の試みの Cookie も、Secure・HttpOnly・__Host- を持つ</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        /// <remarks>
+        /// **`RT-566.1` はサインイン（2FA なし）と自己テストの開始だけを測る**ので、2FA を有効にした利用者で、
+        /// パスワードでサインインしてから MobileApp でコードを送るまでに受けた `Set-Cookie` を見る
+        /// （2FA の途中の Cookie（net48 は `.AspNet.TwoFactorCookie`、net10.0 は `Identity.TwoFactorUserId`）と、プッシュの 2FA の試みの Cookie（#560））。
+        /// **net48 の試みの Cookie は、以前は要求のスキームで `Secure` を決めていた**（前段で TLS を終端すると `Secure` が付かず、`__Host-` の Cookie が捨てられる。#566 の別モデルのレビュー）。
+        /// </remarks>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT56602_2FAの途中とプッシュの試みのCookieも接頭辞と属性を持つ(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                FcmOutbox.SkipIfUnavailable(admin.Target);
+
+                string userName = AccountFlowTests.UniqueName();
+                string email = userName + "@example.com";
+                string deviceToken = "e2e-device-" + Guid.NewGuid().ToString("N");
+
+                TestReport r = this.Report("RT-566.2",
+                    "2FA を有効にした利用者が、パスワードでサインインして MobileApp でコードを送るまでに受けた Cookie（2FA の途中・プッシュの試み）も、Secure・HttpOnly・__Host- の接頭辞（Path=/・Domain なし）を持つ",
+                    "**ASVS 5.0.0 3.3.1・3.3.3・3.3.4 は、すべての Cookie に `Secure`・`__Host-`・`HttpOnly` を求める。**"
+                    + "`RT-566.1` が通らない 2FA の途中の Cookie と、プッシュの 2FA の試みの Cookie（#560）を見る（#566）。",
+                    "OWASP ASVS 5.0.0 3.3.1・3.3.3・3.3.4 / RFC 6265bis §4.1.3.2 / #566");
+
+                r.Target("利用者名 = " + userName + "（2FA を有効にし、端末を登録した使い捨ての利用者）");
+
+                try
+                {
+                    await AccountFlowTests.CreateUserAsync(admin, userName, email);
+
+                    using (IdPClient user = this.Client(targetKey))
+                    {
+                        Assert.True(await user.TrySignInAsync(userName, user.Config.Get("TestUserPWD")),
+                            "前提: 作った利用者でサインインできること");
+
+                        JsonResponse token = await Flows.RunAuthenticationDeviceFlowAsync(user);
+                        Assert.False(string.IsNullOrEmpty(token.AccessToken), "前提: 利用者の access_token が取れること");
+
+                        JsonResponse registered = await user.SetDeviceTokenAsync(token.AccessToken, deviceToken);
+                        Assert.True(registered.StatusCode == HttpStatusCode.OK,
+                            "前提: 端末を登録できること（HTTP " + (int)registered.StatusCode + "）");
+
+                        await AccountFlowTests.EnableTwoFactorAsync(user);
+                    }
+
+                    using (IdPClient browser = this.Client(targetKey))
+                    {
+                        string returnUrl = new Uri(browser.Target.Url("/Manage/Index")).AbsolutePath;
+
+                        r.Step("(1) パスワードでサインインし、MobileApp でコードを送る");
+
+                        await AccountFlowTests.SendPushCodeAsync(browser, userName, returnUrl, deviceToken, new List<string>());
+
+                        List<string> seen = browser.SetCookiesSeen.ToList();
+                        List<string> names = seen.Select(CookieAttributeTests.CookieName).Distinct(StringComparer.Ordinal).ToList();
+
+                        r.Note("**受けた Cookie の名前**（値は出さない）：" + string.Join(", ", names));
+
+                        r.Verify("プッシュの 2FA の試みの Cookie を受けた",
+                            names.Any(n => n.EndsWith("mpas_2fa_push_attempt", StringComparison.Ordinal)),
+                            "受けた", "**受けていない**");
+
+                        CookieAttributeTests.VerifySecureHostCookies(r, seen, "(2)", "(3)");
                     }
                 }
                 finally
