@@ -51,6 +51,7 @@
 //*  2026/12/05  玄人 幸道         画面の応答に、枠への埋め込みを防ぐヘッダを付けるフィルタを足した（#475）
 //*  2026/12/16  玄人 幸道         起動のときに、JWK の alg と違う alg ではその JWK で検証しないようにした（MatchJwkAlg。#571）
 //*  2026/12/17  玄人 幸道         Secure の強制を既定にし、強制する配備では枠組みが名前を決める Cookie にも __Host- を付けて Path を / にした（ASVS 5.0.0 3.3.1・3.3.3。#566）
+//*  2026/12/17  玄人 幸道         すべての応答に、ブラウザ向けのセキュリティ ヘッダを付けるミドルウェアを足し、UseHsts をやめた（SecurityHeaders。#565）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -59,6 +60,7 @@ using MultiPurposeAuthSite.TokenProviders;
 using MultiPurposeAuthSite.Data;
 using MultiPurposeAuthSite.Password;
 using MultiPurposeAuthSite.Notifications;
+using MultiPurposeAuthSite.Util.IdP;   // SecurityHeaders（#565）
 using MultiPurposeAuthSite.Util.Sts;
 using Sts = MultiPurposeAuthSite.Extensions.Sts;   // RateLimitProvider（#305 の段階 3）
 
@@ -219,6 +221,34 @@ namespace MultiPurposeAuthSite
 
             #endregion
 
+            #region ブラウザ向けのセキュリティ ヘッダ（#565）
+
+            //  **すべての応答に付ける**（`SecurityHeaders`。HSTS・CSP・nosniff・Referrer-Policy・X-Frame-Options）。
+            //    **転送ヘッダの取り込みの後に置く**（https かを、取り込んだスキームで決める）。
+            //    **エラー画面・静的ファイルより前に置き、応答を書き始めるとき（`OnStarting`）に付ける**ので、後ろのミドルウェアの応答すべてに付く。
+            //    **枠に入れてよい画面（form_post の応答）は、`FrameOptionsFilter` が応答の印を付ける。**
+            app.Use(async (context, next) =>
+            {
+                context.Response.OnStarting(() =>
+                {
+                    IHeaderDictionary headers = context.Response.Headers;
+
+                    SecurityHeaders.Apply(
+                        name => headers[name],
+                        (name, value) => headers[name] = value,
+                        name => headers.Remove(name),
+                        context.Request.IsHttps,
+                        context.Request.Host.Host,
+                        context.Items.ContainsKey(SecurityHeaders.FramableItemKey));
+
+                    return Task.CompletedTask;
+                });
+
+                await next();
+            });
+
+            #endregion
+
             if (env.IsDevelopment())
             {
                 app.UseDeveloperExceptionPage();
@@ -227,9 +257,8 @@ namespace MultiPurposeAuthSite
             {
                 app.UseExceptionHandler("/Home/Error");
 
-                // The default HSTS value is 30 days.
-                // You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
-                app.UseHsts();
+                //  **HSTS は、上のミドルウェア（`SecurityHeaders`）が付ける**（#565）。
+                //    **以前は `UseHsts()`（既定の 30 日・開発環境では付けない）だった**（OWASP ASVS 5.0.0 3.4.1 は 1 年以上を求める）。
             }
 
             //  **HTTPS へのリダイレクト**（#279。上流 #541）。

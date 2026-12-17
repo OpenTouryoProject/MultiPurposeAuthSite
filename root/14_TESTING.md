@@ -1782,6 +1782,21 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **直す前に落ちることを確かめた**：製品のコード（`RefreshTokenProvider.cs`・`CmnEndpoints.Token.cs`・`CmnEndpoints.Revocation.cs`・`Const.cs`）を直す前の版に戻すと、`RT-556.1` は両版とも、照会の応答に `exp` が無く落ちた（**直す前に落ちたのは、照会が `exp` を返さなかったため**で、期限が延びることそのものを E2E で見たわけではない。期限が延びないことは、直した後の `exp` の一致と単体テストで測る）
 - **測っていないもの**：期限を過ぎた refresh_token を、E2E で断ること（日の単位のため。単体テストで測る）。E2E は認可コードのフローの normal の登録だけで、ROPC・入れ替えない登録（fapi2）の経路は測っていない（どれも同じ `RefreshTokenProvider.Create` を通る。入れ替えない登録は 1 本を使い続けるので、行ごとの期限がそのまま絶対の期限になる（今までと同じ））。#556 の前に出した、時刻を持たない行そのものは、公開の口からは作れないので測っていない（外す処理が null を返すことと、null なら発行の時刻にすることは、別々に単体テストで測る）
 
+##### すべての応答に、ブラウザ向けのセキュリティ ヘッダを付ける（`RT-565.*`。#565）
+
+| | 測ること |
+|---|---|
+| **`RT-565.1`** | **両版で、画面（サインインの画面）・API（Discovery・`/token` のエラー）・静的ファイル（サインインの画面が読むスタイル シート）・ルートに合わない要求（404）の応答に、`X-Content-Type-Options: nosniff`・`Referrer-Policy: strict-origin-when-cross-origin`・CSP の `object-src 'none'`・`base-uri 'none'`・`frame-ancestors 'self'`・`X-Frame-Options: SAMEORIGIN`（1 つ）が付き、`Strict-Transport-Security` が付かない（localhost）こと**（`SecurityHeaderTests`） |
+| **`RT-565.2`** | **両版で、form_post の応答の画面には `X-Frame-Options`・`frame-ancestors` を付けず、ほかのヘッダは付くこと** |
+| 単体テスト `SecurityHeadersTests` | **HSTS の値（max-age・`includeSubDomains`）と、付けない場合（http・max-age 0・ループバック）、ループバックのホストの判定（`localhost.example.com`・`mylocalhost` を当てない）、CSP に無い指令だけを足すこと。`Apply` を辞書のヘッダに通し、すべてを付けること・既に在る値（HSTS・`Referrer-Policy`・`X-Frame-Options: DENY`）を残すこと・枠に入れてよい応答では部品の `SAMEORIGIN` だけを外すこと。設定 `HstsMaxAge`（空・読めない値・負は既定、0 は付けない）・`HstsIncludeSubDomains`（外すのは `off` だけ）の読み方** |
+
+- **以前は、画面（MVC のアクションの応答）に `X-Frame-Options` と `frame-ancestors` だけを付けていた**（#475）。`nosniff`・`Referrer-Policy` はどの応答にも無く、HSTS は net10.0 が開発環境でないときだけ 30 日だった（OWASP ASVS 5.0.0 3.4）
+- **両版とも、すべての応答に付ける部品（`SecurityHeaders`）を通す。** net10.0 は `Startup.cs` のミドルウェア（`OnStarting`）、net48 は HTTP モジュール `SecurityHeadersModule`。**net48 は、はじめ `Global.asax.cs` の `Application_OnPreSendRequestHeaders` で付けたが、静的ファイルの応答で発生せず、`RT-565.1` が落ちた**ので、`preCondition` の無いモジュールにした
+- **枠に入れてよい画面（form_post）の判定は、MVC のフィルタ（`FrameOptionsFilter`）が応答の印（`urn:mpas:framable`）で渡す**（画面の名前でしか分からない）
+- **直す前に落ちることを確かめた**：両版の `Startup.cs`・`FrameOptionsFilter.cs`・`Web.config` を直す前の版に戻すと、`RT-565.1`・`RT-565.2` は両版とも `nosniff` が無くて落ちた
+- **HSTS は E2E で「付かない」ことしか測れない**（E2E のサイトは localhost で動き、ループバックには付けない）。付ける側は単体テストで測る。**配備（localhost でないホスト・https）で付くこと（net48 のモジュールが渡す `IsSecureConnection`・`Request.Url.Host` の結線を含む）は、E2E では確かめていない**。**net48 は、前段で TLS を終端すると要求が http に見えて付かない**（`13_CONFIGURATION.md` の `HstsMaxAge`）
+- **測っていないもの**：CSP のスクリプトの出どころ（`script-src`。**画面がインラインのスクリプト・`onclick`・`javascript:` を使うので絞っていない**。#576）。ブラウザが CSP を実際に当てたときの画面の振る舞い（`object-src`・`base-uri` を使う画面は無いことを grep で確かめた）。リダイレクト（302）の応答（同じ部品を通る）
+
 ##### Cookie に `Secure`・`HttpOnly`・`__Host-` を付け、認証 Cookie を `SameSite=Lax` にする（`RT-566.1`。#566）
 
 | | 測ること |
@@ -1868,7 +1883,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **以前は、両版のサインインの画面と net10.0 版の WebAuthn の登録の画面が、第三者の CDN から SweetAlert（版を固定しない）・popper.js・SweetAlert 6.10.1 の CSS を、SRI なしで読んでいた。** 人の判断で、サイトに置くのでも SRI を付けるのでもなく、**依存を外した**（net48 版は WebAuthn の導線が無く（#137）、どれも使っていなかった。popper.js はどこでも使っていなかった）。net10.0 版の `ffWebauthn.js` の 3 つのダイアログは、画面の中の表示（`showProgress`・`hideProgress`。文言は `textContent`）にした。以前のダイアログの「キャンセル」は WebAuthn の呼び出しを止めていなかったので、置き換えでは出さない
 - **WebAuthn の E2E（`RT-137.*` など）は HttpClient で直に送るので、`ffWebauthn.js` を通らない。** `RT-548.2` は、ブラウザで `ffWebauthn.js` を通す、はじめての E2E である。表示は一瞬で消えることがあるので、画面の変化を `sessionStorage` に書き残すスクリプトを、各画面の読み込みの前に入れて読む。仮想の認証器を使えないブラウザでは Skip する
 - **直す前に落ちることを確かめた**：画面 3 つと `ffWebauthn.js` を直す前の版に戻すと、`RT-548.1` は両版とも 3 つの CDN の資源で、`RT-548.2` は画面の中の表示が出ないことで落ちた
-- **`Referrer-Policy` を付けない分は #565 に残る**（脅威の一覧の `THR-RFC9700-4.2-1` は一部）
+- **`Referrer-Policy` は #565 で付けた**（`RT-565.1`。脅威の一覧の `THR-RFC9700-4.2-1` は測る）
 - **`RT-548.1` が見るのは `script` の `src` と `link` の `href` だけ**（`img`・`iframe`・CSS の `@import`・スクリプトが後から作る要素は見ない）。**画面を読み込んだときのほかのオリジンへの要求は、`RT-548.2` が WebAuthn の流れの中でだけ見る。** **未サインインで認可の要求から来たサインインの画面は、クライアントのロゴ（`logo_uri`）を、クライアントのサイトから `img` で読む**（#427。測っていない。`RT-548.1` は認可の要求を付けずに開く）
 
 ##### Open棟梁 の部品（OpenTouryo#827）への追随：bearer でない確認・評価できない条件の理由と、短い鍵（`RT-573.*`。#573）

@@ -32,6 +32,7 @@
 //*  2026/11/18  玄人 幸道         要求先の分類ごとのプロキシの組の設定（ProxyFor*）を足した（#406）
 //*  2026/11/20  玄人 幸道         jwks_uri が ProxyForClientRegisteredUrls の組を使うようになったことを書いた（#405）
 //*  2026/12/17  玄人 幸道         CookieSecurePolicy の既定（空）を強制にし、外すのは sameasrequest だけにした。両版で強制するかを返す CookieSecureRequired を足した（ASVS 5.0.0 3.3.1。#566）
+//*  2026/12/17  玄人 幸道         HSTS の max-age と includeSubDomains の設定（HstsMaxAge・HstsIncludeSubDomains）を足した（#565）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Data;
@@ -411,6 +412,55 @@ namespace MultiPurposeAuthSite.Co
                 return Config.CookieSecurePolicyAlways;
 #endif
             }
+        }
+
+        /// <summary>HSTS（`Strict-Transport-Security`）の max-age（秒。#565）</summary>
+        /// <remarks>
+        /// **設定キーは `HstsMaxAge`。既定（空）は 31536000（1 年）**（OWASP ASVS 5.0.0 3.4.1 は 1 年以上を求める）。
+        /// **0 で付けない**（配備の側（IIS・リバース プロキシ）で付けるときなど）。読めない値は既定。
+        /// **https の応答だけ、ループバック（localhost）でないホストに付ける**（`SecurityHeaders`）。
+        /// **ブラウザは max-age の間、そのホスト名を https だけで開く**（サイトを戻してもブラウザに残る）。
+        /// </remarks>
+        public static long HstsMaxAge
+        {
+            get
+            {
+                return Config.ParseHstsMaxAge(GetConfigParameter.GetConfigValue("HstsMaxAge"));
+            }
+        }
+
+        /// <summary>`HstsMaxAge` の値を読む（#565。単体テストで測る）</summary>
+        /// <param name="text">設定の値</param>
+        /// <returns>max-age（秒）。**空・読めない値・負の値は既定（1 年）**</returns>
+        public static long ParseHstsMaxAge(string text)
+        {
+            long value;
+
+            return long.TryParse((text ?? "").Trim(), out value) && value >= 0 ? value : Config.DefaultHstsMaxAge;
+        }
+
+        /// <summary>HSTS の max-age の既定（1 年）</summary>
+        public const long DefaultHstsMaxAge = 31536000;
+
+        /// <summary>HSTS に includeSubDomains を付けるか（#565）</summary>
+        /// <remarks>
+        /// **設定キーは `HstsIncludeSubDomains`。既定（空）と `on` は付ける。外すのは `off` だけ**（OWASP ASVS 5.0.0 3.4.1 の L2）。
+        /// **付けると、配備したホスト名のすべてのサブドメインも https だけで開かれる。** http でしか動かないサブドメインが在る配備は `off` にする。
+        /// </remarks>
+        public static bool HstsIncludeSubDomains
+        {
+            get
+            {
+                return Config.ParseHstsIncludeSubDomains(GetConfigParameter.GetConfigValue("HstsIncludeSubDomains"));
+            }
+        }
+
+        /// <summary>`HstsIncludeSubDomains` の値を読む（#565。単体テストで測る）</summary>
+        /// <param name="text">設定の値</param>
+        /// <returns>付けるなら true（**外すのは `off` だけ**。大文字小文字と前後の空白は問わない）</returns>
+        public static bool ParseHstsIncludeSubDomains(string text)
+        {
+            return (text ?? "").Trim().ToLower() != "off";
         }
 
 #if NETFX

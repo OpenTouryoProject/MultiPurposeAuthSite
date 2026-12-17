@@ -30,6 +30,7 @@
 //*  2026/12/05  玄人 幸道         AntiForgery に X-Frame-Options を付けさせないようにした（グローバル フィルタが付ける。#475）
 //*  2026/12/16  玄人 幸道         起動のときに、JWK の alg と違う alg ではその JWK で検証しないようにした（MatchJwkAlg。#571）
 //*  2026/12/17  玄人 幸道         Secure を強制する配備では、AntiForgery の Cookie の名前にも __Host- を付ける（#566）
+//*  2026/12/17  玄人 幸道         X-Frame-Options を付ける箇所のコメントを、SecurityHeadersModule に直した（#565）
 //**********************************************************************************
 
 // System
@@ -154,7 +155,7 @@ namespace MultiPurposeAuthSite
             }
 
             // **AntiForgery には、X-Frame-Options を付けさせない**（#475）。
-            //   **画面の応答すべてに、グローバル フィルタ（FrameOptionsFilter）が付ける。**
+            //   **すべての応答に、SecurityHeadersModule（#565。Web.config の modules）が付ける。**
             //   **部品は `AddHeader` で足す**ので、両方が付けると `X-Frame-Options` が 2 つになる。
             //   **部品が付けるのは偽造防止のトークンを出す画面だけ**で、ほかの画面には付いていなかった。
             AntiForgeryConfig.SuppressXFrameOptionsHeader = true;

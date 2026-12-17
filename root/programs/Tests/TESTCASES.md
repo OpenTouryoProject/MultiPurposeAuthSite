@@ -19322,6 +19322,77 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - **上流でも認証し直す**（上流のサインインの画面が出る）
 - 認可コードが出て、auth_time は再認証を求めた後の時刻
 
+## RT-565.1 画面・API（Discovery・トークン エンドポイントのエラー）・静的ファイル・ルートに合わない要求（404）の応答に、`X-Content-Type-Options: nosniff`・`Referrer-Policy: strict-origin-when-cross-origin`・CSP の `object-src 'none'`・`base-uri 'none'`・`frame-ancestors 'self'`・`X-Frame-Options: SAMEORIGIN` が付く
+
+| | |
+|---|---|
+| 観点 | **ASVS 5.0.0 3.4 は、すべての応答に付けることを求める**（3.4.4・3.4.6 は「すべての HTTP 応答」）。**画面だけでなく、API・静的ファイル・エラーの応答にも付く**こと（以前は画面にだけ `frame-ancestors` が付いた）。**HSTS は、ループバックのホスト（localhost）には付けない**（開発機のほかの http のアプリを壊さないため。#565 で決めた）。 |
+| 根拠 | OWASP ASVS 5.0.0 3.4.1・3.4.3・3.4.4・3.4.5・3.4.6 / #565 |
+| テスト | `RT56501_すべての応答にセキュリティヘッダが付く` |
+
+**手順**
+
+1. 画面：サインインの画面
+1. API：Discovery と、トークン エンドポイントのエラー
+1. 静的ファイル：サインインの画面が読むスタイル シート
+1. ルートに合わない要求（404）
+
+**検証（合否を判定する）**
+
+- 画面（GET /Account/Login。HTTP 200）：X-Content-Type-Options
+- 画面（GET /Account/Login。HTTP 200）：Referrer-Policy
+- 画面（GET /Account/Login。HTTP 200）：CSP の object-src 'none'・base-uri 'none'
+- 画面（GET /Account/Login。HTTP 200）：X-Frame-Options
+- 画面（GET /Account/Login。HTTP 200）：CSP の frame-ancestors 'self'
+- 画面（GET /Account/Login。HTTP 200）：Strict-Transport-Security（localhost には付けない）
+- API（GET Discovery。HTTP 200）：X-Content-Type-Options
+- API（GET Discovery。HTTP 200）：Referrer-Policy
+- API（GET Discovery。HTTP 200）：CSP の object-src 'none'・base-uri 'none'
+- API（GET Discovery。HTTP 200）：X-Frame-Options
+- API（GET Discovery。HTTP 200）：CSP の frame-ancestors 'self'
+- API（GET Discovery。HTTP 200）：Strict-Transport-Security（localhost には付けない）
+- API のエラー（POST /token。HTTP 400）：X-Content-Type-Options
+- API のエラー（POST /token。HTTP 400）：Referrer-Policy
+- API のエラー（POST /token。HTTP 400）：CSP の object-src 'none'・base-uri 'none'
+- API のエラー（POST /token。HTTP 400）：X-Frame-Options
+- API のエラー（POST /token。HTTP 400）：CSP の frame-ancestors 'self'
+- API のエラー（POST /token。HTTP 400）：Strict-Transport-Security（localhost には付けない）
+- 前提：静的ファイルが返る
+- 静的ファイル（/css/app/site.css）：X-Content-Type-Options
+- 静的ファイル（/css/app/site.css）：Referrer-Policy
+- 静的ファイル（/css/app/site.css）：CSP の object-src 'none'・base-uri 'none'
+- 静的ファイル（/css/app/site.css）：X-Frame-Options
+- 静的ファイル（/css/app/site.css）：CSP の frame-ancestors 'self'
+- 静的ファイル（/css/app/site.css）：Strict-Transport-Security（localhost には付けない）
+- 404（GET /rt565-no-such-path。HTTP 404）：X-Content-Type-Options
+- 404（GET /rt565-no-such-path。HTTP 404）：Referrer-Policy
+- 404（GET /rt565-no-such-path。HTTP 404）：CSP の object-src 'none'・base-uri 'none'
+- 404（GET /rt565-no-such-path。HTTP 404）：X-Frame-Options
+- 404（GET /rt565-no-such-path。HTTP 404）：CSP の frame-ancestors 'self'
+- 404（GET /rt565-no-such-path。HTTP 404）：Strict-Transport-Security（localhost には付けない）
+
+## RT-565.2 **form_post の応答の画面**には、`X-Frame-Options` も CSP の `frame-ancestors` も付けず、`nosniff`・`Referrer-Policy`・CSP の `object-src 'none'`・`base-uri 'none'` は付ける
+
+| | |
+|---|---|
+| 観点 | **枠に入れてよい画面（RP が枠の中で `prompt=none` を送って結果を受ける。`RT-457.3`・`RT-475.3`）も、****枠のほかのヘッダは付ける**（ASVS 5.0.0 3.4.3〜3.4.5 は応答の用途を問わない）。 |
+| 根拠 | OWASP ASVS 5.0.0 3.4.3・3.4.4・3.4.5 / #565（設計：SecurityHeaders の remarks。#475） |
+| テスト | `RT56502_form_postの画面にも枠以外のヘッダが付く` |
+
+**手順**
+
+1. response_mode=form_post で認可を要求する
+
+**検証（合否を判定する）**
+
+- 前提：form_post の応答の画面が出る（redirect_uri へ送るフォーム）
+- form_post の画面：X-Content-Type-Options
+- form_post の画面：Referrer-Policy
+- form_post の画面：CSP の object-src 'none'・base-uri 'none'
+- form_post の画面：X-Frame-Options を付けない
+- form_post の画面：CSP の frame-ancestors を付けない
+- form_post の画面：Strict-Transport-Security（localhost には付けない）
+
 ## RT-566.1 サインインと自己テストの開始で書く Cookie が、Secure・HttpOnly・__Host- の接頭辞（Path=/・Domain なし）を持ち、認証 Cookie は SameSite=Lax である
 
 | | |
@@ -19390,7 +19461,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 資格情報を持たない、居る利用者の名前で、options を受け取る
-1. 居ない利用者の名前（e2e_nobody_29476778）で、options を受け取る
+1. 居ない利用者の名前（e2e_nobody_a593c105）で、options を受け取る
 1. パスキーを持つ利用者でサインインし（種の資格情報を作る）、その名前で options を受け取る（残りの記録）
 
 **検証（合否を判定する）**

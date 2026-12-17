@@ -478,6 +478,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 |---|---|---|
 | `Tests/Issues/CookiePolicyTests.cs` | `RT-279` | **Cookie ポリシー**（`CookiePolicyOptions`）。**`SameSite=None` を宣言した Cookie が、属性ごと消えたり格上げされたりしないこと**と `HttpOnly`。**net10.0 版だけ**（net48 版は `Web.config` の `<httpCookies>`） |
 | `Tests/Issues/CookieAttributeTests.cs` | `RT-566` | **Cookie に `Secure`・`HttpOnly`・`__Host-` の接頭辞（`Path=/`・`Domain` なし）を付け、認証 Cookie を `SameSite=Lax` にする**（#566。OWASP ASVS 5.0.0 3.3.1〜3.3.4）。**両版のサインインと自己テストの開始で受けたすべての `Set-Cookie` を見る**（`IdPClient.SetCookiesSeen`。値は控えない）。**Open棟梁 の `SessionTimeOut` だけは、パスを `/` にできず `__Host-` を付けられないので（OpenTouryo#831）、その 2 つから外す****2FA の途中とプッシュの 2FA の試みの Cookie は `RT-566.2`（`AccountFlowTests.cs`）で測る**（[`14_TESTING.md`](../../14_TESTING.md) の `RT-566.1`・`RT-566.2`） |
+| `Tests/Issues/SecurityHeaderTests.cs`（単体テストは `UnitTests/Sts/SecurityHeadersTests.cs`） | `RT-565` | **すべての応答（画面・API・静的ファイル・404）に、ブラウザ向けのセキュリティ ヘッダ（CSP の `object-src 'none'`・`base-uri 'none'`・`frame-ancestors 'self'`・`nosniff`・`Referrer-Policy`・`X-Frame-Options`）を付け、form_post の画面には枠のヘッダを付けない**（#565。OWASP ASVS 5.0.0 3.4）。**HSTS は localhost に付けないので、付ける値と判定は単体テストで測る**（[`14_TESTING.md`](../../14_TESTING.md) の `RT-565.*`） |
 
 > **`RT-279` は、E2E がこれまで測っていなかったところを測る。**
 > **Cookie の属性を見ているテストは、まだこれだけである。**

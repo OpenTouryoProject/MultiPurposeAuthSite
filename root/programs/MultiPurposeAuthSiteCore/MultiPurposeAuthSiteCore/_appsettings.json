@@ -96,6 +96,10 @@
     "UseForwardedHeaders": "",
     // 信用する前段のアドレス（カンマ区切り、空なら範囲を制限しない）
     "ForwardedHeadersKnownProxies": "",
+    // HSTS の max-age（秒。空は 1 年、0 で付けない。https の応答・localhost でないホストだけ。#565）
+    "HstsMaxAge": "",
+    // 空・on で HSTS に includeSubDomains を付ける。http でしか動かないサブドメインが在るなら off（#565）
+    "HstsIncludeSubDomains": "",
 
     // ==== 通知 : Config.Notification.cs ====
     // [SMTP (Eメール)]
