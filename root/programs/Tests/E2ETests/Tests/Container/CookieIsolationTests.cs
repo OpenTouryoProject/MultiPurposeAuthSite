@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/08  玄人 幸道         新規（#284）
+//*  2026/12/17  玄人 幸道         SessionTimeOut を除く理由を直した（名前は Open棟梁 の FxCookieNamePrefix で分けられる。#566）
 //**********************************************************************************
 
 using System;
@@ -101,8 +102,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
                 r.Step("(2) 名前が 1 つも重なっていない");
 
                 //  **分けられないと分かっているものを、あらかじめ除く。**
-                //    `SessionTimeOut` は **Open棟梁 の定数**で、設定で分けられない
-                //    （`13_CONFIGURATION.md` 11 節の `CookieNamePrefix`）。
+                //    `SessionTimeOut` は **Open棟梁 の部品が名前を決め、MPAS の `CookieNamePrefix` が掛からない**
+                //    （`13_CONFIGURATION.md` 11 節）。**Open棟梁 の設定 `FxCookieNamePrefix` なら分けられる**が、
+                //    上流・下流の構成は設定していない。
                 //    **雛形は `FxSessionTimeOutCheck` を `off` にしているので読まれない。**
                 //    **ここを増やすと、測らない範囲が広がるので注意する。**
                 string[] allowed = new string[] { "SessionTimeOut" };
@@ -118,7 +120,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
 
                 r.Note("**値は出さない。** 名前だけを見る（`14_TESTING.md` 9 節）。"
                     + "**`SessionTimeOut` だけは除いている** — "
-                    + "**Open棟梁 の定数で、設定で分けられない**が、"
+                    + "**Open棟梁 の部品が名前を決め、MPAS の `CookieNamePrefix` が掛からない**"
+                    + "（Open棟梁 の設定 `FxCookieNamePrefix` なら分けられるが、上流・下流の構成は設定していない）。"
+                    + "ただし、"
                     + "**雛形は `FxSessionTimeOutCheck` を `off` にしているので読まれない**"
                     + "（`13_CONFIGURATION.md` 11 節）。");
 

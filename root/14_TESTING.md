@@ -5702,11 +5702,11 @@ docker compose up -d upstream
 > ID フェデレーションの途中で使う**ので、ここが混ざると連携が壊れる。
 > `auth_time` は**再認証の要否**、TempData は**画面のメッセージ**に効く。
 >
-> **分けられないものが 1 つ残っている。**
+> **`CookieNamePrefix` で分けられないものが 1 つ残っている。**
 >
 > | Cookie | いまの扱い |
 > |---|---|
-> | `SessionTimeOut` | **Open棟梁 の定数**（`FxHttpCookieIndex`）。雛形は `FxSessionTimeOutCheck` を `off` にしており、**読まれないので無害**。分けるなら Open棟梁 側の対応が要る |
+> | `SessionTimeOut` | **Open棟梁 の部品が名前を決める**（`FxHttpCookieIndex`）ので、MPAS の `CookieNamePrefix` は掛からない。**Open棟梁 の設定 `FxCookieNamePrefix` で分けられる**が、上流・下流の構成は設定していない。雛形は `FxSessionTimeOutCheck` を `off` にしており、**読まれないので無害** |
 >
 > **net48 版は、そもそも同名になりにくい**（実測）。
 > セッションは `mas_session`、AntiForgery は `__RequestVerificationToken` で、
