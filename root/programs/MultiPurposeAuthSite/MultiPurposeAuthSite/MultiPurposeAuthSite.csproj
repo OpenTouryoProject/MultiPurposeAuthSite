@@ -533,6 +533,12 @@
     <Content Include="Scripts\respond.matchmedia.addListener.min.js" />
     <Content Include="Scripts\respond.min.js" />
     <Content Include="Scripts\touryo\common.js" />
+    <Content Include="Scripts\multiauthsite\pages\autosubmit.js" />
+    <Content Include="Scripts\multiauthsite\pages\clientauthflow.js" />
+    <Content Include="Scripts\multiauthsite\pages\implicitclient.js" />
+    <Content Include="Scripts\multiauthsite\pages\layout.js" />
+    <Content Include="Scripts\multiauthsite\pages\login.js" />
+    <Content Include="Scripts\multiauthsite\pages\verifycode.js" />
     <Content Include="Scripts\touryo\else.js" />
     <Content Include="Scripts\touryo\oauthimplicit.js" />
     <Content Include="Scripts\umd\popper-utils.js" />

@@ -17,6 +17,7 @@
     //*  日時        更新者            内容
     //*  ----------  ----------------  -------------------------------------------------
     //*  2019/05/22  西野 大介         新規
+    //*  2026/12/17  玄人 幸道         自動で送るのを、body の onload から外のファイル（autosubmit.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 @{
@@ -24,11 +25,13 @@
 }
 <!DOCTYPE html>
 <html>
-<body onload="javascript: document.forms[0].submit();">
-    <form method="post" action="@ViewData["Action"]">
+<body>
+    @* **自動で送るのは外のファイル**（autosubmit.js。CSP の script-src 'self' は onload 属性を動かさない。#576）。**印（data-mpas-autosubmit）の付いたフォームを送る** *@
+    <form method="post" action="@ViewData["Action"]" data-mpas-autosubmit="1">
         <input type="hidden" name="RelayState" value="@ViewData["RelayState"]" />
         <input type="hidden" name="SAMLRequest" value="@ViewData["SAMLRequest"]" />
     </form>
+    <script src="~/js/multiauthsite/pages/autosubmit.js" asp-append-version="true"></script>
 </body>
 </html>
 

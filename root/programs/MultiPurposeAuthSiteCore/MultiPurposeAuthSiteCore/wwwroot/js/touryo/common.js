@@ -60,7 +60,8 @@
 // ---------------------------------------------------------------
 function Fx_Document_OnLoad() {
     // OnLoad処理を別スレッドで実行
-    setTimeout("Fx_Document_OnLoad2()", 1);
+    // **関数を渡す**（文字列を渡すと、CSP の script-src 'self' では 'unsafe-eval' が無いので動かない。MPAS #576。雛形は OpenTouryo#832）
+    setTimeout(Fx_Document_OnLoad2, 1);
 }
 
 // Form submission flag, to suppress double transmission
@@ -440,7 +441,8 @@ function Fx_SetProgressDialog() {
         // ダウンロードでない場合
 
         // Dialog表示（２秒後）
-        Fx_ProgressDialogTimer = setTimeout("Fx_DisplayProgressDialog()", 2000);
+        // **関数を渡す**（MPAS #576。上の Fx_Document_OnLoad と同じ）
+        Fx_ProgressDialogTimer = setTimeout(Fx_DisplayProgressDialog, 2000);
     }
 }
 

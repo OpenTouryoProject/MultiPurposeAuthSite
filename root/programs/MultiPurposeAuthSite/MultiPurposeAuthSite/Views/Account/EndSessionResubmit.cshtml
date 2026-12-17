@@ -17,6 +17,7 @@
     //*  日時        更新者            内容
     //*  ----------  ----------------  -------------------------------------------------
     //*  2026/12/03  玄人 幸道         新規（#455）
+    //*  2026/12/17  玄人 幸道         自動で送るのを、body の onload から外のファイル（autosubmit.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 @*
@@ -30,8 +31,9 @@
 }
 <!DOCTYPE html>
 <html>
-<body onload="javascript: document.forms[0].submit();">
-    <form method="post" action="@ViewBag.Action">
+<body>
+    @* **自動で送るのは外のファイル**（autosubmit.js。CSP の script-src 'self' は onload 属性を動かさない。#576）。**印（data-mpas-autosubmit）の付いたフォームを送る** *@
+    <form method="post" action="@ViewBag.Action" data-mpas-autosubmit="1">
 @if (!string.IsNullOrEmpty((string)ViewBag.IdTokenHint))
 {
         <input type="hidden" name="id_token_hint" value="@ViewBag.IdTokenHint" />
@@ -51,5 +53,6 @@
         <input type="hidden" name="mpas_end_session_resubmitted" value="1" />
         <noscript><input type="submit" value="Continue" /></noscript>
     </form>
+    <script src="~/Scripts/multiauthsite/pages/autosubmit.js"></script>
 </body>
 </html>

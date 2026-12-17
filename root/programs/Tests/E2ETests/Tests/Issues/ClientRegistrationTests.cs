@@ -55,6 +55,7 @@
 //*  2026/12/15  玄人 幸道         サインアウトするテストを、使い捨ての利用者（ThrowawayUser）で回すようにした（サインアウトが SecurityStamp を変えるため。#559）
 //*  2026/12/15  玄人 幸道         RT-552.1（1 つの RSA の鍵は 1 つの alg でだけ client_assertion を受ける）を追加し、RT-477.1 の対照を RS256 にした（RFC 8725 §3.1。#552）
 //*  2026/12/16  玄人 幸道         RT-552.2（JWT Bearer のグラントの assertion も、RSA の鍵の 1 つの alg でだけ受ける）を追加（RFC 8725 §3.1。#552）
+//*  2026/12/17  玄人 幸道         RT-433 は、自動で送る form を onload の文字列ではなく、印（data-mpas-autosubmit）で見分ける（自動で送るのを外のファイルに移した。#576）
 //**********************************************************************************
 
 using System;
@@ -4372,7 +4373,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 TestReport r = this.Report("RT-433",
                     "**`response_mode=form_post` の応答は、`redirect_uri` が `http` / `https` のときだけ返す。"
                     + "`javascript:` スキームの `redirect_uri` は、自動 submit の form の action に出さず、エラー画面にする**",
-                    "**form_post の画面は form の action を `onload` で自動 submit する**ので、"
+                    "**form_post の画面は form の action を自動 submit する**（印 `data-mpas-autosubmit` の付いた form。#576 の前は `onload`）ので、"
                     + "**`http` / `https` 以外（`javascript:` など）は、OP のオリジンのスクリプトとして動く**（登録経由の XSS）。"
                     + "**`redirect_uris` はネイティブ アプリのカスタム スキームを正当に含む**ので登録側では絞らず、**出す側（form_post のシンク）で絞る**（#426 の post_logout とは違い、登録は通す）。",
                     "OAuth 2.0 Form Post Response Mode / 設計：CreateAuthorizationResponse（form_post のシンクを http・https に限る。#433）");
@@ -4409,8 +4410,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     string jsBody = jsAuthz.Body ?? "";
 
                     r.Verify("自動 submit の form を出さない",
-                        !jsBody.Contains("document.forms[0].submit"),
-                        "出さない", jsBody.Contains("document.forms[0].submit") ? "**自動 submit の form が出た**" : "出さない");
+                        !jsBody.Contains("data-mpas-autosubmit"),
+                        "出さない", jsBody.Contains("data-mpas-autosubmit") ? "**自動 submit の form が出た**" : "出さない");
 
                     r.Verify("http/https を求める理由つきのエラー画面",
                         jsBody.Contains("form_post requires an http or https redirect_uri"),
@@ -4433,10 +4434,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     string jsJarmBody = jsJarm.Body ?? "";
 
                     r.Verify("form_post.jwt でも、自動 submit の form を出さずエラー画面にする",
-                        !jsJarmBody.Contains("document.forms[0].submit")
+                        !jsJarmBody.Contains("data-mpas-autosubmit")
                         && jsJarmBody.Contains("form_post requires an http or https redirect_uri"),
                         "理由つきのエラー画面",
-                        (!jsJarmBody.Contains("document.forms[0].submit")
+                        (!jsJarmBody.Contains("data-mpas-autosubmit")
                         && jsJarmBody.Contains("form_post requires an http or https redirect_uri"))
                         ? "理由つきのエラー画面" : "**別の応答**");
 
@@ -4464,8 +4465,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     string okBody = okAuthz.Body ?? "";
 
                     r.Verify("http/https の form_post は、自動 submit の form を出す",
-                        okBody.Contains("document.forms[0].submit"),
-                        "出す", okBody.Contains("document.forms[0].submit") ? "出す" : "**出ない**");
+                        okBody.Contains("data-mpas-autosubmit"),
+                        "出す", okBody.Contains("data-mpas-autosubmit") ? "出す" : "**出ない**");
 
                     r.Verify("その action は、登録した https の redirect_uri",
                         okBody.Contains("action=\"" + UriA + "\""),

@@ -17,6 +17,7 @@
     //*  日時        更新者            内容
     //*  ----------  ----------------  -------------------------------------------------
     //*  2018/12/07  西野 大介         新規
+    //*  2026/12/17  玄人 幸道         QR コードを描くインラインのスクリプトを、外のファイル（enable2fa.js）に移した（CSP の script-src 'self'。#576）。無いパスの qrcode.js の読み込みを消した
     //**********************************************************************************
 *@
 
@@ -72,13 +73,6 @@
 @* スクリプト・セクション（RenderSection("FooterScriptsSection", required: true)に出力されます） *@
 @section FooterScriptsSection{
     <!-- Footer 部の section -->
-    <script type="text/javascript" src="~/js/qrcode.js"></script>
-    <script type="text/javascript">
-        new QRCode(document.getElementById("qrCode"),
-            {
-                text: "@Html.Raw(Model.AuthenticatorUri)",
-                width: 150,
-                height: 150
-            });
-    </script>
+    @* **QR コードは外のファイルで描く**（CSP の script-src 'self'。#576）。**URI は #qrCodeData の data-url で渡す**。qrcode.js は _Layout が読む（ここで読んでいた ~/js/qrcode.js は無いパスだった） *@
+    <script src="~/js/multiauthsite/pages/enable2fa.js" asp-append-version="true"></script>
 }
