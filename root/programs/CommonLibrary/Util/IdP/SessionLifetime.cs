@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/18  玄人 幸道         新規（#568）
+//*  2026/12/18  玄人 幸道         時刻を持たないチケットで管理画面の再サインインをしても、チケットを出した時刻を引き継ぐ（CarryOver）ようにした（#568 の別モデルのレビュー）
 //**********************************************************************************
 
 using System;
@@ -112,6 +113,27 @@ namespace MultiPurposeAuthSite.Util.IdP
             {
                 items[SignedInAtKey] = SessionLifetime.Format(now);
             }
+        }
+
+        /// <summary>
+        /// 資格情報を確かめずにサインインし直す（管理画面の `ReSignInAsync`）とき、引き継ぐ時刻を決める。
+        /// </summary>
+        /// <param name="items">いまのチケットのプロパティの項目（無ければ null）</param>
+        /// <param name="issuedUtc">いまのチケットを出した時刻（無ければ null）</param>
+        /// <returns>引き継ぐ時刻（決められなければ null。そのときはサインインのときの「いま」になる）</returns>
+        /// <remarks>
+        /// **時刻を持たない、#568 の前に出したチケットは、`IsExpired` と同じく、チケットを出した時刻にする。**
+        /// 無しで渡すと、サインインし直した時刻から数え直し、資格情報を確かめていないのに上限が延びる（#568 の別モデルのレビュー）。
+        /// </remarks>
+        public static string CarryOver(IDictionary<string, string> items, DateTimeOffset? issuedUtc)
+        {
+            string value;
+            if (items != null && items.TryGetValue(SignedInAtKey, out value) && SessionLifetime.Parse(value).HasValue)
+            {
+                return value;
+            }
+
+            return issuedUtc.HasValue ? SessionLifetime.Format(issuedUtc.Value) : null;
         }
 
         /// <summary>

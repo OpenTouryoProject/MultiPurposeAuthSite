@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/18  玄人 幸道         新規作成（#568）
+//*  2026/12/18  玄人 幸道         再サインインで引き継ぐ時刻を測るようにした（#568 の別モデルのレビュー）
 //**********************************************************************************
 
 using System;
@@ -128,6 +129,26 @@ namespace MultiPurposeAuthSite.Tests.Unit.IdP
             Dictionary<string, string> broken = new Dictionary<string, string>();
             SessionLifetime.OnSigningIn(broken, "x", Now);
             Assert.Equal(SessionLifetime.Format(Now), broken[SessionLifetime.SignedInAtKey]);
+        }
+
+        /// <summary>管理画面の再サインインで引き継ぐ時刻：在ればその時刻、時刻を持たないチケットはチケットを出した時刻</summary>
+        [Fact]
+        [Basis("OWASP ASVS 5.0.0 7.3.2 / #568（設計：SessionLifetime.CarryOver の remarks。資格情報を確かめない再サインインで延ばさない）")]
+        public void 再サインインで引き継ぐ時刻()
+        {
+            string signedInAt = SessionLifetime.Format(Now.AddHours(-100));
+
+            Assert.Equal(signedInAt, SessionLifetime.CarryOver(
+                new Dictionary<string, string>() { { SessionLifetime.SignedInAtKey, signedInAt } }, Now.AddMinutes(-1)));
+
+            //  **時刻を持たない（#568 の前の）チケット**：出した時刻。「いま」にしない
+            Assert.Equal(SessionLifetime.Format(Now.AddHours(-200)),
+                SessionLifetime.CarryOver(new Dictionary<string, string>(), Now.AddHours(-200)));
+
+            Assert.Equal(SessionLifetime.Format(Now.AddHours(-200)), SessionLifetime.CarryOver(
+                new Dictionary<string, string>() { { SessionLifetime.SignedInAtKey, "x" } }, Now.AddHours(-200)));
+
+            Assert.Null(SessionLifetime.CarryOver(null, null));
         }
 
         /// <summary>設定の読み方（無い・読めない・0 以下・大きすぎるなら 720 時間。小数を書ける）</summary>

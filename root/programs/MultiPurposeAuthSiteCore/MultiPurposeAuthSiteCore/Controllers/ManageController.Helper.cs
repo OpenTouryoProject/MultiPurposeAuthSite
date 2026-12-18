@@ -23,6 +23,7 @@
 //*                                知らせる・クレームの入れ替えを発行元ごとに・TOTP の鍵を利用者に結び付ける（#294）
 //*  2026/10/30  玄人 幸道         TOTP の登録画面に、保存済みの鍵を出さない（#294）
 //*  2026/12/18  玄人 幸道         再サインインで、サインインした時刻を引き継ぐようにした（セッションの絶対の上限を延ばさない。#568）
+//*  2026/12/18  玄人 幸道         時刻を持たないチケットで管理画面の再サインインをしても、チケットを出した時刻を引き継ぐ（CarryOver）ようにした（#568 の別モデルのレビュー）
 //**********************************************************************************
 
 /*
@@ -87,9 +88,9 @@ namespace MultiPurposeAuthSite.Controllers
 
                 // **サインインした時刻を引き継ぐ**（#568。`SessionLifetime`）。
                 //   **資格情報を確かめていない**ので、セッションの絶対の上限を、管理画面の操作で延ばさない。
-                string signedInAt;
-                if (current?.Properties?.Items != null
-                    && current.Properties.Items.TryGetValue(SessionLifetime.SignedInAtKey, out signedInAt))
+                //   **時刻を持たないチケットは、チケットを出した時刻を引き継ぐ**（`SessionLifetime.CarryOver`）。
+                string signedInAt = SessionLifetime.CarryOver(current?.Properties?.Items, current?.Properties?.IssuedUtc);
+                if (signedInAt != null)
                 {
                     HttpContext.Items[SessionLifetime.CarryOverKey] = signedInAt;
                 }

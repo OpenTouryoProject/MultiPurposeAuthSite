@@ -21,11 +21,14 @@
 //*  2026/11/03  玄人 幸道         画面からの更新も、競合したら読み直して、変えた項目だけを当て直す（#331）
 //*  2026/12/10  玄人 幸道         編集で入力の検証に失敗したら、リダイレクトせずに、入力した値と項目ごとのエラーを付けて出し直す（#517）
 //*  2026/12/18  玄人 幸道         管理者が、利用者のすべてのセッションを終える操作（POST /UsersAdmin/EndSessions）を足した（OWASP ASVS 5.0.0 7.4.5。#568）
+//*  2026/12/18  玄人 幸道         EndSessions のログの利用者名を LogSanitizer に通した（#568 の別モデルのレビュー）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.ViewModels;
 using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Log;
+
+using Touryo.Infrastructure.Public.Log;
 using MultiPurposeAuthSite.Util;
 using MultiPurposeAuthSite.Util.IdP;
 using MultiPurposeAuthSite.Manager;
@@ -669,7 +672,8 @@ namespace MultiPurposeAuthSite.Controllers
             }
 
             Logging.MyOperationTrace(string.Format(
-                "The administrator ended all sessions of {0}({1}).", user.Id, user.UserName));
+                "The administrator ended all sessions of {0}({1}).", user.Id,
+                LogSanitizer.Sanitize(user.UserName ?? "", Const.LogDetailMaxLength)));
 
             return RedirectToAction("Index", new { Message = EnumAdminMessageId.EndSessionsSuccess });
         }
