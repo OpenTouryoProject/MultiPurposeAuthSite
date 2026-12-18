@@ -34,6 +34,7 @@
 //*  2026/12/17  玄人 幸道         Secure を強制する配備では、Cookie の名前に __Host- の接頭辞を付ける（PrefixedCookieName・CookieNamesArePrefixed。ASVS 5.0.0 3.3.1・3.3.3。#566）
 //*  2026/12/18  玄人 幸道         CookieNamePrefix の説明に、Open棟梁 の SessionTimeOut は FxCookieNamePrefix で分けることを書いた（#577）
 //*  2026/12/18  玄人 幸道         StretchCount を外した（パスワードのハッシュは PBKDF2 の固定の回数。#575）
+//*  2026/12/18  玄人 幸道         サインインのセッションの絶対の上限 AuthCookieAbsoluteExpiresFromHours を足した（OWASP ASVS 5.0.0 7.3.2。#568）
 //**********************************************************************************
 
 #if NETCORE
@@ -41,6 +42,7 @@ using MultiPurposeAuthSite.Extensions.FIDO;
 #endif
 
 using System;
+using System.Globalization;
 
 using Touryo.Infrastructure.Framework.Authentication;
 using Touryo.Infrastructure.Public.Util;
@@ -487,6 +489,40 @@ namespace MultiPurposeAuthSite.Co
             {
                 return TimeSpan.FromHours(Double.Parse(GetConfigParameter.GetConfigValue("AuthCookieExpiresFromHours")));
             }
+        }
+
+        /// <summary>
+        /// サインインのセッションの絶対の上限（時間。#568）
+        /// </summary>
+        /// <remarks>
+        /// **サインインしてから、この時間を過ぎたら、使い続けていても（スライドしていても）サインインし直させる**（OWASP ASVS 5.0.0 7.3.2）。
+        /// **管理画面の再サインインでは延びない**（`SessionLifetime`）。
+        /// **無い・読めない・0 以下なら 720 時間（30 日）**（外す設定は作らない）。**小数を書ける**（E2E の `-ShortLifetimes` は数秒にする）。
+        /// </remarks>
+        public static TimeSpan AuthCookieAbsoluteExpiresFromHours
+        {
+            get
+            {
+                return Config.ParseAuthCookieAbsoluteExpiresFromHours(
+                    GetConfigParameter.GetConfigValue("AuthCookieAbsoluteExpiresFromHours"));
+            }
+        }
+
+        /// <summary>`AuthCookieAbsoluteExpiresFromHours` の値を読む（#568）</summary>
+        /// <param name="value">設定の値</param>
+        /// <returns>上限（無い・読めない・0 以下・10 年を超えるなら 720 時間）</returns>
+        public static TimeSpan ParseAuthCookieAbsoluteExpiresFromHours(string value)
+        {
+            double hours;
+
+            if (!string.IsNullOrEmpty(value)
+                && Double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out hours)
+                && 0 < hours && hours <= 24 * 365 * 10)
+            {
+                return TimeSpan.FromHours(hours);
+            }
+
+            return TimeSpan.FromHours(720);
         }
 
         /// <summary>

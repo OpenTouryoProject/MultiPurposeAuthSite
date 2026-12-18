@@ -132,6 +132,9 @@
   <data name="EditSuccess" xml:space="preserve">
     <value>Edit is succeeded.</value>
   </data>
+  <data name="EndSessionsSuccess" xml:space="preserve">
+    <value>All sessions of the user were ended.</value>
+  </data>
   <data name="Error" xml:space="preserve">
     <value>An error has occurred.</value>
   </data>

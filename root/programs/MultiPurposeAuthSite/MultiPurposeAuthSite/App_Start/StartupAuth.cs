@@ -23,6 +23,7 @@
 //*  2026/09/30  玄人 幸道         認証 Cookie の名前に接頭辞を付けられるようにした（#255）
 //*  2026/11/18  玄人 幸道         外部ログイン（Microsoft アカウント・Google）のプロキシの組を、設定（ProxyForExternalLogin）で選ぶようにした（#406）
 //*  2026/12/17  玄人 幸道         認証・外部ログイン・2FA の Cookie に、Secure の強制と __Host- を掛け、認証 Cookie を SameSite=Lax にした（ASVS 5.0.0 3.3。#566）
+//*  2026/12/18  玄人 幸道         認証 Cookie の確かめで、サインインのセッションの絶対の上限を確かめ、サインインのときに時刻を書くようにした（AuthCookieAbsoluteExpiresFromHours。OWASP ASVS 5.0.0 7.3.2。#568）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -32,6 +33,7 @@ using MultiPurposeAuthSite.Data;
 using MultiPurposeAuthSite.Log;
 using MultiPurposeAuthSite.Network;
 using MultiPurposeAuthSite.TokenProviders;
+using MultiPurposeAuthSite.Util.IdP;
 
 using System;
 using System.Collections.Generic;
@@ -57,6 +59,7 @@ using Microsoft.Owin.Security.Facebook;
 using Microsoft.Owin.Security.Twitter;
 
 using Touryo.Infrastructure.Framework.Authentication;
+using Touryo.Infrastructure.Public.Log;
 
 namespace MultiPurposeAuthSite
 {
@@ -199,11 +202,19 @@ namespace MultiPurposeAuthSite
                     // 無効化できるようCookie認証チケットに、ログインに紐付くセキュリティスタンプを埋め込んでいる。
                     // http://kendik.hatenablog.com/entry/2014/08/17/212645
                     // --------------------------------------------------
-                    OnValidateIdentity = SecurityStampValidator.OnValidateIdentity<ApplicationUserManager, ApplicationUser>(
+                    //  **その前に、セッションの絶対の上限を確かめる**（OWASP ASVS 5.0.0 7.3.2。#568。`SessionLifetime`）。
+                    //    **以前は、スライドで延び続け、使い続ける限りサインインしたままだった。**
+                    OnValidateIdentity = StartupAuth.ValidateSessionLifetime(
+                        SecurityStampValidator.OnValidateIdentity<ApplicationUserManager, ApplicationUser>(
                         // SecurityStampValidatorによる検証の間隔
                         validateInterval: Config.SecurityStampValidateIntervalFromSeconds,
                         // ClaimsIdentityを返すdelegate
-                        regenerateIdentity: (manager, user) => user.GenerateUserIdentityAsync(manager)),
+                        regenerateIdentity: (manager, user) => user.GenerateUserIdentityAsync(manager))),
+
+                    //  **サインインするとき（チケットを作るとき）に、サインインした時刻を書く**（#568）。
+                    //    SecurityStamp の確かめの作り直しは、いまのプロパティでサインインし直すので、時刻を引き継ぐ。
+                    OnResponseSignIn = context => SessionLifetime.OnSigningIn(context.Properties.Dictionary,
+                        context.OwinContext.Get<string>(SessionLifetime.CarryOverKey), DateTimeOffset.UtcNow),
                         
                     #endregion
 
@@ -538,6 +549,37 @@ namespace MultiPurposeAuthSite
             #endregion
 
             #endregion
+        }
+
+        /// <summary>
+        /// 要求のたびに、セッションの絶対の上限を確かめ、過ぎていなければ SecurityStamp を確かめる（#568）。
+        /// </summary>
+        /// <param name="validateSecurityStamp">SecurityStamp の確かめ</param>
+        /// <returns>OnValidateIdentity</returns>
+        private static Func<CookieValidateIdentityContext, Task> ValidateSessionLifetime(
+            Func<CookieValidateIdentityContext, Task> validateSecurityStamp)
+        {
+            return async context =>
+            {
+                bool written;
+
+                if (SessionLifetime.IsExpired(context.Properties.Dictionary, context.Properties.IssuedUtc,
+                    DateTimeOffset.UtcNow, Config.AuthCookieAbsoluteExpiresFromHours, out written))
+                {
+                    //  **上限を過ぎた。** 断り、Cookie を消す（サインインの画面へ送られる）。
+                    Logging.MyOperationTrace(string.Format(
+                        "The sign-in session of {0} reached the absolute lifetime.",
+                        LogSanitizer.Sanitize(context.Identity?.Name ?? "", Const.LogDetailMaxLength)));
+
+                    context.RejectIdentity();
+                    context.OwinContext.Authentication.SignOut(context.Options.AuthenticationType);
+                    return;
+                }
+
+                //  **時刻を持たないチケット**（#568 の前に出したもの）に書き込んだ時刻は、
+                //    次の SecurityStamp の確かめの作り直し（いまのプロパティでサインインし直す）か、スライドの再発行で Cookie に入る。
+                await validateSecurityStamp(context);
+            };
         }
 
         /// <summary>Cookie の Secure（配備の強制に従う。#566）</summary>

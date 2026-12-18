@@ -106,6 +106,15 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
+        ///   All sessions of the user were ended. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string EndSessionsSuccess {
+            get {
+                return ResourceManager.GetString("EndSessionsSuccess", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   An error has occurred. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string Error {

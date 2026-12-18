@@ -52,6 +52,7 @@
 //*  2026/12/16  玄人 幸道         起動のときに、JWK の alg と違う alg ではその JWK で検証しないようにした（MatchJwkAlg。#571）
 //*  2026/12/17  玄人 幸道         Secure の強制を既定にし、強制する配備では枠組みが名前を決める Cookie にも __Host- を付けて Path を / にした（ASVS 5.0.0 3.3.1・3.3.3。#566）
 //*  2026/12/17  玄人 幸道         すべての応答に、ブラウザ向けのセキュリティ ヘッダを付けるミドルウェアを足し、UseHsts をやめた（SecurityHeaders。#565）
+//*  2026/12/18  玄人 幸道         認証 Cookie の確かめで、サインインのセッションの絶対の上限を確かめるようにした（AuthCookieAbsoluteExpiresFromHours。OWASP ASVS 5.0.0 7.3.2。#568）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1038,9 +1039,13 @@ namespace MultiPurposeAuthSite
 
                     options.Cookie.HttpOnly = true;
 
-                    // ※ SecurityStamp の検証（OnValidatePrincipal）は書かない。
-                    //    Identity が既定で設定しており、間隔は
-                    //    SecurityStampValidatorOptions.ValidationInterval で指定している（下の方）。
+                    // ※ SecurityStamp の検証（OnValidatePrincipal）は、Identity が既定で設定しており、
+                    //    間隔は SecurityStampValidatorOptions.ValidationInterval で指定している（下の方）。
+                    //    **その前に、セッションの絶対の上限を確かめる**（OWASP ASVS 5.0.0 7.3.2。#568。`SessionLifetime`）。
+                    //    **以前は、スライドで延び続け、使い続ける限りサインインしたままだった。**
+                    Func<CookieValidatePrincipalContext, Task> validateSecurityStamp = options.Events.OnValidatePrincipal;
+                    options.Events.OnValidatePrincipal = context => Startup.ValidateSessionLifetimeAsync(context, validateSecurityStamp);
+                    options.Events.OnSigningIn = Startup.WriteSessionSignedInAt;
                 });
 
             #endregion
@@ -1186,6 +1191,56 @@ namespace MultiPurposeAuthSite
                 Proxy = MultiPurposeAuthSite.Network.CreateProxy.GetProxy(proxyType),
                 UseProxy = MultiPurposeAuthSite.Network.CreateProxy.UsesProxy(proxyType)
             };
+        }
+
+        /// <summary>
+        /// 要求のたびに、セッションの絶対の上限を確かめ、過ぎていなければ SecurityStamp を確かめる（#568）。
+        /// </summary>
+        /// <param name="context">CookieValidatePrincipalContext</param>
+        /// <param name="validateSecurityStamp">Identity の既定の確かめ（SecurityStamp）</param>
+        /// <returns>Task</returns>
+        private static async Task ValidateSessionLifetimeAsync(
+            CookieValidatePrincipalContext context, Func<CookieValidatePrincipalContext, Task> validateSecurityStamp)
+        {
+            bool written;
+
+            if (SessionLifetime.IsExpired(context.Properties.Items, context.Properties.IssuedUtc,
+                DateTimeOffset.UtcNow, Config.AuthCookieAbsoluteExpiresFromHours, out written))
+            {
+                //  **上限を過ぎた。** 断り、Cookie を消す（サインインの画面へ送られる）。
+                Logging.MyOperationTrace(string.Format(
+                    "The sign-in session of {0} reached the absolute lifetime.",
+                    LogSanitizer.Sanitize(context.Principal?.Identity?.Name ?? "", Const.LogDetailMaxLength)));
+
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync(context.Scheme.Name);
+                return;
+            }
+
+            if (written)
+            {
+                //  **時刻を持たないチケット**（#568 の前に出したもの）に書き込んだので、出し直す。
+                context.ShouldRenew = true;
+            }
+
+            if (validateSecurityStamp != null)
+            {
+                await validateSecurityStamp(context);
+            }
+        }
+
+        /// <summary>
+        /// サインインするとき（チケットを作るとき）に、サインインした時刻を書く（#568）。
+        /// </summary>
+        /// <param name="context">CookieSigningInContext</param>
+        /// <returns>Task</returns>
+        /// <remarks>**管理画面の再サインイン**は、`HttpContext.Items` に置いた時刻を引き継ぐ（`SessionLifetime.CarryOverKey`）。</remarks>
+        private static Task WriteSessionSignedInAt(CookieSigningInContext context)
+        {
+            SessionLifetime.OnSigningIn(context.Properties.Items,
+                context.HttpContext.Items[SessionLifetime.CarryOverKey] as string, DateTimeOffset.UtcNow);
+
+            return Task.CompletedTask;
         }
 
         /// <summary>外部ログインの戻り（/signin-*）での失敗を記録する（#294）</summary>

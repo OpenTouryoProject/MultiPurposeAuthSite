@@ -18,6 +18,7 @@
 //*  2026/10/29  玄人 幸道         新規（ManageController.cs から partial に分割。#294）
 //*  2026/10/29  玄人 幸道         メールを要求から切り離して送る・パスワードの確認・クレームの入れ替え（#294）
 //*  2026/10/30  玄人 幸道         再サインインで auth_time を書かない・アカウント記憶を引き継ぐ・パスワードの確認を
+//*  2026/12/18  玄人 幸道         再サインインで、サインインした時刻を引き継ぐようにした（セッションの絶対の上限を延ばさない。#568）
 //*                                ほかの操作でも使う・メールの間隔を宛先ごとに数える・メアドの変更を変更前のメアドにも
 //*                                知らせる・クレームの入れ替えを発行元ごとに（#294）
 //**********************************************************************************
@@ -76,6 +77,15 @@ namespace MultiPurposeAuthSite.Controllers
                 AuthenticateResult current = await AuthenticationManager.AuthenticateAsync(
                     DefaultAuthenticationTypes.ApplicationCookie);
                 bool isPersistent = current?.Properties?.IsPersistent ?? false;
+
+                // **サインインした時刻を引き継ぐ**（#568。`SessionLifetime`）。
+                //   **資格情報を確かめていない**ので、セッションの絶対の上限を、管理画面の操作で延ばさない。
+                string signedInAt;
+                if (current?.Properties?.Dictionary != null
+                    && current.Properties.Dictionary.TryGetValue(SessionLifetime.SignedInAtKey, out signedInAt))
+                {
+                    System.Web.HttpContextBaseExtensions.GetOwinContext(HttpContext).Set(SessionLifetime.CarryOverKey, signedInAt);
+                }
 
                 // 認証されたユーザが無い
                 // 再度サインイン
