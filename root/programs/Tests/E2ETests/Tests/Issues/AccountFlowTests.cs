@@ -36,6 +36,7 @@
 //*  2026/12/15  玄人 幸道         2FA の部品（EnableTwoFactorAsync ほか）を、ID 連携の 2FA のテストから使えるようにした（#562）
 //*  2026/12/17  玄人 幸道         RT-560.1 を足し、RT-294.40 の承認にサインインの試みの値（attempt）を添えた（#560）
 //*  2026/12/17  玄人 幸道         RT-566.2（2FA の途中とプッシュの試みの Cookie の属性と名前）を足した（#566）
+//*  2026/12/18  玄人 幸道         2FA の有効化で、今のパスワードを送るようにした（#568）
 //**********************************************************************************
 
 using System;
@@ -1596,8 +1597,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             HttpResponseMessage index = await user.GetAsync("/Manage/Index");
             string indexBody = await index.Content.ReadAsStringAsync();
 
+            //  **有効にするときも、今のパスワードを送る**（#568。利用者はどれも `TestUserPWD`）。
             HttpResponseMessage enabled = await user.PostFormAsync("/Manage/EnableTwoFactorAuthentication",
-                new Dictionary<string, string>() { { "__RequestVerificationToken", Html.Antiforgery(indexBody) } });
+                new Dictionary<string, string>()
+                {
+                    { "__RequestVerificationToken", Html.Antiforgery(indexBody) },
+                    { "password", user.Config.Get("TestUserPWD") }
+                });
 
             Skip.IfNot(enabled.StatusCode == HttpStatusCode.Found || enabled.StatusCode == HttpStatusCode.Redirect,
                 "2FA を有効にできません（CanEdit2FA / EnableEditingOfUserAttribute を確認）。");

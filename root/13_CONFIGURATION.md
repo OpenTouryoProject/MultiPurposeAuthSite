@@ -585,6 +585,11 @@ CreateJwkSetJson.exe
 **メアドの変更は `Manage/ChangeEmail`**（門番は `CanEditEmail`）、
 **利用者名の変更は `Manage/ChangeUserName`**（門番は `AllowEditingUserName`）。
 
+**利用者名の変更で今のパスワードを確かめるかは、`RequirePasswordInEditingUserNameAndEmail` で決める**（メアドの変更は、設定によらず常に確かめる。#294）。
+**雛形（`_appsettings.json`・`_app.config`）の既定は `true`**（#568。OWASP ASVS 5.0.0 7.5.1 は、認証に関わる属性を替える前に再認証を求める。利用者名はサインインの識別子である）。
+**以前の雛形は `false` だった。** 既存の配備の設定ファイルは書き換えないので、確かめるなら `true` にする。
+**2FA の有効化・無効化、パスキーの登録・削除、電話番号の変更、回復コードの作り直しは、設定によらず今のパスワードを確かめる**（#294・#568）。
+
 #### ID 連携・外部ログインで作られる利用者名（#151 の段階 4）
 
 **上流が返す `sub` は、利用者名ではない**（既定が `public` ＝ 利用者 ID）。

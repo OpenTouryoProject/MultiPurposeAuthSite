@@ -32,6 +32,7 @@
 //*  2026/09/10  玄人 幸道         form_post の自動送信フォームの解析を追加（拡張仕様のテスト）
 //*  2026/10/02  玄人 幸道         画面の入力欄と検証エラーを読む口を追加（#257）
 //*  2026/11/11  玄人 幸道         目印を含むフォームの属性を読む口を追加（同意画面の送信先。#359）
+//*  2026/12/18  玄人 幸道         最初の form の属性を返すとき、レイアウトのサインアウトの form を飛ばすようにした（#568）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -110,6 +111,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <param name="body">HTML</param>
         /// <param name="attribute">属性名</param>
         /// <returns>値（HTML の文字参照は戻す）</returns>
+        /// <remarks>
+        /// **レイアウトのサインアウトの form（`/Account/Logout` へ POST する）は飛ばす**（#568）。
+        /// **サインインした画面では、その form が本文の form より先に在る**ので、飛ばさないと、画面の form のつもりでサインアウトしてしまう。
+        /// **サインアウトの form しか無い画面（確認の画面）では、それを返す。**
+        /// </remarks>
         public static string FormAttribute(string body, string attribute)
         {
             if (string.IsNullOrEmpty(body))
@@ -117,9 +123,27 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 return null;
             }
 
-            Match form = FormRegex.Match(body);
-            return form.Success ? Attribute(form.Value, attribute) : null;
+            Match first = null;
+
+            foreach (Match form in FormRegex.Matches(body))
+            {
+                if (first == null)
+                {
+                    first = form;
+                }
+
+                if (!SignOutFormRegex.IsMatch(Attribute(form.Value, "action") ?? ""))
+                {
+                    return Attribute(form.Value, attribute);
+                }
+            }
+
+            return first != null ? Attribute(first.Value, attribute) : null;
         }
+
+        /// <summary>レイアウトのサインアウトの form の action（#568）</summary>
+        private static readonly Regex SignOutFormRegex = new Regex(
+            "/Account/Logout$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         /// <summary>
         /// 目印（ボタンの name など）を中に含む form の属性を返す（無ければ null。#359）。

@@ -150,7 +150,7 @@
     // UserNameの編集を許可するかどうか
     "AllowEditingUserName": "true",
     // UserNameとEmail編集時にパスワードを要求するかどうか
-    "RequirePasswordInEditingUserNameAndEmail": "false",
+    "RequirePasswordInEditingUserNameAndEmail": "true",
 
     // [パスワード]
     // パスワード検証（8文字以上の大文字・小文字、数値、記号

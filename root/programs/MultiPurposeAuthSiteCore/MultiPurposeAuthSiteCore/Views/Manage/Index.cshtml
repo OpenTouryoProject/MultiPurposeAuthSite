@@ -26,6 +26,7 @@
     //*  2026/10/20  玄人 幸道         クライアント登録を件数＋一覧への導線にした（#307 の段階 5-a-2）
     //*  2026/10/30  玄人 幸道         2FA の無効化・電話番号の削除に、パスワードの入力欄を足した（#294）
     //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
+    //*  2026/12/18  玄人 幸道         2FA の有効化の form に、今のパスワードの欄を足した（#568）
     //**********************************************************************************
 *@
 
@@ -179,6 +180,11 @@
                         using (Html.BeginForm("EnableTwoFactorAuthentication", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
                         {
                             @Html.AntiForgeryToken()
+                            @* **有効にするときも、今のパスワードを求める**（OWASP ASVS 5.0.0 7.5.1。#568） *@
+                            if (Model.HasPassword)
+                            {
+                                <input type="password" name="password" placeholder="@ManageViews.CurrentPasswordPlaceholder" autocomplete="current-password" />
+                            }
                             <text>
                                 @ManageViews.IndexTwoFactorAuthDisableStatus , [<input type="submit" value="@ManageViews.IndexTwoFactorAuthToEnabledButton" class="btn btn-link" />]
                             </text>

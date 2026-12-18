@@ -20,6 +20,7 @@
     //*  2026/10/07  玄人 幸道         残っていた MsPass / Fido2NetLib の痕跡を落とした（#137）
     //*  2026/10/09  玄人 幸道         重複した id を外し、チェックボックスを見えるようにした（#277 の段階 6）
     //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
+    //*  2026/12/18  玄人 幸道         消すときの今のパスワードの欄を足した（#568）
     //**********************************************************************************
 *@
 
@@ -70,6 +71,13 @@
             </div>
         </div>
     }
+    @* **消すときは、今のパスワードを求める**（OWASP ASVS 5.0.0 7.5.1。#568） *@
+    <div class="form-group">
+        <label class="col-md-2 control-label" for="password">@ManageViews.CurrentPasswordPlaceholder</label>
+        <div class="col-md-10">
+            <input type="password" id="password" name="password" class="form-control" autocomplete="current-password" />
+        </div>
+    </div>
     <div class="form-group">
         <div class="col-md-offset-2 col-md-10">
             <input type="submit" class="btn btn-primary" value="@ManageViews.RemoveWebAuthnDataSubmit" />

@@ -38,6 +38,8 @@
 //*  2026/11/03  玄人 幸道         RT-331.5（認証アプリの登録を同時に送っても 500 にならない）を足した（#331）
 //*  2026/11/24  玄人 幸道         RT-294.63 で、max_age の窓を過ぎてから確かめた結果を合否に使わず、数え直すようにした（#409）
 //*  2026/12/11  玄人 幸道         RT-488.19（2 要素認証の画面は、読めないコードで落ちない）を足した（#488）
+//*  2026/12/18  玄人 幸道         2FA の有効化で、今のパスワードを送るようにした（#568）
+//*  2026/12/18  玄人 幸道         RT-294.63 の手順 3 の、資格情報を確かめずにサインインし直す操作を、2FA の有効化から非構造化データの削除に替えた（#568 で有効化もパスワードを確かめるため）
 //**********************************************************************************
 
 using System;
@@ -755,7 +757,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 TestReport r = this.Report("RT-294.63",
                     "管理画面でサインインし直しただけでは、auth_time は新しくならない（max_age の再認証が効く）",
                     "**以前は、管理画面の操作のたびにサインインし直し、auth_time を「いま」にしていた。**"
-                    + "**資格情報を確かめない操作（2FA の有効化など）でも新しくなる**ので、"
+                    + "**資格情報を確かめない操作（非構造化データの削除など）でも新しくなる**ので、"
                     + "RP が `max_age` で求めた再認証が、行われないまま通っていた。"
                     + "**auth_time を書くのは、資格情報を確かめた所だけ**にした（パスワードの再確認など）。",
                     "OIDC Core §2 auth_time / §3.1.2.1 / #294（ManageController.*.cs の 2 回目のレビュー S1）");
@@ -767,7 +769,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1) サインインし、2FA を有効にしておく（手順 2 で、パスワードを確かめて無効にするため）");
                 r.Step("(2) パスワードを確かめて 2FA を無効にし、すぐに max_age=2 で認可リクエストを送る");
-                r.Step("(3) 2FA を有効にし（サインインし直すだけで、資格情報は確かめない）、すぐに max_age=2 で送る");
+                r.Step("(3) 非構造化データを消し（サインインし直すだけで、資格情報は確かめない）、すぐに max_age=2 で送る");
+                r.Note("**手順 3 の操作は、以前は 2FA の有効化だった**が、#568 で有効化もパスワードを確かめる（auth_time を書く）ようにしたので、"
+                    + "資格情報を確かめずにサインインし直す、非構造化データの削除に替えた。");
                 r.Note("**窓を過ぎてから確かめた結果は、合否に使わない**（通しの負荷で応答が遅れると、窓を越える。#409）。"
                     + "**利用者とクライアントを作り直して、手順 1 から数え直す**（再認証を求めると、OP は再認証の印を残すため。`MaxAgeWindow`）。");
 
@@ -854,7 +858,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                             //   再認証になる**ので、合格にしない（空振りの合格。#409）。
                             Stopwatch afterReSignInWatch = Stopwatch.StartNew();
 
-                            await TwoFactorTests.EnableTwoFactorAsync(user);
+                            //  **資格情報を確かめずに、サインインし直す操作**（#568 の前は 2FA の有効化だった）。
+                            HttpResponseMessage reSignedIn = await TwoFactorTests.PostIndexFormAsync(
+                                user, "/Manage/RemoveUnstructuredData", null);
+
+                            Assert.True(reSignedIn.Headers.Location != null
+                                && reSignedIn.Headers.Location.ToString().Contains("RemoveUnstructuredDataSuccess"),
+                                "前提: 非構造化データを消せること（" + TwoFactorTests.Describe(reSignedIn) + "）");
 
                             AuthZResponse afterReSignIn = await user.AuthorizeAsync(
                                 TwoFactorTests.AuthZParameters(reg, "state-rt29463-2", maxAge.ToString()));
@@ -1600,8 +1610,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             HttpResponseMessage index = await user.GetAsync("/Manage/Index");
             string indexBody = await index.Content.ReadAsStringAsync();
 
+            //  **有効にするときも、今のパスワードを送る**（#568。利用者はどれも `TestUserPWD`）。
             HttpResponseMessage enabled = await user.PostFormAsync("/Manage/EnableTwoFactorAuthentication",
-                new Dictionary<string, string>() { { "__RequestVerificationToken", Html.Antiforgery(indexBody) } });
+                new Dictionary<string, string>()
+                {
+                    { "__RequestVerificationToken", Html.Antiforgery(indexBody) },
+                    { "password", user.Config.Get("TestUserPWD") }
+                });
 
             Skip.IfNot(enabled.StatusCode == HttpStatusCode.Found || enabled.StatusCode == HttpStatusCode.Redirect,
                 "2FA を有効にできません（CanEdit2FA / EnableEditingOfUserAttribute を確認）: "
