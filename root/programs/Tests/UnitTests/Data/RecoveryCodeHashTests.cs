@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/18  玄人 幸道         新規作成（#564）
+//*  2026/12/18  玄人 幸道         本番の回数は設定を本番の配備に替えて測り、IsDebug の配備の 1,000 回も測る（#575）
 //**********************************************************************************
 
 using System;
@@ -147,11 +148,14 @@ namespace MultiPurposeAuthSite.Tests.Unit.Data
             Assert.DoesNotContain("PLAIN", await this.Store.GetTokenAsync(user, Provider, Name, None) ?? "");
         }
 
-        /// <summary>ハッシュは PBKDF2-HMAC-SHA512・210,000 回で、組のコードは共通のソルト、組ごとにソルトが違い、形の違うものは受けない</summary>
+        /// <summary>ハッシュは PBKDF2-HMAC-SHA512・210,000 回（IsDebug の配備は 1,000 回）で、組のコードは共通のソルト、組ごとにソルトが違い、形の違うものは受けない</summary>
         [Fact]
         [Basis("ASVS 5.0.0 6.5.2 / OpenTouryo#830 / #564")]
         public void ハッシュはPBKDF2で組ごとのソルト()
         {
+            //  **本番の配備（IsDebug でない）の回数を測る**（IsDebug の配備は 1,000 回。人の判断。#575）
+            TestConfig.Set(new Dictionary<string, string>() { { "UserStoreType", "sql" }, { "IsDebug", "false" } });
+
             string[] first = SecretHasher.HashSecrets(new[] { "SECRET-1111", "SECRET-2222" });
             string[] second = SecretHasher.HashSecrets(new[] { "SECRET-1111" });
 
@@ -171,6 +175,12 @@ namespace MultiPurposeAuthSite.Tests.Unit.Data
             Assert.Equal(2, SecretHasher.IndexOfSecret(new[] { "SECRET-1111", null, second[0] }, "SECRET-1111"));
             Assert.Equal(-1, SecretHasher.IndexOfSecret(first, null));
             Assert.Equal(-1, SecretHasher.IndexOfSecret(null, "SECRET-1111"));
+
+            //  **IsDebug の配備（mem のストア）は、部品の下限の 1,000 回**（人の判断。#575）
+            TestConfig.Set(new Dictionary<string, string>() { { "UserStoreType", "mem" } });
+            string[] debug = SecretHasher.HashSecrets(new[] { "SECRET-1111" });
+            Assert.StartsWith("$pbkdf2-sha512$i=1000$", debug[0]);
+            Assert.Equal(0, SecretHasher.IndexOfSecret(debug, "SECRET-1111"));
         }
     }
 }

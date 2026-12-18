@@ -33,6 +33,7 @@
 //*  2026/11/30  玄人 幸道         サインインを待つ SAML2 の POST の要求の Cookie の名前を足した（#448）
 //*  2026/12/17  玄人 幸道         Secure を強制する配備では、Cookie の名前に __Host- の接頭辞を付ける（PrefixedCookieName・CookieNamesArePrefixed。ASVS 5.0.0 3.3.1・3.3.3。#566）
 //*  2026/12/18  玄人 幸道         CookieNamePrefix の説明に、Open棟梁 の SessionTimeOut は FxCookieNamePrefix で分けることを書いた（#577）
+//*  2026/12/18  玄人 幸道         StretchCount を外した（パスワードのハッシュは PBKDF2 の固定の回数。#575）
 //**********************************************************************************
 
 #if NETCORE
@@ -227,17 +228,6 @@ namespace MultiPurposeAuthSite.Co
             get
             {
                 return Convert.ToBoolean(GetConfigParameter.GetConfigValue("RequireUppercase"));
-            }
-        }
-
-        /// <summary>
-        /// パスワード・ハッシュ生成に利用されるストレッチ回数
-        /// </summary>
-        public static int StretchCount
-        {
-            get
-            {
-                return Convert.ToInt32(GetConfigParameter.GetConfigValue("StretchCount"));
             }
         }
 

@@ -55,6 +55,7 @@
 //*  2026/12/15  玄人 幸道         JWT Bearer のグラントの assertion の sub を、client_id（= iss）だけ受けるようにした（RFC 7523 §3 の 2.B・RFC 8725 §3.8。#553）
 //*  2026/12/15  玄人 幸道         JWT Bearer のグラントの assertion を、jti が在れば 1 回だけ使わせるようにした（RFC 8725 §2.8。#550）
 //*  2026/12/17  玄人 幸道         入れ替えで、一族の最初の発行の時刻を引き継ぐ（絶対の期限。ASVS 5.0.0 10.4.8。#556）
+//*  2026/12/18  玄人 幸道         ROPC で、古い形のパスワードのハッシュ（SuccessRehashNeeded）も成功として扱い、今の形に置き換える。E2E 専用の利用者のハッシュを戻すフックを足した（#575）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -67,6 +68,7 @@ using MultiPurposeAuthSite.Password;
 using MultiPurposeAuthSite.Log;
 using MultiPurposeAuthSite.Extensions.Sts;
 using MultiPurposeAuthSite.Util.Sts;
+using MultiPurposeAuthSite.Util.Test;
 
 using System;
 using System.Linq;
@@ -739,6 +741,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                     #region 発行
 
                     // username=ユーザ名&password=パスワードとして送付されたクレデンシャルを検証する。
+                    TestLegacyPassword.ResetOnSignIn(username); // **E2E 専用の利用者だけ、ハッシュを古い形に戻す**（IsDebug ＋ TestUserPWD のときだけ。#575）
                     ApplicationUser user = CmnUserStore.FindByName(username);
 
                     if (user != null)
@@ -762,8 +765,17 @@ namespace MultiPurposeAuthSite.TokenProviders
 #else
                         PasswordVerificationResult pvRet = (new CustomPasswordHasher<ApplicationUser>()).VerifyHashedPassword(user, user.PasswordHash, password);
 #endif
-                        if (pvRet.HasFlag(PasswordVerificationResult.Success))
+                        //  **古い形のハッシュ（`SuccessRehashNeeded`）も成功**（#575）。
+                        //    **`HasFlag(Success)` は `SuccessRehashNeeded`（= 2）を含まない**ので、比べ方を変えた。
+                        if (pvRet == PasswordVerificationResult.Success
+                            || pvRet == PasswordVerificationResult.SuccessRehashNeeded)
                         {
+                            //  **古い形なら、今の形（PBKDF2）に置き換える**（#575）。
+                            if (pvRet == PasswordVerificationResult.SuccessRehashNeeded)
+                            {
+                                CmnEndpoints.ReplaceUserPasswordHash(user, password);
+                            }
+
                             //  **成功したので、数えた分は消す**（#305 の段階 4）。
                             CmnEndpoints.ResetUserAccessFailed(user);
 

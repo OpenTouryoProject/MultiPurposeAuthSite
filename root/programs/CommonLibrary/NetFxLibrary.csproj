@@ -173,6 +173,7 @@
     <Compile Include="Util\Test\TestLogoutTokenBox.cs" />
     <Compile Include="Extensions\Sts\DPoPProofProvider.cs" />
     <Compile Include="Util\Test\TestClients.cs" />
+    <Compile Include="Util\Test\TestLegacyPassword.cs" />
     <Compile Include="Util\Test\TestOutbox.cs" />
     <Compile Include="Util\Test\TestResource.cs" />
     <Compile Include="Util\Sts\UserClaims.cs" />

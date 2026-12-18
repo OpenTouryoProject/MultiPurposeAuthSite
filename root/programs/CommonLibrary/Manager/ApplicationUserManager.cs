@@ -21,6 +21,7 @@
 //*  2026/11/02  玄人 幸道         更新の競合を失敗で返し、数えやスタンプの更新は読み直してやり直す（#316）
 //*  2026/11/03  玄人 幸道         変更を当て直してやり直す UpdateWithRetryAsync を足した（#331）
 //*  2026/11/04  玄人 幸道         外部ログイン・クレームの追加と外部ログインの解除も、後の更新が競合したらやり直す（#331。RT-294.23 の原因）
+//*  2026/12/18  玄人 幸道         古い形のパスワードのハッシュを、照合に通ったときに今の形へ置き換える（#575）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Entity;
@@ -75,6 +76,33 @@ namespace MultiPurposeAuthSite.Manager
             {
                 return IdentityResult.Failed(CmnUserStore.ConcurrencyFailureMessage);
             }
+        }
+
+        /// <summary>VerifyPasswordAsync</summary>
+        /// <param name="store">IUserPasswordStore</param>
+        /// <param name="user">ApplicationUser</param>
+        /// <param name="password">パスワード</param>
+        /// <returns>照合に通ったら true</returns>
+        /// <remarks>
+        /// **古い形（`$1$`・`$2$` など）のハッシュは、照合に通ったら今の形（PBKDF2）に置き換える**（#575。`CustomPasswordHasher`）。
+        /// **ASP.NET Identity 2 の基底は `SuccessRehashNeeded` を成功として扱うだけで、置き換えない。**
+        /// **パスワードは変わっていない**ので、ハッシュだけを置き換え（`ReplacePasswordHash`。変更日も SecurityStamp も変えない）、
+        /// **渡された物に当てて 1 回だけ書く**（呼ぶ側（`ChangePasswordAsync` など）が、同じ物で続けて書くため。読み直した別の物に書くと、呼ぶ側が競合で失敗する）。
+        /// **書けなくても照合は通す**（次の照合で置き換える）。
+        /// </remarks>
+        protected override async Task<bool> VerifyPasswordAsync(
+            IUserPasswordStore<ApplicationUser, string> store, ApplicationUser user, string password)
+        {
+            string hashed = await store.GetPasswordHashAsync(user);
+            PasswordVerificationResult result = this.PasswordHasher.VerifyHashedPassword(hashed, password);
+
+            if (result == PasswordVerificationResult.SuccessRehashNeeded)
+            {
+                user.ReplacePasswordHash(this.PasswordHasher.HashPassword(password));
+                await this.UpdateAsync(user);
+            }
+
+            return result != PasswordVerificationResult.Failed;
         }
 
         /// <summary>AccessFailedAsync</summary>

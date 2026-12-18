@@ -159,7 +159,6 @@
     "RequireDigit": "true",
     "RequireLowercase": "true",
     "RequireUppercase": "true",
-    "StretchCount": "1000",
 
     // [ロックアウト]
     // ロックアウト（5 回入力ミスすると、5分ロックアウト

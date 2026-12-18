@@ -1782,6 +1782,25 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **保管の中身は外から見えない**ので、単体テストで測る。**回復コードでサインインすること（`RT-294.9`）と、同時に送って 1 回だけ使えること（`RT-316.3`）は、既存の E2E が、ハッシュにした後の経路を通る**（両版の通しと、3 方言（`sql`・`ora`・`npg`）の 2FA の群で回した）
 - **直す前に落ちることを確かめた**：`CmnUserStore.Tokens.cs` を直す前の版に戻すと、`RecoveryCodeHashTests` の「平文で保管しない」「平文で保管したコードは使えない」が落ちた（照合の 2 つは、直す前の平文でも通る）
 
+##### パスワードは PBKDF2 のハッシュにして保管し、古い形は照合して置き換える（`RT-575.*`・単体テスト `PasswordHashTests`。#575）
+
+| | 測ること |
+|---|---|
+| **`PasswordHashTests`**（単体テスト。mem の保管） | **新しく作るハッシュは PBKDF2（本番の配備は `$pbkdf2-sha512$i=210000$…`、IsDebug の配備は `i=1000`）で、照合に通ること。古い形（`$2$`・`$0$`・ほかの方式の PBKDF2、本番の配備では回数の少ない PBKDF2）は、一致したら置き換えを求め（`SuccessRehashNeeded`）、IsDebug の配備では今より多い回数を下げず、知らない形・形の壊れた PBKDF2 は（例外にせず）通さないこと。net10.0 の `UserManagerCore` のサインインの照合（`CheckPasswordAsync`）で、`$2$` の利用者のハッシュが今の形に置き換わり、SecurityStamp とパスワードの変更日が変わらないこと。`$2$` の利用者もパスワードを変えられること。ROPC の置き換え（`CmnEndpoints.ReplaceUserPasswordHash`。private なので反射で呼ぶ）も、今の形に置き換え、SecurityStamp と変更日を変えないこと**（ASVS 5.0.0 11.4.2） |
+| **`RT-575.1`** | **両版で、`$2$` のパスワードの利用者（`legacy_tanaka`）が、画面で 2 回サインインできること。誤ったパスワードでは入れないこと** |
+| **`RT-575.2`** | **両版で、`$2$` のパスワードの利用者で、`/token` の `grant_type=password` で 2 回 access_token が出ること。誤ったパスワードは `invalid_grant`**（RFC 6749 §4.3） |
+
+- **以前の `$2$`（Open棟梁 の `GetPasswordHashV2` の鍵付き版）は、ストレッチ（`StretchCount`）が HMAC の鍵の導出だけにかかり、パスワードには HMAC が 1 回かかるだけ**で、DB を読める者は総当たりできた
+- **ハッシュは、Open棟梁 の `GetPasswordHashV3`（PBKDF2-HMAC-SHA512・210,000 回。OpenTouryo#830）**（`CustomPasswordHasher`。回復コード（#564）と同じ部品）。**回数は人の判断で 210,000 回に固定**（設定で変えない）。**IsDebug の配備だけ、部品の下限の 1,000 回**（人の判断。E2E はこの回数で回る。210,000 回は単体テストが、設定を本番の配備に替えて測る。`RecoveryCodeHashTests` も同じ）
+- **置き換えは、net10.0 は `UserManagerCore`、net48 は `ApplicationUserManager` の `VerifyPasswordAsync`、ROPC は `CmnEndpoints` で行う。** **net10.0 の基底の置き換えは SecurityStamp を変え、#559 の確かめでほかのセッションを切る**ので、使わない。**net48 の基底（ASP.NET Identity 2）は置き換えない**
+- **置き換えが競合して読み直したら、ハッシュが照合したハッシュのままのときだけ置き換える**（net10.0 の `UserManagerCore`・ROPC。その間にパスワードを変えていたら、古いパスワードで書き戻さない。2 回目の別モデルのレビューで見つかった）。**mem の保管は読み直しても同じ物が返り、競合が起きないので、測っていない**（net48 の `ApplicationUserManager` は、渡された物に 1 回書くだけで、読み直さない）
+- **古い形の照合の失敗にも、今の形の照合と同じだけ時間を掛ける**（`CustomPasswordHasher`。居ない利用者にも今の形で照合する #294 とそろえ、応答の速さで置き換え前の利用者が居ることを分からせない。2 回目の別モデルのレビューで見つかった）。単体テスト `PasswordHashTests` が、本番の回数で、古い形の失敗が今の形の失敗の 4 分の 1 より速くないことを測る
+- **ROPC は照合の結果を `HasFlag(Success)` で見ており、`SuccessRehashNeeded`（= 2）を成功と見ていなかった。** 比べ方を変えた
+- **E2E は利用者のハッシュを書けないので、サイトが `legacy_tanaka` のサインイン（画面・ROPC）の度に、ハッシュを `$2$` に戻す**（`TestLegacyPassword`。IsDebug ＋ TestUserPWD のときだけ。利用者は画面で初めてサインインしたときに作る）
+- **置き換わったかは外から見えない**ので、単体テストで測る（net10.0 の画面の経路と ROPC）。**net48 の `ApplicationUserManager` の置き換えは、測っていない**（単体テストは net10.0 だけ。E2E は `$2$` で入れることだけを見る。ハッシュの接頭辞を返すテスト用の口を足す案は、テストの口を増やすので採らなかった）。`$1$`（net48 だけ）の照合も測っていない
+- **直す前に落ちることを確かめた**：`CustomPasswordHasher`・`UserManagerCore`・`Config.Account.cs` を直す前の版に戻すと、`PasswordHashTests` の 4 件が落ちた（ROPC の置き換えの 1 件と形の壊れた PBKDF2 の確かめは、別モデルのレビューの後に足した）。**ROPC の比べ方だけを `HasFlag(Success)` に戻すと、`RT-575.2` が両版で落ちた**（`RT-575.1` と、直す前の版の `RT-575.2` は、`$2$` を成功と返すので通る）
+- **net48 版は、照合 1 回に CPU を約 1 秒使う**（開発機）。**210,000 回のままでは、E2E の通しが 568 秒から約 1,530 秒になった**（net48 の試験の時間の和が 1,602 秒から 5,897 秒。同時のサインインで 1 回の照合が最大 9 秒）ので、IsDebug の配備だけ 1,000 回にした
+
 ##### 入れ替える登録の refresh_token は、一族の最初の発行から数える絶対の期限を持つ（`RT-556.1`。#556）
 
 | | 測ること |

@@ -27,6 +27,7 @@
 //*  2026/12/11  玄人 幸道         利用者名・メアドの無い通常のサインインを、引かずにエラーにした（#525）
 //*  2026/12/15  玄人 幸道         サインアウト（Logout・EndSession）で SecurityStamp を変え、写した認証 Cookie もサーバの側で断るようにした（#559）
 //*  2026/12/15  玄人 幸道         サインインの後のセッションの初期化（InitSessionAfterlogin）に、auth_time にする認証の時刻を渡せるようにした（ID 連携では上流の認証時刻。#563）
+//*  2026/12/18  玄人 幸道         E2E 専用の、古い形のパスワードのテスト利用者のフックを足した（#575）
 //**********************************************************************************
 
 /*
@@ -150,6 +151,8 @@ namespace MultiPurposeAuthSite.Controllers
                 if (submitButtonName == "normal_signin")
                 {
                     // 通常のサインイン
+
+                    await this.SeedLegacyPasswordTestUserOnSignIn(model.Email); // **E2E 専用の利用者だけ**（#575）
 
                     if (string.IsNullOrWhiteSpace(model.Email))
                     {

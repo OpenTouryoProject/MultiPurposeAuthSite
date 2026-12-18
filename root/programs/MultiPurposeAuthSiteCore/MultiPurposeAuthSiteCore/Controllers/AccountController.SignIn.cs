@@ -29,6 +29,7 @@
 //*  2026/12/15  玄人 幸道         サインアウト（Logout・EndSession）で SecurityStamp を変え、写した認証 Cookie もサーバの側で断るようにした（#559）
 //*  2026/12/15  玄人 幸道         サインインの後のセッションの初期化（InitSessionAfterlogin）に、auth_time にする認証の時刻を渡せるようにした（ID 連携では上流の認証時刻。#563）
 //*  2026/12/15  玄人 幸道         WebAuthn のサインインの userVerification を、要求の値ではなく required に固定した（OWASP ASVS 5.0.0 6.3.4。#561）
+//*  2026/12/18  玄人 幸道         E2E 専用の、古い形のパスワードのテスト利用者のフックを足した（#575）
 //**********************************************************************************
 
 /*
@@ -170,6 +171,7 @@ namespace MultiPurposeAuthSite.Controllers
                     // 通常のサインイン
 
                     await this.SeedWebAuthnTestUserOnSignIn(model.Email);
+                    await this.SeedLegacyPasswordTestUserOnSignIn(model.Email); // **E2E 専用の利用者だけ**（#575）
 
                     if (string.IsNullOrWhiteSpace(model.Email))
                     {
