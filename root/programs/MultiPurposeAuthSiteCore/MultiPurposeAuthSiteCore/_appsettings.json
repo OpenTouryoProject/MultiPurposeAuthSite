@@ -153,12 +153,17 @@
     "RequirePasswordInEditingUserNameAndEmail": "true",
 
     // [パスワード]
-    // パスワード検証（8文字以上の大文字・小文字、数値、記号
+    // パスワード検証（8 文字以上。文字の組み合わせ（記号・数字・小文字・大文字）は課さない。OWASP ASVS 5.0.0 6.2.5。#567）
+    // 2FA を求めない配備では、15 文字以上を推奨（13_CONFIGURATION.md）
     "RequiredLength": "8",
-    "RequireNonLetterOrDigit": "true",
-    "RequireDigit": "true",
-    "RequireLowercase": "true",
-    "RequireUppercase": "true",
+    "RequireNonLetterOrDigit": "false",
+    "RequireDigit": "false",
+    "RequireLowercase": "false",
+    "RequireUppercase": "false",
+    // よく使われるパスワード（同梱の一覧）に加えて断る一覧のファイル（1 行に 1 つ。漏えいしたパスワードの一覧など。空なら同梱の一覧だけ。#567）
+    "PasswordDenyListFilePath": "",
+    // パスワードに含めさせない、このサービスに固有の語（, 区切り。利用者名・メアドは自動で加わる。4 文字に満たない語は使わない。#567）
+    "PasswordContextWords": "MultiPurposeAuthSite,OpenTouryo",
 
     // [ロックアウト]
     // ロックアウト（5 回入力ミスすると、5分ロックアウト

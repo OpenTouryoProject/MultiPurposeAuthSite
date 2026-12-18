@@ -175,5 +175,21 @@ namespace MultiPurposeAuthSite.Tests.Unit.Password
 
             Assert.True((await validator.ValidateAsync(null, user, Strong)).Succeeded);
         }
+
+        /// <summary>雛形の穴埋めの値（`[...]`）を見分ける（管理者・テスト利用者を、その値で作らないため）</summary>
+        [Fact]
+        [Basis("#567")]
+        public void 雛形の穴埋めの値を見分ける()
+        {
+            //  **雛形の値**（_appsettings.json・_app.config の AdministratorPWD・TestUserPWD）
+            Assert.True(PasswordDenyList.IsPlaceholder("[Please fill in this input item.]"));
+            Assert.True(PasswordDenyList.IsPlaceholder("[password of TestUser]"));
+            Assert.True(PasswordDenyList.IsPlaceholder(" [x] "));
+
+            Assert.False(PasswordDenyList.IsPlaceholder(Strong));
+            Assert.False(PasswordDenyList.IsPlaceholder("[only-the-start"));
+            Assert.False(PasswordDenyList.IsPlaceholder(""));
+            Assert.False(PasswordDenyList.IsPlaceholder(null));
+        }
     }
 }

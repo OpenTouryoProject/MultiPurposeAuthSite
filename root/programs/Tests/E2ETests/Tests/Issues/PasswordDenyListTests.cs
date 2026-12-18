@@ -61,6 +61,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <summary>同梱の一覧に在り、文字の組み合わせの規則にも通るパスワード</summary>
         private const string CommonPassword = "P@ssw0rd";
 
+        /// <summary>記号・数字・大文字を含まず、一覧に無いパスフレーズ</summary>
+        private const string Passphrase = "glacierwindowmarbletuesday";
+
         /// <summary>よく使われるパスワードの説明（`ApplicationUserManager.ja.resx` の PasswordInDenyList。要求は ja-JP）</summary>
         private const string CommonMessage = "よく使われているため使えません";
 
@@ -251,6 +254,44 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Done();
             }
+        }
+
+        /// <summary>RT-567.4 文字の組み合わせを課さない（小文字だけの長いパスワードで登録できる）</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT5674_文字の組み合わせを課さない(string targetKey)
+        {
+            string userName = PasswordDenyListTests.UniqueName();
+
+            TestReport r = this.Report("RT-567.4",
+                "文字の組み合わせ（記号・数字・小文字・大文字）を課さず、小文字だけの長いパスワードで登録できる",
+                "**雛形の既定は、文字の組み合わせの規則を外す**（6.2.5。代わりに、よく使われるパスワードと文脈に固有の語で断る）。"
+                + "記号・数字・大文字を含まない、一覧に無いパスフレーズで登録できることを見る。",
+                "ASVS 5.0.0 6.2.5 / #567（雛形の既定）");
+
+            r.Target("POST /Account/Register（利用者名 e2e_rt567_<乱数>、小文字だけの 26 文字）");
+
+            try
+            {
+                using (IdPClient client = this.Client(targetKey))
+                {
+                    r.Step("(1) 小文字だけのパスフレーズでサインアップを送る");
+
+                    string body = await PasswordDenyListTests.PostRegisterAsync(
+                        client, userName, userName + "@example.com", Passphrase);
+
+                    r.Verify("**登録できる**（入力の画面に戻らない）",
+                        !Html.HasField(body, "ConfirmPassword"), "登録できる", Html.ErrorSummary(body));
+                }
+            }
+            finally
+            {
+                await PasswordDenyListTests.CleanUpAsync(this, targetKey, userName);
+            }
+
+            r.Done();
         }
 
         /// <summary>利用者名を含み、文字の組み合わせの規則にも通るパスワード</summary>

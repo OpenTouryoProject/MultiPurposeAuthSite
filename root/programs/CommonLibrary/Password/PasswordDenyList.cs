@@ -139,6 +139,25 @@ namespace MultiPurposeAuthSite.Password
             return Reason.None;
         }
 
+        /// <summary>雛形の穴埋めの値（`[...]`）のままか</summary>
+        /// <param name="password">設定のパスワード（`AdministratorPWD`・`TestUserPWD`）</param>
+        /// <returns>`[` で始まり `]` で終わるなら true</returns>
+        /// <remarks>
+        /// **文字の組み合わせの規則を雛形で外した（#567）ので、雛形の値（`[Please fill in this input item.]` など）が、長さだけでパスワードの規則に通る。**
+        /// 雛形は公開されているので、その値で管理者・テスト利用者を作らない（呼ぶ側で作らずにログに書く）。
+        /// </remarks>
+        public static bool IsPlaceholder(string password)
+        {
+            if (string.IsNullOrWhiteSpace(password))
+            {
+                return false;
+            }
+
+            string trimmed = password.Trim();
+            return trimmed.StartsWith("[", StringComparison.Ordinal)
+                && trimmed.EndsWith("]", StringComparison.Ordinal);
+        }
+
         /// <summary>文脈に固有の語</summary>
         /// <param name="userName">利用者名（無ければ null）</param>
         /// <param name="email">メアド（無ければ null）</param>
