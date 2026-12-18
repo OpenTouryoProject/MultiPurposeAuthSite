@@ -19397,8 +19397,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 | | |
 |---|---|
-| 観点 | **ASVS 5.0.0 3.3.1・3.3.3 は `Secure` と `__Host-` の接頭辞を、3.3.4 は `HttpOnly` を、3.3.2 は用途に合う `SameSite` を求める。****以前は接頭辞が無く、`Secure` は強制せず、net48 の認証 Cookie に `SameSite`、`auth_time` に `HttpOnly` が無かった**（#566）。**`__Host-` は `Secure`・`Path=/`・`Domain` なしでなければブラウザが捨てる**ので、それも測る。 |
-| 根拠 | OWASP ASVS 5.0.0 3.3.1・3.3.2・3.3.3・3.3.4 / RFC 6265bis §4.1.3.2 / #566 |
+| 観点 | **ASVS 5.0.0 3.3.1・3.3.3 は `Secure` と `__Host-` の接頭辞を、3.3.4 は `HttpOnly` を、3.3.2 は用途に合う `SameSite` を求める。****以前は接頭辞が無く、`Secure` は強制せず、net48 の認証 Cookie に `SameSite`、`auth_time` に `HttpOnly` が無かった**（#566）。**`__Host-` は `Secure`・`Path=/`・`Domain` なしでなければブラウザが捨てる**ので、それも測る。**Open棟梁 の `SessionTimeOut` も測る**（#577。以前は名前とパスの確かめから外していた）。 |
+| 根拠 | OWASP ASVS 5.0.0 3.3.1・3.3.2・3.3.3・3.3.4 / RFC 6265bis §4.1.3.2 / #566 / #577 |
 | テスト | `RT56601_Cookieが接頭辞と属性を持つ` |
 
 **手順**
@@ -19411,17 +19411,18 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **検証（合否を判定する）**
 
 - Set-Cookie を受けた
+- Open棟梁 の SessionTimeOut を __Host-SessionTimeOut で受けた
 - すべての Cookie が secure を持つ
 - すべての Cookie が httponly を持つ
-- すべての Cookie が 名前が __Host- で始まる（Open棟梁 の SessionTimeOut を除く）
-- すべての Cookie が path=/ である（Open棟梁 の SessionTimeOut を除く）
+- すべての Cookie が 名前が __Host- で始まる
+- すべての Cookie が path=/ である
 - すべての Cookie が domain を持たない
 - 認証 Cookie の Set-Cookie を受けた
 - すべての Cookie が 認証 Cookie が samesite=lax である
 
 **補足**
 
-- **受けた Cookie の名前**（値は出さない）：__Host-Identity.External, __Host-.AspNetCore.Antiforgery.uu5xcaoYyDU, __Host-.AspNetCore.Identity.Application, SessionTimeOut, __Host-MultiPurposeAuthSiteCoreSession, __Host-auth_time, __Host-op_session, __Host-test_client_id, __Host-test_redirect_uri, __Host-test_state, __Host-test_saml_request_id
+- **受けた Cookie の名前**（値は出さない）：__Host-Identity.External, __Host-.AspNetCore.Antiforgery.uu5xcaoYyDU, __Host-.AspNetCore.Identity.Application, __Host-SessionTimeOut, __Host-MultiPurposeAuthSiteCoreSession, __Host-auth_time, __Host-op_session, __Host-test_client_id, __Host-test_redirect_uri, __Host-test_state, __Host-test_saml_request_id
 
 ## RT-566.2 2FA を有効にした利用者が、パスワードでサインインして MobileApp でコードを送るまでに受けた Cookie（2FA の途中・プッシュの試み）も、Secure・HttpOnly・__Host- の接頭辞（Path=/・Domain なし）を持つ
 
@@ -19442,8 +19443,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - プッシュの 2FA の試みの Cookie を受けた
 - すべての Cookie が secure を持つ
 - すべての Cookie が httponly を持つ
-- すべての Cookie が 名前が __Host- で始まる（Open棟梁 の SessionTimeOut を除く）
-- すべての Cookie が path=/ である（Open棟梁 の SessionTimeOut を除く）
+- すべての Cookie が 名前が __Host- で始まる
+- すべての Cookie が path=/ である
 - すべての Cookie が domain を持たない
 
 **補足**
@@ -19461,7 +19462,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 資格情報を持たない、居る利用者の名前で、options を受け取る
-1. 居ない利用者の名前（e2e_nobody_c7d5bb71）で、options を受け取る
+1. 居ない利用者の名前（e2e_nobody_45a8dd5c）で、options を受け取る
 1. パスキーを持つ利用者でサインインし（種の資格情報を作る）、その名前で options を受け取る（残りの記録）
 
 **検証（合否を判定する）**
@@ -19695,6 +19696,64 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **観測（判定しない）**
 
 - 使っているブラウザ
+
+## RT-577.1 **上流の Token の口がループバックでない http の OIDC の上流で ID 連携すると、上流が認可コードを返しても、下流の戻りはエラーの画面（HTTP 200）で、サインインしない**
+
+| | |
+|---|---|
+| 観点 | **資格情報（client_secret・認可コード）を、暗号化しない接続で送らない**（Open棟梁 の部品が送らずに断る。OpenTouryo#806）。**断られたことは上流の設定の誤りなので、500 にせず、理由を残してエラーの画面にする。****以前は、部品の例外を受けず、戻りが 500 になった**（net48 は例外の画面への 302）。 |
+| 根拠 | RFC 6749 §10.8 / #577 |
+| テスト | `RT57701_上流のTokenの口がhttpsでなければ500にせず断る` |
+
+**手順**
+
+1. 管理画面で、Token の口だけをループバックでない http（http://upstream-rt577.invalid/token）にした OIDC の上流の行を足す
+1. 上流でサインインしておき、下流でその上流を選んで ID 連携する
+1. 下流の戻りは、Token の口へ送らずに、エラーの画面を出す
+
+**検証（合否を判定する）**
+
+- 上流は認可コードを返す（上流の行の認可の口とクライアントは正しい）
+- 下流の戻りの状態コード（エラーの画面。以前は 500、net48 は例外の画面への 302）
+- 下流にサインインしていない
+
+## RT-577.2 **ヘッダの `crit` に、理解しない拡張を挙げた client_assertion は、署名が合っていても `invalid_client` で断る。`crit` の無い同じ形の JWT は通る**
+
+| | |
+|---|---|
+| 観点 | **RFC 7515 §4.1.11 は、受け手が `crit` に挙げた拡張を理解しないなら、その JWS を無効とする（MUST）。****判定は Open棟梁 の部品の JWS の検証に在る**（OpenTouryo#813。以前は `crit` を見ずに受けていた）。 |
+| 根拠 | RFC 7515 §4.1.11 / #577 |
+| テスト | `RT57702_理解しないcritの在るclient_assertionは断る` |
+
+**手順**
+
+1. ヘッダに crit（理解しない拡張 urn:mpas:e2e:unknown）を入れた client_assertion で /revoke を呼ぶ
+1. 対照：crit の無い同じ形の client_assertion で /revoke を呼ぶ
+
+**検証（合否を判定する）**
+
+- HTTP 401 ＋ invalid_client
+- 認証が通る（HTTP 200）
+
+## RT-577.3 ID 連携の ACS が、上流の鍵で正しく署名していても、署名の方式が RSA-SHA1（ダイジェストが SHA-1）の応答を受けない（上流：Keycloak）
+
+| | |
+|---|---|
+| 観点 | **SHA-1 の署名は、衝突を作れるので受けない**（Open棟梁 の部品が、受ける署名の方式を許可リストで限るようになった。OpenTouryo#822）。**以前は、鍵が合えば方式を問わずに受けていた。** |
+| 根拠 | OpenTouryo#822 / #577 |
+| テスト | `RT577_3_ID連携のACSがRSA_SHA1で署名した応答を受けない` |
+
+**手順**
+
+1. 対照：Response を、上流の鍵で RSA-SHA256 で署名し直す
+1. Response を、上流の鍵で RSA-SHA1（ダイジェストは SHA-1）で署名し直す
+
+**検証（合否を判定する）**
+
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- サインインする（テストの署名を検証できる）
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- サインインしない（RSA-SHA1 の署名は受けない。OpenTouryo#822）
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 
@@ -20891,7 +20950,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- **値は出さない。** 名前だけを見る（`14_TESTING.md` 9 節）。**`SessionTimeOut` だけは除いている** — **Open棟梁 の部品が名前を決め、MPAS の `CookieNamePrefix` が掛からない**（Open棟梁 の設定 `FxCookieNamePrefix` なら分けられるが、上流・下流の構成は設定していない）。ただし、**雛形は `FxSessionTimeOutCheck` を `off` にしているので読まれない**（`13_CONFIGURATION.md` 11 節）。
+- **値は出さない。** 名前だけを見る（`14_TESTING.md` 9 節）。**Open棟梁 の `SessionTimeOut` も除かない** — MPAS の `CookieNamePrefix` は掛からないが、構成で Open棟梁 の設定 `FxCookieNamePrefix` を分けた（`__Host-upstream_` など。#577）。
 
 ## CN-5.1 下流コンテナから上流コンテナへ委譲して、下流にサインインできる
 

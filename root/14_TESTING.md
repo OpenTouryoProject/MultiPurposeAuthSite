@@ -1905,18 +1905,23 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **`Referrer-Policy` は #565 で付けた**（`RT-565.1`。脅威の一覧の `THR-RFC9700-4.2-1` は測る）
 - **`RT-548.1` が見るのは `script` の `src` と `link` の `href` だけ**（`img`・`iframe`・CSS の `@import`・スクリプトが後から作る要素は見ない）。**画面を読み込んだときのほかのオリジンへの要求は、`RT-548.2` が WebAuthn の流れの中でだけ見る。** **未サインインで認可の要求から来たサインインの画面は、クライアントのロゴ（`logo_uri`）を、クライアントのサイトから `img` で読む**（#427。測っていない。`RT-548.1` は認可の要求を付けずに開く）
 
-##### Open棟梁 の部品（OpenTouryo#833）への追随：ID 連携の上流の口が https でなければ、500 にせず断る・`crit` の在る JWS を断る（`RT-577.*`。#577）
+##### Open棟梁 の部品（OpenTouryo#833）への追随：ID 連携の上流の口が https でなければ、500 にせず断る・`crit` の在る JWS・RSA-SHA1 の SAML2 の署名を断る（`RT-577.*`。#577）
 
 | | 測ること |
 |---|---|
 | **`RT-577.1`** | **両版で、管理画面で Token の口だけをループバックでない http（`http://upstream-rt577.invalid/token`）にした OIDC の上流の行を足し、その上流で ID 連携すると、上流は認可コードを返すが、下流の戻りはエラーの画面（HTTP 200）で、サインインしない**（`IdFederationHttpsTests`） |
 | **`RT-577.2`** | **両版で、ヘッダの `crit` に理解しない拡張（`urn:mpas:e2e:unknown`）を挙げた `client_assertion`（署名は正しい）で `/revoke` を呼ぶと `401 invalid_client`、`crit` の無い同じ形の JWT は通る**（RFC 7515 §4.1.11。判定は Open棟梁 の部品の JWS の検証。OpenTouryo#813。`JwsCritHeaderTests`） |
+| **`RT-577.3`** | **両版で、ID 連携の ACS（SP の役）は、上流（MPAS・Keycloak）の鍵で正しく署名していても、署名の方式が RSA-SHA1（ダイジェストが SHA-1）の応答ではサインインしない。RSA-SHA256 で署名し直した対照はサインインする**（Open棟梁 の部品の許可リスト。OpenTouryo#822。`SpRoleResponseTests`） |
 
 - **Open棟梁 の部品（OpenTouryo#806）は、https（かループバックの http）でない口へは資格情報を送らず、`ArgumentException` で断る。以前は、下流がその例外を受けず、戻りが 500 になった**（net48 は例外の画面への 302）
 - **行に上流の `issuer` を入れる**（無いと、Token の要求より前の、認可応答の `iss` の照合（#549）で断られ、この分岐に届かない。**はじめの版はそうなっており、直す前の版でも通った**。入れた後は、直す前の版で net10.0 が 500、net48 が 302 で落ちた）
 - **`container/E2E` の下流は、上流（コンテナの中）へ http で送るので、`OAuth2AndOidcRequireHttps=false` にしてある**（人の判断）。入れないと、`CN-5.1`・`5.2`・`5.4`・`5.6` が落ちる
 - **測っていないもの**：UserInfo の口が http のとき（Token の口と同じ形で受ける）。鍵（`jwks_uri`・discovery）・SAML2 のメタデータの取得元が http のとき。`crit` を、`client_assertion` のほかの JWS（Request Object・CIBA の要求・JWT Bearer の `assertion`・DPoP の証明）で送ったとき（同じ部品の検証を通る）
-- **`RT-577.2` は、#813 の前の部品では回していない**（Open棟梁 の部品は git に無く、前の版が手元に無い）。対照（`crit` の無い JWT が通る）で、署名・クレームの誤りで断られているのではないことを確かめる
+- **Open棟梁 の部品の変化のうち、測っていないもの**（テストから値を替えられないため）：
+  - **SAML2 の 2048 ビット未満の RSA の鍵を断る**（OpenTouryo#828）— SP の役が使う鍵は構成の上流の証明書（2048 ビット）で、IdP の役で短い鍵の SP を登録し、その鍵で要求に署名する部品がテストに無い
+  - **`IdToken.Verify` が、信頼しない相手の並んだ `aud` を断る**（OpenTouryo#804）— 上流（MPAS・Keycloak）は `aud` に下流だけを入れ、テストから足せない
+  - **discovery の URL を、期待する Issuer から作った形でなければ使わない**（OpenTouryo#812）、**SAML2 のメタデータの `validUntil`・`cacheDuration`**（OpenTouryo#802）— 上流が正しい形で出すので、外れた形を出す上流がテストに無い（期限の内の上流のメタデータで、`CN-5.3`・`5.5` が通ることは確かめた）
+- **`RT-577.2`・`RT-577.3` は、直す前の部品では回していない**（Open棟梁 の部品は git に無く、前の版が手元に無い）。対照（`crit` の無い JWT が通る・RSA-SHA256 で署名し直した応答でサインインする）で、署名・クレームの誤りで断られているのではないことを確かめる
 - **Open棟梁 の `SessionTimeOut`**（OpenTouryo#831）は、雛形の `FxCookieNamePrefix` を `__Host-` にして、`RT-566.1` で測るようにした（`RT-566.1` の節。`container/E2E` は `__Host-upstream_` などで分け、`CN-4.1` で除くのもやめた）
 
 ##### Open棟梁 の部品（OpenTouryo#827）への追随：bearer でない確認・評価できない条件の理由と、短い鍵（`RT-573.*`。#573）

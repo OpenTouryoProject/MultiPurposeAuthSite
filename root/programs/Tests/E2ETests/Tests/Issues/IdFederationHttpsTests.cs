@@ -94,7 +94,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     "**資格情報（client_secret・認可コード）を、暗号化しない接続で送らない**（Open棟梁 の部品が送らずに断る。OpenTouryo#806）。"
                     + "**断られたことは上流の設定の誤りなので、500 にせず、理由を残してエラーの画面にする。**"
                     + "**以前は、部品の例外を受けず、戻りが 500 になった**（net48 は例外の画面への 302）。",
-                    "RFC 6749 §3.2・§10.9 / #577");
+                    "RFC 6749 §10.8 / #577");
 
                 string clientId = Environment.GetEnvironmentVariable("E2E_IdFederationClientId_" + targetKey);
                 string clientSecret = Environment.GetEnvironmentVariable("E2E_IdFederationClientSecret_" + targetKey);

@@ -43,7 +43,7 @@ using Xunit.Abstractions;
 namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 {
     /// <summary>
-    /// RT-577.2. **ヘッダに、理解しない拡張を挙げた `crit` の在る JWS は、署名が合っていても断る**（RFC 7515 §4.1.11・RFC 8725 §2.3）。
+    /// RT-577.2. **ヘッダに、理解しない拡張を挙げた `crit` の在る JWS は、署名が合っていても断る**（RFC 7515 §4.1.11）。
     /// </summary>
     /// <remarks>
     /// **RFC 7515 §4.1.11**：受け手が `crit` に挙げられた拡張を理解しない・処理しないなら、その JWS は無効（MUST）。
@@ -72,7 +72,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     "**ヘッダの `crit` に、理解しない拡張を挙げた client_assertion は、署名が合っていても `invalid_client` で断る。`crit` の無い同じ形の JWT は通る**",
                     "**RFC 7515 §4.1.11 は、受け手が `crit` に挙げた拡張を理解しないなら、その JWS を無効とする（MUST）。**"
                     + "**判定は Open棟梁 の部品の JWS の検証に在る**（OpenTouryo#813。以前は `crit` を見ずに受けていた）。",
-                    "RFC 7515 §4.1.11 / RFC 8725 §2.3 / #577");
+                    "RFC 7515 §4.1.11 / #577");
 
                 ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient_24);
                 string issuer = await client.IssuerAsync();

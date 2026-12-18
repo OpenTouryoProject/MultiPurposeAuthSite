@@ -35,6 +35,7 @@
 //*  2026/12/13  玄人 幸道         RT-485.1 の (7)・(8) の検証の文面から、実行ごとに作る NameID を外した（TESTCASES.md が作り直しのたびに変わっていた。#485）
 //*  2026/12/13  玄人 幸道         RT-485.2 の (8)（Destination の違う応答）を観測から検証に上げ、(9)（Destination の無い応答）を足した（部品が照合する。OpenTouryo#792。#539）
 //*  2026/12/16  玄人 幸道         RT-485.2 に (10)（bearer でない SubjectConfirmation）・(11)（評価できない条件）を足した（部品が断る。OpenTouryo#798。#573）
+//*  2026/12/18  玄人 幸道         RT-577.3（RSA-SHA1 で署名した応答を受けない。OpenTouryo#822）を足した（#577）
 //**********************************************************************************
 
 using System;
@@ -344,6 +345,54 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                     r.Verify(step + " サインインしない（bearer でない Assertion・評価できない条件の付いた Assertion は受けない。OpenTouryo#798）", !assertion.SignedIn,
                         "サインインしない", assertion.SignedIn ? "**サインインした**" : "サインインしない");
                 }
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-577.3
+
+        /// <summary>RT-577.3 ID 連携の ACS が、RSA-SHA1 で署名した上流の応答を受けない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <param name="upstreamKind">上流（mpas / keycloak）</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(UpstreamCases))]
+        public async Task RT577_3_ID連携のACSがRSA_SHA1で署名した応答を受けない(string targetKey, string upstreamKind)
+        {
+            using (IdPClient probe = this.Client(targetKey))
+            {
+                await using Upstream upstream = await this.OpenUpstreamAsync(probe, upstreamKind);
+
+                TestReport r = this.Report("RT-577.3",
+                    "ID 連携の ACS が、上流の鍵で正しく署名していても、署名の方式が RSA-SHA1（ダイジェストが SHA-1）の応答を受けない（上流：" + upstream.Name + "）",
+                    "**SHA-1 の署名は、衝突を作れるので受けない**（Open棟梁 の部品が、受ける署名の方式を許可リストで限るようになった。OpenTouryo#822）。"
+                    + "**以前は、鍵が合えば方式を問わずに受けていた。**",
+                    "OpenTouryo#822 / #577");
+
+                r.Target(probe.Target.DisplayName + " POST " + Saml2Federation.AcsActionPath + " ← 上流 " + upstream);
+
+                r.Step("(1) 対照：Response を、上流の鍵で RSA-SHA256 で署名し直す");
+
+                Acs control = await this.PostTransformedAsync(r, targetKey, upstream,
+                    (xml, cert) => Saml2XmlSigner.SignResponseOnly(xml, cert));
+
+                r.Verify("サインインする（テストの署名を検証できる）", control.SignedIn,
+                    "サインインする", control.SignedIn ? "サインインした" : "**サインインしない**");
+
+                Assert.True(control.SignedIn, "前提: テストの署名で署名し直した応答でサインインできること");
+
+                r.Step("(2) Response を、上流の鍵で RSA-SHA1（ダイジェストは SHA-1）で署名し直す");
+
+                Acs sha1 = await this.PostTransformedAsync(r, targetKey, upstream,
+                    (xml, cert) => Saml2XmlSigner.SignResponseOnly(xml, cert,
+                        System.Security.Cryptography.Xml.SignedXml.XmlDsigRSASHA1Url,
+                        System.Security.Cryptography.Xml.SignedXml.XmlDsigSHA1Url));
+
+                r.Verify("サインインしない（RSA-SHA1 の署名は受けない。OpenTouryo#822）", !sha1.SignedIn,
+                    "サインインしない", sha1.SignedIn ? "**サインインした**" : "サインインしない");
 
                 r.Done();
             }
