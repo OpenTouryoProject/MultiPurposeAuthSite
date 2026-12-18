@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/14  玄人 幸道         新規（#558）
+//*  2026/12/17  玄人 幸道         WaitForFunctionAsync をやめ、WebUi.WaitUntilAsync で待つ（CSP の script-src 'self' の画面で eval が断られる。#576）
 //**********************************************************************************
 
 using System;
@@ -109,9 +110,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                 await WebUi.GotoAsync(page, url);
 
                 //  **画面のスクリプトが #debug に書くのを待つ**（jQuery の ready の中で書く）。
-                await page.WaitForFunctionAsync(
-                    "() => (document.getElementById('debug') || {}).textContent.indexOf('Objected fragment') >= 0",
-                    null, new PageWaitForFunctionOptions { Timeout = 30000 });
+                //    **`WaitForFunctionAsync` は CSP の下で断られる**ので、`WebUi.WaitUntilAsync` で待つ（#576）。
+                bool written = await WebUi.WaitUntilAsync(page,
+                    "() => (document.getElementById('debug') || {}).textContent.indexOf('Objected fragment') >= 0", 30000);
+
+                Assert.True(written, "前提: 画面のスクリプトが #debug に書くこと");
 
                 //  **ハンドラが動く余地を残してから見る**（直す前は、画像の読み込みの失敗の後に動く）。
                 await Task.Delay(WaitMilliseconds);

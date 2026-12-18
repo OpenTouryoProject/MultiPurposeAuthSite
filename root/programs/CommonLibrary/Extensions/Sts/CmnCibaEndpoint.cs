@@ -45,6 +45,7 @@
 //*  2026/12/08  玄人 幸道         クライアント認証の証明を登録種別で確かめ、fapi_ciba の client_secret の認証を断る（FAPI-CIBA §5.2.2。#501）
 //*  2026/12/12  玄人 幸道         制御文字を含む binding_message を invalid_binding_message で断る（PostgreSQL のストアだけ NUL 文字で 500 になっていた。#523）
 //*  2026/12/12  玄人 幸道         署名した要求の iss を、署名の検証の前に照合し、検証は期待する client_id を受ける Open棟梁 の版にした（CIBA Core §7.1.1。OpenTouryo#780。#529）
+//*  2026/12/17  玄人 幸道         fapi_ciba の登録の要求は、binding_message が無い・空白だけなら invalid_request で断る（FAPI-CIBA ID1 §5.2.2。#543）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -615,6 +616,22 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             {
                 err = CmnCibaEndpoint.InvalidBindingMessage;
                 errDescription = "The binding_message must not contain control characters.";
+                return false;
+            }
+            //  **fapi_ciba の登録の要求は、binding_message を求める**（FAPI-CIBA ID1 §5.2.2 の
+            //    「一意の認可の文脈があることを確かめるか、binding_message を求める」。#543）。
+            //    **以前は CIBA Core §7.1 の OPTIONAL のまま、無い要求も受けていた。**
+            //    「一意の認可の文脈」は仕様が形を決めておらず、MPAS には確かめる手段が無いので、binding_message を求める。
+            //    binding_message は、消費デバイス（POS の端末など）と認証デバイスの取引を結び付けて利用者に示すもの。
+            //    **無い・空白だけなら、人の判断で invalid_request**（CIBA Core §13 の「必須のパラメタが無い」）。
+            //    値が誤っているとき（制御文字。上）は invalid_binding_message のまま。
+            //    **CIBA は fapi_ciba の登録にしか許していない**（ClientModePolicy の表）ので、実際にはすべての要求に当たる。
+            if (string.IsNullOrWhiteSpace(binding_message)
+                && ClientModePolicy.TryParse(Helper.GetInstance().GetClientMode(client_id), out OAuth2AndOIDCEnum.ClientMode bindingClientMode)
+                && bindingClientMode == OAuth2AndOIDCEnum.ClientMode.fapi_ciba)
+            {
+                err = OAuth2AndOIDCConst.invalid_request;
+                errDescription = "The binding_message is required for this client.";
                 return false;
             }
             // user_code

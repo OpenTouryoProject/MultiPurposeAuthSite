@@ -40,6 +40,7 @@
 //*  2026/11/04  玄人 幸道         ID 連携の単数キーは、test.ps1 が渡す環境変数を構成に重ねる（雛形ではコメントにした）
 //*  2026/12/04  玄人 幸道         ID 連携の上流と別のサイトにした下流（core_xs / netfx_xs。127.0.0.1）を足した（#465）
 //*  2026/11/04  玄人 幸道         クライアント名を改めた（TestClient1〜4・6。TestClient5 は種データの TestClient_36 へ移した）
+//*  2026/12/18  玄人 幸道         古い形（$2$）のパスワードのテスト利用者 LegacyPasswordUserName を足した（#575）
 //**********************************************************************************
 
 using System;
@@ -556,6 +557,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <summary>WebAuthn の資格情報を持つ利用者の素（#277 の段階 7）</summary>
         private const string WebAuthnUserBase = "webauthn_tanaka";
 
+        /// <summary>古い形（`$2$`）のパスワードのテスト利用者の名前（接尾辞の前。#575）</summary>
+        private const string LegacyPasswordUserBase = "legacy_tanaka";
+
         /// <summary>`MPAS_TESTUSER` による上書き（両ターゲットに効く）</summary>
         private static string _testUserOverride = null;
 
@@ -620,6 +624,20 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         public static string WebAuthnUserName(string targetKey)
         {
             return WebAuthnUserBase + Suffix(targetKey);
+        }
+
+        /// <summary>
+        /// 古い形（`$2$`）のパスワードを持つ利用者（#575）。
+        /// </summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>利用者名</returns>
+        /// <remarks>
+        /// **サイトが、この利用者のサインイン（画面・ROPC）の度に、ハッシュを `$2$` に戻す**（`TestLegacyPassword`）。
+        /// **画面で初めてサインインしたときに作られる**（パスワードは `TestUserPWD`）。
+        /// </remarks>
+        public static string LegacyPasswordUserName(string targetKey)
+        {
+            return LegacyPasswordUserBase + Suffix(targetKey);
         }
 
         /// <summary>上流（ID フェデレーションの IdP）のテスト ユーザ名</summary>

@@ -16,6 +16,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/09/16  玄人 幸道         新規（#216）
+//*  2026/12/17  玄人 幸道         SendCode は NotifyAsync を通さずに送るようにした（試みの値を添える。#560）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Entity;
@@ -83,6 +84,11 @@ namespace MultiPurposeAuthSite.Manager
         /// <remarks>
         /// **通知の title は "2FA" 固定。** 認証デバイスは title で画面を切り替える。
         /// data の code も、認証デバイスが読むキーと揃える。
+        ///
+        /// **2FA の画面（AccountController.SendCode）は、ここを通さずに送る**（#560）。
+        /// 承認をサインインの試みに結び付けるため、試みの値（attempt）を data に添え、
+        /// 同じ値をブラウザの Cookie に控える必要があり、ここではブラウザに触れないため。
+        /// ここから送った通知（試みの値が無い）では、`/2fa_result` の承認は受け付けられない。
         /// </remarks>
         public override Task NotifyAsync(
             string token, UserManager<ApplicationUser, string> manager, ApplicationUser user)

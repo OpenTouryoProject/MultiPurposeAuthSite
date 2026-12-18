@@ -31,6 +31,7 @@
 //*  2026/11/03  玄人 幸道         新規（#331）
 //*  2026/11/03  玄人 幸道         RT-331.9（列の幅を超える値でトークンを引いても 500 にしない）を足した（#331）
 //*  2026/11/03  玄人 幸道         RT-331.10（列の幅を超える値で画面から引いても 500 にしない）を足した（#331）
+//*  2026/12/18  玄人 幸道         パスキーの削除に、今のパスワードを送るようにした（#568）
 //**********************************************************************************
 
 using System;
@@ -266,7 +267,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     calls.Add(new KeyValuePair<string, HttpResponseMessage>("RemoveWebAuthnData publicKeys",
                         await client.PostFormAsync("/Manage/RemoveWebAuthnData", new Dictionary<string, string>()
                         {
-                            { "__RequestVerificationToken", m.Groups["value"].Value }, { "publicKeys", longValue }
+                            //  **今のパスワードも送る**（#568。パスワードの確かめの先の、資格情報を引く口に届かせる）。
+                            { "__RequestVerificationToken", m.Groups["value"].Value }, { "publicKeys", longValue },
+                            { "password", client.Config.Get("TestUserPWD") }
                         })));
                 }
 

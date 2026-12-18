@@ -31,6 +31,10 @@
 //*  2026/10/23  玄人 幸道         新規（Config.cs から partial に分割。#294）
 //*  2026/11/30  玄人 幸道         ID 連携の途中の状態の Cookie の名前を足した（#449）
 //*  2026/11/30  玄人 幸道         サインインを待つ SAML2 の POST の要求の Cookie の名前を足した（#448）
+//*  2026/12/17  玄人 幸道         Secure を強制する配備では、Cookie の名前に __Host- の接頭辞を付ける（PrefixedCookieName・CookieNamesArePrefixed。ASVS 5.0.0 3.3.1・3.3.3。#566）
+//*  2026/12/18  玄人 幸道         CookieNamePrefix の説明に、Open棟梁 の SessionTimeOut は FxCookieNamePrefix で分けることを書いた（#577）
+//*  2026/12/18  玄人 幸道         StretchCount を外した（パスワードのハッシュは PBKDF2 の固定の回数。#575）
+//*  2026/12/18  玄人 幸道         サインインのセッションの絶対の上限 AuthCookieAbsoluteExpiresFromHours を足した（OWASP ASVS 5.0.0 7.3.2。#568）
 //**********************************************************************************
 
 #if NETCORE
@@ -38,6 +42,7 @@ using MultiPurposeAuthSite.Extensions.FIDO;
 #endif
 
 using System;
+using System.Globalization;
 
 using Touryo.Infrastructure.Framework.Authentication;
 using Touryo.Infrastructure.Public.Util;
@@ -228,17 +233,6 @@ namespace MultiPurposeAuthSite.Co
             }
         }
 
-        /// <summary>
-        /// パスワード・ハッシュ生成に利用されるストレッチ回数
-        /// </summary>
-        public static int StretchCount
-        {
-            get
-            {
-                return Convert.ToInt32(GetConfigParameter.GetConfigValue("StretchCount"));
-            }
-        }
-
         #endregion
 
         #region ロックアウト
@@ -298,17 +292,20 @@ namespace MultiPurposeAuthSite.Co
         /// | 認証・外部ログイン・2FA（Identity の 4 スキーム） | <see cref="AuthCookieName"/>、または枠組みの既定 |
         /// | セッション | `sessionState:SessionCookieName` |
         /// | `auth_time` / `re_auth_at` / `op_session` | このクラスの定数 |
-        /// | TempData（net10.0 版だけ） | 枠組みの既定 |
+        /// | TempData・AntiForgery | 枠組みの既定 |
+        /// | 自己テストの途中の値（`test_*`）・プッシュの 2FA の試み | `Const`・`TwoFactorPushProvider` の定数 |
+        ///
+        /// **`Secure` を強制する配備（<see cref="CookieSecureRequired"/>）では、さらに先頭に `__Host-` が付く**（#566。<see cref="PrefixedCookieName"/>）。
         ///
         /// **外部ログインの Cookie も要る。** **ID フェデレーションの途中で使う**ので、
         /// ここが混ざると連携が壊れる（サインインの Cookie だけでは足りない）。
         ///
-        /// **Open棟梁 が書く `SessionTimeOut` は分けられない**（`FxHttpCookieIndex` の定数）。
+        /// **Open棟梁 が書く `SessionTimeOut` には掛からない**（名前は Open棟梁 の部品が決める）。
+        /// 分けるなら Open棟梁 の設定 `FxCookieNamePrefix` を使う（雛形は `__Host-`。`container/E2E` は `__Host-upstream_` など。#577）。
         /// 雛形は `FxSessionTimeOutCheck` を `off` にしているため、**いまは読まれない。**
         ///
-        /// **AntiForgery は対象外。** net10.0 版は名前にアプリごとのハッシュが入り、
-        /// **もともと衝突しない。** **net48 版のセッション Cookie も対象外**
-        /// （ASP.NET のもので、`system.web/sessionState` の `cookieName` で決まる）。
+        /// **net48 版のセッション Cookie は対象外**
+        /// （ASP.NET のもので、`system.web/sessionState` の `cookieName` で決まる。**`__Host-` も、そこに書いてある**。#566）。
         /// </remarks>
         public static string CookieNamePrefix
         {
@@ -333,22 +330,52 @@ namespace MultiPurposeAuthSite.Co
         /// **先頭の `.` は「ホスト専用（host-only）」を表す慣習**で、
         /// **枠組みが付けた `.` を潰さない**ため、後ろへ入れる。
         /// **見た目も揃う**（どの Cookie も `.` の直後に接頭辞が来る）。
+        ///
+        /// **`Secure` を強制する配備（<see cref="CookieSecureRequired"/>）では、その前に `__Host-` を付ける**（#566。OWASP ASVS 5.0.0 3.3.1・3.3.3）。
+        /// `auth_time` → `__Host-upstream_auth_time`、`.AspNetCore.Identity.Application` → `__Host-.upstream_AspNetCore.Identity.Application`。
+        /// **`__Host-` は名前の先頭でなければ効かない**ので、`.` の後ろではなく、いちばん前に付ける。
+        /// **ブラウザは、`Secure` 付き・`Path=/`・`Domain` なしの Cookie だけを受け付ける**（RFC 6265bis §4.1.3.2）ので、書く側は `Path=/` にそろえる。
+        /// **ポートは Cookie の範囲に入らない**ので、`CookieNamePrefix` は `__Host-` を付けても要る。
         /// </remarks>
         public static string PrefixedCookieName(string name)
         {
-            string prefix = Config.CookieNamePrefix;
-
-            if (string.IsNullOrEmpty(prefix) || string.IsNullOrEmpty(name))
+            if (string.IsNullOrEmpty(name))
             {
                 return name;
             }
 
-            if (name.StartsWith("."))
+            string prefix = Config.CookieNamePrefix;
+            string prefixed = name;
+
+            if (!string.IsNullOrEmpty(prefix))
             {
-                return "." + prefix + name.Substring(1);
+                prefixed = name.StartsWith(".") ? "." + prefix + name.Substring(1) : prefix + name;
             }
 
-            return prefix + name;
+            if (Config.CookieSecureRequired && !prefixed.StartsWith(Config.HostCookiePrefix, StringComparison.Ordinal))
+            {
+                prefixed = Config.HostCookiePrefix + prefixed;
+            }
+
+            return prefixed;
+        }
+
+        /// <summary>`Secure` を強制する配備で、Cookie の名前の先頭に付ける接頭辞（#566）</summary>
+        public const string HostCookiePrefix = "__Host-";
+
+        /// <summary>
+        /// 枠組みが名前を決める Cookie（認証・AntiForgery・TempData）に、<see cref="PrefixedCookieName"/> を掛ける必要があるか（#566）
+        /// </summary>
+        /// <remarks>
+        /// **`CookieNamePrefix` が在るか、`Secure` を強制する配備（`__Host-` を付ける）なら true。**
+        /// **どちらも無ければ、枠組みの既定の名前のまま**（従来どおり）。
+        /// </remarks>
+        public static bool CookieNamesArePrefixed
+        {
+            get
+            {
+                return !string.IsNullOrEmpty(Config.CookieNamePrefix) || Config.CookieSecureRequired;
+            }
         }
 
         /// <summary>
@@ -462,6 +489,40 @@ namespace MultiPurposeAuthSite.Co
             {
                 return TimeSpan.FromHours(Double.Parse(GetConfigParameter.GetConfigValue("AuthCookieExpiresFromHours")));
             }
+        }
+
+        /// <summary>
+        /// サインインのセッションの絶対の上限（時間。#568）
+        /// </summary>
+        /// <remarks>
+        /// **サインインしてから、この時間を過ぎたら、使い続けていても（スライドしていても）サインインし直させる**（OWASP ASVS 5.0.0 7.3.2）。
+        /// **管理画面の再サインインでは延びない**（`SessionLifetime`）。
+        /// **無い・読めない・0 以下なら 720 時間（30 日）**（外す設定は作らない）。**小数を書ける**（E2E の `-ShortLifetimes` は数秒にする）。
+        /// </remarks>
+        public static TimeSpan AuthCookieAbsoluteExpiresFromHours
+        {
+            get
+            {
+                return Config.ParseAuthCookieAbsoluteExpiresFromHours(
+                    GetConfigParameter.GetConfigValue("AuthCookieAbsoluteExpiresFromHours"));
+            }
+        }
+
+        /// <summary>`AuthCookieAbsoluteExpiresFromHours` の値を読む（#568）</summary>
+        /// <param name="value">設定の値</param>
+        /// <returns>上限（無い・読めない・0 以下・10 年を超えるなら 720 時間）</returns>
+        public static TimeSpan ParseAuthCookieAbsoluteExpiresFromHours(string value)
+        {
+            double hours;
+
+            if (!string.IsNullOrEmpty(value)
+                && Double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out hours)
+                && 0 < hours && hours <= 24 * 365 * 10)
+            {
+                return TimeSpan.FromHours(hours);
+            }
+
+            return TimeSpan.FromHours(720);
         }
 
         /// <summary>

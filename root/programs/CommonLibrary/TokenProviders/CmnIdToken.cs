@@ -40,6 +40,7 @@
 //*  2026/11/10  玄人 幸道         FAPI2（JWE）の中の JWS を、登録の id_token_signed_response_alg で署名するようにした（#355）
 //*  2026/11/11  玄人 幸道         response_type=id_token のとき、scope のクレームを id_token に残すようにした（#360）
 //*  2026/12/03  玄人 幸道         at_hash・c_hash・s_hash を、署名の alg のハッシュで作るようにした（#453）
+//*  2026/12/16  玄人 幸道         署名の鍵を SigningKeys.ForSigning で引き、署名の鍵（pfx）の無い alg を例外にしないようにした（#571）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -187,7 +188,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                         //  仕様と違う値だった（OpenTouryo#730 から、Open棟梁 の `IdToken.Verify` も断る）。
                         //  **扱わない alg では `CreateHash` が例外を投げる**ので、先に鍵の表で確かめ、従来どおり空を返す
                         //  （入口の CheckClientMode で弾いてあるので、ここには来ない）。
-                        if (SigningKeys.Of(alg) == null)
+                        if (SigningKeys.ForSigning(alg) == null)   // 署名できる鍵だけ（#571）
                         {
                             return "";
                         }
@@ -233,7 +234,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                                     CustomEncode.ByteToString(CustomEncode.FromBase64UrlString(temp[0]), CustomEncode.UTF_8));
 
                             // JWS（**鍵は SigningKeys の表が持つ**。#129 の段階 3 / D-9）
-                            SigningKeys.Entry key = SigningKeys.Of(alg);
+                            SigningKeys.Entry key = SigningKeys.ForSigning(alg);
 
                             if (key == null)
                             {
@@ -271,7 +272,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                             //   **kid は、署名した鍵（jwks_uri に載る鍵）のもの**（OIDC Core 1.0 §10.1、RFC 7515 §4.1.4）。
                             //   以前は、暗号化に使うクライアントの鍵（cerJwkString）の kid を入れていたので、
                             //   **kid で jwks_uri から鍵を引く RP が、署名を確かめられなかった**（#352）。
-                            SigningKeys.Entry key = SigningKeys.Of(alg);
+                            SigningKeys.Entry key = SigningKeys.ForSigning(alg);
 
                             if (key == null)
                             {

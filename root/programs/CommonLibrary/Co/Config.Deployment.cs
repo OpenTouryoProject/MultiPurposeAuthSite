@@ -31,11 +31,16 @@
 //*  2026/10/23  玄人 幸道         新規（Config.cs から partial に分割。#294）
 //*  2026/11/18  玄人 幸道         要求先の分類ごとのプロキシの組の設定（ProxyFor*）を足した（#406）
 //*  2026/11/20  玄人 幸道         jwks_uri が ProxyForClientRegisteredUrls の組を使うようになったことを書いた（#405）
+//*  2026/12/17  玄人 幸道         CookieSecurePolicy の既定（空）を強制にし、外すのは sameasrequest だけにした。両版で強制するかを返す CookieSecureRequired を足した（ASVS 5.0.0 3.3.1。#566）
+//*  2026/12/17  玄人 幸道         HSTS の max-age と includeSubDomains の設定（HstsMaxAge・HstsIncludeSubDomains）を足した（#565）
+//*  2026/12/17  玄人 幸道         CSP の script-src に足す元の設定（ContentSecurityPolicyScriptSrc）を足した（#576）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Data;
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 using Touryo.Infrastructure.Public.Util;
 
@@ -371,23 +376,155 @@ namespace MultiPurposeAuthSite.Co
             }
         }
 
-        /// <summary>Cookie に Secure 属性を必ず付けるか（#279）</summary>
+        /// <summary>Cookie に Secure 属性を必ず付けるか（#279・#566）</summary>
         /// <remarks>
-        /// **設定キーは `CookieSecurePolicy`**（`always` のときだけ true）。
+        /// **設定キーは `CookieSecurePolicy`。** **既定（空）と `always` は強制する。外すのは `sameasrequest` だけ**（要求に合わせる）。
         ///
-        /// **既定は空＝各 Cookie の設定に従う。**
-        /// **平文 HTTP の環境で `always` にすると、Cookie が送られずサインインできなくなる**
+        /// **#566 で既定を強制にした**（OWASP ASVS 5.0.0 3.3.1。以前は `always` のときだけ強制し、空は各 Cookie の設定に従った）。
+        /// **強制すると、Cookie の名前に `__Host-` の接頭辞も付く**（<see cref="CookieSecureRequired"/>・<see cref="PrefixedCookieName"/>）。
+        /// **平文 HTTP の環境で強制すると、Cookie が送られずサインインできなくなる**
         /// （AntiForgery の Cookie も返らないので、
-        /// 症状は「サインイン画面は出るが POST が 400」になる）。
+        /// 症状は「サインイン画面は出るが POST が 400」になる）。**平文 HTTP で動かすなら `sameasrequest` にする。**
         /// </remarks>
         public static bool CookieSecurePolicyAlways
         {
             get
             {
                 return (GetConfigParameter.GetConfigValue("CookieSecurePolicy") ?? "")
-                    .ToLower() == "always";
+                    .Trim().ToLower() != "sameasrequest";
             }
         }
+
+        /// <summary>Cookie に Secure 属性を必ず付ける配備か（両版。#566）</summary>
+        /// <remarks>
+        /// **net10.0 版は <see cref="CookieSecurePolicyAlways"/>（設定キー `CookieSecurePolicy`）、
+        /// net48 版は `Web.config` の `<httpCookies requireSSL="true">` で決まる。**
+        /// **true なら、Cookie の名前に `__Host-` の接頭辞を付ける**（<see cref="PrefixedCookieName"/>。ASVS 5.0.0 3.3.3）。
+        /// **`__Host-` は、`Secure` 付き・`Path=/`・`Domain` なしでなければ、ブラウザが捨てる**（RFC 6265bis §4.1.3.2）ので、
+        /// 強制しない配備（平文 HTTP）では付けない。
+        /// </remarks>
+        public static bool CookieSecureRequired
+        {
+            get
+            {
+#if NETFX
+                //  **`HttpCookie` は、作ったときに `<httpCookies>` の既定（`requireSSL`）を `Secure` に入れる**ので、それを読む
+                //  （設定の節を直に読むには System.Configuration の参照が要る）。`Web.config` を変えるとアプリが再起動するので、控えてよい。
+                return Config.RequireSslOfHttpCookies.Value;
+#else
+                return Config.CookieSecurePolicyAlways;
+#endif
+            }
+        }
+
+        /// <summary>HSTS（`Strict-Transport-Security`）の max-age（秒。#565）</summary>
+        /// <remarks>
+        /// **設定キーは `HstsMaxAge`。既定（空）は 31536000（1 年）**（OWASP ASVS 5.0.0 3.4.1 は 1 年以上を求める）。
+        /// **0 で付けない**（配備の側（IIS・リバース プロキシ）で付けるときなど）。読めない値は既定。
+        /// **https の応答だけ、ループバック（localhost）でないホストに付ける**（`SecurityHeaders`）。
+        /// **ブラウザは max-age の間、そのホスト名を https だけで開く**（サイトを戻してもブラウザに残る）。
+        /// </remarks>
+        public static long HstsMaxAge
+        {
+            get
+            {
+                return Config.ParseHstsMaxAge(GetConfigParameter.GetConfigValue("HstsMaxAge"));
+            }
+        }
+
+        /// <summary>`HstsMaxAge` の値を読む（#565。単体テストで測る）</summary>
+        /// <param name="text">設定の値</param>
+        /// <returns>max-age（秒）。**空・読めない値・負の値は既定（1 年）**</returns>
+        public static long ParseHstsMaxAge(string text)
+        {
+            long value;
+
+            return long.TryParse((text ?? "").Trim(), out value) && value >= 0 ? value : Config.DefaultHstsMaxAge;
+        }
+
+        /// <summary>HSTS の max-age の既定（1 年）</summary>
+        public const long DefaultHstsMaxAge = 31536000;
+
+        /// <summary>HSTS に includeSubDomains を付けるか（#565）</summary>
+        /// <remarks>
+        /// **設定キーは `HstsIncludeSubDomains`。既定（空）と `on` は付ける。外すのは `off` だけ**（OWASP ASVS 5.0.0 3.4.1 の L2）。
+        /// **付けると、配備したホスト名のすべてのサブドメインも https だけで開かれる。** http でしか動かないサブドメインが在る配備は `off` にする。
+        /// </remarks>
+        public static bool HstsIncludeSubDomains
+        {
+            get
+            {
+                return Config.ParseHstsIncludeSubDomains(GetConfigParameter.GetConfigValue("HstsIncludeSubDomains"));
+            }
+        }
+
+        /// <summary>`HstsIncludeSubDomains` の値を読む（#565。単体テストで測る）</summary>
+        /// <param name="text">設定の値</param>
+        /// <returns>付けるなら true（**外すのは `off` だけ**。大文字小文字と前後の空白は問わない）</returns>
+        public static bool ParseHstsIncludeSubDomains(string text)
+        {
+            return (text ?? "").Trim().ToLower() != "off";
+        }
+
+        /// <summary>
+        /// **CSP の `script-src 'self'` の後ろに足す元**（#576）。
+        /// </summary>
+        /// <remarks>
+        /// **設定キーは `ContentSecurityPolicyScriptSrc`。既定（空）は足さない**（`script-src 'self'` だけ）。
+        /// **画面に、ほかのオリジンのスクリプト（解析のタグなど）を足した配備のための設定**で、空白で区切って書く（`https://cdn.example.com 'sha256-…'`）。
+        /// **`script-src` を外す口は無い**（OWASP ASVS 5.0.0 3.4.3。弱める分岐を増やさない）。
+        /// **足せるのは、https のホストの元と、ハッシュの元だけ**（`ParseContentSecurityPolicyScriptSrc`）。
+        /// **`'unsafe-inline'`・`'unsafe-eval'`・`*`・`data:` などを書いても捨てる**（足すことで、実質的に外せないようにする。別モデルのレビューの指摘）。
+        /// </remarks>
+        public static string ContentSecurityPolicyScriptSrc
+        {
+            get
+            {
+                return Config.ParseContentSecurityPolicyScriptSrc(GetConfigParameter.GetConfigValue("ContentSecurityPolicyScriptSrc"));
+            }
+        }
+
+        /// <summary>`ContentSecurityPolicyScriptSrc` の値を読む（#576。単体テストで測る）</summary>
+        /// <param name="text">設定の値</param>
+        /// <returns>
+        /// 空白で区切った元のうち、**足してよいもの**を 1 つの空白でつないだ値（無ければ空）。
+        /// **足してよいのは、https のホストの元（`https://cdn.example.com`・`https://*.example.com/js/`）と、
+        /// ハッシュの元（`'sha256-…'`・`'sha384-…'`・`'sha512-…'`）だけ**（CSP Level 3 §2.3.1 の host-source・hash-source）。
+        /// **ほかは捨てる**：`'unsafe-inline'`・`'unsafe-eval'`・`'unsafe-hashes'`・`'strict-dynamic'`・`'nonce-…'`（決まった値の nonce は意味が無い）、
+        /// `*`・スキームだけの元（`data:`・`https:` など）・http のホスト、「;」「,」を含むもの（ほかの指令・方針を足させない。§2.2.1）
+        /// </returns>
+        public static string ParseContentSecurityPolicyScriptSrc(string text)
+        {
+            List<string> sources = new List<string>();
+
+            foreach (string token in (text ?? "").Split(new char[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (Config.ScriptSrcHostSource.IsMatch(token) || Config.ScriptSrcHashSource.IsMatch(token))
+                {
+                    sources.Add(token);
+                }
+            }
+
+            return string.Join(" ", sources);
+        }
+
+        /// <summary>足してよい https のホストの元（ホストの名前は必須。先頭のラベルだけ `*.` を許す。ポートとパスは任意）</summary>
+        private static readonly System.Text.RegularExpressions.Regex ScriptSrcHostSource =
+            new System.Text.RegularExpressions.Regex(
+                @"\Ahttps://(\*\.)?[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*(?::[0-9]{1,5})?(?:/[A-Za-z0-9\-._~%!$&()*+=:@/]*)?\z",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        /// <summary>足してよいハッシュの元</summary>
+        private static readonly System.Text.RegularExpressions.Regex ScriptSrcHashSource =
+            new System.Text.RegularExpressions.Regex(
+                @"\A'sha(?:256|384|512)-[A-Za-z0-9+/\-_]+={0,2}'\z",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+#if NETFX
+        /// <summary>`Web.config` の `<httpCookies requireSSL>`（#566）</summary>
+        private static readonly Lazy<bool> RequireSslOfHttpCookies =
+            new Lazy<bool>(() => new System.Web.HttpCookie("mpas_require_ssl_probe").Secure);
+#endif
 
         /// <summary>転送ヘッダ（X-Forwarded-Proto / -For）を取り込むか（#279）</summary>
         /// <remarks>

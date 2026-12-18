@@ -27,6 +27,9 @@
     "FxLog4NetConfFile": "C:/root/files/resource/MultiPurposeAuthSite/Log/SampleLogConf.Core.xml",
     // セッションタイムアウト検出機能のon・off
     "FxSessionTimeOutCheck": "off", // 外部ログイン不具合対応
+    // Open棟梁 の Cookie（セッションタイムアウト検出用。SessionTimeOut）の名前の接頭辞（#577）
+    //  __Host- で始めると Path=/・Secure で書く（OpenTouryo#831）。Secure を強制しない配備（CookieSecurePolicy）では空にする
+    "FxCookieNamePrefix": "__Host-",
     // ONにするとOpen棟梁 GetConfigParameterで設定ファイルより環境変数を優先。
     "FxContainerization": "on",
     // キャッシュ制御機能のon・off
@@ -89,12 +92,19 @@
     // [.NET Core / HTTPS・逆プロキシ（#279）]
     // on で HTTP を HTTPS へリダイレクト（ポートも決める。ASPNETCORE_HTTPS_PORT は**単数**）
     "UseHttpsRedirection": "",
-    // always で Cookie に Secure 属性を必ず付ける（平文 HTTP の環境で付けるとサインインできなくなる）
+    // 空・always で Cookie に Secure 属性を必ず付け、名前に __Host- を付ける（#566。既定）
+    // 平文 HTTP で動かす環境だけ sameasrequest にする（強制するとサインインできなくなる）
     "CookieSecurePolicy": "",
     // on で X-Forwarded-Proto / -For を取り込む（前段で TLS を終端する構成。詐称を許すので、アプリを直に叩ける環境では使わない）
     "UseForwardedHeaders": "",
     // 信用する前段のアドレス（カンマ区切り、空なら範囲を制限しない）
     "ForwardedHeadersKnownProxies": "",
+    // HSTS の max-age（秒。空は 1 年、0 で付けない。https の応答・localhost でないホストだけ。#565）
+    "HstsMaxAge": "",
+    // 空・on で HSTS に includeSubDomains を付ける。http でしか動かないサブドメインが在るなら off（#565）
+    "HstsIncludeSubDomains": "",
+    // CSP の script-src 'self' の後ろに足す元（空白で区切る。空なら 'self' だけ。書けるのは https のホストの元とハッシュの元だけ（'unsafe-inline'・* などは捨てる）。画面にほかのオリジンのスクリプトを足した配備のため。#576）
+    "ContentSecurityPolicyScriptSrc": "",
 
     // ==== 通知 : Config.Notification.cs ====
     // [SMTP (Eメール)]
@@ -140,7 +150,7 @@
     // UserNameの編集を許可するかどうか
     "AllowEditingUserName": "true",
     // UserNameとEmail編集時にパスワードを要求するかどうか
-    "RequirePasswordInEditingUserNameAndEmail": "false",
+    "RequirePasswordInEditingUserNameAndEmail": "true",
 
     // [パスワード]
     // パスワード検証（8文字以上の大文字・小文字、数値、記号
@@ -149,7 +159,6 @@
     "RequireDigit": "true",
     "RequireLowercase": "true",
     "RequireUppercase": "true",
-    "StretchCount": "1000",
 
     // [ロックアウト]
     // ロックアウト（5 回入力ミスすると、5分ロックアウト
@@ -159,6 +168,7 @@
 
     // [SetするCookie名]
     //  Cookie の名前に付ける接頭辞（同じホストに 2 つ立てるときだけ指定
+    //  Secure を強制する配備（CookieSecurePolicy）では、さらに先頭に __Host- が付く（#566）
     "CookieNamePrefix": "",
 
     // [Cookie 認証チケット]
@@ -169,6 +179,8 @@
     "AuthCookieExpiresFromHours": "336",
     // Cookie認証チケットのSliding（再発行）機能
     "AuthCookieSlidingExpiration": "true",
+    // サインインのセッションの絶対の上限（時間。スライドしても、これを過ぎたらサインインし直す。30 日 = 720 時間。#568）
+    "AuthCookieAbsoluteExpiresFromHours": "720",
     // SecurityStamp（検証間隔は10秒、本番は長めに設定
     "SecurityStampValidateIntervalFromSeconds": "10",
 
@@ -250,12 +262,29 @@
     "Ecdsa384PfxFilePath": "C:/root/files/resource/X509/SHA384ECDSA.pfx",
     "Ecdsa512PfxPassword": "test",
     "Ecdsa512PfxFilePath": "C:/root/files/resource/X509/SHA521ECDSA.pfx",
+    // RSA も alg ごとに鍵を分ける（1 つの鍵は 1 つの alg でだけ使う。RFC 8725 §3.1。#571）。
+    //   **鍵を設定していない alg は、広告・登録・発行しない。** RS256 は上の RsaPfxFilePath。
+    "Rs384PfxPassword": "test",
+    "Rs384PfxFilePath": "C:/root/files/resource/X509/RS384_Server.pfx",
+    "Rs512PfxPassword": "test",
+    "Rs512PfxFilePath": "C:/root/files/resource/X509/RS512_Server.pfx",
+    "Ps256PfxPassword": "test",
+    "Ps256PfxFilePath": "C:/root/files/resource/X509/PS256_Server.pfx",
+    "Ps384PfxPassword": "test",
+    "Ps384PfxFilePath": "C:/root/files/resource/X509/PS384_Server.pfx",
+    "Ps512PfxPassword": "test",
+    "Ps512PfxFilePath": "C:/root/files/resource/X509/PS512_Server.pfx",
     // 上の .pfx と対になる証明書（公開鍵）。JWK Set・SAML2 のメタデータ・自己テストの検証に使う（#339）。
     //   **空なら、以前のキー（SpRp_*CerFilePath）を読む**（配備済みの設定は、直さなくても動く）。
     "RsaCerFilePath": "C:/root/files/resource/X509/SHA256RSA_Server.cer",
     "EcdsaCerFilePath": "C:/root/files/resource/X509/SHA256ECDSA_Server.cer",
     "Ecdsa384CerFilePath": "C:/root/files/resource/X509/SHA384ECDSA.cer",
     "Ecdsa512CerFilePath": "C:/root/files/resource/X509/SHA521ECDSA.cer",
+    "Rs384CerFilePath": "C:/root/files/resource/X509/RS384_Server.cer",
+    "Rs512CerFilePath": "C:/root/files/resource/X509/RS512_Server.cer",
+    "Ps256CerFilePath": "C:/root/files/resource/X509/PS256_Server.cer",
+    "Ps384CerFilePath": "C:/root/files/resource/X509/PS384_Server.cer",
+    "Ps512CerFilePath": "C:/root/files/resource/X509/PS512_Server.cer",
     "JwkSetFilePath": "C:/root/files/resource/MultiPurposeAuthSite/JwkSet.json",
 
     // 退役させる途中の署名証明書（#292 の段階 3）
@@ -790,6 +819,9 @@
     // 値は、上流の /openid-configuration から引ける。
     // discovery（空なら IdFederationAuthorizeEndpoint の基底から組み立てる。#289）
     // "IdFederationOidcDiscoveryUrl": "https://localhost:44301/.well-known/openid-configuration",
+    // 認可応答に iss を求めるか（空なら discovery の authorization_response_iss_parameter_supported で決める。
+    //   true なら iss の無い応答を断り、false なら求めない。複数の上流は行の require_authorization_response_iss。RFC 9207 §2.4。#549）
+    // "IdFederationRequireAuthorizationResponseIss": "",
     // 認可エンドポイント
     // "IdFederationAuthorizeEndpoint": "https://localhost:44301/authorize",
     // Tokenエンドポイント

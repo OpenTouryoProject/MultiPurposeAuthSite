@@ -25,6 +25,7 @@
 //*  2026/10/10  玄人 幸道         直列化をOptInにした（GDPRの持ち出しに資格情報を入れない）
 //*  2026/10/20  玄人 幸道         ClientID のプロパティを落とした（#307 の段階 5-a-1）
 //*  2026/11/02  玄人 幸道         楽観排他の列 ConcurrencyStamp を足した（#316）
+//*  2026/12/18  玄人 幸道         パスワードの変更日を変えずにハッシュだけを置き換える ReplacePasswordHash を足した（#575）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -234,6 +235,16 @@ namespace MultiPurposeAuthSite // ルートでないとダメ？
 
                 this._passwordHash = value;
             }
+        }
+
+        /// <summary>パスワードの変更日を変えずに、ハッシュだけを今の形に置き換える（#575）</summary>
+        /// <param name="passwordHash">今の形のハッシュ（同じパスワードから作ったもの）</param>
+        /// <remarks>**パスワードは変わっていない**ので、`PasswordChangeDate`（PCI DSS の 90 日の更新）を進めない。</remarks>
+        public void ReplacePasswordHash(string passwordHash)
+        {
+            DateTime changed = this.PasswordChangeDate;
+            this.PasswordHash = passwordHash;
+            this.PasswordChangeDate = changed;
         }
 
         #endregion

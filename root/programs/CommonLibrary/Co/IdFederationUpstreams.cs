@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/13  玄人 幸道         新規（#292 の段階 1）
 //*  2026/11/06  玄人 幸道         コメントの設定キー SpRp_Isser を、改名後の SpRp_Issuer にした（OpenTouryo#666。#339）
+//*  2026/12/16  玄人 幸道         上流の登録に、認可応答に iss を求めるか（require_authorization_response_iss・単数キー IdFederationRequireAuthorizationResponseIss）を足した（RFC 9207 §2.4。#549）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.ViewModels;
@@ -116,6 +117,17 @@ namespace MultiPurposeAuthSite.Co
 
         /// <summary>上流の SSO の口（SAML2。倒れ先）</summary>
         public string SsoEndpoint { get; set; }
+
+        /// <summary>
+        /// 認可応答に `iss` を求めるか（OIDC。RFC 9207 §2.4。#549）
+        /// </summary>
+        /// <remarks>
+        /// **未設定（null）なら、上流の Discovery の `authorization_response_iss_parameter_supported` で決める**
+        /// （`IdFederationIssRequirement`）。
+        /// **true なら、`iss` の無い応答を断る。false なら、広告していても求めない**（従来どおり）。
+        /// **user store の登録（表）には列が無い**ので、表の行は常に未設定（Discovery で決める）。
+        /// </remarks>
+        public bool? RequireAuthorizationResponseIss { get; set; }
 
         /// <summary>
         /// この上流へ送る `AuthnRequest` に署名する鍵（`.pfx` のパス。SAML2）
@@ -416,7 +428,9 @@ namespace MultiPurposeAuthSite.Co
                 SigningPfxFilePath =
                     IdFederationUpstreams.Value(attributes, "signing_pfx_file_path"),
                 SigningPfxPassword =
-                    IdFederationUpstreams.Value(attributes, "signing_pfx_password")
+                    IdFederationUpstreams.Value(attributes, "signing_pfx_password"),
+                RequireAuthorizationResponseIss = IdFederationUpstreams.OptionalBool(
+                    IdFederationUpstreams.Value(attributes, "require_authorization_response_iss"))
             };
         }
 
@@ -442,7 +456,9 @@ namespace MultiPurposeAuthSite.Co
                 CerFilePath = Config.IdFederationOidcCerFilePath,
                 AuthorizeEndpoint = Config.IdFederationAuthorizeEndpoint,
                 TokenEndpoint = Config.IdFederationTokenEndpoint,
-                UserInfoEndpoint = Config.IdFederationUserInfoEndpoint
+                UserInfoEndpoint = Config.IdFederationUserInfoEndpoint,
+                RequireAuthorizationResponseIss = IdFederationUpstreams.OptionalBool(
+                    Config.IdFederationRequireAuthorizationResponseIss)
             };
         }
 
@@ -488,6 +504,24 @@ namespace MultiPurposeAuthSite.Co
 
             return (protocol == IdFederationUpstream.Saml2)
                 ? IdFederationUpstream.Saml2 : IdFederationUpstream.Oidc;
+        }
+
+        /// <summary>真偽を読む（空・未設定は null）</summary>
+        /// <param name="value">設定の値</param>
+        /// <returns>true / false / null</returns>
+        /// <remarks>
+        /// **読めない値は true**（`iss` を求める側。綴り違いで黙って緩めない。#549）。
+        /// </remarks>
+        public static bool? OptionalBool(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return null;
+            }
+
+            bool parsed;
+
+            return !bool.TryParse(value, out parsed) || parsed;
         }
 
         /// <summary>enabled を読む（空・未設定は有効）</summary>

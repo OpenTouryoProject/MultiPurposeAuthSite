@@ -65,6 +65,8 @@
 //*  2026/12/08  玄人 幸道         TestClient4_5・4_6 を private_key_jwt にし、秘密で認証する fapi_ciba の TestClient4_8 を追加（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //*  2026/12/15  玄人 幸道         TestClient4_5 の写し元を、RSA の鍵の alg が PS256 の FAPI2_Client にした（RFC 8725 §3.1。#552）
 //*  2026/12/15  玄人 幸道         RSA の鍵の JWK の alg が PS256 の normal の TestClient_55 を追加（RFC 8725 §3.1。#552）
+//*  2026/12/17  玄人 幸道         TestClient_54 のコメントを、認可コード・Hybrid も http を断る（#546）に合わせた
+//*  2026/12/17  玄人 幸道         TestClient_54 に、[::1] と localhost のループバックの redirect_uri を足した（#545）
 //**********************************************************************************
 
 using System;
@@ -889,12 +891,14 @@ namespace MultiPurposeAuthSite.Util.Test
             },
             new Entry()
             {
-                // **normal**：Implicit はループバックでない http を断り、Hybrid・認可コードは断らない（OIDC Core 1.0 §3.2.2.1。`RT-478.3`）。
+                // **normal**：ループバックでない http を、Implicit（OIDC Core 1.0 §3.2.2.1。`RT-478.3`）も認可コード・Hybrid（RFC 9700 §2.6。`RT-546.1`）も断る。
+                //   ループバックの http は断らない。
                 ClientName = "TestClient_54", ClientId = "e2e0tc54000000000000000000000000",
                 ClientMode = "normal", SourceName = "TestClient",
                 Overrides = new Dictionary<string, string>()
                 {
-                    { Const.ClientRedirectUriCode, "http://rp478.e2e.example/cb http://127.0.0.1:12347/cb" },
+                    //   **[::1] と localhost のループバックも登録する**（ポートを問わないのは IP だけ。`RT-545.1`）。
+                    { Const.ClientRedirectUriCode, "http://rp478.e2e.example/cb http://127.0.0.1:12347/cb http://[::1]:12349/cb http://localhost:12348/cb" },
                     { Const.ClientRedirectUriToken, "http://rp478.e2e.example/cb http://127.0.0.1:12347/cb" }
                 }
             },

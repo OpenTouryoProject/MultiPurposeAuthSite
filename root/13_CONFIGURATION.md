@@ -308,29 +308,27 @@ E2E テストが、**メールでしか届かない値**（メアドの確認・
 | 値 | ダイジェスト | パディング | 鍵 | 設定キー | |
 |---|---|---|---|---|---|
 | **`RS256`** | SHA-256 | PKCS #1 v1.5 | RSA | `RsaPfxFilePath` | **既定**（書かなければこれ。**FAPI の登録は `ES256`**。下の注） |
-| `RS384` | SHA-384 | 同上 | **同じ RSA の鍵** | 同上 | |
-| `RS512` | SHA-512 | 同上 | **同じ RSA の鍵** | 同上 | |
-| `PS256` | SHA-256 | **RSASSA-PSS** | **同じ RSA の鍵** | 同上 | #129 の段階 4。**FAPI が求める値** |
-| `PS384` | SHA-384 | **RSASSA-PSS** | **同じ RSA の鍵** | 同上 | 同上 |
-| `PS512` | SHA-512 | **RSASSA-PSS** | **同じ RSA の鍵** | 同上 | 同上 |
+| `RS384` | SHA-384 | 同上 | **RSA（alg ごとに別の鍵。#571）** | `Rs384PfxFilePath` | |
+| `RS512` | SHA-512 | 同上 | 同上 | `Rs512PfxFilePath` | |
+| `PS256` | SHA-256 | **RSASSA-PSS** | 同上 | `Ps256PfxFilePath` | #129 の段階 4。**FAPI が求める値** |
+| `PS384` | SHA-384 | **RSASSA-PSS** | 同上 | `Ps384PfxFilePath` | 同上 |
+| `PS512` | SHA-512 | **RSASSA-PSS** | 同上 | `Ps512PfxFilePath` | 同上 |
 | `ES256` | SHA-256 | － | EC（**P-256**） | `EcdsaPfxFilePath` | **FAPI の登録の既定**（書かなければこれ。#394） |
 | `ES384` | SHA-384 | － | EC（**P-384**） | `Ecdsa384PfxFilePath` | #129 の段階 3 |
 | `ES512` | SHA-512 | － | EC（**P-521**） | `Ecdsa512PfxFilePath` | 同上。**曲線は 521**（512 ではない） |
 
 **access_token と id_token の両方に効く**（2 つは同じ alg になる）。
 **既知でない値を書いた登録は、入口で拒否される**（`unauthorized_client`。#224 と同じ方針）。
-**画面（`Manage/AddSaml2OAuth2Data`）からも選べる**（選択肢も下の表から作る）。
+**画面（`Manage/AddSaml2OAuth2Data`）からも選べる**（選択肢は、上の表のうち鍵を設定した alg。#571）。
 
-**鍵は 4 本で、alg は 9 つある。**
+**鍵は alg ごとに 1 本で、9 本ある**（RFC 8725 §3.1。#571。下の「この認可サーバの署名の鍵も、1 つの alg でだけ使う」）。
 
 | | |
 |---|---|
-| **RSA は 1 本**（`RS*` と `PS*` の 6 つが共有） | **`kid` は kty / n / e から作る**ので、**6 つで同じ値**になる。RP は同じ鍵で検証でき、**どのダイジェストとパディングかはヘッダの `alg` が伝える**。**`jwkcerts` に鍵を足す必要は無い** |
+| **RSA は 6 本**（`RS*` と `PS*` が alg ごとに別） | **#571 より前は 1 本を 6 つの alg で共有していた。** `kid` は kty / n / e から作る（RFC 7638）ので、**alg ごとに違う値**になる |
 | **EC は 3 本**（`ES256` / `ES384` / `ES512`） | **曲線が alg に紐づく**（JWA）ので、**鍵そのものが別**。`kid` も別になる |
 
-> **`jwkcerts` の JWK の `alg` は `RS256` のまま**である（RSA の 1 本に対して 1 件なので、
-> 6 つを書き分けられない）。**それでよい** ——
-> RFC 7517 の `alg` は「用途」で任意であり、**この実装は `kty` で照合する。**
+> **`jwkcerts` の JWK は、どれも `alg` にその鍵の alg を持つ**（RFC 7517 §4.4。#571。以前は RSA の 1 件の `alg` が `RS256` で、PS256 などの署名と食い違っていた）。
 
 **alg → 鍵の対応は `SigningKeys`（`CommonLibrary/TokenProviders`）の表 1 か所**にあり、
 **発行・検証・Discovery の広告・`jwkcerts` の生成が、すべてその表を見る**（#129 の段階 3 / D-9）。
@@ -348,6 +346,32 @@ E2E テストが、**メールでしか届かない値**（メアドの確認・
 > id_token の中の JWS も access_token も `ES256` になる**（#355 では、中の JWS だけ `ES256` で access_token と食い違っていた。#394 でそろった）。
 > **書けば、中の JWS も access_token も、その alg になる。**
 
+### この認可サーバの署名の鍵も、1 つの alg でだけ使う（#571）
+
+**1 つの鍵は、ちょうど 1 つの alg で使う**（RFC 8725 §3.1 の MUST）。**以前は 1 本の RSA の鍵（`RsaPfxFilePath`）を `RS256`・`RS384`・`RS512`・`PS256`・`PS384`・`PS512` の 6 つで使っていた**（登録の鍵の側は #552 で直した）。
+
+| alg | 署名の鍵（pfx・パスワード） | 証明書（cer） |
+|---|---|---|
+| `RS256` | `RsaPfxFilePath`・`RsaPfxPassword`（以前のまま） | `RsaCerFilePath`（空なら `SpRp_RsaCerFilePath`） |
+| `RS384`・`RS512` | `Rs384PfxFilePath`・`Rs384PfxPassword`／`Rs512…` | `Rs384CerFilePath`／`Rs512CerFilePath` |
+| `PS256`・`PS384`・`PS512` | `Ps256PfxFilePath`・`Ps256PfxPassword`／`Ps384…`／`Ps512…` | `Ps256CerFilePath`／`Ps384CerFilePath`／`Ps512CerFilePath` |
+
+- **鍵（pfx）を設定していない alg は、扱わない**（`SigningKeys.AvailableAlgs`）：Discovery の `id_token_signing_alg_values_supported`・`authorization_signing_alg_values_supported` に載せず、その alg の登録（`id_token_signed_response_alg`・`authorization_signed_response_alg`）は断り（`unauthorized_client`。動的登録は `invalid_client_metadata`）、管理画面の選択肢にも出さない
+- **同梱の雛形には、6 本とも入れた**（`root/files/resource/X509` の `RS384_Server`・`RS512_Server`・`PS256_Server`・`PS384_Server`・`PS512_Server`。パスワードは `test`。作り方は `GenRsaCertPerAlgByOpenSSL.bat`。**テスト用の鍵なので、本番では作り直す**）
+- **同じ鍵を 2 つ以上の alg に設定していたら**（同じ pfx・cer を 2 つのキーに書くなど）、**起動時に `ProductionCheck` が警告し**（`UserStoreType` が `mem` 以外のとき）、**`CreateJwkSetJson` は `JwkSet.json` を作らずに終わる**（終了コード 1）
+- **検証でも確かめる**：この認可サーバが発行したトークン（access_token・`id_token_hint`）は、**`kid` で引いた JWK の `alg` がヘッダの `alg` と違えば受けない**（Open棟梁 の `JwsFactory.MatchJwkAlg`。両版の起動で `SigningKeys.UseOneAlgPerJwk` が立てる。OpenTouryo#819）。**プロセス全体に効く**ので、ID 連携の上流の JWK（RS256 に固定）も、JWK の `alg` が `RS256` でなければ使わず、設定の証明書（`IdFederationOidcCerFilePath`）に倒す。**JWK に `alg` が無ければ、従来どおり使う**
+- **SAML2 の署名は `RS256` の鍵のまま**（`RsaPfxFilePath`。メタデータの証明書も `RsaCerFilePath`）
+- **E2E の上流のコンテナ（`container/E2E/docker-compose.yml`）は、`RS256` でない RSA の鍵のキーを空にしている**（下流と同じ鍵にしないため。上流は RS256・ES* だけを扱う）
+
+**移行**（#571 より前の構成ファイルのまま動かすとき）：
+
+| 状態 | 振る舞い | すること |
+|---|---|---|
+| 新しいキー（`Rs384PfxFilePath` ほか）が無い | **`RS384`・`RS512`・`PS256`・`PS384`・`PS512` を広告せず、その alg を登録したクライアント（FAPI の `PS256` を含む）は `unauthorized_client` になる** | **鍵を作って 5 つのキーを書き**（同じ鍵を使い回さない）、**`CreateJwkSetJson` で `JwkSet.json` に足す**（下の「署名鍵の入れ替え」の 1・2 の順で、RP が新しい `kid` を引けるようにしてから） |
+| `JwkSet.json` が以前のまま（RSA の JWK の `alg` が `RS256` だけ） | 以前の鍵で `PS256` などとして発行したトークンは、**検証で断る**（JWK の `alg` が `RS256` のため） | 寿命の短いトークンなので、作り直した後は発行し直しになる |
+
+**E2E** : `RT-571.1`（Discovery の alg ごとに JWK が 1 本ずつ、id_token の `kid` が `alg` の一致する JWK を指す）／`RT-571.2`（RS256 の鍵の `kid` で `PS256` を名乗る access_token・`id_token_hint` を断る）／`RT-129.3`・`RT-129.7`（RS512・PS* の `kid` が RS256 と違う）。**単体テスト** : `SigningKeysTests`。
+
 ### `authorization_signed_response_alg` — JARM の署名アルゴリズム（#370）
 
 **JARM の応答（`response_mode` が `*.jwt` のときの `response`）の署名 alg**（JARM §3）。
@@ -355,11 +379,11 @@ E2E テストが、**メールでしか届かない値**（メアドの確認・
 | 登録 | 署名 alg |
 |---|---|
 | 書かない | **`RS256`**（JARM §3 の既定。従来どおり）。**FAPI の登録は `ES256`**（#394。理由は上の注と同じ） |
-| 書く | **その alg**（**上の表の 9 つ**。鍵も上の表と同じ） |
+| 書く | **その alg**（**上の表のうち、鍵を設定したもの**。鍵も上の表と同じ。#571） |
 | **書ける値の外** | **入口で拒否する**（`unauthorized_client`。id_token と同じ） |
 
 - **以前は `RS256` に固定で、登録で選べなかった**（FAPI 2.0 Message Signing の JARM を満たせなかった。#370）
-- **画面・動的登録（RFC 7591）・構成ファイルで書ける。** Discovery の `authorization_signing_alg_values_supported` は上の表の 9 つ
+- **画面・動的登録（RFC 7591）・構成ファイルで書ける。** Discovery の `authorization_signing_alg_values_supported` は上の表のうち、鍵を設定したもの（#571）
 - **列 `AuthorizationSignedResponseAlg` が増える**（`Saml2OAuth2Data`。`Create_UserStore.sql` には入っている）。**既に配備された DB には、列を足すこと**（空 ＝ 既定）
 
 ```sql
@@ -518,6 +542,31 @@ CreateJwkSetJson.exe
 > **広告（Discovery）と公開鍵（`jwkcerts`）が揃っていることは E2E で測っている**（`RT-129.6`）。
 > **表に alg を足したのに `CreateJwkSetJson` を回していない**という食い違いは、そこで落ちる。
 
+### パスワードのハッシュ（#575）
+
+**パスワードは、Open棟梁 の `GetPasswordHashV3`（PBKDF2-HMAC-SHA512・210,000 回・ソルト 16 バイト。OpenTouryo#830）でハッシュにして保管する**（OWASP ASVS 5.0.0 11.4.2）。
+
+- **回数は設定で変えない**（人の判断。配備で弱めさせない）。**設定 `StretchCount` は削除した**（以前の形 `$2$` のストレッチの回数。残っていても読まない）
+- **ただし `IsDebug` の配備（`IsDebug` が true か、mem のストア）だけ、部品の下限の 1,000 回にする**（人の判断。210,000 回では E2E の通しが約 2.7 倍になった）。2FA の回復コード（#564）も同じ。**デバッグで作った DB は、本番に持ち越さない** — 持ち越しても、パスワードは次のサインインで 210,000 回に置き換わる（今より少ない回数のハッシュは置き換え、多いものは下げない）が、それまでのパスワードと、作り直すまでの回復コードは弱いまま。本番の起動の確かめ（`ProductionCheck`）は `IsDebug` を警告する
+- **#575 の前に作ったハッシュ（`$1$`・`$2$` など）も照合し、通ったら今の形に置き換える**（画面のサインイン・パスワードの確認・ROPC）。**パスワードの変更日と SecurityStamp は変えない**ので、ほかのセッションは切れない
+- **net48 版は、照合 1 回に CPU を約 1 秒使う**（開発機。net10.0 版は約 0.15 秒）。総当たりの要求は、ロックアウト（`MaxFailedAccessAttemptsBeforeLockout`）とレート制限で抑える
+
+### サインインのセッションの寿命（#568）
+
+**認証 Cookie には、2 つの上限がある。**
+
+| 設定 | 雛形 | 何の上限か |
+|---|---|---|
+| `AuthCookieExpiresFromHours`（と `AuthCookieSlidingExpiration`） | 336 時間（14 日）・スライドする | **何もしない時間の上限**（使うたびに延びる） |
+| **`AuthCookieAbsoluteExpiresFromHours`**（#568） | **720 時間（30 日）** | **絶対の上限**（サインインしてから数える。使い続けても、管理画面でサインインし直しても延びない） |
+
+- **以前は絶対の上限が無く、使い続ける限り、いつまでもサインインしたままだった**（OWASP ASVS 5.0.0 7.3.2）
+- **理由**：MPAS の既定のサインインはパスワード（と任意の 2FA）で、**NIST SP 800-63B-4 の AAL1 は、再認証の全体の上限を 30 日以下とし、何もしない時間の上限を求めない**（AAL2 は 24 時間以下と 1 時間以下）。**AAL2 以上を求める配備は、2 つとも短くする**
+- **サインインした時刻は、認証のチケットの中に入れる**（`SessionLifetime`。別の Cookie には置かない）。**時刻を持たない、#568 の前に出したチケットは、チケットを出した時刻（スライドで新しくなる）から数える**
+- **無い・読めない・0 以下・10 年を超える値は 720 時間にする**（絶対の上限を外す設定は作らない）。**小数を書ける**（E2E の `-ShortLifetimes` は 0.01 時間）。**既存の配備の設定ファイルにキーが無くても 720 時間で効く**
+- **上限を過ぎたら、サインインの画面へ送る**（OPERATION のログに 1 行）。**発行済みのトークン（access_token・refresh_token）は、それぞれの期限のまま**（セッションとは別）
+- **管理者は、利用者の詳細の画面（`/UsersAdmin/Details`）から、その利用者のすべてのセッションを終えられる**（SecurityStamp を変える。#568。OWASP ASVS 5.0.0 7.4.5）。確かめ（`SecurityStampValidateIntervalFromSeconds`。雛形 10 秒）の間隔のうちに終わる
+
 ### 利用者名とメアド（#151 の段階 3）
 
 **利用者名とメアドは、別の項目である。** **サインインはどちらでも通る。**
@@ -551,6 +600,11 @@ CreateJwkSetJson.exe
 
 **メアドの変更は `Manage/ChangeEmail`**（門番は `CanEditEmail`）、
 **利用者名の変更は `Manage/ChangeUserName`**（門番は `AllowEditingUserName`）。
+
+**利用者名の変更で今のパスワードを確かめるかは、`RequirePasswordInEditingUserNameAndEmail` で決める**（メアドの変更は、設定によらず常に確かめる。#294）。
+**雛形（`_appsettings.json`・`_app.config`）の既定は `true`**（#568。OWASP ASVS 5.0.0 7.5.1 は、認証に関わる属性を替える前に再認証を求める。利用者名はサインインの識別子である）。
+**以前の雛形は `false` だった。** 既存の配備の設定ファイルは書き換えないので、確かめるなら `true` にする。
+**2FA の有効化・無効化、パスキーの登録・削除、電話番号の変更、回復コードの作り直しは、設定によらず今のパスワードを確かめる**（#294・#568）。
 
 #### ID 連携・外部ログインで作られる利用者名（#151 の段階 4）
 
@@ -2799,6 +2853,12 @@ net48 版と書き方が揃うので、両方を扱うスクリプトはそち�
 
 ### https で動かすこと
 
+**#566 から、雛形は すべての Cookie に `Secure` を付け、名前の先頭に `__Host-` を付ける**（OWASP ASVS 5.0.0 3.3.1・3.3.3）。
+**http では、どの Cookie も保持されず、サインインできない。**
+平文の http で動かすなら、net10.0 版は `CookieSecurePolicy` を `sameasrequest` に、net48 版は `Web.config` の `<httpCookies requireSSL="false">` にし、`sessionState` の `cookieName` から `__Host-` を外す（11 節の `CookieSecurePolicy`）。
+**Open棟梁 の Cookie（`SessionTimeOut`）の名前は、Open棟梁 の設定 `FxCookieNamePrefix` で決まる**（雛形は `__Host-`。部品は `__Host-` で始まるときだけ `Path=/`・`Secure` で書く。OpenTouryo#831・#577）。http で動かすなら、これも空にする。
+**強制は要求のスキームを見ない**ので、前段で TLS を終端する配備でも、ブラウザには `Secure` 付きで届く（下の「リバース プロキシや TLS 終端の背後に置く」）。
+
 **認証まわりの Cookie は `SameSite=None` で発行される。**
 `Secure` が伴わないため、**http では保持されない。**
 
@@ -3331,6 +3391,7 @@ SPRP←(4)←下流IdP←(3)←上流IdP
 | `sso_endpoint` | 上流の SSO の口（**倒れ先**。メタデータが先） | － | ○ |
 | **`signing_pfx_file_path`** | **この上流へ送る `AuthnRequest` に署名する鍵**（#292 の段階 4-a。**空なら共通設定**） | － | ○ |
 | `signing_pfx_password` | 上記 `.pfx` のパスワード（**空なら共通設定**。**DB では暗号化して保管する**。#297） | － | ○ |
+| `require_authorization_response_iss` | **認可応答に `iss` を求めるか**（RFC 9207 §2.4。#549）。**`true` なら `iss` の無い応答を断り、`false` なら求めない。空なら上流の discovery の `authorization_response_iss_parameter_supported` で決める**（true なら求める。discovery を読めない・`issuer` が違えば求めない）。読めない値は `true`。**user store の登録（表）には列が無い**ので、表の行は空と同じ | ○ | － |
 
 ```jsonc
 "IdFederationUpstreams": {
@@ -3415,6 +3476,18 @@ SPRP←(4)←下流IdP←(3)←上流IdP
 **2FA を有効にした利用者には、メアドで自動に結び付けない**（#562。理由の画面を出し、パスワードと 2FA でサインインしてから [ログインの管理] で足してもらう）。**結び付いた後の ID 連携・外部ログインのサインインでも、2FA を求める**（上流の `amr`・`acr` では省かない。設定で変えられない）。
 **測定は `CN-5.6`**（#292 の段階 1）。
 
+#### 上流の口は https に置く（#577）
+
+**Open棟梁 の部品は、上流の Token・UserInfo の口へ、https（かループバックの http）でなければ送らない。上流の鍵（`jwks_uri`・discovery）と SAML2 のメタデータも、https でなければ取らない**（OpenTouryo#806・#811。資格情報・トークンを暗号化しない接続で送らない）。
+
+| 設定キー（Open棟梁） | 雛形の値 | |
+|---|---|---|
+| `OAuth2AndOidcRequireHttps` | （無し＝`true`） | **`false` にすると、この確かめを外す。** 上流をコンテナの中など内部のネットワークに置き、http で呼ぶ配備だけ（`container/E2E` の下流はそうしている）。**`true`・`false` 以外の値は、Open棟梁 が例外にする** |
+
+- **Token・UserInfo の要求が断られたら、エラーの画面を出し、理由を OPERATION のログに残す**（#577。以前は 500 になった。`RT-577.1`）
+- 鍵・メタデータが取れなければ、上流の鍵が決まらないときと同じく断る（測っていない）
+- 自己テストの `http://localhost:8080`（`OAuth2ContainerizatedAuthSvrEPRootURI`）は、ループバックなので確かめに当たらない
+
 #### (3) の検証鍵 — OIDC（#289 / #290）
 
 **上流の `id_token`（＝ (3)）の署名を検証する鍵である。**
@@ -3426,6 +3499,7 @@ SPRP←(4)←下流IdP←(3)←上流IdP
 | `IdFederationJwkSetUri` | （空） | **上流の JWK Set の URL**。**書けば discovery を読まない**（#290） |
 | `IdFederationOidcDiscoveryUrl` | `https://localhost:44301/.well-known/openid-configuration` | **上流の discovery**。**空なら `IdFederationAuthorizeEndpoint` の基底から組み立てる** |
 | `IdFederationOidcCerFilePath` | `…/X509/SHA256RSA_Server.cer` | **上流の `id_token` の署名を検証する証明書**（`.cer` のパス）。**空なら従来どおり** |
+| `IdFederationRequireAuthorizationResponseIss` | （空） | **上流の認可応答に `iss` を求めるか**（RFC 9207 §2.4。#549）。**空なら上流の discovery の `authorization_response_iss_parameter_supported` で決める**（行の `require_authorization_response_iss` と同じ） |
 
 **どれかを書けば、上流の鍵で検証する**（Open棟梁 [#601](https://github.com/OpenTouryoProject/OpenTouryo/issues/601) の版へ、
 **鍵・`iss`・`aud` を渡す**）。
@@ -3925,7 +3999,9 @@ ALTER TABLE CibaData ADD COLUMN ClientID varchar(256) NULL;
 | キー | 誰の鍵か | 誰が読むか |
 |---|---|---|
 | `RsaPfx*` / `EcdsaPfx*` / `Ecdsa384Pfx*` / `Ecdsa512Pfx*` | **サーバの秘密鍵**（`*_Server.pfx`） | **サーバだけ。** SAML2 と JWT の署名 |
+| `Rs384Pfx*` / `Rs512Pfx*` / `Ps256Pfx*` / `Ps384Pfx*` / `Ps512Pfx*` | **サーバの秘密鍵**（`RS384_Server.pfx` ほか。#571） | **サーバだけ。** その alg の JWT の署名（**RSA の鍵は alg ごとに別**。4 節の「この認可サーバの署名の鍵も、1 つの alg でだけ使う」） |
 | `RsaCerFilePath` / `EcdsaCerFilePath` / `Ecdsa384CerFilePath` / `Ecdsa512CerFilePath` | **サーバの公開鍵**（`*_Server.cer`。上の `.pfx` と対） | **サーバだけ**（`SigningKeys`）。JWK Set の素・SAML2 のメタデータ・検証の控え・自己テストの検証（#339） |
+| `Rs384CerFilePath` / `Rs512CerFilePath` / `Ps256CerFilePath` / `Ps384CerFilePath` / `Ps512CerFilePath` | **サーバの公開鍵**（`RS384_Server.cer` ほか。#571） | **サーバだけ**（`SigningKeys`）。JWK Set の素・検証の控え。**以前のキー（`SpRp_*`）は無い** |
 | `SpRp_RsaCerFilePath` / `SpRp_EcdsaCerFilePath` | **相手（OP / IdP）の公開鍵** | **クライアントだけ**（Open棟梁 の `CmnClientParams`）。**自己テストでは相手が自分なので、`*_Server.cer` を指す** |
 | `SpRp_RsaPfx*` / `SpRp_EcdsaPfx*` | **クライアントの秘密鍵**（`*_Client.pfx`） | クライアントだけ。`client_assertion` と Request Object の署名 |
 | `SpRp_ClientCertPfx*` | **クライアント証明書** | クライアントだけ。mTLS |
@@ -3984,7 +4060,7 @@ ALTER TABLE CibaData ADD COLUMN ClientID varchar(256) NULL;
 （`alg` に対して `pfx`（署名）と `cer`（検証・JWK Set）を組で持たせてある。#129 の段階 3 / D-9）。
 
 > **実測（2026/10/15）** : 発行されるトークンは **`kid` を持ち**（**`jku` は持たない**。#302）、
-> `JwkSet.json`（RSA 1 本 ＋ EC 3 本）に載っているので、**通常は JWK の経路を通る。**
+> `JwkSet.json`（RSA 1 本 ＋ EC 3 本。**#571 の後は RSA 6 本 ＋ EC 3 本**）に載っているので、**通常は JWK の経路を通る。**
 > **`.cer` は、鍵リングが欠けたときに落ちる先**として在る。
 >
 > **`jku`（ヘッダに書く JWK Set の URL）は、入れない**（#302 の段階 1。`ANALYSIS-IdP.md` の D-10）。
@@ -4379,7 +4455,9 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | WebAuthn | **無し**（設定キーも無い。#137） | `FIDOServerMode`（`none` / `webauthn`。既定 `webauthn`） |
 | 転送ヘッダの取り込み | IIS 側（ARR の `<proxy>` など） | `UseForwardedHeaders` / `ForwardedHeadersKnownProxies`（#279） |
 | HTTPS へのリダイレクト | IIS 側（URL Rewrite） | `UseHttpsRedirection`（#279） |
-| Cookie の `Secure` を全部に付ける | `Web.config` の `<httpCookies requireSSL>` | `CookieSecurePolicy`（#279。`CookiePolicyOptions` は DI 側に一本化） |
+| Cookie の `Secure` を全部に付ける | `Web.config` の `<httpCookies requireSSL>`（**#566 で雛形を `true` にした**。`httpOnlyCookies` も `true`） | `CookieSecurePolicy`（#279。`CookiePolicyOptions` は DI 側に一本化。**#566 で空を強制にした**） |
+| Cookie の名前の `__Host-`（#566） | `requireSSL="true"` なら付く。**セッションの Cookie は `sessionState` の `cookieName` に書いてある**（`__Host-mas_session`） | `CookieSecurePolicy` で強制する（空・`always`）なら付く |
+| ブラウザ向けのセキュリティ ヘッダ（#565） | HTTP モジュール `SecurityHeadersModule`（`Web.config` の `system.webServer/modules`。**静的ファイルにも効く**） | `Startup.cs` のミドルウェア（**`UseHsts()` はやめた**） |
 
 **両者は共通ライブラリを使う別アプリである。** 片方にしか無い問題があり得る。
 
@@ -4406,11 +4484,14 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | `SessionStoreType` | `mem`（#256） | **複数インスタンスなら `redis` / `sql`** | **画面のセッションの置き場**（7 節「セッションの置き場」）。**`mem` は複数インスタンスで共有されない** — 管理画面の `access_token`、FIDO2 の challenge が読めず、**途中で失敗する**（ID 連携の途中の状態は、#449 で Cookie に移した。5 節「https で動かすこと」）。**書かなければ `mem`**（既存の配備は従来どおり）。`sql` は `Create_SessionCache.sql` が要る。**`ora` / `npg` 用の実装は標準に無いので `redis`。** **net10.0 版だけ**（net48 版は `Web.config` の `sessionState`） |
 | `DataProtectionKeyPath` | `""`（空） | **コンテナでは必須**（#251） | **DataProtection の鍵の置き場。** 空なら `%LOCALAPPDATA%` 配下（**コンテナでは揮発 → 再起動で全員サインアウト**）。**net48 の `machineKey` と同じ役割**だが、**鍵そのものは書かない**（置き場を共有する。鍵は自動生成・自動ローテーション）。**効くのは画面のセッション**（認証 Cookie / AntiForgery / メール確認のリンク）で、**access_token・PPID・refresh_token には影響しない**。**鍵リングは平文の XML**。**#279 で、アプリケーション名を固定した**（`SetApplicationName`） — 既定は**コンテンツ ルートのパスから導かれる**ため、**同じ置き場を見ていても、配備先のパスが違うと復号できない**（コンテナの入れ替えやスケール アウトで全員サインアウト）。**裏返しとして、別の配備と同じ置き場を共有すると Cookie を相互に復号できる**ので、**配備ごとに別の置き場を与えること**（`CookieNamePrefix` / `AuthCookieName` と同じ話）。**net10.0 版だけ** |
 | `UseHttpsRedirection` | `""`（空＝呼ばない） | **TLS 終端を前段に置くなら `on`** | **http で来た要求を https へリダイレクトする**（#279。上流 Open棟梁 #549）。**空なら呼ばない**（従来どおり）。**効かせるには転送先のポートが判る必要がある** — `ASPNETCORE_HTTPS_PORT`（**単数形**）か `UseForwardedHeaders` 経由。**判らないと、例外にならずリダイレクトしない**（気付きにくい）。5 節「リバース プロキシや TLS 終端の背後に置く」。**net10.0 版だけ** |
-| `CookieSecurePolicy` | `""`（空） | **`always`** | **すべての Cookie に `Secure` を付ける**（#279）。空なら、各 Cookie 自身の宣言に従う（認証まわりは元から `Secure`）。**`always` にすると、平文 HTTP ではサインインできなくなる**ので、開発では空のままにする。**net10.0 版だけ**（net48 版は `Web.config` の `<httpCookies requireSSL>`） |
+| `CookieSecurePolicy` | `""`（空＝強制） | **空のまま**（`always` と同じ） | **すべての Cookie に `Secure` を付け、名前の先頭に `__Host-` を付ける**（#279・#566。OWASP ASVS 5.0.0 3.3.1・3.3.3）。**#566 で、空を強制にした**（以前は空なら各 Cookie 自身の宣言に従い、強制は `always` のときだけだった）。**外すのは `sameasrequest` だけ**（要求に合わせる。名前に `__Host-` も付かない）。**平文 HTTP で動かす環境（前段で TLS を終端し、`UseForwardedHeaders` を使わない構成を含む）では、`sameasrequest` にしないとサインインできない**（`Secure` の Cookie が送られない）。**`__Host-` の Cookie は `Path=/` で書く**（枠組みの既定のアプリのパスから変えた。同じホストのほかのアプリにも送られるので、名前は `CookieNamePrefix` で分ける）。**名前が変わるので、#566 の前にサインインしたブラウザは、一度サインインし直しになる。** **net10.0 版だけ**（net48 版は `Web.config` の `<httpCookies requireSSL>`。平文 HTTP なら `false` にし、`sessionState` の `cookieName` からも `__Host-` を外す） |
 | `UseForwardedHeaders` | `""`（空＝取り込まない） | **リバース プロキシの背後なら `on`** | **`X-Forwarded-Proto` / `X-Forwarded-For` を取り込む**（#279。上流 Open棟梁 #549）。**取り込まないと、プロキシが https で受けていてもアプリは http だと思う** → `issuer`・リダイレクト先の URI・`Secure` の判定がずれる。**パイプラインの先頭で呼んでいる。** **net10.0 版だけ** |
 | `ForwardedHeadersKnownProxies` | `""`（空） | **プロキシの IP を列挙する** | **転送ヘッダを信じるプロキシの IP**（#279。カンマ区切り）。**`UseForwardedHeaders` が `on` のときだけ読む。** 空なら、**送った相手を問わない**（`KnownProxies` / `KnownIPNetworks` を空にしてあるため）。**プロキシを経由せずアプリに直接届く経路があるなら、必ず列挙する。** **net10.0 版だけ** |
+| `HstsMaxAge` | `""`（空＝31536000 秒・1 年） | **空のまま**（配備の側（IIS・リバース プロキシ）で付けるなら `0`） | **HSTS（`Strict-Transport-Security`）の max-age**（#565。両版。OWASP ASVS 5.0.0 3.4.1 は 1 年以上を求める）。**https の応答だけに付け、ループバックのホスト（`localhost`・`127.0.0.0/8`・`::1`）には付けない**（開発機のほかの http のアプリを壊さないため）。**ブラウザは max-age の間、そのホスト名を https だけで開く**（設定を戻しても、ブラウザに残る）。**以前は net10.0 が開発環境でないときだけ 30 日（`UseHsts()`）、net48 は付けなかった**。**前段（IIS ARR・ロード バランサ）で TLS を終端する配備では、net48 はサイトへの要求が http に見えるので付かない**（net10.0 は `UseForwardedHeaders` を `on` にすれば付く）。そのときは前段で付ける。**IIS の `customHeaders` など、サイトの後で足すヘッダはサイトから見えないので、そこでも付けると 2 つになる**（そのときは `0` にする）。**ほかのヘッダ（CSP の `object-src 'none'; base-uri 'none'; script-src 'self'; frame-ancestors 'self'`（`script-src` は #576）・`X-Content-Type-Options: nosniff`・`Referrer-Policy: strict-origin-when-cross-origin`・`X-Frame-Options: SAMEORIGIN`）は、設定なしで、すべての応答に付ける。既に在る値は残す**（CSP は無い指令だけを足す。`SecurityHeaders`） |
+| `HstsIncludeSubDomains` | `""`（空＝付ける） | **http でしか動かないサブドメインが在るなら `off`** | **HSTS に `includeSubDomains` を付ける**（#565。両版。ASVS 5.0.0 3.4.1 の L2）。**付けると、配備したホスト名のすべてのサブドメインも https だけで開かれる** |
+| `ContentSecurityPolicyScriptSrc` | `""`（空＝`'self'` だけ） | **空のまま**（画面にほかのオリジンのスクリプトを足したときだけ、その元を書く） | **CSP の `script-src 'self'` の後ろに足す元**（#576。両版。空白で区切る。例：`https://cdn.example.com`）。**画面はインラインのスクリプト・`on*` 属性を使わない**（外のファイルに出した）ので、**画面を変えた配備で、独自のインラインのスクリプト・`onclick` などを足していれば、それは動かない**（外のファイルに出すか、ハッシュ `'sha256-…'` を書く。`on*` 属性はハッシュでも動かない）。**`script-src` を外す設定は無い**（OWASP ASVS 5.0.0 3.4.3）。**書けるのは https のホストの元（`https://cdn.example.com`・`https://*.example.com/js/`）とハッシュの元（`'sha256-…'` など）だけで、`'unsafe-inline'`・`'unsafe-eval'`・`'strict-dynamic'`・`'nonce-…'`・`*`・`data:`・http のホストなどは捨てる**（足すことで弱めさせない）。**前段（IIS の customHeaders・リバース プロキシ）で既に `script-src` を付けた応答には足さない**（前段の値が使われる。ほかの指令と同じ） |
 | `OAuth2ContainerizatedAuthSvrFqdnAndPort` / `OAuth2ContainerizatedAuthSvrEPRootURI` | `""`（空） | **コンテナ配備で自己テストを使うときだけ** | **サーバが自分自身を呼ぶときの宛先**（#250）。宛先は `OAuth2AuthorizationServerEndpointsRootURI` から組み立てられるが、**コンテナの中からは外向けのホスト名・ポートに届かない**（実測 : コンテナ内から `localhost:44301` は CLOSED、待ち受けは 8080 / 8081）。`Helper.GetContainerizatedAuthZServerUri` が差し替える（**Windows でないときだけ働く**）。`FqdnAndPort` はホスト名とポートだけ、`EPRootURI` はスキームごと差し替える。**HTTPS のままにすると、コンテナの中で証明書を検証できない**ので、`container/E2E/` の上流は `EPRootURI` に **HTTP のループバック**を与えている |
-| `CookieNamePrefix` | `""`（空） | **同じホストに 2 つ立てるときだけ** | **Cookie の名前に付ける接頭辞**（#255）。**先頭が `.` なら、その後ろに入る**（`.MultiPurposeAuthSite` → `.upstream_MultiPurposeAuthSite`）。**名前を決められるものすべてに掛かる** — 認証・外部ログイン・2FA（Identity の 4 スキーム）、セッション、`auth_time` / `re_auth_at` / `op_session`（#310 の段階 1）、TempData。**`max_age` の判定に使う**ので、混ざると**再認証の要否を誤る**（サインインは妨げない）。**名前そのものは `AuthCookieName` と `sessionState:SessionCookieName` で決め、この設定は「どの配備か」を表す**（役割が違う）。**`AuthCookieName` が空でも、枠組みの既定名に接頭辞が付く**（`.probe_AspNetCore.Identity.Application` など。#283。**以前はこの組み合わせだけで 500 になっていた**）。**分けられないのは `SessionTimeOut`（Open棟梁 の定数）だけ**だが、雛形は `FxSessionTimeOutCheck` を `off` にしているため読まれない。**AntiForgery にも掛かる**（#282）。名前は net10.0 版では **DataProtection の識別子から導かれ**、**#279 でそれを固定したので、`DataProtectionKeyPath` を設定した配備同士はパスが違っても同名になる**（**実測 2026/10/08**。[`14_TESTING.md`](14_TESTING.md) 1 節）。net48 版は `AntiForgeryConfig.CookieName`。**net48 版のセッション Cookie は ASP.NET のもの**（`system.web/sessionState`）で、これも対象外 |
+| `CookieNamePrefix` | `""`（空） | **同じホストに 2 つ立てるときだけ** | **Cookie の名前に付ける接頭辞**（#255）。**先頭が `.` なら、その後ろに入る**（`.MultiPurposeAuthSite` → `.upstream_MultiPurposeAuthSite`）。**名前を決められるものすべてに掛かる** — 認証・外部ログイン・2FA（Identity の 4 スキーム）、セッション、`auth_time` / `re_auth_at` / `op_session`（#310 の段階 1）、TempData。**`max_age` の判定に使う**ので、混ざると**再認証の要否を誤る**（サインインは妨げない）。**名前そのものは `AuthCookieName` と `sessionState:SessionCookieName` で決め、この設定は「どの配備か」を表す**（役割が違う）。**`AuthCookieName` が空でも、枠組みの既定名に接頭辞が付く**（`.probe_AspNetCore.Identity.Application` など。#283。**以前はこの組み合わせだけで 500 になっていた**）。**この接頭辞で分けられないのは `SessionTimeOut`（Open棟梁 の部品が名前を決める）だけ**で、分けるなら Open棟梁 の設定 `FxCookieNamePrefix` を使う（`__Host-upstream_` のように、`__Host-` の後ろに入れる。`container/E2E` はそうしている。#577）。雛形は `FxSessionTimeOutCheck` を `off` にしているため読まれない。**自己テストの途中の値（`test_*`）とプッシュの 2FA の試み（`mpas_2fa_push_attempt`）にも掛かる**（#566）。**`Secure` を強制する配備（`CookieSecurePolicy`・`<httpCookies requireSSL>`）では、この接頭辞のさらに前に `__Host-` が付く**（`__Host-upstream_auth_time`・`__Host-.upstream_AspNetCore.Identity.Application`。#566）。**AntiForgery にも掛かる**（#282）。名前は net10.0 版では **DataProtection の識別子から導かれ**、**#279 でそれを固定したので、`DataProtectionKeyPath` を設定した配備同士はパスが違っても同名になる**（**実測 2026/10/08**。[`14_TESTING.md`](14_TESTING.md) 1 節）。net48 版は `AntiForgeryConfig.CookieName`。**net48 版のセッション Cookie は ASP.NET のもの**（`system.web/sessionState`）で、これも対象外 |
 | `AuthCookieName` | `""`（空） | **同じホストに 2 つ立てるときだけ** | **認証 Cookie の名前**（#250 の段階 4）。空なら既定（net10.0 : `.AspNetCore.Identity.Application` / net48 : `.AspNet.ApplicationCookie`）。**Cookie のスコープにポートは入らない**（RFC 6265 §8.5）ので、`localhost:44300`（下流）と `localhost:44301`（上流）は **Cookie を共有し、後にサインインした側が相手を蹴り出す。** **パスが違っても解決しない**（仮想ディレクトリ配下と root で同名・別パスの Cookie が 2 つ並ぶ）。**ID フェデレーションは毎回この経路を通る**ので、上流には別名を与えること |
 | `UserClaimsMapping` | `{}`（空） | **任意** | **`profile` / `address` で返すクレームの対応付け**（#230）。**空なら何も返らない。** 値の在り処は `UnstructuredData` の中のパスか、`user:UserName` / `user:Email` / `user:PhoneNumber`。**利用者名を RP に渡したいなら `{"preferred_username": "user:UserName"}`**（#151 の段階 1）。**`sub` は利用者を指す識別子なので、そこに載せてはならない**。**ID 連携の下流は、新規に作る利用者名にこれを使う**（#151 の段階 4）。**サンプルは下の「標準クレームを返す」**（#261） |
 | `EnableDebugTraceLog` | `true` | `false` | 冗長なトレースを止める（**改名した**。旧 `EnabeDebugTraceLog`。下の 12 節） |
@@ -4425,12 +4506,13 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | `FacebookAuthentication` / `TwitterAuthentication` | `false` | **触らない** | **サポートを取り下げた**（#249）。**`true` にしても有効にならない**（アプリ側の登録をコメント アウトしてある）。**動かないからではなく、維持コストが便益に見合わないため。** キーを残してあるのは戻せるようにするため（`CommonLibrary/ANALYSIS.md` 12 節） |
 | `ServiceDocumentation` | `""`（空） | **任意** | Discovery の `service_documentation`。**空なら出さない**（#228）。文書を公開しているなら、その URL |
 | `AuthRequestPushUri` | `/par` | 既定のまま | PAR（RFC 9126）の口（#229）。独自の `/ros`（`RequestObjectRegUri`）とは別。**改名した**（旧 `PushedAuthorizationRequestEndpoint`。下の 12 節） |
+| `Rs384PfxFilePath` / `Rs512PfxFilePath` / `Ps256PfxFilePath` / `Ps384PfxFilePath` / `Ps512PfxFilePath`（と `*PfxPassword`・`*CerFilePath`） | 同梱のテスト用の鍵（#571 で追加） | **本番の鍵を alg ごとに作る**（同じ鍵を 2 つの alg に書かない） | **RSA の alg ごとの署名の鍵**（4 節）。**空なら、その alg を広告・登録・発行しない**。同じ鍵を 2 つの alg に書くと起動時に警告する |
 | `RsaCerFilePath` / `EcdsaCerFilePath` / `Ecdsa384CerFilePath` / `Ecdsa512CerFilePath` | `*_Server.cer`（#339 で追加） | **署名鍵（`*PfxFilePath`）と対の証明書** | **この認可サーバの証明書**（JWK Set の素・SAML2 のメタデータ・検証の控え）。**空なら `SpRp_*CerFilePath` を読む**（配備済みの設定は直さなくても動く。起動時に警告する。8 節） |
 | `OAuth2AuthorizationCodeExpireTimeSpanFromSeconds` | `600` | 既定のまま（または短く） | 認可コードの寿命（#188）。RFC 6749 §4.1.2 は 10 分以内を推奨。**fapi2 の登録に認可エンドポイントで出すコードは、この値と 60 秒の短い方**（FAPI 2.0 Security Profile §5.3.2.1 の 11。CIBA・デバイスの認可のコードには当てない。#471） |
 | `RequestObjectExpireTimeSpanFromSeconds` | `300` | 既定のまま（または短く） | `/ros` に預けた Request Object の寿命（#188）。応答の `exp` にも出る |
 | `RequestObjectMaxCount` | `10000`（#511 で追加。未設定・数でない値も 10000） | 既定のまま（メモリ・DB に合わせて） | **預ける口（`/par`・`/ros`・外部の `request_uri`）で、期限の内に預かる要求の数の上限**（全体）。超えたら `503` ＋ `Retry-After`（`/authorize` は `temporarily_unavailable`）。**0 で上限なし**（#511 より前と同じ） |
 | `RequestObjectMaxLength` | `65536`（#513 で追加。未設定・数でない値も 65536） | 既定のまま | **預ける要求 1 件の大きさの上限（文字数）。** 超えたら預けずに断る（`/par` は 413、`/ros` は 400）。**0 以下は上限なし**（HTTP の要求の上限まで受ける） |
-| `OAuth2RefreshTokenExpireTimeSpanFromDays` | `14` | 運用に合わせる | **#188 で、実際に検証するようになった**（以前は事実上の無期限）。短くすると、既存のトークンが失効する |
+| `OAuth2RefreshTokenExpireTimeSpanFromDays` | `14` | 運用に合わせる | **#188 で、実際に検証するようになった**（以前は事実上の無期限）。短くすると、既存のトークンが失効する。**#556 で、一族の最初の発行から数える絶対の期限にもなった**（入れ替えても延びない。使われ続けていても、最初の発行からこの日数で再認証が要る。ASVS 5.0.0 10.4.8） |
 | `FcmOutboxDirectory` | `""`（空） | **空のまま** | 設定すると、プッシュ通知を FCM に送らずファイルに書く（テスト用。2 節） |
 | `AuthenticationDeviceClientIds` | 同梱の `AuthenticationDevice` / `AuthenticationDevice_Web` | **実運用の認証デバイスの client_id** | 認証デバイス用の口は、ここに挙げたクライアントのトークンだけを受ける（#294。4 節） |
 | `MailOutboxDirectory` | `""`（空） | **空のまま** | `IsDebug` のとき設定すると、メールをファイルに書く（テスト用。2 節） |

@@ -33,11 +33,13 @@
 //*  2026/10/13  玄人 幸道         上流n件から読めるようにした（#292 の段階 1）
 //*  2026/10/31  玄人 幸道         Extensions/Sts から TokenProviders へ移した（配置の見直し。#294）
 //*  2026/11/06  玄人 幸道         コメントの設定キー SpRp_Isser を、改名後の SpRp_Issuer にした（OpenTouryo#666。#339）
+//*  2026/12/16  玄人 幸道         上流の鍵を作る KeyFromJwk・KeyFromCertificate を足した。短い鍵（OpenTouryo#816）・読めない証明書を、例外にせず理由を残して null にする（#573・#554）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Log;
 
+using System;
 using System.Threading.Tasks;
 
 using Newtonsoft.Json.Linq;
@@ -130,9 +132,62 @@ namespace MultiPurposeAuthSite.TokenProviders
                 return null;
             }
 
-            //  **上流の id_token は RS256 で検証する**（設定の証明書に倒す経路と同じ）。
-            //    **鍵の種類が合わなければ null**（`JwsFactory.CreateFromJwk` が見る）。
-            return JwsFactory.CreateFromJwk(JwtConst.RS256, jwk);
+            return IdFederationJwks.KeyFromJwk(jwk);
+        }
+
+        /// <summary>
+        /// 上流の JWK Set から引いた鍵を、上流の id_token の検証鍵にする（#573）。
+        /// </summary>
+        /// <param name="jwk">上流の JWK</param>
+        /// <returns>検証鍵（使えなければ null）</returns>
+        /// <remarks>
+        /// **上流の id_token は RS256 で検証する**（設定の証明書に倒す経路と同じ）。
+        /// **鍵の種類が合わない・2048 ビットより短い RSA の鍵なら null**（`JwsFactory.CreateFromJwk` が見る。
+        /// 長さは OpenTouryo#816 から。RFC 7518 §3.3。#554 の上流の分）。
+        /// **使えない理由を、「引けない」と分けて残す**（#253）。**呼び出し側は、設定の証明書（`cer_file_path`）が在ればそれに倒し、無ければ断る**
+        /// （JWK Set の鍵が短くても、設定の証明書が 2048 ビット以上なら、その鍵で確かめる。証明書も短ければ `KeyFromCertificate` が null を返して断る）。
+        /// </remarks>
+        public static JWS KeyFromJwk(JObject jwk)
+        {
+            JWS jws = (jwk == null) ? null : JwsFactory.CreateFromJwk(JwtConst.RS256, jwk);
+
+            if (jws == null && jwk != null)
+            {
+                Logging.MyOperationTrace(
+                    "The key of the upstream id_token is not usable (not an RSA key, or shorter than 2048 bits).");
+            }
+
+            return jws;
+        }
+
+        /// <summary>
+        /// 設定の上流の証明書（`cer_file_path`）を、上流の id_token の検証鍵にする（#573）。
+        /// </summary>
+        /// <param name="cerFilePath">証明書のパス</param>
+        /// <returns>検証鍵（使えなければ null）</returns>
+        /// <remarks>
+        /// **2048 ビットより短い RSA の鍵の証明書は、部品が例外で断る**（OpenTouryo#816。RFC 7518 §3.3。#554 の上流の分）。
+        /// **以前はコントローラが直に `new JWS_RS256_X509` を呼び、例外が上がっていた**（短い鍵・読めない証明書）。
+        /// **例外を受けて理由を残し、null を返す**（呼び出し側は、鍵が無いときと同じく断る。#358）。
+        /// </remarks>
+        public static JWS KeyFromCertificate(string cerFilePath)
+        {
+            if (string.IsNullOrEmpty(cerFilePath))
+            {
+                return null;
+            }
+
+            try
+            {
+                return new JWS_RS256_X509(cerFilePath, "");
+            }
+            catch (Exception ex)
+            {
+                //  **鍵そのものは出さない**（#253 と同じ。例外の種類と文言だけ）。
+                Logging.MyOperationTrace(string.Format(
+                    "The certificate of the upstream is not usable ({0}: {1}).", ex.GetType().Name, ex.Message));
+                return null;
+            }
         }
 
         /// <summary>

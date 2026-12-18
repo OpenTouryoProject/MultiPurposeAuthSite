@@ -38,6 +38,7 @@
 //*  2026/11/18  玄人 幸道         RS256 の署名で、ペイロードを生の UTF-8 で書けるようにした（ASCII でない文字をエスケープしない。#404）
 //*  2026/12/04  玄人 幸道         PS256 の署名で、ヘッダの typ を指定できるようにした（oauth-authz-req+jwt。#469）
 //*  2026/12/15  玄人 幸道         PublicRsaJwk で、JWK の alg を選べるようにした（RFC 8725 §3.1。#552）
+//*  2026/12/18  玄人 幸道         ヘッダに項目を足して RS256 で署名する版を足した（crit。RFC 7515 §4.1.11。#577）
 //**********************************************************************************
 
 using System;
@@ -104,6 +105,27 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                         "RSAの秘密鍵を取り出せませんでした: " + client.Config.Get(pathKey));
                 }
 
+                byte[] signature = rsa.SignData(
+                    Encoding.UTF8.GetBytes(signingInput),
+                    HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+                return signingInput + "." + Base64Url.Encode(signature);
+            }
+        }
+
+        /// <summary>ヘッダに項目を足して、ペイロードに RS256 で署名し、JWS（コンパクト形式）を返す（#577）</summary>
+        /// <param name="client">IdPClient（鍵は `SpRp_RsaPfxFilePath`）</param>
+        /// <param name="payload">ペイロード（クレーム）</param>
+        /// <param name="extraHeader">ヘッダに足す項目（`crit` など。`alg`・`typ` は上書きしない）</param>
+        /// <returns>JWS</returns>
+        public static string SignRS256WithHeader(
+            IdPClient client, IDictionary<string, object> payload, IDictionary<string, object> extraHeader)
+        {
+            string signingInput = SigningInput("RS256", payload, null, false, "JWT", extraHeader);
+
+            using (X509Certificate2 cert = LoadCertificate(client, "SpRp_RsaPfxFilePath", "SpRp_RsaPfxPassword"))
+            using (RSA rsa = cert.GetRSAPrivateKey())
+            {
                 byte[] signature = rsa.SignData(
                     Encoding.UTF8.GetBytes(signingInput),
                     HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -409,8 +431,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <param name="kid">ヘッダに入れる kid（null なら入れない。#363）</param>
         /// <param name="rawUtf8">ASCII でない文字を、エスケープせずに生の UTF-8 で書くか（#404）</param>
         /// <param name="typ">ヘッダの typ（既定は JWT。#469）</param>
+        /// <param name="extraHeader">ヘッダに足す項目（null なら足さない。#577）</param>
         /// <returns>BASE64URL(ヘッダ) + "." + BASE64URL(ペイロード)</returns>
-        private static string SigningInput(string alg, IDictionary<string, object> payload, string kid = null, bool rawUtf8 = false, string typ = "JWT")
+        private static string SigningInput(string alg, IDictionary<string, object> payload, string kid = null, bool rawUtf8 = false, string typ = "JWT",
+            IDictionary<string, object> extraHeader = null)
         {
             Dictionary<string, object> header = new Dictionary<string, object>()
             {
@@ -421,6 +445,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             if (!string.IsNullOrEmpty(kid))
             {
                 header.Add("kid", kid);
+            }
+
+            if (extraHeader != null)
+            {
+                foreach (KeyValuePair<string, object> h in extraHeader)
+                {
+                    if (!header.ContainsKey(h.Key))
+                    {
+                        header.Add(h.Key, h.Value);
+                    }
+                }
             }
 
             //  **生の UTF-8 で書く**ときは、エスケープしない書き方にする（#404）。

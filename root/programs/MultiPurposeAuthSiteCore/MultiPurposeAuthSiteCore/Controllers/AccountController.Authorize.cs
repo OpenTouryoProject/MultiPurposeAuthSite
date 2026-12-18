@@ -43,6 +43,8 @@
 //*  2026/12/06  玄人 幸道         エラー画面の説明は、要求の言語で出す（error_description は地域化しない。#474）
 //*  2026/12/07  玄人 幸道         認可エンドポイントのコードであることを、コードの生成に渡す（fapi2 の寿命を 60 秒以下にする。#471）
 //*  2026/12/10  玄人 幸道         預けた request_uri を使い切れなかった要求（同時に来た 2 つ目以降）は、認可コード・トークンを返さずエラー画面にした（#520）
+//*  2026/12/17  玄人 幸道         未サインインの利用者の誤った認可要求は、redirect_uri へエラーを返す前にサインインの画面へ送るようにした（RFC 9700 §4.11.2。#547）
+//*  2026/12/17  玄人 幸道         秘密を持たないクライアントの認可要求では、記録した同意で同意の画面を飛ばさないようにした（ASVS 5.0.0 10.7.1・RFC 6749 §10.2。#555）
 //**********************************************************************************
 
 /*
@@ -560,10 +562,16 @@ namespace MultiPurposeAuthSite.Controllers
                     //   | `prompt=consent` | **記録が在っても出す**（§3.1.2.1） |
                     //   | `prompt=select_account` | **出す**（画面に「別のアカウントでログイン」が在る） |
                     //   | 記録が無い ＋ `prompt=none` | **`consent_required`**（§3.1.2.6。UI を出せない） |
+                    //   | **秘密を持たないクライアント**（`auth` を除く） | **記録を使わない**（毎回出す。`prompt=none` は `consent_required`。#555） |
                     //   | 記録が無い | 同意画面を出す（**許可の POST が、response_type に応じて発行する**） |
 
                     // この要求の scope を、前に同意しているか
-                    bool hasConsent = Sts.ConsentProvider.HasConsent(this.CurrentUserId(), client_id, scopes);
+                    //   **秘密を持たないクライアントは、身元を確かめられない**ので、記録した同意で飛ばさない
+                    //   （ASVS 5.0.0 10.7.1・RFC 6749 §10.2。ほかのアプリが redirect_uri を横取りして始めた認可にも、
+                    //   同意の画面を出さずに認可コードを返していた。PKCE は攻撃者が作るので防げない。#555）。
+                    //   **登録に `auth` を明記したクライアントは、管理者の判断で、今までどおり飛ばす**（上の isAuth）。
+                    bool hasConsent = !Token.CmnEndpoints.IsClientWithoutCredentials(client_id)
+                        && Sts.ConsentProvider.HasConsent(this.CurrentUserId(), client_id, scopes);
                     // RP が同意画面（consent）か、同意画面でのアカウントの選択（select_account）を求めている。
                     bool asksConsent = OAuth2AndOIDCSpec.HasPrompt(prompt, OAuth2AndOIDCConst.PromptConsent)
                                        || OAuth2AndOIDCSpec.HasPrompt(prompt, OAuth2AndOIDCConst.PromptSelectAccount);
@@ -613,6 +621,21 @@ namespace MultiPurposeAuthSite.Controllers
             else
             {
                 // 不正なRequest
+            }
+
+            //  **サインインしていない利用者の誤った要求は、redirect_uri へエラーを返す前に、利用者を認証する**
+            //  （RFC 9700 §4.11.2 の MUST。#547）。
+            //    **登録した正しい redirect_uri と、わざと誤った要求で、利用者を RP（攻撃者）のサイトへ自動で送らせない。**
+            //    **サインインの画面へ送ると、戻り先は同じ認可要求の URL**なので、サインインの後に同じ確かめで断られ、
+            //    **ここで redirect_uri へエラーを返す**（RFC 6749 §4.1.2.1 は保つ。PAR に預けた request_uri も、それまで消えない）。
+            //    **`prompt=none` は除く**（UI を出せないので、すぐにエラーを返す。§4.11.2 も除いている）。
+            //    **エラー画面（redirect_uri を照合できていない）は、今までどおり**（RP へ送らない）。
+            //    **以前は、サインインしているかを見ずに、redirect_uri へエラーを返していた。**
+            if (!string.IsNullOrEmpty(valid_redirect_uri)
+                && !this.User.Identity.IsAuthenticated
+                && !OAuth2AndOIDCSpec.HasPrompt(prompt, OAuth2AndOIDCConst.PromptNone))
+            {
+                return this.ChallengeSignIn();
             }
 
             // ここまで来たらエラー。

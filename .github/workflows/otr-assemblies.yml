@@ -30,7 +30,14 @@ jobs:
     timeout-minutes: 30
     env:
       OTR_REPO: OpenTouryoProject/OpenTouryo
-      # OpenTouryo#795 (OpenTouryo#788: CibaAuthZRequestAsync(Uri, string) removed; #785: CreatePostRequest2;
+      # OpenTouryo#833 (OpenTouryo#806 / #811: OAuth2 / OIDC requests and key / metadata fetches refuse non-https endpoints
+      # (setting OAuth2AndOidcRequireHttps); #822 / #828: SAML2 signature algorithms allowlist and 2048-bit RSA minimum;
+      # #804 / #812 / #802; #831: SessionTimeOut cookie honors __Host-; #830: GetPasswordHashV3) merged into develop.
+      # MPAS #577 (RT-577.*) needs it.
+      # Earlier: OpenTouryo#827 (OpenTouryo#798: the SP role refuses non-bearer confirmations and indeterminate conditions
+      # (NotBearer / ConditionIndeterminate); #816: JWS / JWE keys shorter than the spec are refused when created;
+      # #803 / #807 / #813 / #814 / #818 / #819 / #820) merged into develop. MPAS #573 (RT-573.*) needs it.
+      # Earlier: OpenTouryo#795 (OpenTouryo#788: CibaAuthZRequestAsync(Uri, string) removed; #785: CreatePostRequest2;
       # #792: the SP role checks the Destination of signed responses; #793: cacheDuration in the IdP metadata;
       # #794: second-level status codes) merged into develop. MPAS #539 needs it. Same tree as b4aa7d1b.
       # Earlier: OpenTouryo#789 (OpenTouryo#769 / #777: SAML2 responses signed only on the Assertion, or without the Response Issuer, are accepted;
@@ -41,7 +48,7 @@ jobs:
       # Earlier: OpenTouryo#759 (fixed OpenTouryo#758) merged into develop. MPAS #470 (RT-470.*) needs it: the PKCE version of
       # GetAccessTokenByCodeAsync now sends client_secret (basic / post), so the Hybrid-IdP can redeem codes at Keycloak.
       # Earlier: OpenTouryo#757 for #490 / #491 (DPoPProof.Verify, JwsFactory.HasAcceptableKeyLength).
-      OTR_REF: 0682572bffc78be1381602147ee9b889191dd3c0
+      OTR_REF: 500e13c9a9b012899fef2f9bc1f00f20d7071a5b
 
     steps:
       - name: Checkout

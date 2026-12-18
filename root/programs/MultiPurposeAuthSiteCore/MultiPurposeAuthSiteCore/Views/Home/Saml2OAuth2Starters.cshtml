@@ -34,6 +34,7 @@
     //*  2026/10/31  玄人 幸道         始められなかった理由を出す（ValidationSummary。#294）
     //*  2026/11/08  玄人 幸道         FAPI2 の MTLS のボタンを追加。FAPI2 のボタンが PKCE（S256）を使うことを明記（#345）
     //*  2026/11/30  玄人 幸道         Post Post Binding の「未サインインでは通らない」の注記を外した（未サインインでもサインインの後に続く。#448）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -50,7 +51,7 @@
 
 <h2>@ViewBag.Title</h2>
 <div class="col-md-8">
-    @using (Html.BeginForm("Saml2OAuth2Starters", "Home", FormMethod.Post, new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+    @using (Html.BeginForm("Saml2OAuth2Starters", "Home", FormMethod.Post, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
     {
         @Html.AntiForgeryToken()
         @* **始められなかった理由を出す**（クライアントが無い・Request Object を預けられない。#294） *@

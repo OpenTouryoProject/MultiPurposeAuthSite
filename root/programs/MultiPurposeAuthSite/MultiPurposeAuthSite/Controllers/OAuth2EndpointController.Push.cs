@@ -34,6 +34,7 @@
 //*  2026/11/03  玄人 幸道         デバイス トークンの更新が競合したら、読み直して書き直す（#331）
 //*  2026/12/12  玄人 幸道         保存する列の幅（2000 文字）を超える device_token を 400 で断る（Oracle・PostgreSQL で 500 になっていた。#522）
 //*  2026/12/15  玄人 幸道         トークンから利用者を引くのを CmnAccessToken.UserOf にし、利用者の関わらないトークンでは引かないようにした（RFC 9700 §4.15.1。#544）
+//*  2026/12/17  玄人 幸道         2FA のプッシュの承認に、サインインの試みの値（attempt）を求め、その試みに結び付けて記録する（#560）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -147,7 +148,7 @@ namespace MultiPurposeAuthSite.Controllers
         /// 2FAのプッシュ承認を受信
         /// POST: /2fa_result
         /// </summary>
-        /// <param name="formData">code</param>
+        /// <param name="formData">code・attempt（プッシュで受け取ったサインインの試みの値。#560）</param>
         /// <returns>
         /// 成功は 200 と "OK"。失敗は本文 "NG" のまま、
         /// トークンの不備は 401（WWW-Authenticate: Bearer）、コードの不備は 400（#216）
@@ -226,7 +227,16 @@ namespace MultiPurposeAuthSite.Controllers
             }
 
             // 承認を記録する（待っているブラウザが拾う）
-            TwoFactorPushProvider.Create(user.Id, code);
+            //  **承認は、プッシュで送ったサインインの試み（attempt）に結び付ける**（OWASP ASVS 5.0.0 6.6.2。#560）。
+            //    以前は利用者の Id に結び付けたので、同じ利用者の 2FA の途中にある、どのブラウザでも受け取れた。
+            //    **作っていない試み・ほかの利用者の試み・期限切れは、記録しない**（コードの不備と同じ応答にする）。
+            //    試みの値を送り返さない古い認証デバイスのアプリは、ここで断られる（コードの手入力では完了できる）。
+            string attempt = (formData == null) ? null : (string)formData[TwoFactorPushProvider.AttemptDataKey];
+
+            if (!TwoFactorPushProvider.Approve(user.Id, attempt, code))
+            {
+                return this.NGResult(400, Const.EndpointTwoFactorResult, null);
+            }
 
             return this.Ok("OK");
         }

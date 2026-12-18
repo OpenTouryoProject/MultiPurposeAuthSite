@@ -20,6 +20,7 @@
 //*  2026/10/30  玄人 幸道         WebAuthn の資格情報の登録で、パスワードを確かめる（#294）
 //*  2026/11/03  玄人 幸道         画面からの更新も、競合したら読み直して、変えた項目だけを当て直す（#331）
 //*  2026/12/15  玄人 幸道         WebAuthn の登録の userVerification を、要求の値ではなく required に固定した（#561）
+//*  2026/12/18  玄人 幸道         パスキーの登録・削除で SecurityStamp を変え、削除で今のパスワードを確かめるようにした（OWASP ASVS 5.0.0 7.4.3・7.5.1。#568）
 //**********************************************************************************
 
 /*
@@ -34,6 +35,8 @@ using FIDO = MultiPurposeAuthSite.Extensions.FIDO;
 
 using System;
 using System.IO;
+using System.Linq;
+using System.Collections.Generic;
 using System.Text;
 using Stj = System.Text.Json;
 using System.Threading.Tasks;
@@ -359,6 +362,12 @@ namespace MultiPurposeAuthSite.Controllers
                         // **一度使った challenge は捨てる**（使い回しを防ぐ）。
                         HttpContext.Session.Remove(Const.WebAuthnSessionCredentialCreateOptions);
 
+                        // **SecurityStamp を変える**（OWASP ASVS 5.0.0 7.4.3。#568。パスワード・認証アプリの変更とそろえた）。
+                        //   **パスキーは、それだけでサインインできる要素**なので、足したら、ほかのセッションを終える。
+                        //   **以前は変えておらず、ほかのブラウザのセッション（盗まれたものを含む）が残っていた。**
+                        await UserManager.UpdateSecurityStampAsync(user);
+                        await this.ReSignInAsync(user.Id);
+
                         // **成否だけを返す。** 資格情報の中身を画面へ戻す必要は無い。
                         temp = FIDO.WebAuthnHelper.ToOkJson("");
                     }
@@ -391,6 +400,7 @@ namespace MultiPurposeAuthSite.Controllers
         /// POST: /Manage/RemoveWebAuthnData
         /// </summary>
         /// <param name="publicKeys">string[]（選ばれた PublicKeyId。base64url）</param>
+        /// <param name="password">今のパスワード（消すときだけ。#568）</param>
         /// <returns>ActionResultを非同期に返す</returns>
         /// <remarks>
         /// **`string` ではなく `string[]` で受ける**（#277 の段階 6）。
@@ -405,10 +415,14 @@ namespace MultiPurposeAuthSite.Controllers
         /// **カンマ区切りの前提は、net48（MVC 5）のもの**である
         /// （あちらは複数値を "," で連結する）。**この画面は net10.0 版だけに在る**ので、
         /// **連結を当てにせず、配列で受けて素直に回す。**
+        ///
+        /// **消すときは、今のパスワードを確かめ、SecurityStamp を変える**（OWASP ASVS 5.0.0 7.5.1・7.4.3。#568）。
+        /// **以前はセッションだけで消せ、消してもほかのセッションが残っていた。**
+        /// **一覧を開くだけ（`publicKeys` が無い）なら、パスワードは求めない**（管理画面からの遷移が、空の POST で開くため）。
         /// </remarks>
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<ActionResult> RemoveWebAuthnData(string[] publicKeys)
+        public async Task<ActionResult> RemoveWebAuthnData(string[] publicKeys, string password)
         {
             if ((Config.FIDOServerMode == FIDO.EnumFidoType.WebAuthn)
                 && Config.EnableEditingOfUserAttribute)
@@ -417,18 +431,35 @@ namespace MultiPurposeAuthSite.Controllers
                 ApplicationUser user = await UserManager.GetUserAsync(User);
 
                 // 削除処理
-                if (publicKeys != null)
+                List<string> removing = (publicKeys ?? new string[0])
+                    .Where(x => !string.IsNullOrEmpty(x)).ToList();
+
+                if (0 < removing.Count)
                 {
-                    foreach (string publicKey in publicKeys)
+                    // **パスワードを確かめる**（OWASP ASVS 5.0.0 7.5.1。#568）。
+                    //   **パスワードを持たない利用者は、2FA の無効化と同じく断る**（先に設定してもらう）。
+                    string error = await this.CheckPasswordForEditingAsync(user, password);
+                    if (error != null)
                     {
-                        if (string.IsNullOrEmpty(publicKey))
+                        ModelState.AddModelError("", error);
+                    }
+                    else
+                    {
+                        int before = FIDO.DataProvider.GetCredentialIdsByUser(user.UserName).Count;
+
+                        foreach (string publicKey in removing)
                         {
-                            continue;
+                            // **利用者名を WHERE に入れている**ので、
+                            // **他人の資格情報の id を送っても消せない。**
+                            FIDO.DataProvider.Delete(publicKey, user.UserName);
                         }
 
-                        // **利用者名を WHERE に入れている**ので、
-                        // **他人の資格情報の id を送っても消せない。**
-                        FIDO.DataProvider.Delete(publicKey, user.UserName);
+                        // **消えたなら、SecurityStamp を変える**（OWASP ASVS 5.0.0 7.4.3。#568）。
+                        if (FIDO.DataProvider.GetCredentialIdsByUser(user.UserName).Count < before)
+                        {
+                            await UserManager.UpdateSecurityStampAsync(user);
+                            await this.ReSignInAsync(user.Id);
+                        }
                     }
                 }
 

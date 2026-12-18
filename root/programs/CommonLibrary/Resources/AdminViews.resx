@@ -219,6 +219,9 @@
   <data name="UsersAdminEditTitle" xml:space="preserve">
     <value>Edit User</value>
   </data>
+  <data name="UsersAdminEndSessionsSubmit" xml:space="preserve">
+    <value>End all sessions of this user</value>
+  </data>
   <data name="UsersAdminIndexCreate" xml:space="preserve">
     <value>Create New</value>
   </data>

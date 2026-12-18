@@ -39,6 +39,7 @@
     //*  2019/02/18  西野 大介         FAPI2 CC対応実施
     //*  2026/10/31  玄人 幸道         応答を JS の文字列に埋めず、要素に直接出す（改行を含む応答で表示が崩れた。#294）
     //*  2026/11/03  玄人 幸道         存在しないパスの oauthimplicit.js の読み込みを消した（_Layout が読み込む。#294）
+    //*  2026/12/17  玄人 幸道         インラインのスクリプトを、外のファイル（clientauthflow.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -54,7 +55,7 @@
 <h2>@ViewBag.Title.</h2>
 <div class="row">
     <div class="col-md-8">
-        <p><a class="btn btn-primary" href="#" id="OAuth2UserInfoEndpoint" url="@(Config.OAuth2AuthorizationServerEndpointsRootURI + Config.OAuth2UserInfoEndpoint)">Get user claims</a></p>
+        <p><a class="btn btn-primary" href="#" id="OAuth2UserInfoEndpoint" url="@(Config.OAuth2AuthorizationServerEndpointsRootURI + Config.OAuth2UserInfoEndpoint)" data-access-token="@ViewBag.AccessToken">Get user claims</a></p>
         <br />
         @* **応答はここに直接出す**（#294。以前は JS の '…' に埋めたので、改行を含む応答でスクリプトが壊れた） *@
         <div id="debug">Objected fragment : @ViewBag.Response</div>
@@ -66,48 +67,6 @@
 
 @* スクリプト・セクション（RenderSection("FooterScriptsSection", required: true)に出力されます） *@
 @section FooterScriptsSection{
-    <script type="text/javascript">
-
-        var fragment = "";
-        var token = "";
-
-        function CallOAuthAPI(url, httpMethod, postdata) {
-            alert(
-                "<httpMethod>" + "\n" + httpMethod + "\n" +
-                "<url>" + "\n" + url + "\n" +
-                "<token>" + "\n" + token);
-
-            $.ajax({
-                type: httpMethod,
-                url: url,
-                crossDomain: true,
-                headers: {
-                    'Authorization': 'Bearer ' + token
-                },
-                data: postdata,
-                xhrFields: {
-                    withCredentials: true
-                },
-                success: function (responseData, textStatus, jqXHR) {
-                    alert(textStatus + ', ' + JSON.stringify(responseData));
-                },
-                error: function (responseData, textStatus, errorThrown) {
-                    alert(textStatus + ', ' + errorThrown.message);
-                }
-            });
-        }
-
-        $(function () {
-            // access_token
-            // access_token (Bearer Token) を使用して
-            // ResourceServerのWebAPIにアクセスする。
-            token = '@ViewBag.AccessToken';
-
-            // OAuth2UserInfoEndpoint
-            $('#OAuth2UserInfoEndpoint').on('click', function () {
-                CallOAuthAPI($('#OAuth2UserInfoEndpoint').attr("url"), 'get', null);
-            });
-
-        });
-    </script>
+    @* **スクリプトは外のファイル**（CSP の script-src 'self'。#576） *@
+    <script src="~/js/multiauthsite/pages/clientauthflow.js" asp-append-version="true"></script>
 }

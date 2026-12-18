@@ -1,0 +1,56 @@
+﻿@*
+    //**********************************************************************************
+    //* テンプレート
+    //**********************************************************************************
+
+    // 以下のLicenseに従い、このProjectをTemplateとして使用可能です。Release時にCopyright表示してSublicenseして下さい。
+    // https://github.com/OpenTouryoProject/MultiPurposeAuthSite/blob/master/license/LicenseForTemplates.txt
+
+    //**********************************************************************************
+    //* クラス名        ：Account.Logout
+    //* クラス日本語名  ：Account.Logout（サインアウトの確認画面）
+    //*
+    //* 作成日時        ：－
+    //* 作成者          ：－
+    //* 更新履歴        ：－
+    //*
+    //*  日時        更新者            内容
+    //*  ----------  ----------------  -------------------------------------------------
+    //*  2026/12/18  玄人 幸道         新規（#568）
+    //**********************************************************************************
+
+    GET の /Account/Logout は、サインアウトせずにこの画面を出す（状態を変える要求は POST で受ける。OWASP ASVS 5.0.0 3.5.3）。
+    サインアウトは、偽造防止のトークン付きの POST で送る。
+*@
+
+@{
+    ViewBag.Title = "Sign out";
+}
+
+@* スクリプト・セクション（RenderSection("HeaderScriptsSection", required: true)に出力されます） *@
+@section HeaderScriptsSection{
+    <!-- Head 部の section -->
+}
+
+<h2>@ViewBag.Title</h2>
+
+<div class="col-md-8">
+    <p>Do you want to sign out ?</p>
+
+    @using (Html.BeginForm("Logout", "Account", FormMethod.Post,
+        new { @class = "form-horizontal", role = "form" }))
+    {
+        @Html.AntiForgeryToken()
+
+        <div class="form-group">
+            <div class="col-md-offset-2 col-md-10">
+                <input type="submit" class="btn btn-primary" value="Yes" />
+                @Html.ActionLink("No", "Index", "Home", routeValues: null, htmlAttributes: new { @class = "btn btn-secondary" })
+            </div>
+        </div>
+    }
+</div>
+
+@section FooterScriptsSection{
+    <!-- Footer 部の section -->
+}

@@ -73,6 +73,19 @@ services:
       - appSettings__RsaPfxFilePath=/resource/X509/SHA256RSA_Upstream.pfx
       - appSettings__RsaCerFilePath=/resource/X509/SHA256RSA_Upstream.cer
       - appSettings__SpRp_RsaCerFilePath=/resource/X509/SHA256RSA_Upstream.cer
+      #   **RS256 でない RSA の鍵（#571 で alg ごとに分けた）は、上流では使わない**（空にする）。
+      #   mpas-common.env の既定は下流と同じ `*_Server.pfx` なので、そのままだと上流と下流が同じ鍵になり、上流の JwkSet にも載っていない。
+      #   **空なら、その alg は広告・登録・発行しない**（`SigningKeys.Of`）。
+      - appSettings__Rs384PfxFilePath=
+      - appSettings__Rs384CerFilePath=
+      - appSettings__Rs512PfxFilePath=
+      - appSettings__Rs512CerFilePath=
+      - appSettings__Ps256PfxFilePath=
+      - appSettings__Ps256CerFilePath=
+      - appSettings__Ps384PfxFilePath=
+      - appSettings__Ps384CerFilePath=
+      - appSettings__Ps512PfxFilePath=
+      - appSettings__Ps512CerFilePath=
       - appSettings__JwkSetFilePath=/resource/MultiPurposeAuthSite/JwkSet_Upstream.json
 
       # ---------------------------------------------------------------- 鍵の入れ替え（#292 の段階 3）
@@ -136,6 +149,8 @@ services:
       #   **auth_time が混ざると再認証の要否を誤り、TempData が混ざると
       #   画面のメッセージが出なくなる**（どちらもサインインは妨げない）。
       - appSettings__CookieNamePrefix=upstream_
+      #   Open棟梁 の SessionTimeOut も名前で分ける（雛形は __Host-。OpenTouryo#831・#577）
+      - appSettings__FxCookieNamePrefix=__Host-upstream_
 
       # ---------------------------------------------------------------- E2E 用のクライアント登録
       #   **ID フェデレーションを E2E で駆動するために要る**（#250 の段階 5）。
@@ -269,6 +284,19 @@ services:
       - appSettings__RsaPfxFilePath=/resource/X509/SHA256RSA_Upstream2.pfx
       - appSettings__RsaCerFilePath=/resource/X509/SHA256RSA_Upstream2.cer
       - appSettings__SpRp_RsaCerFilePath=/resource/X509/SHA256RSA_Upstream2.cer
+      #   **RS256 でない RSA の鍵（#571 で alg ごとに分けた）は、上流では使わない**（空にする）。
+      #   mpas-common.env の既定は下流と同じ `*_Server.pfx` なので、そのままだと上流と下流が同じ鍵になり、上流の JwkSet にも載っていない。
+      #   **空なら、その alg は広告・登録・発行しない**（`SigningKeys.Of`）。
+      - appSettings__Rs384PfxFilePath=
+      - appSettings__Rs384CerFilePath=
+      - appSettings__Rs512PfxFilePath=
+      - appSettings__Rs512CerFilePath=
+      - appSettings__Ps256PfxFilePath=
+      - appSettings__Ps256CerFilePath=
+      - appSettings__Ps384PfxFilePath=
+      - appSettings__Ps384CerFilePath=
+      - appSettings__Ps512PfxFilePath=
+      - appSettings__Ps512CerFilePath=
       - appSettings__JwkSetFilePath=/resource/MultiPurposeAuthSite/JwkSet_Upstream2.json
 
       - appSettings__UserStoreType=mem
@@ -285,6 +313,8 @@ services:
       # **Cookie の名前を 3 つで分ける**（ポートでは分かれない。RFC 6265 §8.5）
       - appSettings__AuthCookieName=.MultiPurposeAuthSite
       - appSettings__CookieNamePrefix=upstream2_
+      #   Open棟梁 の SessionTimeOut も名前で分ける（雛形は __Host-。OpenTouryo#831・#577）
+      - appSettings__FxCookieNamePrefix=__Host-upstream2_
       - sessionState__SessionCookieName=MultiPurposeAuthSiteSession
 
       # **利用者名を下流へ渡す**（1 つ目の上流と同じ。#151 の段階 4）
@@ -395,6 +425,11 @@ services:
       #   **HTTPS（upstream:8081）にはしない。**
       #   **コンテナの中でホストの開発用証明書を検証できない**ため。
       #   **8080 はホストに公開していない**ので、コンテナ ネットワークの外には出ない。
+      #
+      #   **Open棟梁 の部品は、https（かループバックの http）でない口へは送らない**（OpenTouryo#806・#811）ので、
+      #   **このコンテナだけ、その確かめを外す**（#577。人の判断。上流の行の口・鍵・メタデータの取得も同じ設定に従う）。
+      #   **断ることそのものは、手元のサイトの `RT-577.1` が測る**（確かめを外していない構成）。
+      - appSettings__OAuth2AndOidcRequireHttps=false
       - appSettings__IdFederationAuthorizeEndpoint=https://localhost:44301/authorize
       - appSettings__IdFederationTokenEndpoint=http://upstream:8080/token
       - appSettings__IdFederationUserInfoEndpoint=http://upstream:8080/userinfo
@@ -504,6 +539,8 @@ services:
       #   混ざると、**後にサインインした側が相手を蹴り出す**（#250 の段階 4 で実測）。
       - appSettings__AuthCookieName=.MultiPurposeAuthSite
       - appSettings__CookieNamePrefix=downstream_
+      #   Open棟梁 の SessionTimeOut も名前で分ける（雛形は __Host-。OpenTouryo#831・#577）
+      - appSettings__FxCookieNamePrefix=__Host-downstream_
       - sessionState__SessionCookieName=MultiPurposeAuthSiteSession
 
       # **利用者名を下流へ渡すのは上流の役だけ**なので、ここには無い。

@@ -132,7 +132,7 @@ authentication_device/
 /mypage (FcmPage)     … 通知の権限状態 と 受信メッセージ一覧
 /message (MessageView)
    notification.title == "2FA"  → data["code"] を表示し、
-                                  [Approve] → POST /2fa_result (code)   ← #213
+                                  [Approve] → POST /2fa_result (code, attempt)   ← #213・#560
    notification.title == "CIBA" → data["binding_message"] / data["auth_req_id"] を表示し、
                                   [Allow] / [Deny] → POST /ciba_result (auth_req_id, result)
 ```
@@ -147,6 +147,8 @@ authentication_device/
   **サインインを完了させるのは、待っているブラウザ側である。** 2FA のセッションはブラウザの Cookie にあり、
   この端末からは触れない。サーバは「誰がどのコードを承認したか」をメモリに記録するだけで、
   認証サイトの `VerifyCode` 画面が 2 秒ごとに `/Account/TwoFactorPushStatus` を見て、サインインを終わらせる。
+  **通知の `data["attempt"]`（サインインの試みの値）も、そのまま送り返す**（#560）。承認は、その通知を出したブラウザ
+  （同じ値を Cookie に控えている）だけが受け取れる。**試みの値を送り返さない（#560 より前の）アプリの [Approve] は、400 で断られる**（手入力では完了できる）。
   なお、返答を受ける口としてルートだけがあった `/TwoFactorAuthPushResult` は、アクションが無かったため削除してある（#203）。
 
 ---

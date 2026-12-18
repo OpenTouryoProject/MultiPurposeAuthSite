@@ -49,6 +49,7 @@
 //*  2026/10/31  玄人 幸道         partial に分割した（Create / Verify / Binding / SecurityStamp。#294）
 //*  2026/10/31  玄人 幸道         S256 / S512 を readonly に（#294）
 //*  2026/11/18  玄人 幸道         検証の鍵を、控えた鍵の表（SigningJwkSet）から引くようにした（ファイルの置き換えと重なっても 500 にしない。#407）
+//*  2026/12/16  玄人 幸道         検証で、JWK の alg とヘッダの alg が違えば受けないことを書き、署名の鍵を SigningKeys.ForSigning で引くようにした（RFC 8725 §3.1。#571）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -80,21 +81,20 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <returns>JWS</returns>
         /// <remarks>
         /// **鍵は `SigningKeys` の表が持つ**（#129 の段階 3 / D-9）。
-        /// **`RS256` / `RS384` / `RS512` は同じ RSA の鍵**で、**ダイジェストだけが違う。**
-        /// **`ES256` / `ES384` / `ES512` は曲線が alg に紐づく**ので、**鍵が 3 本に分かれる。**
+        /// **alg ごとに別の鍵**である（RSA の 6 つも、alg ごとに分けた。RFC 8725 §3.1。#571。以前は 1 本の RSA の鍵を 6 つの alg で使っていた）。
+        /// **`ES256` / `ES384` / `ES512` は曲線が alg に紐づく**ので、もともと鍵が 3 本に分かれる。
         ///
-        /// **`kid` は鍵から作る**（RFC 7638）。
-        /// RSA は kty / n / e から作るので **`RS256` / `RS384` / `RS512` で同じ値**になり、
-        /// EC は crv / kty / x / y から作るので **曲線ごとに違う値**になる。
-        /// ＝ **RP は `jwkcerts` に載っている鍵で、そのまま検証できる**
-        /// （どのダイジェストかは、ヘッダの alg が伝える）。
+        /// **`kid` は鍵から作る**（RFC 7638）ので、**alg ごとに違う値**になる。
+        /// `jwkcerts` の JWK は、どれも `alg` にその alg を持つ（RFC 7517 §4.4）。
+        /// ＝ **RP は `kid` で引いた鍵を、その JWK の `alg` でだけ使えばよい。**
         ///
         /// **既知でない alg では null を返す。** 入口（`CmnEndpoints.CheckClientMode`）で
         /// 弾いてあるので、ここへは来ない。
         /// </remarks>
         private static JWS SelectJwsForSigning(string alg)
         {
-            SigningKeys.Entry key = SigningKeys.Of(alg);
+            //  **署名できる鍵だけを引く**（証明書だけの alg は null。#571）。
+            SigningKeys.Entry key = SigningKeys.ForSigning(alg);
 
             if (key == null)
             {
@@ -162,7 +162,7 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// | ヘッダ | 使う鍵 |
         /// |---|---|
         /// | `kid` が空 | **自分の証明書**（alg に対応する方。RSA / ECDSA） |
-        /// | `kid` が在る | **JWK Set の、その kid**。**JWK の alg がヘッダと一致すること** |
+        /// | `kid` が在る | **JWK Set の、その kid**。**JWK の alg がヘッダと一致すること**（`JwsFactory.MatchJwkAlg`。起動のときに `SigningKeys.UseOneAlgPerJwk` が立てる。RFC 8725 §3.1。#571。以前は鍵の種類だけを見ていた） |
         /// | `kid` が JWK Set に無い | **自分の証明書**（alg に対応する方）に落とす |
         ///
         /// **kid を引けないときに証明書へ落とすのは、従来どおり**である
@@ -237,6 +237,8 @@ namespace MultiPurposeAuthSite.TokenProviders
                     else
                     {
                         // Jwkを使用（alg → class の対応は Open棟梁 の JwsFactory が持つ）
+                        //   **JWK の alg とヘッダの alg が違えば null**（`MatchJwkAlg`。#571）。
+                        //   **ここで証明書に落とさない**（落とすと、ヘッダの alg の鍵で検証することになり、名乗りの食い違いを見逃す）。
                         jws = JwsFactory.CreateFromJwk(alg, jwkObject);
                     }
                 }

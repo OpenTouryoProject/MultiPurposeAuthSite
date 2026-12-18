@@ -19,6 +19,7 @@
     //*  2017/04/24  西野 大介         新規
     //*  2026/10/30  玄人 幸道         パスワードの入力欄を足した（#294）
     //*  2026/12/07  玄人 幸道         入力の例（E.164 の形）を出した（#479）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -39,7 +40,7 @@
 
 <h2>@ViewBag.Title</h2>
 
-@using (Html.BeginForm("AddPhoneNumber", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+@using (Html.BeginForm("AddPhoneNumber", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
 {
     @Html.AntiForgeryToken()
     <h4>@ManageViews.AddPhoneNumberH4</h4>

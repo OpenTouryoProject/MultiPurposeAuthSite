@@ -19,6 +19,7 @@
     //*  2017/04/24  西野 大介         新規
     //*  2026/09/30  玄人 幸道         認可応答の iss を出す（RFC 9207。#252）
     //*  2026/10/28  玄人 幸道         error_description も送る（エラー応答も response_mode に従うようにした。#294）
+    //*  2026/12/17  玄人 幸道         自動で送るのを、body の onload から外のファイル（autosubmit.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 @{
@@ -26,8 +27,9 @@
 }
 <!DOCTYPE html>
 <html>
-<body onload="javascript: document.forms[0].submit();">
-    <form method="post" action="@ViewData["Action"]">
+<body>
+    @* **自動で送るのは外のファイル**（autosubmit.js。CSP の script-src 'self' は onload 属性を動かさない。#576）。**印（data-mpas-autosubmit）の付いたフォームを送る** *@
+    <form method="post" action="@ViewData["Action"]" data-mpas-autosubmit="1">
 @if (!string.IsNullOrEmpty((string)ViewData["Code"]))
 {
         <input type="hidden" name="code" value="@ViewData["Code"]" />
@@ -74,6 +76,7 @@
 }
         <input type="hidden" name="state" value="@ViewData["State"]" />
     </form>
+    <script src="~/Scripts/multiauthsite/pages/autosubmit.js"></script>
 </body>
 </html>
 

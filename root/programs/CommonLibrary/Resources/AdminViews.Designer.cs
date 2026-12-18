@@ -367,6 +367,15 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
+        ///   End all sessions of this user に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminEndSessionsSubmit {
+            get {
+                return ResourceManager.GetString("UsersAdminEndSessionsSubmit", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Create New に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string UsersAdminIndexCreate {

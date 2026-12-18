@@ -12,6 +12,7 @@
 //*  2026/11/03  玄人 幸道         変更を当て直してやり直す UpdateWithRetryAsync を足した（#331）
 //*  2026/11/03  玄人 幸道         回復コードの作成も、競合したら読み直して作り直す（#331）
 //*  2026/11/04  玄人 幸道         外部ログイン・クレームの追加と外部ログインの解除も、後の更新が競合したらやり直す（#331。RT-294.23 の原因）
+//*  2026/12/18  玄人 幸道         古い形のパスワードのハッシュを、照合に通ったときに今の形へ置き換える（#575）
 //**********************************************************************************
 
 using System;
@@ -84,6 +85,41 @@ namespace MultiPurposeAuthSite.Data
         public override Task<IdentityResult> SetTwoFactorEnabledAsync(ApplicationUser user, bool enabled)
         {
             return this.RetryOnConflictAsync(user, () => base.SetTwoFactorEnabledAsync(user, enabled));
+        }
+
+        /// <summary>VerifyPasswordAsync</summary>
+        /// <param name="store">IUserPasswordStore</param>
+        /// <param name="user">ApplicationUser</param>
+        /// <param name="password">パスワード</param>
+        /// <returns>照合の結果（置き換えを試みた後は Success）</returns>
+        /// <remarks>
+        /// **古い形（`$2$` など）のハッシュは、照合に通ったら今の形（PBKDF2）に置き換える**（#575。`CustomPasswordHasher`）。
+        /// **基底の `CheckPasswordAsync` も置き換えるが、SecurityStamp を変える**ので、**#559 の確かめで、その利用者のほかのセッションが切れる。**
+        /// **パスワードは変わっていない**ので、ここでハッシュだけを置き換え（`ReplacePasswordHash`。変更日も進めない）、`Success` を返して基底に置き換えさせない。
+        /// **競合したら読み直して当て直す**（#331）。**書けなくても照合は通す**（次の照合で置き換える）。
+        /// **当て直すのは、読み直したハッシュが照合したハッシュのままのときだけ**（その間にパスワードを変えていたら、古いパスワードで書き戻さない。#575 の別モデルのレビュー）。
+        /// </remarks>
+        protected override async Task<PasswordVerificationResult> VerifyPasswordAsync(
+            IUserPasswordStore<ApplicationUser> store, ApplicationUser user, string password)
+        {
+            string verified = user.PasswordHash;
+            PasswordVerificationResult result = await base.VerifyPasswordAsync(store, user, password);
+
+            if (result == PasswordVerificationResult.SuccessRehashNeeded)
+            {
+                string hash = this.PasswordHasher.HashPassword(user, password);
+                await this.UpdateWithRetryAsync(user, x =>
+                {
+                    //  **照合したハッシュのままのときだけ置き換える**（競合の間に変わったパスワードを書き戻さない）
+                    if (string.Equals(x.PasswordHash, verified, StringComparison.Ordinal))
+                    {
+                        x.ReplacePasswordHash(hash);
+                    }
+                });
+                result = PasswordVerificationResult.Success;
+            }
+
+            return result;
         }
 
         /// <summary>GenerateNewTwoFactorRecoveryCodesAsync</summary>

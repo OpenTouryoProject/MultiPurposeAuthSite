@@ -17,6 +17,7 @@
     //*  日時        更新者            内容
     //*  ----------  ----------------  -------------------------------------------------
     //*  2026/10/02  玄人 幸道         新規（net48 版から移植。#258）
+    //*  2026/12/18  玄人 幸道         利用者のすべてのセッションを終えるボタンを足した（#568）
     //**********************************************************************************
 *@
 
@@ -69,6 +70,15 @@
         </div>
     </div>
 </div>
+
+@* **利用者のすべてのセッションを終える**（OWASP ASVS 5.0.0 7.4.5。#568） *@
+@using (Html.BeginForm("EndSessions", "UsersAdmin", new { id = Model.Id }, FormMethod.Post, null, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
+{
+    @Html.AntiForgeryToken()
+    <div class="form-group">
+        <input type="submit" class="btn btn-danger" value="@AdminViews.UsersAdminEndSessionsSubmit" />
+    </div>
+}
 
 <div>
     @Html.ActionLink(AdminViews.UsersAdminEditTitle, "Edit", new { id = Model.Id }) | @Html.ActionLink(AdminViews.ReturnList, "Index")

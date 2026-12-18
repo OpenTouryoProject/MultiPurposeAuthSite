@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2018/08/15  西野 大介         新規
 //*  2026/10/02  玄人 幸道         署名に使う鍵をすべて載せる（#129 の段階 3 / D-9）
+//*  2026/12/16  玄人 幸道         RSA の鍵を alg ごとに載せ、鍵の無い alg は飛ばし、同じ鍵を 2 つの alg に設定していたら作らない（#571）
 //**********************************************************************************
 
 using System;
@@ -92,11 +93,28 @@ namespace CreateJwkSetJson
 
             int before = jwkSetObject.keys.Count;
 
+            // **同じ鍵を 2 つ以上の alg に設定していたら、作らない**（RFC 8725 §3.1。#571）。
+            //   **同じ kid で `alg` の違う JWK は、追記しかしないこのツールでは 1 つしか載らない**（載らなかった alg の署名が検証できない）。
+            if (SigningKeys.KeysSharedAcrossAlgs().Count != 0)
+            {
+                Console.WriteLine("The same key is set for more than one alg: {0}. Set a different key for each alg (RFC 8725 3.1).",
+                    string.Join(", ", SigningKeys.KeysSharedAcrossAlgs()));
+                Environment.ExitCode = 1;
+                return;
+            }
+
             // **署名に使う鍵を、すべて載せる**（#129 の段階 3）。
-            //   RS256 / RS384 / RS512 は同じ鍵（kid も同じ）なので、2 つ目以降は追記されない。
+            //   **RSA も alg ごとに別の鍵**（kid も alg も別。#571）。**鍵を設定していない alg は飛ばす。**
             foreach (string alg in JwsFactory.SupportedAlgs)
             {
                 SigningKeys.Entry key = SigningKeys.Of(alg);
+
+                if (key == null)
+                {
+                    Console.WriteLine("{0,-5} (no key)", alg);
+                    continue;
+                }
+
                 JObject jwkObject = key.JwkFromCer();
 
                 // kidの重複確認（追記しかしない）

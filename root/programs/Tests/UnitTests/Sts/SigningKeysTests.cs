@@ -29,6 +29,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/02  玄人 幸道         新規作成（#324）
 //*  2026/11/06  玄人 幸道         自分の証明書を、サーバ側のキー（RsaCerFilePath ほか）で読むことを足した（#339）
+//*  2026/12/16  玄人 幸道         RSA の鍵を alg ごとに分けたこと、署名できる鍵だけを引く ForSigning、同じ pfx の判定を足した（#571）
 //**********************************************************************************
 
 using System;
@@ -69,6 +70,7 @@ namespace MultiPurposeAuthSite.Tests.Unit.Sts
             Dictionary<string, string> config = this._config = new Dictionary<string, string>
             {
                 { "RsaPfxPassword", Password },
+                { "Ps256PfxPassword", Password },
                 { "EcdsaPfxPassword", Password },
                 //  **`JwkSet.json` の無い配備**（検証は証明書に落ちる）。
                 { "JwkSetFilePath", Path.Combine(this._dir, "no-such-JwkSet.json") }
@@ -78,6 +80,16 @@ namespace MultiPurposeAuthSite.Tests.Unit.Sts
             {
                 this.Write(config, "Rsa", new CertificateRequest("CN=ut-rsa", rsa,
                     HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+            }
+
+            //  **PS256 は RS256 と別の鍵**（RFC 8725 §3.1。#571）。**以前のキー（SpRp_*）は無い**ので、サーバ側のキーに書く。
+            //  **RS384・RS512・PS384・PS512 は設定しない**（鍵の無い alg）。
+            using (RSA rsa = RSA.Create(2048))
+            {
+                this.Write(config, "Ps256", new CertificateRequest("CN=ut-ps256", rsa,
+                    HashAlgorithmName.SHA256, RSASignaturePadding.Pss));
+                config["Ps256CerFilePath"] = config["SpRp_Ps256CerFilePath"];
+                config.Remove("SpRp_Ps256CerFilePath");
             }
 
             using (ECDsa ec = ECDsa.Create(ECCurve.NamedCurves.nistP256))
@@ -215,7 +227,6 @@ namespace MultiPurposeAuthSite.Tests.Unit.Sts
         /// <summary>サーバ側のキー（RsaCerFilePath ほか）が在れば、以前のキー（SpRp_*CerFilePath）より先に読む</summary>
         [Theory]
         [InlineData("RS256", "Rsa")]
-        [InlineData("PS256", "Rsa")]
         [InlineData("ES256", "Ecdsa")]
         [Basis("#339（自分の証明書は、*PfxFilePath と対になるサーバ側のキーで読む。SpRp_*CerFilePath はクライアント役の値）")]
         public void サーバ側のキーが在ればそちらを読む(string alg, string name)
@@ -246,9 +257,10 @@ namespace MultiPurposeAuthSite.Tests.Unit.Sts
         {
             Assert.Equal(this._config["SpRp_RsaCerFilePath"], SigningKeys.Of("RS256").CerFilePath);
             Assert.Equal(this._config["SpRp_RsaCerFilePath"], SigningKeys.RsaCerFilePath);
-            Assert.True(SigningKeys.Of("PS512").UsesLegacyCerFilePathKey);
+            Assert.True(SigningKeys.Of("RS256").UsesLegacyCerFilePathKey);
 
-            //  **RSA の 6 つの alg は同じキーなので、1 回だけ載る。** 設定に無い ES384・ES512 は載らない。
+            //  **#571 で足した RSA の alg（PS256 など）には、以前のキーが無い**ので、載らない。設定に無い ES384・ES512 も載らない。
+            Assert.False(SigningKeys.Of("PS256").UsesLegacyCerFilePathKey);
             Assert.Equal(new List<KeyValuePair<string, string>>
             {
                 new KeyValuePair<string, string>("SpRp_RsaCerFilePath", "RsaCerFilePath"),
@@ -266,6 +278,94 @@ namespace MultiPurposeAuthSite.Tests.Unit.Sts
             TestConfig.Set(this._config);
 
             Assert.Empty(SigningKeys.LegacyCerFilePathKeysStillUsed());
+        }
+
+        /// <summary>RSA の鍵は alg ごとに別で、JWK の alg はその alg になる</summary>
+        [Fact]
+        [Basis("RFC 8725 §3.1（1 つの鍵は 1 つの alg でだけ使う）・RFC 7517 §4.4 / #571")]
+        public void RSAの鍵はalgごとに別でJWKのalgはそのalgになる()
+        {
+            JObject rs256 = SigningKeys.Of("RS256").JwkFromCer();
+            JObject ps256 = SigningKeys.Of("PS256").JwkFromCer();
+
+            Assert.Equal("RS256", (string)rs256["alg"]);
+            Assert.Equal("PS256", (string)ps256["alg"]);
+            Assert.Equal("PS256", (string)SigningKeys.Of("PS256").JwkFromPfx()["alg"]);
+            Assert.NotEqual((string)rs256["kid"], (string)ps256["kid"]);
+        }
+
+        /// <summary>鍵を設定していない alg は引けず、署名できる alg の一覧に載らない</summary>
+        [Fact]
+        [Basis("#571（鍵を設定していない alg は、広告・登録・発行しない）")]
+        public void 鍵を設定していないalgは引けず一覧に載らない()
+        {
+            Assert.Null(SigningKeys.Of("RS384"));
+            Assert.Null(SigningKeys.Of("PS512"));
+            Assert.False(SigningKeys.IsAvailable("RS384"));
+            Assert.True(SigningKeys.IsAvailable("PS256"));
+            Assert.Equal(new List<string> { "RS256", "PS256", "ES256" }, SigningKeys.AvailableAlgs);
+        }
+
+        /// <summary>証明書（*.cer）だけの alg は引けるが、署名できる alg の一覧には載らない</summary>
+        [Fact]
+        [Basis("#571（`CreateJwkSetJson` の構成は *.cer だけ。署名の鍵（*.pfx）が無ければ広告・発行しない）")]
+        public void 証明書だけのalgは引けるが一覧に載らない()
+        {
+            this._config["Rs384CerFilePath"] = this._config["Ps256CerFilePath"];
+            this._config["Ps256CerFilePath"] = "";
+            this._config["Ps256PfxFilePath"] = "";
+            this._config["Rs512CerFilePath"] = this.WriteOtherCer("Rsa");
+            TestConfig.Set(this._config);
+
+            Assert.NotNull(SigningKeys.Of("RS512"));
+            Assert.False(SigningKeys.Of("RS512").CanSign);
+            Assert.False(SigningKeys.IsAvailable("RS512"));
+            //  **署名する呼び出し元が使う口は、証明書だけの alg を返さない**（`CreateJwsFromPfx` の例外にしない。#571）。
+            Assert.Null(SigningKeys.ForSigning("RS512"));
+            Assert.NotNull(SigningKeys.ForSigning("RS256"));
+            Assert.Equal(new List<string> { "RS256", "ES256" }, SigningKeys.AvailableAlgs);
+        }
+
+        /// <summary>同じ鍵を 2 つの alg に設定すると、その組を返す</summary>
+        [Fact]
+        [Basis("RFC 8725 §3.1（1 つの鍵は 1 つの alg でだけ使う）/ #571")]
+        public void 同じ鍵を2つのalgに設定するとその組を返す()
+        {
+            Assert.Empty(SigningKeys.KeysSharedAcrossAlgs());
+
+            this._config["Ps256PfxFilePath"] = this._config["RsaPfxFilePath"];
+            this._config["Ps256PfxPassword"] = this._config["RsaPfxPassword"];
+            this._config["Ps256CerFilePath"] = this._config["SpRp_RsaCerFilePath"];
+            TestConfig.Set(this._config);
+
+            Assert.Equal(new List<string> { "RS256 / PS256" }, SigningKeys.KeysSharedAcrossAlgs());
+        }
+
+        /// <summary>同じ署名の鍵（*.pfx）を 2 つの alg に設定すると、証明書（*.cer）が無くても、その組を返す</summary>
+        [Fact]
+        [Basis("RFC 8725 §3.1（1 つの鍵は 1 つの alg でだけ使う）/ #571")]
+        public void 同じpfxを2つのalgに設定すると証明書が無くてもその組を返す()
+        {
+            this._config["Ps256PfxFilePath"] = this._config["RsaPfxFilePath"];
+            this._config["Ps256PfxPassword"] = this._config["RsaPfxPassword"];
+            this._config["Ps256CerFilePath"] = "";
+            TestConfig.Set(this._config);
+
+            Assert.Equal(new List<string> { "RS256 / PS256" }, SigningKeys.KeysSharedAcrossAlgs());
+        }
+
+        /// <summary>RS256 の鍵を設定していなければ、SAML2 の証明書のパスは空（例外にしない）</summary>
+        [Fact]
+        [Basis("設計：SigningKeys.RsaCerFilePath の remarks（RS256 の鍵を設定していなければ空。#571 より前と同じ値） / #571")]
+        public void RS256の鍵が無ければSAMLの証明書のパスは空()
+        {
+            this._config["RsaPfxFilePath"] = "";
+            this._config["RsaCerFilePath"] = "";
+            this._config["SpRp_RsaCerFilePath"] = "";
+            TestConfig.Set(this._config);
+
+            Assert.Null(SigningKeys.Of("RS256"));
+            Assert.Equal("", SigningKeys.RsaCerFilePath);
         }
 
         /// <summary>別の鍵の証明書（*.cer）を書く</summary>

@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/31  玄人 幸道         新規（#294）
 //*  2026/10/31  玄人 幸道         RT-294.86（ポーリングは待ち時間の上限を越えて待たない）を足した（#294）
+//*  2026/12/17  玄人 幸道         画面の access_token を、JS の文字列（token = '…'）ではなく data-access-token の属性から読む（画面のスクリプトを外のファイルに出した。#576）
 //**********************************************************************************
 
 using System;
@@ -70,8 +71,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <summary>ポーリングの結果の画面の「N 秒 × M 回」</summary>
         private static readonly Regex PollRegex = new Regex("(?<sec>\\d+) 秒 × (?<count>\\d+) 回");
 
-        /// <summary>結果の画面が JS に埋める access_token</summary>
-        private static readonly Regex AccessTokenRegex = new Regex("token = '(?<value>[^']*)'");
+        /// <summary>結果の画面が data-access-token の属性に埋める access_token（#576 の前は JS の文字列）</summary>
+        private static readonly Regex AccessTokenRegex = new Regex("data-access-token=\"(?<value>[^\"]*)\"");
 
         /// <summary>コンストラクタ</summary>
         /// <param name="output">ITestOutputHelper</param>

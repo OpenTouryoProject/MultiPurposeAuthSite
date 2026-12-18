@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/09/10  玄人 幸道         新規（拡張仕様のテストケースの追加）
 //*  2026/09/11  玄人 幸道         EX-6.4 の Skip を解除（#201）
+//*  2026/12/17  玄人 幸道         form_post の自動の送信を、submit() の文字列ではなく、印（data-mpas-autosubmit）と autosubmit.js の読み込みで見る（画面のスクリプトを外のファイルに出した。#576）
 //**********************************************************************************
 
 using System;
@@ -150,10 +151,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Extended
                 r.VerifyEqual("フォームは POST で送る", "post",
                     (Html.FormAttribute(res.Body, "method") ?? "").ToLowerInvariant());
 
-                bool autoSubmit = (res.Body ?? "").Contains(".submit()");
+                //  **自動で送るのは外のファイル（autosubmit.js）で、印（data-mpas-autosubmit）の付いたフォームを送る**（#576。以前は body の onload の submit()）。
+                bool autoSubmit = (res.Body ?? "").Contains("data-mpas-autosubmit") && (res.Body ?? "").Contains("autosubmit.js");
 
                 r.Verify("読み込んだら自動で送信する", autoSubmit,
-                    "submit() を呼ぶ", autoSubmit ? "呼ぶ" : "**呼ばない**");
+                    "印の付いたフォームと autosubmit.js", autoSubmit ? "在る" : "**無い**");
 
                 Dictionary<string, string> hidden = Html.HiddenInputs(res.Body);
                 string code;

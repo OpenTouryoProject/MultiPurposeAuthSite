@@ -36,6 +36,7 @@
 //*  2026/11/13  玄人 幸道         JARM の署名を、登録の authorization_signed_response_alg（既定は RS256）と SigningKeys の鍵で行う（#370）
 //*  2026/11/14  玄人 幸道         JARM の既定の alg のコメントを、FAPI の登録は ES256 に合わせた（#394）
 //*  2026/11/17  玄人 幸道         値の無いパラメタ（null・空文字）を JWT に入れないようにした（"state": null を出さない。#378）
+//*  2026/12/16  玄人 幸道         署名の鍵を SigningKeys.ForSigning で引き、署名の鍵（pfx）の無い alg を例外にしないようにした（#571）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -124,7 +125,8 @@ namespace MultiPurposeAuthSite.Extensions.Sts
         private static JWS CreateJws(string clientId)
         {
             string alg = Helper.GetInstance().GetAuthorizationSignedResponseAlg(clientId);
-            SigningKeys.Entry key = SigningKeys.Of(alg);
+            //  **署名できる鍵だけを引く**（鍵を設定していない alg・証明書だけの alg は null。#571）。
+            SigningKeys.Entry key = SigningKeys.ForSigning(alg);
 
             if (key == null)
             {
@@ -132,7 +134,14 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                     "The registered authorization_signed_response_alg is not supported. RS256 is used. ({0})",
                     alg)); // 構成ファイルの登録値（外から来る値ではない）
 
-                key = SigningKeys.Of(JwtConst.RS256);
+                key = SigningKeys.ForSigning(JwtConst.RS256);
+
+                if (key == null)
+                {
+                    //  **RS256 の鍵も無い**（配備の設定の誤り）。NullReferenceException ではなく、理由の分かる例外にする（#571）。
+                    throw new System.InvalidOperationException(
+                        "No signing key for RS256 (RsaPfxFilePath) is configured.");
+                }
             }
 
             JWS jws = key.CreateJwsFromPfx();

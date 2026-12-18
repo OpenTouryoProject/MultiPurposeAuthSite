@@ -34,6 +34,8 @@
 //*  2026/11/01  玄人 幸道         RevocationProvider を TokenProviders へ移したので、using を整理した（#321）
 //*  2026/11/01  玄人 幸道         失効の記録に access_token の exp を渡す（#322）
 //*  2026/12/05  玄人 幸道         照会の exp・iat・nbf を JSON の数値で返す（RFC 7662 §2.2。#473）
+//*  2026/12/16  玄人 幸道         照会の token_type を、DPoP の鍵に縛ったアクセス トークンでは DPoP にする（RFC 9449 §6.2。#542）
+//*  2026/12/17  玄人 幸道         refresh_token の照会に、絶対の期限を exp で返す（RFC 7662 §2.2。#556）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -156,9 +158,12 @@ namespace MultiPurposeAuthSite.TokenProviders
             {
                 string accessToken = token;
 
+                //  **refresh_token の絶対の期限**（一族の最初の発行 ＋ 期限。入れ替えても変わらない。#556）
+                DateTimeOffset? refreshExpiresAt = null;
+
                 if (type == OAuth2AndOIDCConst.RefreshToken)
                 {
-                    string tokenPayload = RefreshTokenProvider.Refer(token);
+                    string tokenPayload = RefreshTokenProvider.Refer(token, out refreshExpiresAt);
 
                     if (string.IsNullOrEmpty(tokenPayload))
                     {
@@ -202,9 +207,23 @@ namespace MultiPurposeAuthSite.TokenProviders
                 //   トークン応答（CreateAccessTokenResponse）と同じ値を返す。
                 //   **リフレッシュ トークンには 5.1 の型が無いので、付けない**
                 //   （RFC 7662 2.2 では OPTIONAL）。
+                //   **DPoP の鍵に縛ったアクセス トークンは `DPoP`**（RFC 9449 §6.2 の MUST）。
+                //   **以前は縛りの有無を見ずに `bearer` を返していた**（#542）。
+                //   縛りの印（`Const.UrnCnfJktClaim`）は、トークン応答で `DPoP` を返したときだけ入る。
+                //   **mTLS だけで縛ったトークンは `bearer` のまま**（RFC 8705 は token_type を変えない）。
                 if (type == OAuth2AndOIDCConst.AccessToken)
                 {
-                    ret.Add(OAuth2AndOIDCConst.token_type, OAuth2AndOIDCConst.Bearer.ToLower());
+                    bool dpopBound = identity.Claims.Any(c => c.Type == Const.UrnCnfJktClaim);
+
+                    ret.Add(OAuth2AndOIDCConst.token_type,
+                        dpopBound ? OAuth2AndOIDCConst.DPoP : OAuth2AndOIDCConst.Bearer.ToLower());
+                }
+
+                //  **refresh_token の `exp` は、絶対の期限**（RFC 7662 §2.2 の整数の時刻。#556）。
+                //    下の一時的な access_token の `exp` は返さない（#200）。**最初の発行の時刻を持たない値（#556 の前に出したもの）には付けない。**
+                if (type == OAuth2AndOIDCConst.RefreshToken && refreshExpiresAt.HasValue)
+                {
+                    ret.Add(OAuth2AndOIDCConst.exp, refreshExpiresAt.Value.ToUnixTimeSeconds());
                 }
 
                 string scopes = "";

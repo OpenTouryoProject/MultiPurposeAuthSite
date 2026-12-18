@@ -753,6 +753,7 @@ docker exec mpas-store-sqlserver-1 /opt/mssql-tools18/bin/sqlcmd -S localhost -U
 > **要求の間隔に依る** — **通しが重いと、間隔が開いて `authorization_pending` になる**
 > （**実測はまさにそれだった**）。
 > **段階 1 の `RT-305.5` と同じ性質**である（#305 の窓・間隔に依るテスト）。
+> **#574 で、2 回のポーリングの時間を測り、窓を過ぎてから 2 回目が届いたら新しい要求で測り直すようにした**（下の `RT-305.*` の注）。
 
 > **3 方言は、新しい DDL（`RegistrationAccessToken` の 1 列）が流れた状態で測っている。**
 > **`mem` の通しでは `Create_UserStore.sql` が流れない**ので、**列の追加は何も確かめられない。**
@@ -1677,7 +1678,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | | 測ること |
 |---|---|
 | **`RT-485.1`** | **上流の本物の POST の応答を書き換えても、狙った利用者（下流の 2 人目のテスト利用者。上流には居ない）でサインインしない**（サインインするなら、署名した NameID の利用者）**。** NameID の中にコメントを挟む（Exclusive C14N はコメントを落とすので、署名は合ったまま。値を短く読ませない）・Assertion だけを署名して、後ろに署名の無い Assertion を置く・署名した Assertion を Advice の中へ移す・署名した Response を署名の無い Response で包む（XML Signature Wrapping）。**Assertion だけを署名し直した応答（置く Assertion なし）でサインインすることを、上流ごとに対照にする**（断ったのが、置いた Assertion のためだと言えるように）。**属性の `mail` が既存の利用者のメアドでも、`email_verified` が無い・`false` なら、既存のアカウントに結ばず、理由の画面を出す**（#140）。対照（署名し直さずに NameID の途中へコメントを挟んだもの）は、受けたなら上流の利用者（NameID の全体）でサインインすることを見る |
-| **`RT-485.2`** | **`Audience`・`Recipient`・期限（bearer の `SubjectConfirmationData` の `NotOnOrAfter` だけ、`Conditions` の `NotOnOrAfter` だけ、の 2 通り）・`Issuer` を替えて上流の鍵で署名し直した応答、`InResponseTo` の無い応答（IdP から始まる形）を受けない**（SAML Profiles §4.1.4.3・SAML Core 2.5.1.1）。対照（署名し直しただけの応答）でサインインする。**`Destination` を替えた・外した応答も受けない**（(8)・(9)。OpenTouryo#792 で部品が照らすようになり、#539 で観測から検証に上げた） |
+| **`RT-485.2`** | **`Audience`・`Recipient`・期限（bearer の `SubjectConfirmationData` の `NotOnOrAfter` だけ、`Conditions` の `NotOnOrAfter` だけ、の 2 通り）・`Issuer` を替えて上流の鍵で署名し直した応答、`InResponseTo` の無い応答（IdP から始まる形）を受けない**（SAML Profiles §4.1.4.3・SAML Core 2.5.1.1）。対照（署名し直しただけの応答）でサインインする。**`Destination` を替えた・外した応答も受けない**（(8)・(9)。OpenTouryo#792 で部品が照らすようになり、#539 で観測から検証に上げた）。**照合する `SubjectConfirmation` が bearer でない応答・`Conditions` に評価できない条件の付いた応答も受けない**（(10)・(11)。OpenTouryo#798 で部品が断るようになり、#573 で足した） |
 
 - **上流を MPAS（E2E のコンテナ）と Keycloak（#470）の両方にして、両版で流す**（2 × 2 × 2 件）。**書き換えた応答は、上流の鍵で署名し直す**（MPAS は `SHA256RSA_Upstream.pfx`、Keycloak はレルムの鍵 `SHA256RSA_Client.pfx`。`Saml2XmlSigner`）。署名が合わないから断った、にしない
 - **Keycloak は、測る下流の管理画面で上流に足し（終わったら消す）、下流で連携を始めて、Keycloak のサインインの画面に HttpClient でレルムの利用者を入れ、ACS へ送る POST の応答を得る**（`KeycloakIdP.SamlResponseAsync`）。**Keycloak は Response と Assertion の両方を署名し、属性を返さない**（メアドは email の形式の NameID）が、どのケースも上流が MPAS のときと同じ結果だった
@@ -1692,7 +1693,6 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **使った応答の送り直し**（SAML Profiles §4.1.4.5） | **受けていた。#533 で直した**（`RT-533.1`。下の節） |
 | **別のブラウザで始めた連携の応答・`RelayState` の書き換え・別の開始の応答（`InResponseTo`）** | `RT-449.3` が測っている |
 | **別のサイトからの戻り** | `RT-449.1`・`RT-457.1`・`RT-470.1` が測っている（ここでは HttpClient で送る） |
-| **知らない条件（`Conditions`）で Indeterminate になる Assertion** | 部品の判定（OpenTouryo#753 の範囲） |
 | **MPAS 単体の IdP の役への攻撃** | 下の節（`RT-484.*`。#484） |
 
 ##### ID 連携の ACS（SP の役）は、使った上流の SAML の応答を、2 回受けない（`RT-533.1`。#533）
@@ -1738,6 +1738,286 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **SP のメタデータの読み込み**（SAML Profiles §4.1.6） | **読み込む口が無い**（#534。口ができたら、XML への攻撃を当てる） |
 | **Single Logout**（SAML Profiles §4.1.4.2 の `SessionIndex`） | 持たない（`ANALYSIS-IdP.function.md` の 4 節） |
 | **要求の検証の判定そのもの**（部品の XML の扱い） | 部品の判定は OpenTouryo#756 が測る |
+
+##### request_uri・refresh_token・device_code を、160 ビットの乱数から作る（`RT-541.*`。#541）
+
+| | 測ること |
+|---|---|
+| **`RT-541.1`** | **PAR・`/ros` の `request_uri` の最後の `:` の後ろ、`device_code`、`refresh_token`（更新で出し直したものも）が、160 ビットを表す小文字の base32 の 32 文字（`[a-z2-7]{32}`）である**（RFC 6749 §10.10・RFC 9126 §2.2）。`request_uri` の接頭辞は観測（RFC 9126 §2.2 の `urn:ietf:params:oauth:request_uri:` は例で、この認可サーバは `urn:oauth:request:`） |
+| **単体 `RandomTokenTests`** | **base32 の符号化が RFC 4648 §10 の試験ベクトル（を小文字にし、パディングを除いたもの）と一致し、作る値が 32 文字で字母の内にあり、1000 回作って重ならない** |
+
+- **以前は `Guid.NewGuid()` 1 つ分（32 桁の 16 進。乱数は 122 ビット）で、RFC 6749 §10.10 の MUST（2^-128 以下）に届かなかった**
+- **base32 にしたのは、大文字と小文字を区別しないため**（SQL Server の DDL は照合順序を指定しておらず、既定の照合は大文字小文字を区別しない。base64url では引く側で値が重なる）。**32 文字なので、保管の列（`RequestObject.Urn`・`DeviceAuthZData.DeviceCode` の 38 文字）に収まり、DDL を変えない**
+- **乱数の質は外から測れない**ので、E2E は値の形で作り方が変わったことを測る
+- **直す前に落ちることを確かめた**：作る処理を一時的に `Guid.NewGuid()` に戻すと、`RT-541.1` は両版とも「32 文字・16 進」で落ちた
+
+##### この認可サーバの署名の鍵を、1 つの alg でだけ使う（`RT-571.*`。#571）
+
+| | 測ること |
+|---|---|
+| **`RT-571.1`** | **jwks_uri に、Discovery の `id_token_signing_alg_values_supported` の alg ごとに、`alg` を書いた JWK が 1 本ずつ載る。RSA の JWK はどれも `alg` を持ち、`kid` が互いに違う。** RS256・RS512・PS256・PS384・PS512・ES384・ES512 で署名した id_token の `kid` は、`alg` の一致する JWK を指し、その鍵で検証でき、7 つの `kid` が互いに違う。同じ alg の access_token を `/userinfo` が受ける（`MatchJwkAlg` の対照）（RFC 8725 §3.1・RFC 7517 §4.4） |
+| **`RT-571.2`** | **この認可サーバが RS256 で出した access_token・id_token を、同じ RS256 の鍵（構成ファイルの `RsaPfxFilePath`）で PS256 として署名し直し、`kid` は RS256 の鍵のままにしたものは、`/userinfo` が 401、`id_token_hint`（`prompt=none`）が `invalid_request` で断る。** 元のトークンは通る（`JwsFactory.MatchJwkAlg`。RFC 8725 §3.1） |
+| **`RT-129.3` の (4)・`RT-129.7`**（#571 で変えた） | RS512・PS* の id_token の `kid` が、RS256 の `kid` と**違う**（以前は同じことを確かめていた） |
+| **単体 `SigningKeysTests`** | RSA の鍵は alg ごとに別で、JWK の `alg` がその alg。鍵を設定していない alg は引けず、一覧（`AvailableAlgs`）に載らない。証明書だけの alg は一覧に載らず、署名する呼び出し元の口（`ForSigning`）でも引けない。同じ鍵を 2 つの alg に設定すると、その組を返す（`KeysSharedAcrossAlgs`。証明書が無くても、同じ pfx なら返す）。RS256 の鍵が無ければ、SAML2 の証明書のパスは空 |
+
+- **以前は 1 本の RSA の鍵を RS256〜PS512 の 6 つで使い、jwks_uri には `alg`=RS256 の JWK 1 件だけを載せていた。** 検証は、`kid` で引いた JWK の鍵の種類だけを見て、ヘッダの alg で検証していた
+- **E2E の検証の部品（`Jwks.Verify`・`HasKeyFor`）も、JWK の `alg` がヘッダの alg と違えば検証しない**ようにした（RP の立場の確かめ。`RT-129.*`・`RT-352.1`・`RT-355.1` などが通る）
+- **直す前に落ちることを確かめた**：`MatchJwkAlg` を立てないと、`RT-571.2` は両版とも、偽のトークンの `/userinfo` が 200 で落ちた。`/userinfo` の確かめを一時的に外して回すと、`id_token_hint` の段も、両版とも偽のヒントに認可コードを返して落ちた（別モデルのレビューの指摘で確かめた）。`RT-571.1` は、直す前の `JwkSet.json`（RSA の JWK が 1 件）で (1) が落ちる（読んで確かめた。回していない）
+- **E2E の上流のコンテナは、RS256 でない RSA の鍵を空にしている**ので、上流は RS256・ES* だけを広告する。RS384〜PS512 の鍵が無い配備（鍵を設定していない alg を広告・登録・発行しない）は、単体テストで測る
+- **CIBA の要求の、鍵の alg と違う alg を断ることは、測っていない**（#552 と同じ。`fapi_ciba` で JWK の `alg` が `RS256` の登録が種データに無い）
+- **測っていない分岐**：JWK に `alg` の無い鍵は従来どおり使う（部品の振る舞い。OpenTouryo#819 の単体テストが測る。MPAS の `JwkSet.json` の JWK は、どれも `alg` を持つ）。ID 連携の上流の JWK の `alg` が `RS256` でないときに、設定の証明書に倒す分岐（E2E の上流は、MPAS も Keycloak も `alg`=RS256 の鍵で署名する）
+- **同じ鍵を 2 つの alg に設定する誤りは、起動の警告（`UserStoreType` が `mem` 以外）と `CreateJwkSetJson` の拒否に留まり、起動・署名は止めない**（設定の誤りで復旧できなくならないよう、`ProductionCheck` の既存の方針に合わせた）
+
+##### 2FA の回復コードは、PBKDF2 のハッシュにして保管する（単体テスト `RecoveryCodeHashTests`。#564）
+
+| | 測ること |
+|---|---|
+| **`RecoveryCodeHashTests`**（単体テスト。mem の保管） | **作った回復コードは、平文で保管せず、1 つずつ PBKDF2 のハッシュ（`$pbkdf2-sha512$i=210000$…`）で保管し、10 件が列（2000 文字）に入ること。ハッシュで照合して 1 回だけ使え、ほかのコードは使えるままであること。平文で保管したコード（#564 の前の形）は照合に使わず、数えず、別のコードを使ったときに捨てること。組のコードは共通のソルトで、組ごとにソルトが違い、照合は PBKDF2 の形だけを受けること**（ASVS 5.0.0 6.5.2） |
+
+- **以前は、回復コードを平文で ; でつないで `TotpTokens` の行に保管した**ので、DB（`mem` の保管）を読める者は、回復コードで 2FA を越えられた（net10.0 版だけ。net48 版は回復コードが無い）
+- **ハッシュは、Open棟梁 の `GetPasswordHashV3`（PBKDF2-HMAC-SHA512・210,000 回・ソルト 16 バイト。OWASP Password Storage Cheat Sheet。OpenTouryo#830）**（`SecretHasher`）。**はじめはパスワードの今の方式（`$2$`）にしたが、鍵付きの HMAC で、ストレッチが鍵の導出だけにかかり、総当たりに耐えないと別モデルのレビューで分かり、部品を Open棟梁 に足してから差し替えた**（パスワードの同じ弱点は #575）
+- **1 回に作った組のコードは、共通のソルト**（組ごとに乱数で作る）なので、照合は件数によらず導出 1 回（開発機で net10.0 は約 0.15 秒、net48 は約 1 秒）。**作るときは件ごとに導出が要るので、並列にした**（人の判断。順に作ると net48 で 10 秒ほど）
+- **保管の列 `TotpTokens.Value` を、3 方言とも 128 文字から 2000 文字に広げた**（人の判断。ハッシュは 1 つ 133 文字で、10 件（1,339 文字）は 128 文字に入らない。1 コード 1 行にする案は採らなかった）
+- **#564 の前に平文で保管したコードは、人の判断で、照合に使わない**（数えないので、画面は残り 0 件として作り直しを促す）
+- **保管の中身は外から見えない**ので、単体テストで測る。**回復コードでサインインすること（`RT-294.9`）と、同時に送って 1 回だけ使えること（`RT-316.3`）は、既存の E2E が、ハッシュにした後の経路を通る**（両版の通しと、3 方言（`sql`・`ora`・`npg`）の 2FA の群で回した）
+- **直す前に落ちることを確かめた**：`CmnUserStore.Tokens.cs` を直す前の版に戻すと、`RecoveryCodeHashTests` の「平文で保管しない」「平文で保管したコードは使えない」が落ちた（照合の 2 つは、直す前の平文でも通る）
+
+##### サインアウト（`/Account/Logout`）は、偽造防止のトークン付きの POST だけで受ける（`RT-568.1`。#568）
+
+| | 測ること |
+|---|---|
+| **`RT-568.1`** | **両版で、サインインした画面の Sign-out が `/Account/Logout` へ POST する form（偽造防止のトークン付き）であること。GET の `/Account/Logout` は確認の画面（HTTP 200）を返し、サインインしたまま。トークンの無い POST でもサインインしたまま。確認の画面のトークンを付けた POST でサインアウトすること**（OWASP ASVS 5.0.0 3.5.3） |
+
+- **以前は GET でサインアウトしていた**（両版。共通のレイアウトのボタンも GET で遷移した）。**#559 でサインアウトが SecurityStamp を変えるようにした後は、ほかのサイトが利用者をこの URL へ遷移させるだけで、その利用者のすべての端末のセッションが終わった**
+- **GET は、サインアウトせずに確認の画面を出す**（古いリンク・ブックマークのため。`Views/Account/Logout.cshtml`）。サインインしていなければ Home へ戻す
+- **E2E でサインアウトするときは、`IdPClient.SignOutAsync`**（確認の画面からトークンを取り、POST する）。GET で呼んでいたテスト（`RT-559.1`・`RT-310.9`・`RT-310` の `SessionIdTests`・`EndSessionTests`・ID 連携の再認証と 2FA）を置き換えた
+- **トークンの無い POST の状態コードは、観測にした**（net10.0 は 400。net48 は例外の画面への 302）
+- **直す前に落ちることを確かめた**：両版のコントローラを直す前の版に戻すと、`RT-568.1` の (2) が両版で落ちた（GET がサインアウトして 302 を返した）
+- **ブラウザでボタンを押すことは測っていない**（ボタンは素の form の submit で、スクリプトを使わない）
+
+##### サインインのセッションの絶対の上限と、管理者が利用者のセッションを終える操作（`RT-568.4`・`.5`・単体テスト `SessionLifetimeTests`。#568）
+
+| | 測ること |
+|---|---|
+| **`RT-568.4`** | **両版で、管理者が利用者の詳細の画面の form（`POST /UsersAdmin/EndSessions/{id}`）を送ると、一覧へ戻って終えたことを知らせ、その利用者の 2 つのブラウザのセッションが、確かめの間隔のうちに終わること**（OWASP ASVS 5.0.0 7.4.5） |
+| **`RT-568.5`**（`-ShortLifetimes` の回だけ） | **両版で、サインインしたセッションを 1 秒ごとに使い続け、12 秒後に管理画面の操作（非構造化データの削除）でサインインし直しても、サインインから絶対の上限（36 秒）＋ 8 秒のうちに断られること**（7.3.2） |
+| 単体テスト `SessionLifetimeTests` | **サインインした時刻から数えて上限を過ぎたら断ること（ちょうども断る）、スライドで出し直しても延びないこと、時刻を持たないチケットは出した時刻から数えて書き込むこと、サインインのときに書く時刻（引き継ぐ時刻・既に在る時刻・いま）、設定の読み方** |
+
+- **以前は、認証 Cookie がスライドで延び続け、使い続ける限りサインインしたままだった。管理者が利用者のセッションを止める手段も無かった**
+- **`RT-568.5` はクラス名に `LifetimeTests` を含むので、ふだんの通しから外れる**（`TESTCASES.md` に載らない）。**`-ShortLifetimes` は `AuthCookieAbsoluteExpiresFromHours` を 0.01 時間（36 秒）にする**。ほかの `LifetimeTests` は、この上限の内で終わる（`-ShortLifetimes` の回で 12 件成功）
+- **上限を、管理画面の再サインインで数え直すと、サインインし直した 12 秒後から 36 秒（サインインから 48 秒）まで通る**ので、`RT-568.5` は 44 秒で打ち切って落ちる
+- **直す前に落ちることを確かめた**：管理画面の再サインインで時刻を引き継ぐ処理（両版の `ManageController.Helper.cs`）だけを外すと、`RT-568.5` が両版で「通ったまま」で落ちた。`RT-568.4` は、直す前の版には口が無い（回していない）
+- **測っていないもの**：時刻を持たないチケット（#568 の前に出したもの）を、E2E で作ること（単体テストで測る）。既定の 720 時間そのもの。全員のセッションを一度に終える操作（無い）
+
+##### 認証の要素を足す・消すときは、今のパスワードを確かめ、ほかのセッションを終える（`RT-568.2`・`.3`。#568）
+
+| | 測ること |
+|---|---|
+| **`RT-568.2`** | **両版で、2FA の有効化（`/Manage/EnableTwoFactorAuthentication`）は、誤ったパスワードでは有効にならず、今のパスワードで有効になること**（OWASP ASVS 5.0.0 7.5.1） |
+| **`RT-568.3`** | **net10.0 版で、パスキーの削除（`/Manage/RemoveWebAuthnData`）は、誤ったパスワードでは消えず、今のパスワードで消え、同じ利用者の別にサインインしたセッションが、確かめの間隔のうちに終わること**（7.5.1・7.4.3） |
+
+- **以前は、2FA の有効化とパスキーの削除を、セッションだけで行えた。パスキーの登録・削除では SecurityStamp が変わらず、ほかのセッションが残っていた**（パスワード・メアド・認証アプリの変更では変わる）
+- **パスキーの登録も SecurityStamp を変える**が、**登録は認証器が要るので測っていない**
+- **一覧を開くだけ（`publicKeys` が無い）なら、パスワードは求めない**（管理画面からの遷移が、空の POST で開く）
+- **パスワードを持たない利用者は、2FA の無効化と同じく断る**（先にパスワードを設定してもらう）
+- **雛形の `RequirePasswordInEditingUserNameAndEmail` を `true` にした**（利用者名の変更でパスワードを確かめる。13_CONFIGURATION.md）。既存のテストは、実際のパスワードを送っていた
+- **`RT-568.3` は種データの WebAuthn の利用者で回す**（パスキーを持つのはその利用者だけ）。**ほかのセッションを切るので、その利用者を使うクラスと同じコレクション（`WebAuthnUserCollection`）に入れた**
+- **`RT-294.63`（管理画面でサインインし直しただけでは `auth_time` を新しくしない）は、手順 3 の操作を、2FA の有効化から非構造化データの削除に替えた**（有効化もパスワードを確かめ、`auth_time` を書くようになったため）
+- **E2E の部品が、画面の最初の form を送っていた**（`TwoFactorTests.PostFormFromAsync` が使う `Html.FormAttribute`）。**#568 の区切り 1 でレイアウトのサインアウトの form が本文の form より先に来たので、認証アプリの登録がサインアウトになっていた**。`Html.FormAttribute` は、サインアウトの form を飛ばす
+- **直す前に落ちることを確かめた**：コントローラを直す前の版に戻すと、`RT-568.2`（両版）と `RT-568.3` が、誤ったパスワードで有効になる・消えるところで落ちた。**削除の SecurityStamp の変更だけを外すと、`RT-568.3` がほかのセッションが通ったままのところで落ちた**
+
+##### パスワードは PBKDF2 のハッシュにして保管し、古い形は照合して置き換える（`RT-575.*`・単体テスト `PasswordHashTests`。#575）
+
+| | 測ること |
+|---|---|
+| **`PasswordHashTests`**（単体テスト。mem の保管） | **新しく作るハッシュは PBKDF2（本番の配備は `$pbkdf2-sha512$i=210000$…`、IsDebug の配備は `i=1000`）で、照合に通ること。古い形（`$2$`・`$0$`・ほかの方式の PBKDF2、本番の配備では回数の少ない PBKDF2）は、一致したら置き換えを求め（`SuccessRehashNeeded`）、IsDebug の配備では今より多い回数を下げず、知らない形・形の壊れた PBKDF2 は（例外にせず）通さないこと。net10.0 の `UserManagerCore` のサインインの照合（`CheckPasswordAsync`）で、`$2$` の利用者のハッシュが今の形に置き換わり、SecurityStamp とパスワードの変更日が変わらないこと。`$2$` の利用者もパスワードを変えられること。ROPC の置き換え（`CmnEndpoints.ReplaceUserPasswordHash`。private なので反射で呼ぶ）も、今の形に置き換え、SecurityStamp と変更日を変えないこと**（ASVS 5.0.0 11.4.2） |
+| **`RT-575.1`** | **両版で、`$2$` のパスワードの利用者（`legacy_tanaka`）が、画面で 2 回サインインできること。誤ったパスワードでは入れないこと** |
+| **`RT-575.2`** | **両版で、`$2$` のパスワードの利用者で、`/token` の `grant_type=password` で 2 回 access_token が出ること。誤ったパスワードは `invalid_grant`**（RFC 6749 §4.3） |
+
+- **以前の `$2$`（Open棟梁 の `GetPasswordHashV2` の鍵付き版）は、ストレッチ（`StretchCount`）が HMAC の鍵の導出だけにかかり、パスワードには HMAC が 1 回かかるだけ**で、DB を読める者は総当たりできた
+- **ハッシュは、Open棟梁 の `GetPasswordHashV3`（PBKDF2-HMAC-SHA512・210,000 回。OpenTouryo#830）**（`CustomPasswordHasher`。回復コード（#564）と同じ部品）。**回数は人の判断で 210,000 回に固定**（設定で変えない）。**IsDebug の配備だけ、部品の下限の 1,000 回**（人の判断。E2E はこの回数で回る。210,000 回は単体テストが、設定を本番の配備に替えて測る。`RecoveryCodeHashTests` も同じ）
+- **置き換えは、net10.0 は `UserManagerCore`、net48 は `ApplicationUserManager` の `VerifyPasswordAsync`、ROPC は `CmnEndpoints` で行う。** **net10.0 の基底の置き換えは SecurityStamp を変え、#559 の確かめでほかのセッションを切る**ので、使わない。**net48 の基底（ASP.NET Identity 2）は置き換えない**
+- **置き換えが競合して読み直したら、ハッシュが照合したハッシュのままのときだけ置き換える**（net10.0 の `UserManagerCore`・ROPC。その間にパスワードを変えていたら、古いパスワードで書き戻さない。2 回目の別モデルのレビューで見つかった）。**mem の保管は読み直しても同じ物が返り、競合が起きないので、測っていない**（net48 の `ApplicationUserManager` は、渡された物に 1 回書くだけで、読み直さない）
+- **古い形の照合の失敗にも、今の形の照合と同じだけ時間を掛ける**（`CustomPasswordHasher`。居ない利用者にも今の形で照合する #294 とそろえ、応答の速さで置き換え前の利用者が居ることを分からせない。2 回目の別モデルのレビューで見つかった）。単体テスト `PasswordHashTests` が、本番の回数で、古い形の失敗が今の形の失敗の 4 分の 1 より速くないことを測る
+- **ROPC は照合の結果を `HasFlag(Success)` で見ており、`SuccessRehashNeeded`（= 2）を成功と見ていなかった。** 比べ方を変えた
+- **E2E は利用者のハッシュを書けないので、サイトが `legacy_tanaka` のサインイン（画面・ROPC）の度に、ハッシュを `$2$` に戻す**（`TestLegacyPassword`。IsDebug ＋ TestUserPWD のときだけ。利用者は画面で初めてサインインしたときに作る）
+- **置き換わったかは外から見えない**ので、単体テストで測る（net10.0 の画面の経路と ROPC）。**net48 の `ApplicationUserManager` の置き換えは、測っていない**（単体テストは net10.0 だけ。E2E は `$2$` で入れることだけを見る。ハッシュの接頭辞を返すテスト用の口を足す案は、テストの口を増やすので採らなかった）。`$1$`（net48 だけ）の照合も測っていない
+- **直す前に落ちることを確かめた**：`CustomPasswordHasher`・`UserManagerCore`・`Config.Account.cs` を直す前の版に戻すと、`PasswordHashTests` の 4 件が落ちた（ROPC の置き換えの 1 件と形の壊れた PBKDF2 の確かめは、別モデルのレビューの後に足した）。**ROPC の比べ方だけを `HasFlag(Success)` に戻すと、`RT-575.2` が両版で落ちた**（`RT-575.1` と、直す前の版の `RT-575.2` は、`$2$` を成功と返すので通る）
+- **net48 版は、照合 1 回に CPU を約 1 秒使う**（開発機）。**210,000 回のままでは、E2E の通しが 568 秒から約 1,530 秒になった**（net48 の試験の時間の和が 1,602 秒から 5,897 秒。同時のサインインで 1 回の照合が最大 9 秒）ので、IsDebug の配備だけ 1,000 回にした
+
+##### 入れ替える登録の refresh_token は、一族の最初の発行から数える絶対の期限を持つ（`RT-556.1`。#556）
+
+| | 測ること |
+|---|---|
+| **`RT-556.1`** | **入れ替える登録（`MvcSample`。normal）で、認可コードのフローで得た refresh_token を照会（`/introspect`）すると、`exp` が JSON の数値で、最初の発行 ＋ 14 日（発行の前後の時刻の間）であること。2 秒待って更新し（2 回）、入れ替えた refresh_token の照会の `exp` が、最初の `exp` と同じ（延びない）こと。照会の応答と、更新で得た access_token に、一族の最初の発行の時刻のクレームが出ないこと**（ASVS 5.0.0 10.4.8・RFC 7662 §2.2） |
+
+- **以前は、行ごとの期限（作ってから `OAuth2RefreshTokenExpireTimeSpanFromDays`。既定 14 日）だけ**で、入れ替える登録は更新のたびに行を作り直すので、**14 日の内に更新を続ければ、いつまでも使えた**（使われない期間の期限＝スライディングとしてだけ働いていた）
+- **直し方は、人の判断で、既存の設定を一族の最初の発行からの絶対の期限にした**（設定は足さない）。最初の発行の時刻は、預ける値（payload）に `urn:mpas:refresh_family_issued_at` で書いて入れ替えで引き継ぎ、**読むときに外す**（access_token・照会の応答に載せない）。**DDL は変えない**（#421 の認可の ID と同じ持ち方）
+- **照会は、refresh_token の `exp` に絶対の期限を返すようにした**（人の判断。RFC 7662 §2.2 の OPTIONAL。以前は、一時的な access_token の値になるので返さなかった。#200）。**寿命は日の単位**で、`-ShortLifetimes`（0 日）では「途中の更新は通り、最初の発行から期限を過ぎたら断る」を測れないので、**E2E は `exp` が延びないことを測り、期限を過ぎて断ることは単体テスト `RefreshTokenAbsoluteExpiryTests` で測る**（mem の保管で、行は新しいが最初の発行が 15 日前の値を、更新（`Receive`）でも照会（`Refer`）でも「無い」とすること、期限を過ぎた後に使用済みの値が出されたら一族を失効させること、入れ替えで時刻を引き継ぐこと。別モデルのレビューの指摘で足した）
+- **期限の判定は、再利用の検知（#421）の後**：期限を過ぎた後に使用済みの refresh_token が出されても、一族と同じ認可から出した access_token を失効させる（判定を先にすると、失効させられない）
+- **#556 の前に出した、時刻を持たない refresh_token** は、行ごとの期限だけを見て、次の入れ替えで、そのときの時刻を最初の発行とする（照会は `exp` を返さない）
+- **直す前に落ちることを確かめた**：製品のコード（`RefreshTokenProvider.cs`・`CmnEndpoints.Token.cs`・`CmnEndpoints.Revocation.cs`・`Const.cs`）を直す前の版に戻すと、`RT-556.1` は両版とも、照会の応答に `exp` が無く落ちた（**直す前に落ちたのは、照会が `exp` を返さなかったため**で、期限が延びることそのものを E2E で見たわけではない。期限が延びないことは、直した後の `exp` の一致と単体テストで測る）
+- **測っていないもの**：期限を過ぎた refresh_token を、E2E で断ること（日の単位のため。単体テストで測る）。E2E は認可コードのフローの normal の登録だけで、ROPC・入れ替えない登録（fapi2）の経路は測っていない（どれも同じ `RefreshTokenProvider.Create` を通る。入れ替えない登録は 1 本を使い続けるので、行ごとの期限がそのまま絶対の期限になる（今までと同じ））。#556 の前に出した、時刻を持たない行そのものは、公開の口からは作れないので測っていない（外す処理が null を返すことと、null なら発行の時刻にすることは、別々に単体テストで測る）
+
+##### CSP でスクリプトの出どころを同じオリジンに絞り、画面のスクリプトを外のファイルに出す（`RT-576.*`。#576）
+
+| | 測ること |
+|---|---|
+| **`RT-576.1`** | **両版で、画面（サインインの画面）・API（Discovery）・静的ファイル（サインインの画面が読む `login.js`）・ルートに合わない要求（404）の応答の CSP の `script-src` が `'self'` で、`'unsafe-inline'`・`'unsafe-eval'` を許さないこと**（`ScriptSourceTests`） |
+| **`RT-576.2`**（ブラウザ） | **両版で、CSP が付いた画面で、サインインのボタン（`login.js`）・共通の初期化（`layout.js` の load のハンドラと、Open棟梁 の `common.js` の `setTimeout`。`Fx_AjaxProgressDialog` ができる・`baseUrl` が在る）・メニュー（`data-mpas-href`）・form_post の応答の自動の送信（`autosubmit.js`。RP の `redirect_uri` へ `code` と `state` が届く）・自己テストの Implicit の画面（`implicitclient.js`）が動き、ブラウザのコンソールに CSP の違反が出ないこと**（`ScriptSourceBrowserTests`） |
+| 単体テスト `ViewScriptPolicyTests` | **両版の画面（`Views`）に、インラインの `script` 要素・`on*` 属性（HTML ヘルパの属性のオブジェクト `new { onsubmit = … }` を含む）・`javascript:` の URL が無いこと。サイトの JS（第三者のライブラリを除く）が `eval`・`new Function`・文字列を渡す `setTimeout` / `setInterval` を使わないこと** |
+| 単体テスト `SecurityHeadersTests` | **CSP に `script-src 'self'` を足すこと、設定 `ContentSecurityPolicyScriptSrc` の元を後ろに足すこと、既に `script-src` が在れば足さないこと、設定の読み方（https のホストの元とハッシュの元だけを残し、`'unsafe-inline'`・`'unsafe-eval'`・`*`・`data:` などの弱める元と「;」「,」を含む元を捨てる）** |
+
+- **以前は、CSP に `script-src` が無く、両版の画面がインラインのスクリプト（15 個）・`on*` 属性・`javascript:` の URL を使っていた**（#565 は `object-src`・`base-uri` まで。OWASP ASVS 5.0.0 3.4.3）
+- **人の判断で、nonce は使わず `'self'`（許す一覧）だけで絞る**（3.4.3 の L2 は許す一覧でよい）。サーバの値は `data-*` 属性で渡す。**外す設定は作らない**（`ContentSecurityPolicyScriptSrc` は元を足すだけ）
+- **1 回目の書き換えは、HTML の属性だけを探し、HTML ヘルパの属性のオブジェクトで出るフォームの `onsubmit = "Fx_OnSubmit();"`（両版の 74 ファイル・83 か所）を見落とした。`RT-576.2` がブラウザのコンソールの違反（「Executing inline event handler」）で見つけた**ので、印（`data-mpas-onsubmit`）と `layout.js` の `submit` のハンドラに移し、`ViewScriptPolicyTests` の探し方を広げた（`Fx_OnSubmit` の戻り値は以前も使っていなかったので、送信を止めない振る舞いは同じ）
+- **Open棟梁 の雛形から写した `touryo/common.js` は、`setTimeout` に文字列を渡していた**ので、関数を渡す形に直した（雛形も OpenTouryo#832 で同じ形に直った。#577）
+- **直す前に落ちることを確かめた**：`ViewScriptPolicyTests` は、直す前の版の `Login.cshtml`・`common.js` に戻すと落ち、`onsubmit` を見落としていた版でも落ちた（探し方を広げた後）。`RT-576.1`・`RT-576.2` は、`script-src` が無ければ前提で落ちる（`RT-576.2` は `script-src` を足した直後に、`onsubmit` の違反で 2 件落ちた）
+- **ほかのブラウザのテストも、CSP の下で外に出したスクリプトを通る**（違反の数は数えないが、動かなければ落ちる）：RP-Initiated Logout の送り直し（`EndSessionResubmit` の `autosubmit.js`。`RT-455.*`）、SAML2 の HTTP-POST Binding（`PostBinding` の `autosubmit.js`。`RT-456.1`・`RT-457.1`）、WebAuthn の登録（net10.0 の `addwebauthn.js`。`WebAuthnProgressTests`）。フォームの `data-mpas-onsubmit`（`Fx_OnSubmit`）は、`RT-576.2` のサインインのフォームで通る
+- **ブラウザのテストで `WaitForFunctionAsync` を使わない**：待つ間の判定を、画面の中で文字列から関数を作って動かすので、**CSP の `script-src 'self'` の画面では断られて例外になる**（#576 の後の通しで、`RT-449.1` が ID 連携の上流の画面で落ちた）。**`WebUi.WaitUntilAsync`（`EvaluateAsync` で繰り返し確かめる。画面の CSP を受けない）で待つ**
+- **設定で弱めさせない**：設定 `ContentSecurityPolicyScriptSrc` は、はじめ「;」「,」を含む元だけを捨て、`'unsafe-inline'`・`*` なども足せた（別モデルのレビューの指摘）。https のホストの元とハッシュの元だけを残すようにした
+- **測っていないもの**：2FA のプッシュの待ち受け（`verifycode.js`）・認証アプリの QR コード（`enable2fa.js`）・Client Credentials の自己テスト（`clientauthflow.js`）の画面を、CSP の下のブラウザで通すこと（端末・認証器・2FA の有効化が要る。外に出したことは `ViewScriptPolicyTests` が画面のソースで見る。`RT-560.1`・`RT-294.40` は HttpClient で待ち受けの口を測る）。管理画面（`UsersAdmin` など）の `data-mpas-onsubmit` のフォームを送ること。設定 `ContentSecurityPolicyScriptSrc` に元を書いた構成（単体テストで測る）
+
+##### すべての応答に、ブラウザ向けのセキュリティ ヘッダを付ける（`RT-565.*`。#565）
+
+| | 測ること |
+|---|---|
+| **`RT-565.1`** | **両版で、画面（サインインの画面）・API（Discovery・`/token` のエラー）・静的ファイル（サインインの画面が読むスタイル シート）・ルートに合わない要求（404）の応答に、`X-Content-Type-Options: nosniff`・`Referrer-Policy: strict-origin-when-cross-origin`・CSP の `object-src 'none'`・`base-uri 'none'`・`frame-ancestors 'self'`・`X-Frame-Options: SAMEORIGIN`（1 つ）が付き、`Strict-Transport-Security` が付かない（localhost）こと**（`SecurityHeaderTests`） |
+| **`RT-565.2`** | **両版で、form_post の応答の画面には `X-Frame-Options`・`frame-ancestors` を付けず、ほかのヘッダは付くこと** |
+| 単体テスト `SecurityHeadersTests` | **HSTS の値（max-age・`includeSubDomains`）と、付けない場合（http・max-age 0・ループバック）、ループバックのホストの判定（`localhost.example.com`・`mylocalhost` を当てない）、CSP に無い指令だけを足すこと。`Apply` を辞書のヘッダに通し、すべてを付けること・既に在る値（HSTS・`Referrer-Policy`・`X-Frame-Options: DENY`）を残すこと・枠に入れてよい応答では部品の `SAMEORIGIN` だけを外すこと。設定 `HstsMaxAge`（空・読めない値・負は既定、0 は付けない）・`HstsIncludeSubDomains`（外すのは `off` だけ）の読み方** |
+
+- **以前は、画面（MVC のアクションの応答）に `X-Frame-Options` と `frame-ancestors` だけを付けていた**（#475）。`nosniff`・`Referrer-Policy` はどの応答にも無く、HSTS は net10.0 が開発環境でないときだけ 30 日だった（OWASP ASVS 5.0.0 3.4）
+- **両版とも、すべての応答に付ける部品（`SecurityHeaders`）を通す。** net10.0 は `Startup.cs` のミドルウェア（`OnStarting`）、net48 は HTTP モジュール `SecurityHeadersModule`。**net48 は、はじめ `Global.asax.cs` の `Application_OnPreSendRequestHeaders` で付けたが、静的ファイルの応答で発生せず、`RT-565.1` が落ちた**ので、`preCondition` の無いモジュールにした
+- **枠に入れてよい画面（form_post）の判定は、MVC のフィルタ（`FrameOptionsFilter`）が応答の印（`urn:mpas:framable`）で渡す**（画面の名前でしか分からない）
+- **直す前に落ちることを確かめた**：両版の `Startup.cs`・`FrameOptionsFilter.cs`・`Web.config` を直す前の版に戻すと、`RT-565.1`・`RT-565.2` は両版とも `nosniff` が無くて落ちた
+- **HSTS は E2E で「付かない」ことしか測れない**（E2E のサイトは localhost で動き、ループバックには付けない）。付ける側は単体テストで測る。**配備（localhost でないホスト・https）で付くこと（net48 のモジュールが渡す `IsSecureConnection`・`Request.Url.Host` の結線を含む）は、E2E では確かめていない**。**net48 は、前段で TLS を終端すると要求が http に見えて付かない**（`13_CONFIGURATION.md` の `HstsMaxAge`）
+- **測っていないもの**：ブラウザが CSP を実際に当てたときの画面の振る舞い（`object-src`・`base-uri` を使う画面は無いことを grep で確かめた。**`script-src` は #576 で足し、`RT-576.2` がブラウザで測る**）。リダイレクト（302）の応答（同じ部品を通る）
+
+##### Cookie に `Secure`・`HttpOnly`・`__Host-` を付け、認証 Cookie を `SameSite=Lax` にする（`RT-566.1`。#566）
+
+| | 測ること |
+|---|---|
+| **`RT-566.2`** | **両版で、2FA（MobileApp）を有効にした使い捨ての利用者が、パスワードでサインインしてコードを送るまでに受けたすべての `Set-Cookie`（2FA の途中の Cookie・プッシュの 2FA の試みの Cookie を含む）が、`RT-566.1` と同じ属性と名前を持つこと**（`AccountFlowTests`。#560 の部品を使う） |
+| **`RT-566.1`** | **両版で、サインインの画面・サインイン・自己テストの開始（`Saml2RedirectPostBinding`）で受けたすべての `Set-Cookie` が、`Secure` と `HttpOnly` を持ち、名前が `__Host-` で始まり、`Path=/` で `Domain` を持たないこと。認証 Cookie（`Identity.Application`・`ApplicationCookie`）が `SameSite=Lax` であること**（OWASP ASVS 5.0.0 3.3.1〜3.3.4・RFC 6265bis §4.1.3.2） |
+
+- **以前は、接頭辞がどの Cookie にも無く、`Secure` は雛形で強制していなかった**（net10.0 は `CookieSecurePolicy` が空なら要求に合わせた。net48 は `<httpCookies>` が無く、セッション・偽造防止・`auth_time`・自己テストの値の Cookie に付かなかった）。**net48 の認証 Cookie には `SameSite` が無く、`auth_time` の Cookie には `HttpOnly` が無かった**
+- **直し方は、人の判断で、`Secure` を強制する配備でだけ `__Host-` を付けた**（net10.0 は `CookieSecurePolicy` の空を強制にし、外すのは `sameasrequest` だけ。net48 は `Web.config` の `<httpCookies httpOnlyCookies="true" requireSSL="true">` と、`sessionState` の `cookieName="__Host-mas_session"`）。**名前は `Config.PrefixedCookieName` が付ける**（`CookieNamePrefix` の前に付く。`__Host-upstream_auth_time`）。**`__Host-` は `Path=/` でなければブラウザが捨てる**ので、net10.0 の枠組みの Cookie（認証・偽造防止・TempData）のパスを、アプリのパスから `/` にした。net48 の外部ログイン・2FA の Cookie は、部品の拡張メソッドでは名前と `Secure` を変えられないので、同じ形の `UseCookieAuthentication` に置き換えた
+- **HttpClient は接頭辞の規則も `Secure` も見ない**ので、受けた `Set-Cookie` の属性を直に見る（`IdPClient.SetCookiesSeen`。値は控えない）
+- **Open棟梁 の `SessionTimeOut` も測る**（#577）。部品は、Open棟梁 の設定 `FxCookieNamePrefix` が `__Host-` で始まるときだけ `Path=/`・`Secure` で書く（OpenTouryo#831）ので、雛形の `FxCookieNamePrefix` を `__Host-` にし、**`__Host-SessionTimeOut` を受けたことも名前で確かめる**（設定が外れて名前が戻ると、属性の確かめだけでは気付けない）。**#566 では、部品がアプリのパス（`/MultiPurposeAuthSite/`）で書いたので、名前とパスの確かめから外していた**。雛形は `FxSessionTimeOutCheck` を `off` にしており、サインインのときに値を空にして書くだけ
+- **`RT-279.1` は、`test_state` の Cookie を名前の末尾で探すようにした**（`__Host-` が付くため。検証は変えていない）
+- **直す前に落ちることを確かめた**：直す前の版で `RT-566.1` を回すと、両版とも `Secure` の無い Cookie で落ちた（net10.0 は偽造防止・セッション・`auth_time`・`op_session`・自己テストの値など 9 件、net48 はセッション・偽造防止・`auth_time`・自己テストの値の 7 件）
+- **net48 のプッシュの 2FA の試みの Cookie は、要求のスキームで `Secure` を決めていた**（`IsSecureConnection`。明示すると `<httpCookies requireSSL>` の既定を上書きする）ので、前段で TLS を終端すると `Secure` の無い `__Host-` の Cookie になり、ブラウザに捨てられるところだった。**配備の強制（`Config.CookieSecureRequired`）でも付けるようにした**（両版。別モデルのレビューで見つかった。E2E は IIS Express が直に https で受けるので、直す前でも `RT-566.2` は通る）
+- **測っていないもの**：ID 連携の途中の状態・SAML2 の預けた要求・再認証の印の Cookie（同じ `Config.PrefixedCookieName` で名前を決め、`Secure`・`HttpOnly` はもとから付けている。ID 連携の状態の Cookie の名前と `SameSite` は、`RT-449.1` の観測に `__Host-id_federation_state=None` と出る）。net10.0 の TempData の Cookie（通しの流れでは書かれなかった）。外部ログイン（Google など。雛形は無効）の部品が書く途中の Cookie（相関・nonce。**`__Host-` は付かない**ので、脅威の一覧の 3.3.1・3.3.3 は一部）。平文の http の配備（強制を外したとき、名前に `__Host-` が付かないこと。`sameasrequest`・`requireSSL="false"` の分岐）。`CookieNamePrefix` と `__Host-` の並び（`__Host-upstream_…`）は、ID 連携の上流・下流のコンテナの観測（`RT-457.1` など）に出る
+
+##### プッシュの 2FA の承認は、通知を出したサインインの試みだけが受け取る（`RT-560.1`。#560）
+
+| | 測ること |
+|---|---|
+| **`RT-560.1`** | **同じ利用者の 2 つのブラウザ（A・B）が、パスワードを通って MobileApp でコードを送る。端末の役が A の通知を `/2fa_result` で承認すると、B は A より先に問い合わせても `approved` が false で、サインインしていない。A は `approved` が true になり、サインインを終える。** B の通知を、試みの値（`attempt`）を送り返さずに承認すると 400 で、B はその後も受け取れない。通知ごとに試みの値が付き、2 つの通知で違う（OWASP ASVS 5.0.0 6.6.2） |
+
+- **以前は、承認を利用者の Id で保管した**ので、同じ利用者の 2FA の途中にある、どのブラウザでも受け取れた（パスワードを知る者が、正規の利用者と同時に試みると、利用者が承認した通知で、先に問い合わせたほうがサインインした）。**2FA のコードでは試みを見分けられない**（時刻で決まる形なので、同じ窓の中の 2 つの試みに同じコードが出る。`RT-560.1` は 2 つのコードが同じかを観測する）
+- **直し方は、人の判断で、プッシュの data に試みの値（`attempt`。`RandomToken`）を足し、認証デバイスのアプリ（`authentication_device`）が `/2fa_result` へ送り返す形にした**。同じ値を、待っているブラウザの Cookie（`mpas_2fa_push_attempt`。`HttpOnly`・`SameSite=Strict`・5 分）に控え、`TwoFactorPushStatus` は、Cookie の試みの値と、2FA の途中の利用者の両方が合う承認だけを受け取る（`TwoFactorPushProvider`）。**`/2fa_result` は、作っていない試み・ほかの利用者の試み・期限切れの承認を記録しない**（コードの不備と同じ 400）。端末のコードを手で入れて済ませる道は、今までどおり
+- **net48 版の SendCode は、MobileApp のときだけ `SignInManager.SendTwoFactorCodeAsync`（プロバイダの `NotifyAsync`）を通さずに送る**（`NotifyAsync` はブラウザに触れず、試みの値を Cookie に控えられないため）
+- **直す前に落ちることを確かめた**：両版の製品のコード（`TwoFactorPushProvider`・両版の `AccountController.TwoFactor.cs`・`OAuth2EndpointController.Push.cs`・`MobileAppTokenProvider`）を直す前の版に戻すと、`RT-560.1` は両版とも、B が A の通知の承認を受け取って（`approved` が true）落ちた
+- **同じブラウザで送り直すと、前の試みを捨てる**（Cookie は後の試みの値になり、前の通知の承認は受け取る者が居ないので、`/2fa_result` で断る。別モデルのレビューの指摘）。**捨てるのは、そのブラウザの Cookie の値の試みだけ**（利用者の Id で一括に捨てると、パスワードを知る者が、正規の利用者の試みを捨てさせられる）
+- **単体テスト `TwoFactorPushProviderTests`** で、ほかの利用者の試み・作っていない試みの承認を記録しないこと、1 回だけ受け取れること、まだ承認されていない試みは問い合わせても消えないこと、捨てた試みの承認を記録しないことを測る（別モデルのレビューの指摘）
+- **測っていないもの**：認証デバイスのアプリ（Flutter）の変更は、ビルドも実機での確かめもしていない（テストが端末の役をする）。試みの期限切れ（5 分。時刻を差し替える口を持たない）。同じブラウザの送り直しと、サインインの後に Cookie を消すことは、E2E では測っていない（送り直しは単体テストだけ）。試みの値を送り返さない古いアプリは、プッシュの承認では済ませられない（手入力では済ませられる。`RT-560.1` の (6)）
+- **扱っていないもの**：番号を合わせる方式（利用者が攻撃者の試みの通知をうっかり承認する、プッシュ疲れへの手当て。6.6.2 とは別）
+
+##### 秘密を持たないクライアントは、記録した同意で同意の画面を飛ばさない（`RT-555.1`。#555）
+
+| | 測ること |
+|---|---|
+| **`RT-555.1`** | **秘密を持たないクライアント（`AuthenticationDevice_Web`）で同意した後、同じ scope の認可要求を送ると、同意の画面を出し、認可コードを返さない。`prompt=none` には `consent_required` を返す。** 対照として、秘密を持つクライアント（`TestClient`）は、同意した後の `prompt=none` に認可コードを返す（ASVS 5.0.0 10.7.1・RFC 6749 §10.2・OIDC Core 1.0 §3.1.2.6） |
+
+- **以前は、秘密を持たないクライアントでも、記録した同意で同意の画面を飛ばし、`prompt=none` に認可コードを返していた**（ほかのアプリが `redirect_uri` を横取りして始めた認可にも、利用者の関与なしに応じた。PKCE は攻撃者が作るので防げない）
+- **秘密を持たないかは、#506 の判定（`CmnEndpoints.IsClientWithoutCredentials`）で決める**：方法が空か `none` で、`client_secret`・鍵・`jwks_uri` のどれも持たない登録。**秘密を持ったまま PKCE だけで引き換える登録（雛形の `Native_Application`）は、秘密を持つ側として扱う**
+- **登録に `auth` を明記したクライアントは、人の判断で、今までどおり同意の画面を飛ばす**（管理者が「同意の要らない自前のアプリ」と決めて登録したもの。#294）
+- **直す前に落ちることを確かめた**：両版のコントローラを直す前の版に戻すと、`RT-555.1` は両版とも、2 回目の要求が同意の画面を出さずに認可コードを返して落ちた
+- **測っていないもの**：`auth` を明記した秘密を持たないクライアント（同梱の登録に無く、動的登録では `auth` を取れない。今までどおり飛ばすことは、`isAuth` を先に見るコードの読みだけに依る）、Implicit・Hybrid の要求・PAR・`/ros` の経路・`prompt=consent` との組（どれも同じ `hasConsent` の 1 か所を通る）、動的登録の秘密を持たないクライアント（`HasClient` が動的登録も引くので、同じ判定に当たる）
+
+##### サインインしていない利用者の誤った要求は、`redirect_uri` へエラーを返す前に認証する（`RT-547.1`。#547）
+
+| | 測ること |
+|---|---|
+| **`RT-547.1`** | **サインインしていないクライアントで、`redirect_uri` を照合した後に断る誤った要求（`max_age=abc`）を送ると、`redirect_uri` へエラーを返さず、サインインの画面へ送る。サインインの画面からサインインすると（`ReturnUrl` で同じ認可要求へ戻る）、`redirect_uri` へ `invalid_request` と `state` を返す。** サインインしていない別のクライアントの `prompt=none` の誤った要求は、すぐに `redirect_uri` へエラーを返す（RFC 9700 §4.11.2・RFC 6749 §4.1.2.1） |
+
+- **以前は、サインインしているかを見ずに、`redirect_uri` へエラーを返していた**（攻撃者が登録した正しい `redirect_uri` と、わざと誤った要求で、利用者を攻撃者のサイトへ自動で送らせられた）。**人の判断で、エラー画面にするのではなく、先にサインインさせる形にした**（RP へのエラーは保つ）。変えたのは、両版の `OAuth2Authorize` の最後のエラーの返し方の 1 か所だけ（`redirect_uri` を照合できたときだけ当たる。照合できないエラーは、今までどおりエラー画面）
+- **直す前に落ちることを確かめた**：両版のコントローラを直す前の版に戻すと、`RT-547.1` は両版とも、`redirect_uri` へ `invalid_request` を返して落ちた
+- **測っていないもの**：`max_age` の形のほかの、`redirect_uri` を照合した後に断る確かめ（fapi1 の署名した Request Object の必須・PAR の必須・PKCE の必須など）と、PAR に預けた誤った要求（`request_uri`）でサインインから戻った後に `redirect_uri` へエラーを返すこと。どれも同じ最後の返し方を通る（預けた `request_uri` は、エラーを返すまで消えない。`RT-413.1` はサインインの前に同じ `request_uri` を使い回せることを測る）
+
+##### ループバックの IP の `redirect_uri` を、ポートを問わずに受ける（`RT-545.1`。#545）
+
+| | 測ること |
+|---|---|
+| **`RT-545.1`** | **normal の登録（TestClient_54。登録は `http://127.0.0.1:12347/cb`・`http://[::1]:12349/cb`・`http://localhost:12348/cb`）で、`127.0.0.1` のポート違い・ポート無しと `[::1]` のポート違いの `redirect_uri` に、要求のポートで認可コードを返す。** 引き換えは、要求で使った値では通り、登録の値（ポート違い）では 400 になる。**`localhost` のポート違いと、`127.0.0.1` のパス違いは、エラー画面で断る**（RFC 8252 §7.3・RFC 9700 §2.1） |
+
+- **完全一致の唯一の例外**：`http://127.0.0.1`・`http://[::1]` で始まる登録と要求は、ポート（`:数字`。無くてもよい）を除いた残りを、正規化せずに 1 文字ずつ比べる（`CmnEndpoints.LoopbackIpUriWithoutPort`）。**`localhost` は、RFC 8252 §8.3 が NOT RECOMMENDED なので、人の判断で例外にしなかった**（完全一致なら、今までどおり受ける）。https・大文字の綴り・利用者情報（`@`）を含む URI も当てない。ループバックに見せかけた URI（`http://127.0.0.1.evil.example/`・`http://127.0.0.1@evil.example/`）とポートの字句は、単体テスト `LoopbackRedirectUriTests` で測る
+- **トークン エンドポイントは変えていない**（認可要求で使った値と完全一致で比べるので、要求のポートのまま照合される）。PAR・`/ros` に預けた要求も、`/authorize` で同じ照合を通る
+- **直す前に落ちることを確かめた**：照合を直す前の版に戻すと、`RT-545.1` は両版とも、ポート違いの要求がエラー画面になって落ちた
+- **測っていないもの**：fapi2 の登録（PAR が必須）・PAR・`/ros` に預けた要求のポート違い、Hybrid、登録にポートが無く要求にポートがある向き（変換は単体テストで測る）、`redirect_uri` を省いた要求（登録が 1 件なら登録の値を使う。従来どおり）。どれも同じ照合（`MatchRedirectUri`）を通る
+- **ポートは字句（1〜5 桁の数字）だけを見る**ので、`:0`・`:99999` も受ける（RFC 8252 §7.3 は「any port」。返し先は要求したクライアントの手元のループバックなので、害は無いと見て絞らなかった。別のモデルのレビューの指摘）
+
+##### ループバックでない http の `redirect_uri` を、すべての登録で断る（`RT-546.1`。#546）
+
+| | 測ること |
+|---|---|
+| **`RT-546.1`** | **normal の登録（TestClient_54）でも、認可コード（`code`）・Hybrid（`code id_token`）の要求は、ループバックでない http の `redirect_uri` に応答せず、エラー画面にする**（断った理由がスキームであることも見る）。**redirect_uri を確かめる前に断る要求（知らない値を含む `response_type`（`code unknown_type`））でも、エラーの返し先を決め直す経路（`ResolveErrorRedirectUri`）で、ループバックでない http へエラーを返さない。** **ループバックの http の認可コードには、認可コードを返す**（RFC 9700 §2.6） |
+
+- **#478 では、fapi1・fapi2 と Implicit だけを断っていた**（当時の原典の OIDC Core 1.0 §3.1.2.1・§3.3.2.1 は https を SHOULD とするだけ）。**RFC 9700 §2.6 は登録種別・経路によらず禁じる（MUST NOT）ので、すべての登録に広げた。** 以前の振る舞いに戻す設定は、人の判断で作らなかった
+- **`RT-478.3` は、normal の Hybrid・認可コードがループバックでない http に応答する（断らない）ことを確かめていた。** その 2 つは `RT-546.1` で逆の向きに測り、`RT-478.3` には Implicit の 2 つ（断る・ループバックは断らない）だけを残した
+- **直す前に落ちることを確かめた**：判定を直す前の版に戻すと、`RT-546.1` は両版とも、エラー画面ではなく同意の画面になって落ちた
+- **同梱の E2E・自己テスト・ID 連携のコンテナ・適合性テストの設定は、ループバックでない http の `redirect_uri` を使っていない**（使うのは、http を測るために登録した TestClient_52・_54 だけ）。**ただし net48 版の設定の雛形（`_app.config`）の `Native_Application` が `http://opentouryo.com/` だった**ので、net10.0 版の雛形と同じ `myapp:/oauthredirect` にした（別のモデルのレビューで見つかった。雛形から作った手元の `app.config` は変わらない）。**測っていないもの**：fapi_ciba・device の登録が認可エンドポイントへ来た場合（同じ判定を通る）
+
+##### サインインの画面に、第三者のオリジンのスクリプト・スタイルを置かない（`RT-548.*`。#548）
+
+| | 測ること |
+|---|---|
+| **`RT-548.1`** | **サインインの画面（両版。未サインイン）と WebAuthn の登録の画面（net10.0 版。サインイン済み）の `script` の `src`・`link` の `href` に、ほかのオリジンを指すものが無い**（RFC 9700 §4.2.4） |
+| **`RT-548.2`**（ブラウザ。net10.0 版） | **仮想の認証器（Chrome DevTools Protocol の `WebAuthn.addVirtualAuthenticator`）で、使い捨ての利用者に WebAuthn の資格情報を登録し、Cookie を消してから WebAuthn でサインインする。** キーに触れるまでの待ち（`Registering...`・`Logging In...`）と登録の成功（`Registration Successful!`）が画面の中（`#webauthn-progress`）に出ること、第三者のオリジンへ要求しないこと、画面のスクリプトで例外が起きないことを見る |
+
+- **以前は、両版のサインインの画面と net10.0 版の WebAuthn の登録の画面が、第三者の CDN から SweetAlert（版を固定しない）・popper.js・SweetAlert 6.10.1 の CSS を、SRI なしで読んでいた。** 人の判断で、サイトに置くのでも SRI を付けるのでもなく、**依存を外した**（net48 版は WebAuthn の導線が無く（#137）、どれも使っていなかった。popper.js はどこでも使っていなかった）。net10.0 版の `ffWebauthn.js` の 3 つのダイアログは、画面の中の表示（`showProgress`・`hideProgress`。文言は `textContent`）にした。以前のダイアログの「キャンセル」は WebAuthn の呼び出しを止めていなかったので、置き換えでは出さない
+- **WebAuthn の E2E（`RT-137.*` など）は HttpClient で直に送るので、`ffWebauthn.js` を通らない。** `RT-548.2` は、ブラウザで `ffWebauthn.js` を通す、はじめての E2E である。表示は一瞬で消えることがあるので、画面の変化を `sessionStorage` に書き残すスクリプトを、各画面の読み込みの前に入れて読む。仮想の認証器を使えないブラウザでは Skip する
+- **直す前に落ちることを確かめた**：画面 3 つと `ffWebauthn.js` を直す前の版に戻すと、`RT-548.1` は両版とも 3 つの CDN の資源で、`RT-548.2` は画面の中の表示が出ないことで落ちた
+- **`Referrer-Policy` は #565 で付けた**（`RT-565.1`。脅威の一覧の `THR-RFC9700-4.2-1` は測る）
+- **`RT-548.1` が見るのは `script` の `src` と `link` の `href` だけ**（`img`・`iframe`・CSS の `@import`・スクリプトが後から作る要素は見ない）。**画面を読み込んだときのほかのオリジンへの要求は、`RT-548.2` が WebAuthn の流れの中でだけ見る。** **未サインインで認可の要求から来たサインインの画面は、クライアントのロゴ（`logo_uri`）を、クライアントのサイトから `img` で読む**（#427。測っていない。`RT-548.1` は認可の要求を付けずに開く）
+
+##### Open棟梁 の部品（OpenTouryo#833）への追随：ID 連携の上流の口が https でなければ、500 にせず断る・`crit` の在る JWS・RSA-SHA1 の SAML2 の署名を断る（`RT-577.*`。#577）
+
+| | 測ること |
+|---|---|
+| **`RT-577.1`** | **両版で、管理画面で Token の口だけをループバックでない http（`http://upstream-rt577.invalid/token`）にした OIDC の上流の行を足し、その上流で ID 連携すると、上流は認可コードを返すが、下流の戻りはエラーの画面（HTTP 200）で、サインインしない**（`IdFederationHttpsTests`） |
+| **`RT-577.2`** | **両版で、ヘッダの `crit` に理解しない拡張（`urn:mpas:e2e:unknown`）を挙げた `client_assertion`（署名は正しい）で `/revoke` を呼ぶと `401 invalid_client`、`crit` の無い同じ形の JWT は通る**（RFC 7515 §4.1.11。判定は Open棟梁 の部品の JWS の検証。OpenTouryo#813。`JwsCritHeaderTests`） |
+| **`RT-577.3`** | **両版で、ID 連携の ACS（SP の役）は、上流（MPAS・Keycloak）の鍵で正しく署名していても、署名の方式が RSA-SHA1（ダイジェストが SHA-1）の応答ではサインインしない。RSA-SHA256 で署名し直した対照はサインインする**（Open棟梁 の部品の許可リスト。OpenTouryo#822。`SpRoleResponseTests`） |
+
+- **Open棟梁 の部品（OpenTouryo#806）は、https（かループバックの http）でない口へは資格情報を送らず、`ArgumentException` で断る。以前は、下流がその例外を受けず、戻りが 500 になった**（net48 は例外の画面への 302）
+- **行に上流の `issuer` を入れる**（無いと、Token の要求より前の、認可応答の `iss` の照合（#549）で断られ、この分岐に届かない。**はじめの版はそうなっており、直す前の版でも通った**。入れた後は、直す前の版で net10.0 が 500、net48 が 302 で落ちた）
+- **`container/E2E` の下流は、上流（コンテナの中）へ http で送るので、`OAuth2AndOidcRequireHttps=false` にしてある**（人の判断）。入れないと、`CN-5.1`・`5.2`・`5.4`・`5.6` が落ちる
+- **測っていないもの**：UserInfo の口が http のとき（Token の口と同じ形で受ける）。鍵（`jwks_uri`・discovery）・SAML2 のメタデータの取得元が http のとき。`crit` を、`client_assertion` のほかの JWS（Request Object・CIBA の要求・JWT Bearer の `assertion`・DPoP の証明）で送ったとき（同じ部品の検証を通る）
+- **Open棟梁 の部品の変化のうち、測っていないもの**（テストから値を替えられないため）：
+  - **SAML2 の 2048 ビット未満の RSA の鍵を断る**（OpenTouryo#828）— SP の役が使う鍵は構成の上流の証明書（2048 ビット）で、IdP の役で短い鍵の SP を登録し、その鍵で要求に署名する部品がテストに無い
+  - **`IdToken.Verify` が、信頼しない相手の並んだ `aud` を断る**（OpenTouryo#804）— 上流（MPAS・Keycloak）は `aud` に下流だけを入れ、テストから足せない
+  - **discovery の URL を、期待する Issuer から作った形でなければ使わない**（OpenTouryo#812）、**SAML2 のメタデータの `validUntil`・`cacheDuration`**（OpenTouryo#802）— 上流が正しい形で出すので、外れた形を出す上流がテストに無い（期限の内の上流のメタデータで、`CN-5.3`・`5.5` が通ることは確かめた）
+- **`RT-577.2`・`RT-577.3` は、直す前の部品では回していない**（Open棟梁 の部品は git に無く、前の版が手元に無い）。対照（`crit` の無い JWT が通る・RSA-SHA256 で署名し直した応答でサインインする）で、署名・クレームの誤りで断られているのではないことを確かめる
+- **Open棟梁 の `SessionTimeOut`**（OpenTouryo#831）は、雛形の `FxCookieNamePrefix` を `__Host-` にして、`RT-566.1` で測るようにした（`RT-566.1` の節。`container/E2E` は `__Host-upstream_` などで分け、`CN-4.1` で除くのもやめた）
+
+##### Open棟梁 の部品（OpenTouryo#827）への追随：bearer でない確認・評価できない条件の理由と、短い鍵（`RT-573.*`。#573）
+
+| | 測ること |
+|---|---|
+| **`RT-573.1`** | **自己テストの ACS（SP の役）は、照合する `SubjectConfirmation` を holder-of-key にした応答・`Conditions` に評価できない条件（`saml:Condition`）を足した応答を断り、それぞれの理由を出す**（「署名が不正」ではない。SAML Profiles §4.1.4.3・SAML Core 2.5.1.1。OpenTouryo#798 の `NotBearer`・`ConditionIndeterminate`）。IdP の鍵で署名し直した Redirect の応答（`RT-450` の足場）で測る |
+| **`RT-485.2` の (10)・(11)**（#573 で足した） | **ID 連携の ACS は、同じ 2 つの応答（上流の鍵で署名し直したもの）でサインインしない**（上流は MPAS・Keycloak） |
+| **`RT-573.2`** | **テストの中で作った 1024 ビットの RSA の鍵の証明書の本文で `software_statement` の発行者を足すと、その鍵で署名した statement では登録できない**（400 `unapproved_software_statement`）。**2048 ビットの鍵なら登録できる**（201）。RFC 7518 §3.3。OpenTouryo#816・#554 |
+| **単体 `IdFederationKeyTests`** | **ID 連携の上流の id_token の検証鍵は、2048 ビット以上の RSA の鍵だけを使い、短い鍵・RSA でない鍵・読めない証明書は、例外にせず `null`**（`IdFederationJwks.KeyFromJwk`・`KeyFromCertificate`。部品が短い鍵の証明書を `ArgumentException` で断ることも測る） |
+
+- **部品の判定は Open棟梁 に在る**（OpenTouryo#798：SP の役の検証、OpenTouryo#816：鍵の長さ）。**MPAS が受け持つのは、理由の表示（`CmnSaml2Response.ReasonOf`）と、部品の例外の受け方**
+- **以前は、理由の表示に場合が無く、`default`（「署名が不正」）に落ちた。ID 連携の上流の証明書は、コントローラが直に `new JWS_RS256_X509` を呼び、短い鍵・読めない証明書で例外を上げていた**
+- **#554（上流の ID トークンと `software_statement` の発行者の鍵の長さ）は、判定を部品に任せる形で閉じた**（MPAS の側で `HasAcceptableKeyLength` を見る形にはしていない。判定を 2 か所に置かない）
+- **E2E の上流（コンテナの MPAS・Keycloak）は 2048 ビットの鍵で署名する**ので、短い鍵の上流は単体テストで測る。**単体テストが測るのは、鍵を作る所（`null` を返す所）まで**で、両版のコントローラが `null` で断る配線（#358 の既存の分岐）は、短い鍵の上流では通していない
+- **上流の JWK Set の鍵が使えない（短い）ときは、設定の証明書（`cer_file_path`）が在ればそれに倒す**（無ければ断る）。倒したことは、理由のログで分かる
+- **MPAS 自身の署名の鍵（`SigningKeys`・設定の pfx・cer）は対象外**：同梱の鍵は 2048 ビット（OpenTouryo#827 の影響の分析で確かめた）。短い鍵を設定すると、トークンを出す口が部品の例外で断る（配備の設定の誤りで、外から来る値ではない）
+- **直す前に落ちることを確かめた**：`ReasonOf` の 2 つの場合を外すと、`RT-573.1` が両版とも「署名が不正」の理由で落ちた。`RT-573.2` は、前の部品で落ちることを確かめていない（判定は部品に在る）
+- **#803（`nbf`）・#807・#813・#814・#818・#820、#819（`DecryptionAlg`・`MatchJwkAlg`）は、MPAS の使い方では手を入れる所が無かった**（部品の更新の前後で、両版の通しの数が同じだった）。`MatchJwkAlg` を `true` にするのは、#571 を直した後（#571 で、両版の起動で `true` にした）
 
 ##### Open棟梁 の部品（OpenTouryo#795）への追随：`Destination` の照合・メタデータの有効期間・2 段目の状態コード（`RT-539.*`。#539）
 
@@ -2551,6 +2831,20 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 |---|---|
 | **`/ros` で預けた `request_uri`** | **預け先・消し方・判定（`RequestObjectProvider`・`ConsumeRequestObject`）が PAR と同じ**なので、PAR で代表させた |
 | **負けた要求が作った認可コード** | 誰にも渡らない（値を知る者がいない）ので、期限で消えるに任せる。外からは見えない |
+
+##### fapi_ciba の登録の CIBA の要求は `binding_message` を求める（`RT-543.1`。#543）
+
+| | 測ること |
+|---|---|
+| **`RT-543.1`** | **`/ciba_authz` : fapi_ciba の登録の要求で、`binding_message` が無い・空・空白だけなら、`invalid_request`（400）で断り、理由（`error_description`）は `binding_message` が要ること。** 対照として、`binding_message` の在る要求は、その理由では断らない（利用者の居ない `login_hint` なので、ほかの理由で断る）（FAPI-CIBA ID1 §5.2.2・CIBA Core §13） |
+
+- **以前は、CIBA Core §7.1 の OPTIONAL のまま、`binding_message` の無い要求も受けていた。** FAPI-CIBA は「一意の認可の文脈を確かめるか、`binding_message` を求める」ことを求める。一意の認可の文脈は、仕様が形を決めておらず、MPAS には確かめる手段が無いので、`binding_message` を求める
+- **エラー コードは、人の判断で `invalid_request`**（CIBA Core §13 の「必須のパラメタが無い」）。値が誤っているとき（制御文字。`RT-523.1`）は `invalid_binding_message` のまま。**制御文字の確かめが先**なので、改行・タブだけの `binding_message` は `invalid_binding_message` になり、`invalid_request` になるのは、無い・空・制御文字でない空白（半角空白など）だけのとき（別モデルのレビューの指摘。改行だけの値は `RT-523.1` の改行を含む値と同じ分岐）
+- **`binding_message` の無い要求を断る前に、`jti` は使い切りの記録に書かれる**（後段のほかの確かめと同じ。直した要求は新しい `jti` で作り直す前提）
+- **CIBA は fapi_ciba の登録にしか許していない**（`ClientModePolicy`）ので、実際にはすべての CIBA の要求に当たる。同梱の自己テストの CIBA は 4 文字の `binding_message` を付ける。適合性テストの FAPI-CIBA のプランは、送信箱の記録（231 件）のすべてに `binding_message` を付けていた（受け付けた要求だけが残るので、断られる要求を送るモジュールが無いことは推測）
+- **期待値の変更**：`RT-294.56` は、`client_notification_token` も `binding_message` も無い要求を受けることを測っていたので、`binding_message` を入れ、`client_notification_token` が無いことだけを測るようにした。`RT-328.1` の要求にも `binding_message` を入れた（入力だけ。検証は変えていない）
+- **直す前に落ちることを確かめた**：`CmnCibaEndpoint.cs` を直す前の版に戻すと、`RT-543.1` は両版とも、`binding_message` の無い要求が先へ進んで `unknown_user_id` になり、落ちた
+- **判定の位置**：`binding_message` の確かめは、署名した要求の `aud`・`exp`・`nbf`・`jti`・寿命の確かめより前にある。`binding_message` を入れずにほかの理由の拒否を測るテストが、この確かめで先に断られて「通って」いないかを見た（CIBA の要求を作る部品 `RequestObjectBuilder.CreateCibaAsync` は既定で `binding_message` を入れる。自前で組み立てるのは `RT-294.56`・`RT-328.1` だけで、どちらも受けることを測る）
 
 ##### CIBA の binding_message の制御文字（`RT-523.*`。#523）
 
@@ -3853,6 +4147,10 @@ Remove-Item Env:ForwardedHeadersKnownProxies
 |---|---|
 | **`RT-305.1`** | **Device** : 1 回目は `authorization_pending`／**続けて叩くと `slow_down`**／**`interval` ＋ 1 秒待つと `authorization_pending` に戻る**（= 要求を消していない） |
 | **`RT-305.2`** | **CIBA** : 同じ 3 段（**認証デバイスの登録が前提**なので、`EX-8.*` と同じ段取りを踏む） |
+
+> **2 回目の `slow_down` は、時間の窓の中で確かめる**（#574）。**通しの負荷で 2 回目が `interval` を過ぎてから届くと、`slow_down` が返らないのが正しい**ので、**1 回目を送る直前から 2 回目の応答までを測る。** **サーバは時刻を秒で切り捨てて比べる**ので、**経過が `interval - 1` 秒（既定で 4 秒）未満なら判定し、過ぎていれば新しい要求で測り直す**（3 回まで。`LockoutWindow` と同じ考え方）。**3 回とも過ぎたら「判定できない」で落とす**（通ったことにしない）。**経過は実測の文面に出る**（ふだんは 0.1〜0.2 秒）。
+> **確かめたこと**：2 回のポーリングの間に一時的に `interval` 秒の待ちを入れると、両版とも 3 回測り直して「判定できない」で落ちた（#574）。
+> **限界**：**窓は `interval - 1` 秒なので、`interval` が 1〜2 秒の配備では、ほぼ必ず「判定できない」で落ちる**（構成ファイル・コンテナの既定はどれも 5 秒）。**原因がサーバの側（1 回目の時刻の記録が 2 回目に間に合わない）なら、窓の中で起きれば落ちる**が、**窓を過ぎた試みに重なると測り直しで隠れる**（#574 の失敗は、#305 の段階 1 で同じ形を見たときの実測（間隔が開いていた）と、ふだんの経過（0.1〜0.2 秒）から、応答の遅れと見た）。
 
 > **`PollingSlowDownTests` は、CIBA 系と同じ collection に入れてある。**
 > **`Users.DeviceToken` は 1 つの列**なので、**並行して書くと互いの宛先を壊す**
@@ -5312,6 +5610,10 @@ cd root
 | `RT-140.5` | **二度目の連携でも同じ利用者**になる（連携キーが `(iss, sub)` であること） |
 | `RT-140.6` | **上流が未サインインなら成立しない**（**上流がサインイン画面を出し、`code` は返らない**） |
 | `RT-140.7` | 連携の認可応答にも **`iss`** が付く（#252 が実経路で効いていること） |
+| `RT-549.1` | **`iss` を返すと広告している上流の、`iss` の無い認可応答を断る**（RFC 9207 §2.4。#549）。上流の form_post から `iss` の欄を消して戻りの口へ送り、500 にせず、下流にサインインしないことを見る。**下流の設定は `iss` を求めるかを書かないので、上流の Discovery の `authorization_response_iss_parameter_supported`（true）で決まる経路を測る**（`iss` が在れば通ることは `RT-140.4`） |
+
+> **`iss` を求めるかの判定（#549）**：上流の登録の設定（`require_authorization_response_iss`・単数キー `IdFederationRequireAuthorizationResponseIss`）→ 上流の Discovery の広告 → どちらでも分からなければ求めない。**設定の経路と、Discovery を読めない・`issuer` が違うときの判定は、単体テスト `IdFederationIssRequirementTests` で測る**（E2E の下流の設定は変えていない）。**直す前に落ちることを確かめた**：判定を一時的に常に「求めない」にすると、`RT-549.1` は両版とも「サインインした」で落ちた。**同梱の上流 2 つと Keycloak（`RT-470.*`）は、どれも true を広告し `iss` を返す**ので、ID 連携の既存のテストは変わらず通る（実測 2026/12/16）。
+> **測っていないもの**：設定の値を上流の登録へ写す処理（単数キー・行の `require_authorization_response_iss`。単体テストは、登録に値を入れたときに Discovery を読まずに従うことまで）。`RT-549.1` は断った理由（`iss`）を応答では見分けられない（下流はエラーの画面を出すだけで、理由はログに残す）ので、直す前に落ちることで、`iss` の判定が効いていることを確かめた。**Discovery を読めないときは、広告していた上流でも従来どおり受ける**（人の判断。上流の Discovery が一時的に落ちただけでサインインを止めない。強制するなら設定を `true` にする）。
 
 > **上流は、下流と別の RSA 鍵を使う**（#293 の段階 1）。
 > **`container/E2E/docker-compose.yml` の upstream が `*_Upstream.pfx` / `.cer` と
@@ -5530,11 +5832,11 @@ docker compose up -d upstream
 > ID フェデレーションの途中で使う**ので、ここが混ざると連携が壊れる。
 > `auth_time` は**再認証の要否**、TempData は**画面のメッセージ**に効く。
 >
-> **分けられないものが 1 つ残っている。**
+> **`CookieNamePrefix` で分けられないものが 1 つある。**
 >
 > | Cookie | いまの扱い |
 > |---|---|
-> | `SessionTimeOut` | **Open棟梁 の定数**（`FxHttpCookieIndex`）。雛形は `FxSessionTimeOutCheck` を `off` にしており、**読まれないので無害**。分けるなら Open棟梁 側の対応が要る |
+> | `SessionTimeOut` | **Open棟梁 の部品が名前を決める**（`FxHttpCookieIndex`）ので、MPAS の `CookieNamePrefix` は掛からない。**構成で Open棟梁 の設定 `FxCookieNamePrefix` を分けた**（`__Host-upstream_`・`__Host-upstream2_`・`__Host-downstream_`。#577。以前は分けず、`CN-4.1` で除いていた）。雛形は `FxSessionTimeOutCheck` を `off` にしており、読まれない |
 >
 > **net48 版は、そもそも同名になりにくい**（実測）。
 > セッションは `mas_session`、AntiForgery は `__RequestVerificationToken` で、
@@ -5817,10 +6119,11 @@ The ID federation did not complete. (the error view was returned)
 | `RT-294.53` | **scope を省いた認可要求**でも code が返る | **500** |
 | `RT-294.54` | **client_assertion の `aud` は issuer だけを受ける**（トークン エンドポイントの URL・配列は 500 にせず `invalid_client`。**issuer を含む要素 2 つ以上の配列も断る**（RFC 10070 §4。#397・#398）） | **issuer は `invalid_client`、配列は 500** |
 | `RT-294.55` | **grant_types に `implicit` が無いクライアントの Hybrid** は、同意の前に `unauthorized_client` | **同意の後で `server_error`** |
-| `RT-294.56` | **poll の CIBA は、`client_notification_token` も `binding_message` も無い request で受け付ける** | **`invalid_request`** |
+| `RT-294.56` | **poll の CIBA は、`client_notification_token` の無い request で受け付ける**（`binding_message` は、#543 で fapi_ciba の登録に求めるので入れて送る。`RT-543.1`） | **`invalid_request`** |
 | `RT-294.57` | **PAR の Request Object の `client_id` が、認証したクライアントと違えば `invalid_request_object`** | **受け付けて、別のクライアントの名義で預けた**（C-41） |
 | `RT-294.58` | **合わない `code_verifier` は `invalid_grant`**（PKCE だけ・`client_secret` ＋ PKCE とも。秘密が違えば `invalid_client`） | **`invalid_client`**（A-17） |
 | `RT-294.59` | **`/ros` の Request Object の `client_id` が、署名したクライアント（`iss`）と違えば預からない**（同じなら従来どおり） | **預けて、別のクライアントの名義になった**（C-46） |
+| `RT-542.1` | **DPoP で縛ったアクセス トークンを `/introspect` で照会すると、`token_type` が `DPoP`**（縛っていないものは `bearer` のまま。RFC 9449 §6.2。#542） | **縛りの有無を見ずに `bearer` を返していた**（直す前は、両版とも `bearer` で落ちることを確かめた）。**測るのは authorization_code で出したトークンだけ**（refresh_token の更新・client_credentials などで DPoP に縛ったもの、mTLS と DPoP の両方で縛ったものは測っていない。縛りの印は、どの口でも JWT の `cnf.jkt` から 1 か所（`CmnAccessToken.Create.cs`）で付くので、同じに決まると読んだ） |
 
 > **`client_registration` 専用トークンの `expires_in`**（以前は配備ぜんたいの期限を返していた）は、**`RT-307.5` に足した。**
 > **`response_type=id_token` を Implicit を閉じた配備で断る**ことは、**`RT-314.4`**（`-NoImplicit` で回す）。
@@ -5852,14 +6155,14 @@ The ID federation did not complete. (the error view was returned)
 > **同じ利用者を使う `RT-277.3`・`UI` の描画のテストとは、同じコレクションに入れて並べない**（`ManageWebAuthnTests.WebAuthnUserCollection`）。
 >
 > **測れていないもの。** **パスワードの確認**（2FA を有効にした利用者が必ず失敗していた）は、
-> **既定の配備では確認しない**（`RequirePasswordInEditingUserNameAndEmail`）ので測っていない。
+> **#294 の当時の既定の配備では確認しなかった**（`RequirePasswordInEditingUserNameAndEmail`。#568 で雛形の既定を `true` にした）ので測っていない。
 > **外部ログインの結び付け・解除**（C-48、最後の手段の保護、他の利用者の結び付け）は、上流の外部ログインが要るので測っていない。**読んで直した。**
 
 #### `ManageController.*.cs` の 2 回目のレビューで見つけた不具合（`RT-294.63`〜`.65`。#294）
 
 | | 確かめること | 以前の振る舞い |
 |---|---|---|
-| `RT-294.63` | **パスワードを確かめた直後は `max_age=2` で先へ進み、2FA の有効化（サインインし直すだけ）の直後は再認証を求める**（両版。`TwoFactorTests`） | **サインインし直すたびに `auth_time` を「いま」にしていた**（C-49） |
+| `RT-294.63` | **パスワードを確かめた直後は `max_age=2` で先へ進み、非構造化データの削除（サインインし直すだけ）の直後は再認証を求める**（両版。`TwoFactorTests`。#568 の前は 2FA の有効化で測っていたが、有効化もパスワードを確かめるようにしたので替えた） | **サインインし直すたびに `auth_time` を「いま」にしていた**（C-49） |
 | `RT-294.64` | **2FA の無効化は、パスワードが無い・間違いなら行わず、正しければ行う**。無効化のフォームにパスワードの入力欄が在る（両版。`TwoFactorTests`） | **セッションだけで無効にできた** |
 | `RT-294.65` | **同じブラウザで、利用者 A の後に B がサインインすると、B の登録画面には A と別の鍵が出る**。A の鍵のコードでは B は登録されない（net10.0 版。`TwoFactorTests`） | **前の利用者が見た鍵を出していた** |
 

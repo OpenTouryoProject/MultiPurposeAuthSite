@@ -32,6 +32,7 @@
 //*  2026/10/03  玄人 幸道         テスト利用者をターゲットごとに引く（#260）
 //*  2026/10/08  玄人 幸道         上流の同意の記録が無ければ、準備するようにした（#280）
 //*  2026/10/10  玄人 幸道         上流の同意画面を 1 度だけ押して整えるようにした（#287）
+//*  2026/12/16  玄人 幸道         RT-549.1（iss を返すと広告している上流の、iss の無い認可応答を断る）を足した（#549）
 //**********************************************************************************
 
 using System;
@@ -149,6 +150,70 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Verify("下流にサインインできている", signedIn,
                     "保護された画面が開く",
                     signedIn ? "開いた" : "**ログイン画面へ戻された**");
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-549.1 iss を返すと広告している上流の、iss の無い認可応答を断る</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        /// <remarks>
+        /// **同梱の上流は、Discovery で `authorization_response_iss_parameter_supported: true` を広告し、`iss` を返す**（#231）。
+        /// **下流の設定は `iss` を求めるかを書いていない**ので、**Discovery の広告で決まる経路**を測る。
+        /// **`iss` が在れば通ることは `RT-140.4`**（同じ手順を、書き換えずに送る）。
+        /// </remarks>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT54901_iss無しの認可応答を断る(string targetKey)
+        {
+            using (IdPClient client = this.Client(targetKey))
+            {
+                string upstream = await IdFederation.SkipIfUpstreamIsDownAsync(client);
+
+                TestReport r = this.Report("RT-549.1",
+                    "ID 連携の戻り : `iss` を返すと広告している上流の、`iss` の無い認可応答を断る",
+                    "**以前は `iss` が無ければ照合を飛ばし、サインインしていた**（#549）。"
+                    + "**RFC 9207 §2.4 は、`iss` を返すと（設定か、上流のメタデータで）分かっている上流の、"
+                    + "`iss` の無い応答を断ることを求める。**",
+                    "RFC 9207 §2.4 / #549");
+
+                r.Target(client.Target.DisplayName + " ← 上流 " + upstream);
+
+                r.Step("(1) 上流でサインインしておき、下流で「ID連携でサインイン」を押す");
+
+                Assert.True(await IdFederation.SignInUpstreamAsync(client, upstream),
+                    "前提: 上流にサインインできること");
+
+                bool hadIss = false;
+
+                r.Step("(2) 上流の認可応答（form_post）から `iss` の欄を消して、下流の Redirect エンドポイントへ送る");
+
+                FederationResult fed = await IdFederation.FederateAsync(
+                    client, TestEnv.TestUserName(targetKey),
+                    editCallbackForm: form =>
+                    {
+                        hadIss = form.ContainsKey("iss");
+                        form.Remove("iss");
+                    });
+
+                Assert.True(fed.Authorized, "前提: 上流が認可コードを返すこと");
+
+                r.Verify("上流の認可応答には `iss` が在る（消す前）", hadIss,
+                    "在る", hadIss ? "在った" : "**無かった**（上流が返さないなら、断る理由が無い）");
+
+                int status = (fed.Callback == null) ? 0 : (int)fed.Callback.StatusCode;
+
+                r.Verify("戻りの口は 500 にしない", 0 < status && status < 500,
+                    "5xx でない", "HTTP " + status);
+
+                r.Step("(3) 下流にサインインしていないことを確かめる");
+
+                bool signedIn = await IdFederation.IsSignedInAsync(client);
+
+                r.Verify("`iss` の無い応答では、下流にサインインしない", !signedIn,
+                    "サインインしない（エラーの画面）",
+                    signedIn ? "**サインインした**" : "サインインしなかった");
 
                 r.Done();
             }

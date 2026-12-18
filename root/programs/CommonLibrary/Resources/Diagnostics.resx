@@ -156,6 +156,12 @@
   <data name="Saml2DestinationMismatch" xml:space="preserve">
     <value>Destination of the signed response differs from this ACS URL, or is missing: {0} (expected: {1})</value>
   </data>
+  <data name="Saml2NotBearer" xml:space="preserve">
+    <value>The SubjectConfirmation of the assertion is not bearer (Web SSO accepts only a bearer assertion).</value>
+  </data>
+  <data name="Saml2ConditionIndeterminate" xml:space="preserve">
+    <value>The assertion has a condition that cannot be evaluated (Conditions other than AudienceRestriction, OneTimeUse and ProxyRestriction, or an unknown attribute).</value>
+  </data>
   <data name="Saml2InResponseToMismatch" xml:space="preserve">
     <value>InResponseTo differs from the ID of the sent request: {0} (expected: {1})</value>
   </data>
@@ -227,6 +233,9 @@
   </data>
   <data name="CheckLegacyCerFilePathKey" xml:space="preserve">
     <value>The certificate of this authorization server is read from the client-side key ({0}). Set {1} (the key paired with the signing .pfx).</value>
+  </data>
+  <data name="CheckSigningKeySharedAcrossAlgs" xml:space="preserve">
+    <value>The same signing key is set for more than one alg ({0}). Set a different key for each alg (RFC 8725 section 3.1).</value>
   </data>
   <data name="CheckDebugTraceLog" xml:space="preserve">
     <value>EnableDebugTraceLog is true.</value>

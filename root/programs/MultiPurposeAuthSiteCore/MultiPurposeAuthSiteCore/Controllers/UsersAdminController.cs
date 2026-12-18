@@ -19,9 +19,14 @@
 //*  2026/10/29  玄人 幸道         利用者名の変更で WebAuthn の資格情報を移し、削除で消す（#294）
 //*  2026/11/03  玄人 幸道         画面からの更新も、競合したら読み直して、変えた項目だけを当て直す（#331）
 //*  2026/12/10  玄人 幸道         編集で入力の検証に失敗したら、リダイレクトせずに、入力した値と項目ごとのエラーを付けて出し直す（#517）
+//*  2026/12/18  玄人 幸道         管理者が、利用者のすべてのセッションを終える操作（POST /UsersAdmin/EndSessions）を足した（OWASP ASVS 5.0.0 7.4.5。#568）
+//*  2026/12/18  玄人 幸道         EndSessions のログの利用者名を LogSanitizer に通した（#568 の別モデルのレビュー）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
+using MultiPurposeAuthSite.Log;
+
+using Touryo.Infrastructure.Public.Log;
 using MultiPurposeAuthSite.ViewModels;
 using MultiPurposeAuthSite.Util.IdP;
 using FIDO = MultiPurposeAuthSite.Extensions.FIDO;
@@ -68,6 +73,8 @@ namespace MultiPurposeAuthSite.Controllers
             EditSuccess,
             /// <summary>DeleteSuccess</summary>
             DeleteSuccess,
+            /// <summary>EndSessionsSuccess（#568）</summary>
+            EndSessionsSuccess,
             /// <summary>Error</summary>
             Error
         }
@@ -192,6 +199,7 @@ namespace MultiPurposeAuthSite.Controllers
                 : message == EnumAdminMessageId.Error ? Resources.AdminController.Error
                 : message == EnumAdminMessageId.EditSuccess ? Resources.AdminController.EditSuccess
                 : message == EnumAdminMessageId.DeleteSuccess ? Resources.AdminController.DeleteSuccess
+                : message == EnumAdminMessageId.EndSessionsSuccess ? Resources.AdminController.EndSessionsSuccess
                 : "";
 
             // ユーザ一覧表示
@@ -608,6 +616,44 @@ namespace MultiPurposeAuthSite.Controllers
                 // 再表示
                 return View(user);
             }
+        }
+
+        /// <summary>
+        /// 利用者のすべてのセッションを終える（#568）
+        /// POST: /UsersAdmin/EndSessions/5
+        /// </summary>
+        /// <param name="id">string</param>
+        /// <returns>ActionResultを非同期に返す</returns>
+        /// <remarks>
+        /// **SecurityStamp を変える**（OWASP ASVS 5.0.0 7.4.5）。確かめ（`SecurityStampValidator`）の間隔のうちに、その利用者のすべてのブラウザのセッションが終わる（#559 のサインアウトと同じ仕組み）。
+        /// **以前は、管理者が乗っ取られた利用者のセッションを止める手段が無かった**（パスワードを変えさせるしかなかった）。
+        /// **発行済みのトークン（access_token・refresh_token）は止めない**（セッションとは別。失効は `/revoke`）。
+        /// </remarks>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<ActionResult> EndSessions(string id)
+        {
+            await this.AuthorizeAsync();
+
+            ApplicationUser user = string.IsNullOrEmpty(id) ? null : await UserManager.FindByIdAsync(id);
+
+            if (user == null)
+            {
+                return RedirectToAction("Index", new { Message = EnumAdminMessageId.Error });
+            }
+
+            IdentityResult result = await UserManager.UpdateSecurityStampAsync(user);
+
+            if (!result.Succeeded)
+            {
+                return RedirectToAction("Index", new { Message = EnumAdminMessageId.Error });
+            }
+
+            Logging.MyOperationTrace(string.Format(
+                "The administrator ended all sessions of {0}({1}).", user.Id,
+                LogSanitizer.Sanitize(user.UserName ?? "", Const.LogDetailMaxLength)));
+
+            return RedirectToAction("Index", new { Message = EnumAdminMessageId.EndSessionsSuccess });
         }
 
         #endregion

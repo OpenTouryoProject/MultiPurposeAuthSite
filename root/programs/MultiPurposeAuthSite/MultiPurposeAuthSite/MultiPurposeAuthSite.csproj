@@ -264,6 +264,7 @@
     <Compile Include="App_Start\BundleConfig.cs" />
     <Compile Include="App_Start\FilterConfig.cs" />
     <Compile Include="App_Start\FrameOptionsFilter.cs" />
+    <Compile Include="App_Start\SecurityHeadersModule.cs" />
     <Compile Include="App_Start\MpasCorsPolicies.cs" />
     <Compile Include="App_Start\RouteConfig.cs" />
     <Compile Include="App_Start\WebApiConfig.cs" />
@@ -532,6 +533,12 @@
     <Content Include="Scripts\respond.matchmedia.addListener.min.js" />
     <Content Include="Scripts\respond.min.js" />
     <Content Include="Scripts\touryo\common.js" />
+    <Content Include="Scripts\multiauthsite\pages\autosubmit.js" />
+    <Content Include="Scripts\multiauthsite\pages\clientauthflow.js" />
+    <Content Include="Scripts\multiauthsite\pages\implicitclient.js" />
+    <Content Include="Scripts\multiauthsite\pages\layout.js" />
+    <Content Include="Scripts\multiauthsite\pages\login.js" />
+    <Content Include="Scripts\multiauthsite\pages\verifycode.js" />
     <Content Include="Scripts\touryo\else.js" />
     <Content Include="Scripts\touryo\oauthimplicit.js" />
     <Content Include="Scripts\umd\popper-utils.js" />
@@ -612,6 +619,7 @@
     <Content Include="Views\Home\PostBinding.cshtml" />
     <Content Include="Views\Account\DeviceAuthZVerify.cshtml" />
     <Content Include="Views\Account\EndSession.cshtml" />
+    <Content Include="Views\Account\Logout.cshtml" />
     <Content Include="Views\Account\EndSessionResubmit.cshtml" />
     <Content Include="Views\Account\Saml2Response.cshtml" />
     <Content Include="Views\Home\DeviceAuthZResponse.cshtml" />

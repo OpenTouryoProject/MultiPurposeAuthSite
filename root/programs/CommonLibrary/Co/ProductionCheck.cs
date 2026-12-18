@@ -21,6 +21,7 @@
 //*  2026/09/25  玄人 幸道         改名した設定キーの警告を、一覧（Config.RenamedKeys）から出す（#236）
 //*  2026/10/04  玄人 幸道         CorsAllowedOrigins の * を警告（#265）
 //*  2026/11/06  玄人 幸道         Open棟梁 で改名したキー（SpRp_Isser）と、自分の証明書を SpRp_*CerFilePath で読んでいることを警告（#339）
+//*  2026/12/16  玄人 幸道         同じ署名の鍵を 2 つ以上の alg に設定していたら警告するようにした（#571）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Data;
@@ -146,6 +147,13 @@ namespace MultiPurposeAuthSite.Co
                     foreach (KeyValuePair<string, string> old in TokenProviders.SigningKeys.LegacyCerFilePathKeysStillUsed())
                     {
                         warnings.Add(string.Format(Resources.Diagnostics.CheckLegacyCerFilePathKey, old.Key, old.Value));
+                    }
+
+                    // **同じ署名の鍵を、2 つ以上の alg に設定していないか**（RFC 8725 §3.1。#571）。
+                    //   **鍵は alg ごとの設定キーで分けた**が、同じ証明書を 2 つのキーに書けば、同じ鍵を 2 つの alg で使える。
+                    foreach (string algs in TokenProviders.SigningKeys.KeysSharedAcrossAlgs())
+                    {
+                        warnings.Add(string.Format(Resources.Diagnostics.CheckSigningKeySharedAcrossAlgs, algs));
                     }
 
                     if (Config.EnableDebugTraceLog)

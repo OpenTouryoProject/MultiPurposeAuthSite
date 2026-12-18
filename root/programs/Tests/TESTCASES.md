@@ -1593,12 +1593,12 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - **(2) 〜 (4) は、別々の関門である。** トークンは `RS256` で署名してあり、`kid` は RSA の鍵を指す。**(2)** は `SupportedAlgs` に無いので**即、拒否**。**(3)** は `ES*` なので**鍵の種類（`kty`）が食い違って拒否**。**(4)** は `PS*` で**鍵は同じ RSA の 1 本**だから `kty` では弾けず、**パディング（RSASSA-PSS）が違うので署名の検証で落ちる。****`ES*` 同士の食い違い（曲線）は `RT-129.5`**、**`PS*` が正しく通ること自体は `RT-129.7`** で見る。
 - **`alg=none` は `TC-6.4` でも見ている。**あちらは**ヘッダを丸ごと作り替えて署名を落とす**（`kid` も消える）。**こちらは `kid` を残す**ので、**鍵が引けたうえで alg だけが違う**形になり、**alg の判定そのもの**を測れる。
 
-## RT-129.3 登録した alg（RS512）で署名され、jwkcerts の同じ鍵で検証できる
+## RT-129.3 登録した alg（RS512）で署名され、jwkcerts の RS512 の鍵で検証できる
 
 | | |
 |---|---|
-| 観点 | **#129 の段階 2 で RS384 / RS512 を足した。****鍵は RS256 と同じ**で、**ダイジェストだけが違う。****`kid` は鍵から作る**（RFC 7638）ので**同じ値**になり、**RP は `jwkcerts` の同じ鍵で検証できる**（どのダイジェストかは `alg` が伝える）。**自分の検証経路（C-8 で固定した受ける集合）も、これを受けること**まで見る。 |
-| 根拠 | OIDC Dynamic Registration §2（id_token_signed_response_alg）/ RFC 7638 / #129 の段階 2 |
+| 観点 | **#129 の段階 2 で RS384 / RS512 を足した。****鍵は alg ごとに別**（1 つの鍵は 1 つの alg でだけ使う。RFC 8725 §3.1。#571）で、**`kid` は鍵から作る**（RFC 7638）ので **RS256 と違う値**になり、**RP は `jwkcerts` の、`alg`=RS512 の JWK で検証できる。****#571 より前は、RS256 と同じ 1 本の鍵（JWK の `alg` は RS256）で署名していた。****自分の検証経路（C-8 で固定した受ける集合）も、これを受けること**まで見る。 |
+| 根拠 | OIDC Dynamic Registration §2（id_token_signed_response_alg）/ RFC 7638 / RFC 8725 §3.1 / #129 の段階 2 / #571 |
 | テスト | `RT12903_登録したalgで署名され同じ鍵で検証できる` |
 
 **手順**
@@ -1606,16 +1606,16 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 1. 認可コード フローでトークンを取る
 1. ヘッダの alg を見る
 1. jwkcerts の公開鍵で、RP の立場で検証する
-1. kid は RS256 のクライアントと同じ（鍵が 1 つだから）
+1. kid は RS256 のクライアントと違う（alg ごとに鍵が別だから。#571）
 1. 自分の検証経路も、RS512 の access_token を受ける
 
 **検証（合否を判定する）**
 
 - access_token の alg が RS512
 - id_token の alg も RS512（access_token に揃う）
-- JWK Set の公開鍵で検証できる
+- JWK Set の公開鍵（JWK の alg も RS512）で検証できる
 - RS256 のクライアントの alg は RS256（対照）
-- **kid は 2 つのクライアントで同じ**
+- **kid は 2 つのクライアントで違う**
 - /userinfo が応答する（受ける集合に RS512 が入っている）
 
 **補足**
@@ -1674,7 +1674,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- **`RS256` / `RS384` / `RS512` は kid が同じ**（1 本の鍵で、ダイジェストだけが違う。`RT-129.3` で見ている）。**EC は曲線ごとに鍵が違う**ので、**kid も違う。**＝ **`jwkcerts` に載る鍵は 4 本**（RSA 1 本 ＋ EC 3 本。`RT-129.6`）。
+- **RSA も alg ごとに鍵が違う**（#571。`RT-129.3` で見ている）。**EC は曲線ごとに鍵が違う**ので、**kid も違う。**＝ **`jwkcerts` に載る鍵は、alg ごとに 1 本**（同梱の構成で RSA 6 本 ＋ EC 3 本。`RT-129.6`）。
 - **`kty` だけで判定していると、ここが通ってしまう**（どちらも `kty=EC`）。**`crv` まで突き合わせる**ようにした（`JwsFactory.IsSameKeyType`）。**実害が出る前に入れた**（ES384 / ES512 を発行し始めるのと同じ段階）。
 
 ## RT-129.6 Discovery が広告する alg すべてについて、jwkcerts に検証できる鍵が在る
@@ -1703,15 +1703,15 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- **鍵の本数は alg の数と一致しない。****`RS256` / `RS384` / `RS512` は 1 本の鍵を共有する**ので、**6 つの alg に対して鍵は 4 本**（RSA 1 本 ＋ EC 3 本）である。
+- **鍵は alg ごとに 1 本**（RFC 8725 §3.1。#571）。**#571 より前は、RSA の 6 つの alg が 1 本の鍵を共有していた**（6 つの alg に対して鍵は 4 本だった）。**JWK の `alg` が在れば、その alg の鍵だけを数える**（`Jwks.HasKeyFor`）。
 - **鍵を入れ替えるとき（D-9）も、この関係は変わらない。****新しい鍵を `jwkcerts` に先に載せ、RP のキャッシュが切れてから署名に使う**（手順は `13_CONFIGURATION.md`）。**`JwkSet.json` は追記式**なので、**退役した鍵も、消すまで載り続ける。**
 
-## RT-129.7 PS256 / PS384 / PS512 で署名され、jwkcerts の同じ RSA 鍵で検証できる
+## RT-129.7 PS256 / PS384 / PS512 で署名され、jwkcerts の、その alg の RSA 鍵で検証できる
 
 | | |
 |---|---|
-| 観点 | **FAPI 1.0 Advanced / FAPI-CIBA は `PS256` または `ES256` を求める。****`PS*` は RSASSA-PSS** で、**鍵は `RS*` と同じ 1 本**（違いはパディング）。**`kid` も `RS256` と同じ**（RFC 7638 は kty / n / e から作る）ので、**`jwkcerts` に鍵を足す必要が無い。****自分の検証経路（C-8 で固定した受ける集合）も、これを受けること**まで見る。 |
-| 根拠 | FAPI 1.0 Advanced §8.6 / JWA（RFC 7518）§3.5 / RFC 7638 / #129 の段階 4 |
+| 観点 | **FAPI 1.0 Advanced / FAPI-CIBA は `PS256` または `ES256` を求める。****`PS*` は RSASSA-PSS** で、**鍵は alg ごとに別**（1 つの鍵は 1 つの alg でだけ使う。RFC 8725 §3.1。#571）。**`kid` は鍵から作る**（RFC 7638）ので **RS256 と違う値**になる。**#571 より前は、`RS*` と同じ 1 本の鍵（JWK の `alg` は RS256）で署名していた。****自分の検証経路（C-8 で固定した受ける集合）も、これを受けること**まで見る。 |
+| 根拠 | FAPI 1.0 Advanced §8.6 / JWA（RFC 7518）§3.5 / RFC 7638 / RFC 8725 §3.1 / #129 の段階 4 / #571 |
 | テスト | `RT12907_PSSで署名され同じ鍵で検証できる` |
 
 **手順**
@@ -1724,23 +1724,23 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - access_token の alg が PS256
 - id_token の alg も PS256（access_token に揃う）
-- **kid は RS256 と同じ**（鍵が 1 本だから）
-- JWK Set の RSA 公開鍵で検証できる（RSASSA-PSS として）
+- **kid は RS256 と違う**（alg ごとに鍵が別だから。#571）
+- JWK Set の RSA 公開鍵（JWK の alg も PS256）で検証できる（RSASSA-PSS として）
 - /userinfo が応答する（受ける集合に PS256 が入っている）
 - access_token の alg が PS384
 - id_token の alg も PS384（access_token に揃う）
-- **kid は RS256 と同じ**（鍵が 1 本だから）
-- JWK Set の RSA 公開鍵で検証できる（RSASSA-PSS として）
+- **kid は RS256 と違う**（alg ごとに鍵が別だから。#571）
+- JWK Set の RSA 公開鍵（JWK の alg も PS384）で検証できる（RSASSA-PSS として）
 - /userinfo が応答する（受ける集合に PS384 が入っている）
 - access_token の alg が PS512
 - id_token の alg も PS512（access_token に揃う）
-- **kid は RS256 と同じ**（鍵が 1 本だから）
-- JWK Set の RSA 公開鍵で検証できる（RSASSA-PSS として）
+- **kid は RS256 と違う**（alg ごとに鍵が別だから。#571）
+- JWK Set の RSA 公開鍵（JWK の alg も PS512）で検証できる（RSASSA-PSS として）
 - /userinfo が応答する（受ける集合に PS512 が入っている）
 
 **補足**
 
-- **`jwkcerts` の鍵は 4 本のまま**である（RSA 1 本 ＋ EC 3 本）。**`PS*` は `RS*` と同じ鍵を使う**ので、**9 つの alg に対して鍵は 4 本**になる。**JWK の `alg` は `RS256` のまま**だが、**それでよい**（RFC 7517 の `alg` は「用途」で任意。照合は `kty` で行う）。
+- **`jwkcerts` の鍵は alg ごとに 1 本**（同梱の構成で RSA 6 本 ＋ EC 3 本。#571）。**以前は `PS*` も `RS*` と同じ鍵を使い、JWK の `alg` は `RS256` のままだった**（RFC 7517 §4.4 の `alg` を照らす RP は、PS* の id_token を断りうる。RFC 8725 §3.1 は 1 つの鍵を 1 つの alg でだけ使うことを求める）。
 - **パディングが違えば、鍵が合っていても通らない。**`RS256` で署名したトークンの alg を `PS256` に書き換えても受けないことは、**`RT-129.2` の (4)** で見ている。
 
 ## RT-137.1 WebAuthn の登録画面が、CredentialCreateOptions を組み立てて返す
@@ -6043,7 +6043,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- **`CookieSecurePolicy` は既定（空）のままなので、`Secure` 属性は各 Cookie の宣言に従う。**`always` にすると全部に付くが、**平文 HTTP ではサインインできなくなる**ので既定では変えない（#279）。
+- **`CookieSecurePolicy` の既定（空）は、`Secure` を強制する**（#566。以前は各 Cookie の宣言に従った）。**平文 HTTP では サインインできなくなる**ので、そのときだけ `sameasrequest` にする。強制する配備では、名前の先頭に `__Host-` が付く。
 
 ## RT-292.1 上流 IdP の管理画面で、登録を足して・直して・消せる
 
@@ -7266,11 +7266,11 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 同意画面を出さない
 - unauthorized_client
 
-## RT-294.56 **poll の CIBA は、client_notification_token も binding_message も無い request で受け付ける**
+## RT-294.56 **poll の CIBA は、client_notification_token の無い request で受け付ける**
 
 | | |
 |---|---|
-| 観点 | **client_notification_token は ping / push のときだけ REQUIRED、binding_message は OPTIONAL**（CIBA Core §7.1）。**この実装は poll だけを扱う**のに、**以前は両方を必須にしていた**ので、**標準の poll のクライアントは invalid_request で断られた**（N5）。 |
+| 観点 | **client_notification_token は ping / push のときだけ REQUIRED**（CIBA Core §7.1）。**この実装は poll だけを扱う**のに、**以前は必須にしていた**ので、**標準の poll のクライアントは invalid_request で断られた**（N5）。**binding_message は、CIBA Core では OPTIONAL だが、fapi_ciba の登録には FAPI-CIBA ID1 §5.2.2 で求める**（#543。RT-543.1）ので、入れて送る。 |
 | 根拠 | CIBA Core §7.1 / #294 |
 | テスト | `RT29456_pollのCIBAはclient_notification_tokenを要らない` |
 
@@ -7415,7 +7415,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 | | |
 |---|---|
-| 観点 | **以前は、管理画面の操作のたびにサインインし直し、auth_time を「いま」にしていた。****資格情報を確かめない操作（2FA の有効化など）でも新しくなる**ので、RP が `max_age` で求めた再認証が、行われないまま通っていた。**auth_time を書くのは、資格情報を確かめた所だけ**にした（パスワードの再確認など）。 |
+| 観点 | **以前は、管理画面の操作のたびにサインインし直し、auth_time を「いま」にしていた。****資格情報を確かめない操作（非構造化データの削除など）でも新しくなる**ので、RP が `max_age` で求めた再認証が、行われないまま通っていた。**auth_time を書くのは、資格情報を確かめた所だけ**にした（パスワードの再確認など）。 |
 | 根拠 | OIDC Core §2 auth_time / §3.1.2.1 / #294（ManageController.*.cs の 2 回目のレビュー S1） |
 | テスト | `RT29463_管理画面の再サインインではauth_timeを新しくしない` |
 
@@ -7423,7 +7423,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 1. サインインし、2FA を有効にしておく（手順 2 で、パスワードを確かめて無効にするため）
 1. パスワードを確かめて 2FA を無効にし、すぐに max_age=2 で認可リクエストを送る
-1. 2FA を有効にし（サインインし直すだけで、資格情報は確かめない）、すぐに max_age=2 で送る
+1. 非構造化データを消し（サインインし直すだけで、資格情報は確かめない）、すぐに max_age=2 で送る
 
 **検証（合否を判定する）**
 
@@ -7432,6 +7432,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
+- **手順 3 の操作は、以前は 2FA の有効化だった**が、#568 で有効化もパスワードを確かめる（auth_time を書く）ようにしたので、資格情報を確かめずにサインインし直す、非構造化データの削除に替えた。
 - **窓を過ぎてから確かめた結果は、合否に使わない**（通しの負荷で応答が遅れると、窓を越える。#409）。**利用者とクライアントを作り直して、手順 1 から数え直す**（再認証を求めると、OP は再認証の印を残すため。`MaxAgeWindow`）。
 
 ## RT-294.64 2FA の無効化は、パスワードを確かめる（無い・間違いなら無効にしない）
@@ -8211,15 +8212,13 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **手順**
 
-1. 機器 : POST /device_authz で device_code を得る
-1. 1 回目のポーリング（初回は slow_down にしない）
-1. 続けて 2 回目（間隔を守っていない）
+1. 機器 : POST /device_authz で device_code を得て、(2) 1 回目のポーリング（初回は slow_down にしない）、(3) 続けて 2 回目（間隔を守っていない）
 1. interval ＋ 1 秒待ってから、3 回目
 
 **検証（合否を判定する）**
 
-- authorization_pending を返す
-- slow_down を返す
+- 1 回目は authorization_pending を返す
+- 2 回目は slow_down を返す
 - トークンは発行しない
 - authorization_pending に戻る（要求は生きている）
 
@@ -8243,17 +8242,15 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. ユーザ : 認証デバイスを登録する（POST /SetDeviceToken）
-1. クライアント : CIBA の認証リクエストを送る
-1. 1 回目のポーリング（初回は slow_down にしない）
-1. 続けて 2 回目（間隔を守っていない）
+1. クライアント : CIBA の認証リクエストを送り、(3) 1 回目のポーリング（初回は slow_down にしない）、(4) 続けて 2 回目（間隔を守っていない）
 1. interval ＋ 1 秒待ってから、3 回目
 
 **検証（合否を判定する）**
 
 - 端末の登録 : HTTP 200
 - 端末の登録 : 本文は OK
-- authorization_pending を返す
-- slow_down を返す
+- 1 回目は authorization_pending を返す
+- 2 回目は slow_down を返す
 - authorization_pending に戻る（要求は生きている）
 
 ## RT-305.3 `user_code` を続けて間違えると、その利用者は一定時間断られる
@@ -9676,7 +9673,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. サインアウトの前に id_token を取る
-1. サインアウトする（/Account/Logout）
+1. サインアウトする（POST /Account/Logout）
 1. 入り直して、同じ RP に id_token を取る
 
 **検証（合否を判定する）**
@@ -14358,7 +14355,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 | | |
 |---|---|
-| 観点 | **form_post の画面は form の action を `onload` で自動 submit する**ので、**`http` / `https` 以外（`javascript:` など）は、OP のオリジンのスクリプトとして動く**（登録経由の XSS）。**`redirect_uris` はネイティブ アプリのカスタム スキームを正当に含む**ので登録側では絞らず、**出す側（form_post のシンク）で絞る**（#426 の post_logout とは違い、登録は通す）。 |
+| 観点 | **form_post の画面は form の action を自動 submit する**（印 `data-mpas-autosubmit` の付いた form。#576 の前は `onload`）ので、**`http` / `https` 以外（`javascript:` など）は、OP のオリジンのスクリプトとして動く**（登録経由の XSS）。**`redirect_uris` はネイティブ アプリのカスタム スキームを正当に含む**ので登録側では絞らず、**出す側（form_post のシンク）で絞る**（#426 の post_logout とは違い、登録は通す）。 |
 | 根拠 | OAuth 2.0 Form Post Response Mode / 設計：CreateAuthorizationResponse（form_post のシンクを http・https に限る。#433） |
 | テスト | `RT433_formpostの応答はhttpかhttpsのredirect_uriのときだけ出す` |
 
@@ -15807,20 +15804,18 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - エラー画面になる
 - **断った理由が、redirect_uri のスキーム**
 
-## RT-478.3 Implicit（`response_type=id_token`）は、**ループバックでない http** の `redirect_uri` に応答しない（エラー画面）。**ループバックの http の Implicit、http の Hybrid（`code id_token`）・認可コード（`code`）**は断らない
+## RT-478.3 Implicit（`response_type=id_token`）は、**ループバックでない http** の `redirect_uri` に応答しない（エラー画面）。**ループバックの http の Implicit** は断らない
 
 | | |
 |---|---|
-| 観点 | **Implicit の Redirection URI は、ネイティブ アプリのループバック（localhost・127.0.0.1・[::1]）のほか、http を使ってはならない**（OIDC Core 1.0 §3.2.2.1 の MUST NOT）。**Hybrid は §3.1.2.1（認可コードのフロー）を引き、http を禁じていない**（§3.3.2.1）。 |
-| 根拠 | OIDC Core 1.0 §3.2.2.1 / §3.3.2.1 / #478 |
+| 観点 | **Implicit の Redirection URI は、ネイティブ アプリのループバック（localhost・127.0.0.1・[::1]）のほか、http を使ってはならない**（OIDC Core 1.0 §3.2.2.1 の MUST NOT）。**認可コード・Hybrid は `RT-546.1`**（#546）。 |
+| 根拠 | OIDC Core 1.0 §3.2.2.1 / #478 |
 | テスト | `RT47803_Implicitはループバックでないhttpのredirect_uriを断る` |
 
 **手順**
 
 1. Implicit ＋ ループバックでない http（http://rp478.e2e.example/cb）
 1. Implicit ＋ ループバックの http（response_type=id_token）
-1. Hybrid ＋ ループバックでない http（response_type=code id_token）
-1. 認可コード ＋ ループバックでない http（response_type=code）
 
 **検証（合否を判定する）**
 
@@ -15828,8 +15823,6 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - エラー画面になる
 - **断った理由が、redirect_uri のスキーム**
 - Implicit ＋ ループバックの http：**登録した redirect_uri へ応答する**（断らない）
-- Hybrid ＋ ループバックでない http：**登録した redirect_uri へ応答する**（断らない）
-- 認可コード ＋ ループバックでない http：**登録した redirect_uri へ応答する**（断らない）
 
 ## RT-479.1 **区切りを含む電話番号を、E.164 の形にそろえて SMS で確かめる。確かめ済みの `phone_number` は E.164 の形で、`phone_number_verified` は true**
 
@@ -16360,12 +16353,12 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - 狙われる利用者（下流の既存の利用者。上流には居ない）：tanaka_core@example.com
 
-## RT-485.2 ID 連携の ACS が、宛先（Audience・Recipient）・期限・発行者の違う応答、InResponseTo の無い応答を受けない（上流：Keycloak）
+## RT-485.2 ID 連携の ACS が、宛先（Audience・Recipient・Destination）・期限・発行者の違う応答、InResponseTo の無い応答、bearer でない・評価できない条件の付いた Assertion を受けない（上流：Keycloak）
 
 | | |
 |---|---|
 | 観点 | **期待値（上流の Issuer・SP の entityID・ACS の URL・送った要求の ID）を部品に渡すのは MPAS。**値を替えて上流の鍵で署名し直した応答（署名は合う）を受けない。**IdP から始まる応答（InResponseTo が無い）は受けない**（ID 連携は SP から始める） |
-| 根拠 | SAML Profiles §4.1.4.2・§4.1.4.3・SAML Core 3.2.2 / #449 / #485 |
+| 根拠 | SAML Profiles §4.1.4.2・§4.1.4.3・SAML Core 2.5.1.1・3.2.2 / #449 / #485 / #573 |
 | テスト | `RT485_2_ID連携のACSが宛先や期限の違う応答を受けない` |
 
 **手順**
@@ -16379,6 +16372,8 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 1. InResponseTo（Response・SubjectConfirmationData）を外す（IdP から始まる応答の形）。上流の鍵で署名し直す
 1. Destination（Response の属性）を別の SP の ACS にする。上流の鍵で署名し直す
 1. Destination（Response の属性）を外す。上流の鍵で署名し直す
+1. SubjectConfirmationData を持つ SubjectConfirmation の Method を holder-of-key にする（Recipient などは残す）。上流の鍵で署名し直す
+1. Assertion の Conditions に、評価できない条件（saml:Condition）を足す。上流の鍵で署名し直す
 
 **検証（合否を判定する）**
 
@@ -16400,6 +16395,10 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (8) サインインしない（署名した応答の Destination が、受けた ACS の URL と一致しない。OpenTouryo#792）
 - ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
 - (9) サインインしない（署名した応答の Destination が、受けた ACS の URL と一致しない。OpenTouryo#792）
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- (10) サインインしない（bearer でない Assertion・評価できない条件の付いた Assertion は受けない。OpenTouryo#798）
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- (11) サインインしない（bearer でない Assertion・評価できない条件の付いた Assertion は受けない。OpenTouryo#798）
 
 ## RT-486.1 登録の値に、クエリ・パス・文字を付け足した `redirect_uri`、空のフラグメント（`#_`）を付けた `redirect_uri`、`/../` で言い換えた `redirect_uri`、別のホストのパスに登録の値を含む `redirect_uri` には、`code` を返さず、どこへもリダイレクトしない
 
@@ -18536,6 +18535,82 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (4) StatusCode
 - (4) 2 段目の StatusCode（Success には書かない）
 
+## RT-541.1 **PAR・`/ros` の `request_uri`、`refresh_token`、`device_code` が、160 ビットを表す小文字の base32（32 文字）である**
+
+| | |
+|---|---|
+| 観点 | **推測できる確率を 2^-128 以下（MUST）、できれば 2^-160 以下（SHOULD）にする**（RFC 6749 §10.10。`request_uri` は RFC 9126 §2.2）。**以前は `Guid.NewGuid()` 1 つ分（32 桁の 16 進。乱数は 122 ビット）で、MUST に届かなかった。**乱数の質は外から測れないので、値の形で作り方を確かめる。 |
+| 根拠 | RFC 6749 §10.10 / RFC 9126 §2.2 / #541 |
+| テスト | `RT5411_参照の値は160ビットのbase32` |
+
+**手順**
+
+1. PAR に預ける（client_secret で認証）
+1. /ros に預ける（署名した Request Object）
+1. 機器 : POST /device_authz
+1. 利用者が許可し、機器が grant_type=device_code でトークンを取る（refresh_token）
+1. その refresh_token で更新する（出し直した refresh_token）
+
+**検証（合否を判定する）**
+
+- PAR の request_uri の最後の `:` の後ろ : 小文字の base32 の 32 文字（160 ビット）
+- /ros の request_uri の最後の `:` の後ろ : 小文字の base32 の 32 文字（160 ビット）
+- device_code : 小文字の base32 の 32 文字（160 ビット）
+- refresh_token : 小文字の base32 の 32 文字（160 ビット）
+- 更新の refresh_token : 小文字の base32 の 32 文字（160 ビット）
+
+**観測（判定しない）**
+
+- PAR : request_uri の接頭辞
+  - RFC 9126 §2.2 は接頭辞を決めていない（`urn:ietf:params:oauth:request_uri:` は例）。
+- /ros : request_uri の接頭辞
+  - RFC 9126 §2.2 は接頭辞を決めていない（`urn:ietf:params:oauth:request_uri:` は例）。
+
+## RT-542.1 **DPoP で縛ったアクセス トークンを /introspect で照会すると、`token_type` が `DPoP` になる。縛っていないものは `bearer` のまま**
+
+| | |
+|---|---|
+| 観点 | **照会の応答に `token_type` を載せるなら、DPoP に縛ったトークンでは `DPoP` にする**（RFC 9449 §6.2 の MUST）。**以前は縛りの有無を見ずに `bearer` を返していた**ので、**`token_type` で縛りを判断するリソース サーバは、DPoP の確かめを飛ばしえた**。 |
+| 根拠 | RFC 9449 §6.2 / RFC 7662 §2.2 / #542 |
+| テスト | `RT5421_DPoPで縛ったトークンの照会のtoken_typeはDPoP` |
+
+**手順**
+
+1. 証明を添えて、認可コードを交換する（DPoP で縛る）
+1. 発行先の資格情報で照会する
+1. 証明を添えずに、別の認可コードを交換する（縛らない）
+1. 発行先の資格情報で照会する
+
+**検証（合否を判定する）**
+
+- 縛ったトークン : active が true
+- 縛ったトークン : token_type が DPoP
+- 縛っていないトークン : active が true
+- 縛っていないトークン : token_type が bearer
+
+## RT-543.1 /ciba_authz : fapi_ciba の登録の要求は、binding_message が無い・空・空白だけなら invalid_request（400）で断る。binding_message の在る要求は、その理由では断らない
+
+| | |
+|---|---|
+| 観点 | **FAPI-CIBA は、一意の認可の文脈を確かめるか、binding_message を求めることを、認可サーバに求める**（MPAS は文脈を確かめる手段を持たないので、binding_message を求める）。**以前は CIBA Core §7.1 の OPTIONAL のまま、無い要求も受けていた。** 確かめは利用者を引く前なので、利用者の居ない login_hint で測る。 |
+| 根拠 | FAPI-CIBA ID1 §5.2.2 / CIBA Core §13 / #543 |
+| テスト | `RT54301_fapi_cibaの要求はbinding_messageが無ければ断る` |
+
+**手順**
+
+1. binding_message が無い・空・空白だけの要求
+1. 対照：binding_message の在る要求
+
+**検証（合否を判定する）**
+
+- 無い : HTTP 400
+- 無い : **invalid_request で、理由は binding_message が要ること**
+- 空 : HTTP 400
+- 空 : **invalid_request で、理由は binding_message が要ること**
+- 空白だけ : HTTP 400
+- 空白だけ : **invalid_request で、理由は binding_message が要ること**
+- binding_message が要ることでは断らない（利用者が居ないので、ほかの理由で断る）
+
 ## RT-544.1 利用者名をほかの利用者の Users.Id にした利用者のクライアントで、client_credentials のトークンを取って /userinfo を呼んでも、その利用者の値は返らない
 
 | | |
@@ -18577,6 +18652,154 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - A の登録として増えない（以前は A の登録になった）
 - クライアントの所有者（B）の登録になる
+
+## RT-545.1 ループバックの IP（`127.0.0.1`・`[::1]`）の http の `redirect_uri` は、**登録とポートだけが違っても（ポートが無くても）受け**、要求のポートへ認可コードを返す。引き換えは、要求で使った値（要求のポート）で照合する。**`localhost` のポート違いと、パス違いは受けない**
+
+| | |
+|---|---|
+| 観点 | **認可サーバは、ループバックの IP の redirect URI について、要求のときに任意のポートを受けなければならない**（RFC 8252 §7.3 の MUST。RFC 9700 §2.1 が完全一致の例外として引く）。**`localhost` は §8.3 が NOT RECOMMENDED**なので、例外に入れない（#545 で決めた）。**以前は、ポートまで完全一致させ、ポートだけが違う要求をエラー画面で断っていた**（#545）。 |
+| 根拠 | RFC 8252 §7.3 / RFC 9700 §2.1 / #545 |
+| テスト | `RT54501_ループバックのIPのredirect_uriはポートを問わずに受ける` |
+
+**手順**
+
+1. 127.0.0.1 のポート違い（http://127.0.0.1:50001/cb）
+1. 引き換え：要求で使った値（ポート 50001）では引き換えられ、登録の値（ポート 12347）では引き換えられない
+1. 127.0.0.1 のポート無し（http://127.0.0.1/cb）
+1. [::1] のポート違い（http://[::1]:50002/cb）
+1. localhost のポート違い（localhost は例外にしない）（http://localhost:50003/cb）
+1. 127.0.0.1 のパス違い（http://127.0.0.1:12347/other）
+
+**検証（合否を判定する）**
+
+- 127.0.0.1 のポート違い：**要求の redirect_uri へ認可コードを返す**
+- 登録の値（ポート 12347）では引き換えられない
+- 要求で使った値（ポート 50001）では引き換えられる
+- 127.0.0.1 のポート無し：**要求の redirect_uri へ認可コードを返す**
+- [::1] のポート違い：**要求の redirect_uri へ認可コードを返す**
+- localhost のポート違い（localhost は例外にしない）：**その redirect_uri へ応答しない**
+- localhost のポート違い（localhost は例外にしない）：エラー画面になる
+- 127.0.0.1 のパス違い：**その redirect_uri へ応答しない**
+- 127.0.0.1 のパス違い：エラー画面になる
+
+## RT-546.1 fapi1・fapi2 でない登録（normal）でも、認可コード（`code`）・Hybrid（`code id_token`）の要求は、**ループバックでない http** の `redirect_uri` に応答しない（エラー画面）。**ループバックの http の認可コード**は断らない
+
+| | |
+|---|---|
+| 観点 | **認可応答を暗号化しない接続で送らない。ループバックを使うネイティブ クライアント（RFC 8252 §7.3）のほかは、http の redirect URI を許さない**（RFC 9700 §2.6 の MUST NOT）。**以前は、fapi1・fapi2 と Implicit だけを断り（#478）、normal の認可コード・Hybrid は、ループバックでない http に認可コードを返していた**（#546）。 |
+| 根拠 | RFC 9700 §2.6 / #546 |
+| テスト | `RT54601_認可コードとHybridもループバックでないhttpのredirect_uriを断る` |
+
+**手順**
+
+1. 知らない値を含む response_type（code unknown_type）＋ ループバックでない http：エラーの返し先を決め直す経路
+1. 認可コード ＋ ループバックでない http（response_type=code。http://rp478.e2e.example/cb）
+1. Hybrid ＋ ループバックでない http（response_type=code id_token。http://rp478.e2e.example/cb）
+1. 認可コード ＋ ループバックの http（http://127.0.0.1:12347/cb）
+
+**検証（合否を判定する）**
+
+- **その redirect_uri へエラーを返さない**（Location が無い・別の宛先）
+- エラー画面になる
+- **その redirect_uri へ応答しない**（Location が無い・別の宛先）
+- エラー画面になる
+- **断った理由が、redirect_uri のスキーム**
+- **その redirect_uri へ応答しない**（Location が無い・別の宛先）
+- エラー画面になる
+- **断った理由が、redirect_uri のスキーム**
+- 認可コード ＋ ループバックの http：**登録した redirect_uri へ認可コードを返す**（断らない）
+
+## RT-547.1 サインインしていない利用者の誤った認可要求（`max_age=abc`）は、`redirect_uri` へエラーを返さず、サインインの画面へ送る。サインインの後に、`redirect_uri` へ `invalid_request` を返す。**`prompt=none` の誤った要求は、すぐに `redirect_uri` へエラーを返す**
+
+| | |
+|---|---|
+| 観点 | **認可サーバは、利用者を認証してから `redirect_uri` へリダイレクトする（`prompt=none` を除く）**（RFC 9700 §4.11.2 の MUST）。**誤った要求は `redirect_uri` へ返す**（RFC 6749 §4.1.2.1）ので、その前に認証する。**以前は、サインインしているかを見ずに、`redirect_uri` へエラーを返していた**（#547）。 |
+| 根拠 | RFC 9700 §4.11.2 / RFC 6749 §4.1.2.1 / #547 |
+| テスト | `RT54701_未サインインの誤った要求はサインインの後にエラーを返す` |
+
+**手順**
+
+1. サインインしないまま、max_age=abc の認可要求を送る
+1. サインインの画面からサインインし（ReturnUrl で認可要求へ戻る）、戻った認可要求の応答を見る
+1. サインインしていない別のクライアントで、prompt=none の誤った要求を送る（すぐに redirect_uri へエラーを返す）
+
+**検証（合否を判定する）**
+
+- **redirect_uri へエラーを返さない**
+- サインインの画面へ送る
+- サインインの後、同じ認可要求へ戻る
+- サインインの後は、**redirect_uri へエラーを返す**
+- エラーは invalid_request
+- state が返る
+- 認可コードは発行されない
+- prompt=none は、**すぐに redirect_uri へエラーを返す**（サインインの画面へ送らない）
+
+## RT-548.1 サインインの画面と WebAuthn の登録の画面は、第三者のオリジンのスクリプト・スタイルを読まない
+
+| | |
+|---|---|
+| 観点 | **以前は、第三者の CDN から SweetAlert（版を固定しない）・popper.js・その CSS を、SRI なしで読んでいた**（#548）。**認可の要求を持つ画面（サインインの画面）は、第三者の資源を含まないべき**（RFC 9700 §4.2.4）。**パスワードを入れる画面で、第三者のスクリプトがサイトのオリジンで動かないようにする。** |
+| 根拠 | RFC 9700 §4.2.4 / #548 |
+| テスト | `RT54801_サインインの画面は第三者のオリジンの資源を読まない` |
+
+**手順**
+
+1. サインインの画面（未サインイン）の `script`・`link` を見る
+1. WebAuthn の登録の画面（サインイン済み）の `script`・`link` を見る
+
+**検証（合否を判定する）**
+
+- サインインの画面は、第三者のオリジンの資源を読まない
+- WebAuthn の登録の画面は、第三者のオリジンの資源を読まない
+
+## RT-548.2 WebAuthn の登録とサインインで、キーに触れるまでの待ちと登録の成功を、画面の中に出す（第三者のスクリプトなしで）
+
+| | |
+|---|---|
+| 観点 | **以前は、第三者の CDN から読んだ SweetAlert のダイアログで出していた**（#548）。**依存を外して画面の中の表示にしたので、置き換えた表示で登録とサインインが通ることを、ブラウザで確かめる。****HttpClient の E2E は `ffWebauthn.js` を通らない。** |
+| 根拠 | RFC 9700 §4.2.4 / #548 |
+| テスト | `RT54802_WebAuthnの進み具合を画面の中に出す` |
+
+**手順**
+
+1. 仮想の認証器を付ける（使えないブラウザでは Skip）
+1. サインインして、WebAuthn の登録の画面で、パスワードを入れて登録する
+1. サインアウトした状態（Cookie を消す）で、サインインの画面から WebAuthn でサインインする
+1. 第三者のオリジンへの要求と、画面のスクリプトの例外が無いことを確かめる
+
+**検証（合否を判定する）**
+
+- 登録の画面から移る（登録が済む）
+- キーに触れるまでの待ちを、画面の中に出す
+- 登録の成功を、画面の中に出す
+- WebAuthn でサインインできる
+- キーに触れるまでの待ちを、画面の中に出す（サインイン）
+- 第三者のオリジンへ要求しない
+- 画面のスクリプトで例外が起きない
+
+**観測（判定しない）**
+
+- 使っているブラウザ
+
+## RT-549.1 ID 連携の戻り : `iss` を返すと広告している上流の、`iss` の無い認可応答を断る
+
+| | |
+|---|---|
+| 観点 | **以前は `iss` が無ければ照合を飛ばし、サインインしていた**（#549）。**RFC 9207 §2.4 は、`iss` を返すと（設定か、上流のメタデータで）分かっている上流の、`iss` の無い応答を断ることを求める。** |
+| 根拠 | RFC 9207 §2.4 / #549 |
+| テスト | `RT54901_iss無しの認可応答を断る` |
+
+**手順**
+
+1. 上流でサインインしておき、下流で「ID連携でサインイン」を押す
+1. 上流の認可応答（form_post）から `iss` の欄を消して、下流の Redirect エンドポイントへ送る
+1. 下流にサインインしていないことを確かめる
+
+**検証（合否を判定する）**
+
+- 上流の認可応答には `iss` が在る（消す前）
+- 戻りの口は 500 にしない
+- `iss` の無い応答では、下流にサインインしない
 
 ## RT-550.1 **クライアント認証に使った client_assertion を、JWT Bearer のグラントの assertion として送ると `invalid_grant` で断る。逆の順でも、同じ assertion の 2 回目も断る**
 
@@ -18776,6 +18999,61 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - error
   - RFC 7523 §3.1 は invalid_grant とする。在ることは Open棟梁 の部品が見る（#553 では変えていない）。
 
+## RT-555.1 秘密を持たないクライアント（AuthenticationDevice_Web）は、同意した後の認可要求でも、同意の画面を出し、`prompt=none` には `consent_required` を返す。秘密を持つクライアントは、今までどおり記録した同意で飛ばす
+
+| | |
+|---|---|
+| 観点 | **認可サーバは、身元を確かめられないクライアントに、毎回、利用者の同意をはっきり求める**（ASVS 5.0.0 10.7.1）。**認証しないクライアントの繰り返しの認可要求を、利用者の能動的な関与なしに処理しない**（RFC 6749 §10.2 の SHOULD NOT）。**以前は、記録した同意で同意の画面を飛ばし、`prompt=none` にも認可コードを返していた**（#555）。 |
+| 根拠 | ASVS 5.0.0 10.7.1 / RFC 6749 §10.2 / OIDC Core 1.0 §3.1.2.6 / #555 |
+| テスト | `RT55501_秘密を持たないクライアントは記録した同意で飛ばさない` |
+
+**手順**
+
+1. 秘密を持たないクライアントで、同意の画面から同意する（同意を記録する）
+1. 同じクライアント・同じ scope で、もう一度認可要求を送る
+1. 同じクライアントで、prompt=none の認可要求を送る
+1. （対照）秘密を持つクライアントは、同意した後、prompt=none に認可コードを返す（記録した同意で飛ばす）
+
+**検証（合否を判定する）**
+
+- 同意すると、認可コードが返る
+- **同意の画面を出す**（記録した同意で飛ばさない）
+- 認可コードを返さない
+- prompt=none は consent_required
+- 認可コードを返さない
+- 秘密を持つクライアントの prompt=none には、認可コードが返る
+
+## RT-556.1 入れ替える登録の refresh_token は、**照会（`/introspect`）の `exp` が一族の最初の発行 ＋ 期限で、更新で入れ替えても変わらない**
+
+| | |
+|---|---|
+| 観点 | **refresh_token は、スライディングの期限を使うときも、絶対の期限を持つ**（ASVS 5.0.0 10.4.8）。**以前は行ごとの期限（作ってから 14 日）だけで、14 日の内に更新を続ければ、いつまでも使えた**（照会は `exp` を返さなかった）。**期限を過ぎて断ることは、単体テスト `RefreshTokenAbsoluteExpiryTests` で測る**（寿命は日の単位）。期限は既定の 14 日（`OAuth2RefreshTokenExpireTimeSpanFromDays`）を前提にする。 |
+| 根拠 | ASVS 5.0.0 10.4.8 / RFC 7662 §2.2 / #556 |
+| テスト | `RT55601_入れ替えてもrefresh_tokenの絶対の期限は延びない` |
+
+**手順**
+
+1. 認可コードのフローで refresh_token を得て、照会する
+1. 2 秒待ってから更新し（1 回目）、新しい refresh_token を照会する
+1. 2 秒待ってから更新し（2 回目）、新しい refresh_token を照会する
+
+**検証（合否を判定する）**
+
+- active が true
+- exp の型（JSON の数値）
+- exp は、最初の発行 ＋ 14 日（発行の前後の時刻の間）
+- 照会の応答に、一族の最初の発行の時刻のクレームを出さない
+- 1 回目の更新は通る（HTTP 200）
+- 1 回目の更新で、refresh_token が入れ替わる
+- 1 回目の更新で得た access_token に、一族の最初の発行の時刻のクレームが載らない
+- 1 回目の更新の後も active が true
+- 1 回目の更新の後の exp は、最初の exp と同じ（延びない）
+- 2 回目の更新は通る（HTTP 200）
+- 2 回目の更新で、refresh_token が入れ替わる
+- 2 回目の更新で得た access_token に、一族の最初の発行の時刻のクレームが載らない
+- 2 回目の更新の後も active が true
+- 2 回目の更新の後の exp は、最初の exp と同じ（延びない）
+
 ## RT-558.1 自己テストの Implicit の画面は、URL のフラグメントに入れたタグを、要素にせず文字のまま出す
 
 | | |
@@ -18849,6 +19127,38 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - SecurityStamp の確かめの間隔（秒）
 - 確認の画面で「はい」の状態コード
 - 断られるまでの秒数（上限まで待ったなら上限）
+
+## RT-560.1 プッシュの 2FA（MobileApp）の承認は、その通知を出したサインインの試み（ブラウザ）だけが受け取れ、同じ利用者の 2FA の途中にあるほかのブラウザは受け取れない
+
+| | |
+|---|---|
+| 観点 | **承認を、利用者ではなくサインインの試みに結び付ける。** 同じ利用者の 2 つのブラウザ（A・B）が 2FA の途中にいるとき、A の通知の承認を、B が先に問い合わせても受け取れず、A だけがサインインを終えること。**試みの値（`attempt`）を送り返さない承認は受けない**こと |
+| 根拠 | OWASP ASVS 5.0.0 6.6.2 / #560 |
+| テスト | `RT5601_プッシュの2FAの承認は通知を出したブラウザだけが受け取れる` |
+
+**手順**
+
+1. ブラウザ A : パスワードでサインインし、MobileApp でコードを送る
+1. ブラウザ B : 同じ利用者で、パスワードでサインインし、MobileApp でコードを送る
+1. 端末の役 : A の通知を `/2fa_result` で承認する（コードと A の試みの値）
+1. ブラウザ B : A より先に、承認の状態を問い合わせる
+1. ブラウザ A : 承認の状態を問い合わせる
+1. 端末の役 : B の通知を、試みの値を送り返さずに承認する（古い認証デバイスのアプリ）
+
+**検証（合否を判定する）**
+
+- A の通知の承認を、**受け付ける**（200）
+- B : **`approved` は false**（A の試みの承認を受け取れない）
+- B : **サインインしていない**（保護された画面が開かない）
+- A : **`approved` が true で、戻り先が返る**
+- A : **サインインが完了している**（保護された画面が開く）
+- 試みの値の無い承認を、**受け付けない**（400）
+- B : その後も **`approved` は false**
+- **通知ごとに、試みの値（`attempt`）が付き、2 つの通知で違う**
+
+**観測（判定しない）**
+
+- 2 つの通知の 2FA のコードが同じか（時刻で決まる形なので、同じ窓の中なら同じになる）
 
 ## RT-561.1 WebAuthn のサインインの options の userVerification は、要求が送った値によらず required
 
@@ -19013,6 +19323,246 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - **上流でも認証し直す**（上流のサインインの画面が出る）
 - 認可コードが出て、auth_time は再認証を求めた後の時刻
 
+## RT-565.1 画面・API（Discovery・トークン エンドポイントのエラー）・静的ファイル・ルートに合わない要求（404）の応答に、`X-Content-Type-Options: nosniff`・`Referrer-Policy: strict-origin-when-cross-origin`・CSP の `object-src 'none'`・`base-uri 'none'`・`frame-ancestors 'self'`・`X-Frame-Options: SAMEORIGIN` が付く
+
+| | |
+|---|---|
+| 観点 | **ASVS 5.0.0 3.4 は、すべての応答に付けることを求める**（3.4.4・3.4.6 は「すべての HTTP 応答」）。**画面だけでなく、API・静的ファイル・エラーの応答にも付く**こと（以前は画面にだけ `frame-ancestors` が付いた）。**HSTS は、ループバックのホスト（localhost）には付けない**（開発機のほかの http のアプリを壊さないため。#565 で決めた）。 |
+| 根拠 | OWASP ASVS 5.0.0 3.4.1・3.4.3・3.4.4・3.4.5・3.4.6 / #565 |
+| テスト | `RT56501_すべての応答にセキュリティヘッダが付く` |
+
+**手順**
+
+1. 画面：サインインの画面
+1. API：Discovery と、トークン エンドポイントのエラー
+1. 静的ファイル：サインインの画面が読むスタイル シート
+1. ルートに合わない要求（404）
+
+**検証（合否を判定する）**
+
+- 画面（GET /Account/Login。HTTP 200）：X-Content-Type-Options
+- 画面（GET /Account/Login。HTTP 200）：Referrer-Policy
+- 画面（GET /Account/Login。HTTP 200）：CSP の object-src 'none'・base-uri 'none'
+- 画面（GET /Account/Login。HTTP 200）：X-Frame-Options
+- 画面（GET /Account/Login。HTTP 200）：CSP の frame-ancestors 'self'
+- 画面（GET /Account/Login。HTTP 200）：Strict-Transport-Security（localhost には付けない）
+- API（GET Discovery。HTTP 200）：X-Content-Type-Options
+- API（GET Discovery。HTTP 200）：Referrer-Policy
+- API（GET Discovery。HTTP 200）：CSP の object-src 'none'・base-uri 'none'
+- API（GET Discovery。HTTP 200）：X-Frame-Options
+- API（GET Discovery。HTTP 200）：CSP の frame-ancestors 'self'
+- API（GET Discovery。HTTP 200）：Strict-Transport-Security（localhost には付けない）
+- API のエラー（POST /token。HTTP 400）：X-Content-Type-Options
+- API のエラー（POST /token。HTTP 400）：Referrer-Policy
+- API のエラー（POST /token。HTTP 400）：CSP の object-src 'none'・base-uri 'none'
+- API のエラー（POST /token。HTTP 400）：X-Frame-Options
+- API のエラー（POST /token。HTTP 400）：CSP の frame-ancestors 'self'
+- API のエラー（POST /token。HTTP 400）：Strict-Transport-Security（localhost には付けない）
+- 前提：静的ファイルが返る
+- 静的ファイル（/css/app/site.css）：X-Content-Type-Options
+- 静的ファイル（/css/app/site.css）：Referrer-Policy
+- 静的ファイル（/css/app/site.css）：CSP の object-src 'none'・base-uri 'none'
+- 静的ファイル（/css/app/site.css）：X-Frame-Options
+- 静的ファイル（/css/app/site.css）：CSP の frame-ancestors 'self'
+- 静的ファイル（/css/app/site.css）：Strict-Transport-Security（localhost には付けない）
+- 404（GET /rt565-no-such-path。HTTP 404）：X-Content-Type-Options
+- 404（GET /rt565-no-such-path。HTTP 404）：Referrer-Policy
+- 404（GET /rt565-no-such-path。HTTP 404）：CSP の object-src 'none'・base-uri 'none'
+- 404（GET /rt565-no-such-path。HTTP 404）：X-Frame-Options
+- 404（GET /rt565-no-such-path。HTTP 404）：CSP の frame-ancestors 'self'
+- 404（GET /rt565-no-such-path。HTTP 404）：Strict-Transport-Security（localhost には付けない）
+
+## RT-565.2 **form_post の応答の画面**には、`X-Frame-Options` も CSP の `frame-ancestors` も付けず、`nosniff`・`Referrer-Policy`・CSP の `object-src 'none'`・`base-uri 'none'` は付ける
+
+| | |
+|---|---|
+| 観点 | **枠に入れてよい画面（RP が枠の中で `prompt=none` を送って結果を受ける。`RT-457.3`・`RT-475.3`）も、****枠のほかのヘッダは付ける**（ASVS 5.0.0 3.4.3〜3.4.5 は応答の用途を問わない）。 |
+| 根拠 | OWASP ASVS 5.0.0 3.4.3・3.4.4・3.4.5 / #565（設計：SecurityHeaders の remarks。#475） |
+| テスト | `RT56502_form_postの画面にも枠以外のヘッダが付く` |
+
+**手順**
+
+1. response_mode=form_post で認可を要求する
+
+**検証（合否を判定する）**
+
+- 前提：form_post の応答の画面が出る（redirect_uri へ送るフォーム）
+- form_post の画面：X-Content-Type-Options
+- form_post の画面：Referrer-Policy
+- form_post の画面：CSP の object-src 'none'・base-uri 'none'
+- form_post の画面：X-Frame-Options を付けない
+- form_post の画面：CSP の frame-ancestors を付けない
+- form_post の画面：Strict-Transport-Security（localhost には付けない）
+
+## RT-566.1 サインインと自己テストの開始で書く Cookie が、Secure・HttpOnly・__Host- の接頭辞（Path=/・Domain なし）を持ち、認証 Cookie は SameSite=Lax である
+
+| | |
+|---|---|
+| 観点 | **ASVS 5.0.0 3.3.1・3.3.3 は `Secure` と `__Host-` の接頭辞を、3.3.4 は `HttpOnly` を、3.3.2 は用途に合う `SameSite` を求める。****以前は接頭辞が無く、`Secure` は強制せず、net48 の認証 Cookie に `SameSite`、`auth_time` に `HttpOnly` が無かった**（#566）。**`__Host-` は `Secure`・`Path=/`・`Domain` なしでなければブラウザが捨てる**ので、それも測る。**Open棟梁 の `SessionTimeOut` も測る**（#577。以前は名前とパスの確かめから外していた）。 |
+| 根拠 | OWASP ASVS 5.0.0 3.3.1・3.3.2・3.3.3・3.3.4 / RFC 6265bis §4.1.3.2 / #566 / #577 |
+| テスト | `RT56601_Cookieが接頭辞と属性を持つ` |
+
+**手順**
+
+1. サインインの画面を開いてサインインし、自己テストを始める
+1. すべての Cookie が Secure・HttpOnly を持つ
+1. すべての Cookie の名前が __Host- で始まり、Path=/・Domain なしである
+1. 認証 Cookie は SameSite=Lax である
+
+**検証（合否を判定する）**
+
+- Set-Cookie を受けた
+- Open棟梁 の SessionTimeOut を __Host-SessionTimeOut で受けた
+- すべての Cookie が secure を持つ
+- すべての Cookie が httponly を持つ
+- すべての Cookie が 名前が __Host- で始まる
+- すべての Cookie が path=/ である
+- すべての Cookie が domain を持たない
+- 認証 Cookie の Set-Cookie を受けた
+- すべての Cookie が 認証 Cookie が samesite=lax である
+
+**補足**
+
+- **受けた Cookie の名前**（値は出さない）：__Host-Identity.External, __Host-.AspNetCore.Antiforgery.uu5xcaoYyDU, __Host-.AspNetCore.Identity.Application, __Host-SessionTimeOut, __Host-MultiPurposeAuthSiteCoreSession, __Host-auth_time, __Host-op_session, __Host-test_client_id, __Host-test_redirect_uri, __Host-test_state, __Host-test_saml_request_id
+
+## RT-566.2 2FA を有効にした利用者が、パスワードでサインインして MobileApp でコードを送るまでに受けた Cookie（2FA の途中・プッシュの試み）も、Secure・HttpOnly・__Host- の接頭辞（Path=/・Domain なし）を持つ
+
+| | |
+|---|---|
+| 観点 | **ASVS 5.0.0 3.3.1・3.3.3・3.3.4 は、すべての Cookie に `Secure`・`__Host-`・`HttpOnly` を求める。**`RT-566.1` が通らない 2FA の途中の Cookie と、プッシュの 2FA の試みの Cookie（#560）を見る（#566）。 |
+| 根拠 | OWASP ASVS 5.0.0 3.3.1・3.3.3・3.3.4 / RFC 6265bis §4.1.3.2 / #566 |
+| テスト | `RT56602_2FAの途中とプッシュの試みのCookieも接頭辞と属性を持つ` |
+
+**手順**
+
+1. パスワードでサインインし、MobileApp でコードを送る
+1. すべての Cookie が Secure・HttpOnly を持つ
+1. すべての Cookie の名前が __Host- で始まり、Path=/・Domain なしである
+
+**検証（合否を判定する）**
+
+- プッシュの 2FA の試みの Cookie を受けた
+- すべての Cookie が secure を持つ
+- すべての Cookie が httponly を持つ
+- すべての Cookie が 名前が __Host- で始まる
+- すべての Cookie が path=/ である
+- すべての Cookie が domain を持たない
+
+**補足**
+
+- **受けた Cookie の名前**（値は出さない）：__Host-Identity.External, __Host-.AspNetCore.Antiforgery.uu5xcaoYyDU, __Host-Identity.TwoFactorUserId, __Host-mpas_2fa_push_attempt
+
+## RT-568.1 /Account/Logout は、GET と偽造防止のトークンの無い POST ではサインアウトせず、トークン付きの POST でサインアウトする
+
+| | |
+|---|---|
+| 観点 | **状態を変える要求（サインアウト）を、安全なメソッド（GET）で受けない**。ほかのサイトが利用者を遷移させるだけで、その利用者のセッション（#559 の後はすべての端末）を終えられないこと。画面の Sign-out のボタンは、トークン付きの POST の form であること。 |
+| 根拠 | OWASP ASVS 5.0.0 3.5.3 / #568 |
+| テスト | `RT568_1_サインアウトはトークン付きのPOSTだけで受ける` |
+
+**手順**
+
+1. サインインした画面（/Manage/Index）の Sign-out のボタンを見る
+1. GET /Account/Logout（ほかのサイトが遷移させたときと同じ）
+1. 偽造防止のトークンの無い POST /Account/Logout
+1. 確認の画面のトークンを付けて POST /Account/Logout
+
+**検証（合否を判定する）**
+
+- Sign-out は /Account/Logout へ POST する form
+- form に偽造防止のトークンが在る
+- 確認の画面が返る（HTTP 200）
+- 確認の画面は /Account/Logout へ POST する form
+- GET の後も、サインインしたまま
+- トークンの無い POST の後も、サインインしたまま
+- トークン付きの POST でサインアウトする
+
+**観測（判定しない）**
+
+- トークンの無い POST の状態コード
+
+## RT-568.2 2FA の有効化（/Manage/EnableTwoFactorAuthentication）は、誤ったパスワードでは有効にならず、今のパスワードで有効になる
+
+| | |
+|---|---|
+| 観点 | **認証に関わる属性を替える前に、再認証を求める。** **以前はセッションだけで有効にできた**ので、乗っ取ったセッションで、攻撃者の手段の 2FA を足せた（無効化は #294 でパスワードを求めていた）。 |
+| 根拠 | OWASP ASVS 5.0.0 7.5.1 / #568 |
+| テスト | `RT568_2_2FAの有効化は今のパスワードを確かめる` |
+
+**手順**
+
+1. 誤ったパスワードで、2FA を有効にする
+1. 今のパスワードで、2FA を有効にする
+
+**検証（合否を判定する）**
+
+- 誤ったパスワードでは、2FA は有効にならない
+- 今のパスワードでは、2FA が有効になる
+
+**観測（判定しない）**
+
+- 誤ったパスワードの状態コード
+
+## RT-568.3 パスキーの削除（/Manage/RemoveWebAuthnData）は、誤ったパスワードでは消えず、今のパスワードで消え、同じ利用者のほかのセッションが終わる
+
+| | |
+|---|---|
+| 観点 | **パスキーは、それだけでサインインできる要素**である。**以前はセッションだけで消せ（7.5.1）、消しても SecurityStamp が変わらず、ほかのセッションが残っていた（7.4.3）**。 |
+| 根拠 | OWASP ASVS 5.0.0 7.5.1 / OWASP ASVS 5.0.0 7.4.3 / #568 |
+| テスト | `RT568_3_パスキーの削除は今のパスワードを確かめほかのセッションを終える` |
+
+**手順**
+
+1. 誤ったパスワードで、パスキーを 1 つ消す
+1. 今のパスワードで、同じパスキーを消す
+1. 別にサインインしたセッションが断られるまで待つ（上限 = 間隔 + 30 秒）
+
+**検証（合否を判定する）**
+
+- 誤ったパスワードでは、パスキーは消えない
+- 今のパスワードでは、パスキーが消える
+- 消したクライアントは、サインインしたまま（サインインし直す）
+- 同じ利用者の、別にサインインしたセッションは終わる
+
+**観測（判定しない）**
+
+- SecurityStamp の確かめの間隔（秒）
+- 断られるまでの秒数（上限まで待ったなら上限）
+
+**補足**
+
+- **消したパスキーは、この利用者の次のサインインで、種データとして作り直される**（`TestCredentials`）。
+
+## RT-568.4 管理者が利用者の詳細の画面で「すべてのセッションを終了する」を送ると、その利用者の 2 つのブラウザのセッションが、確かめの間隔のうちに終わる
+
+| | |
+|---|---|
+| 観点 | **管理者が、乗っ取られた利用者のセッションを止められる。** **以前は手段が無かった**（パスワードを変えさせるしかなかった）。**SecurityStamp を変え、確かめの間隔のうちに古いチケットを断る**（#559 のサインアウトと同じ仕組み）。 |
+| 根拠 | OWASP ASVS 5.0.0 7.4.5 / #568 |
+| テスト | `RT568_4_管理者が利用者のすべてのセッションを終える` |
+
+**手順**
+
+1. 利用者が 2 つのブラウザでサインインする
+1. 管理者が、利用者の詳細の画面から「すべてのセッションを終了する」を送る
+1. 利用者の 2 つのセッションが断られるまで待つ（上限 = 間隔 + 30 秒）
+
+**検証（合否を判定する）**
+
+- 詳細の画面に、すべてのセッションを終える form が在る
+- 一覧へ戻り、終えたことを知らせる
+- 1 つ目のブラウザのセッションは終わる
+- 2 つ目のブラウザのセッションも終わる
+
+**観測（判定しない）**
+
+- SecurityStamp の確かめの間隔（秒）
+- 断られるまでの秒数（上限まで待ったなら上限）
+
+**補足**
+
+- **発行済みのトークン（access_token・refresh_token）は止めない**（セッションとは別。失効は `/revoke`）。
+
 ## RT-570.1 WebAuthn のサインインの手順 1 は、居ない利用者名にも、資格情報を持たない利用者と同じ形の options（challenge と空の allowCredentials）を返す
 
 | | |
@@ -19024,7 +19574,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **手順**
 
 1. 資格情報を持たない、居る利用者の名前で、options を受け取る
-1. 居ない利用者の名前（e2e_nobody_27ddb4e9）で、options を受け取る
+1. 居ない利用者の名前（e2e_nobody_<乱数>）で、options を受け取る
 1. パスキーを持つ利用者でサインインし（種の資格情報を作る）、その名前で options を受け取る（残りの記録）
 
 **検証（合否を判定する）**
@@ -19064,6 +19614,299 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - allowCredentials の件数（NUL を含む）
 - status（300 文字）
 - allowCredentials の件数（300 文字）
+
+## RT-571.1 jwks_uri に、広告する署名の alg ごとに `alg` を書いた JWK が 1 本ずつ載り、その alg で署名した id_token の kid は、`alg` の一致する JWK を指す（RSA の鍵も alg ごとに別）。その alg の access_token を `/userinfo` が受ける
+
+| | |
+|---|---|
+| 観点 | **1 つの鍵は、1 つの alg でだけ使う**（RFC 8725 §3.1 の MUST）。**以前は 1 本の RSA の鍵を 6 つの alg で使い**、jwks_uri には `alg`=RS256 の JWK 1 件だけだったので、**PS256・RS512 などの id_token は、JWK の `alg`（RFC 7517 §4.4）と食い違っていた。****検証は RP の立場で行い、JWK の `alg` がヘッダの alg と違えば検証しない**（`Jwks.Verify`）。 |
+| 根拠 | RFC 8725 §3.1 / RFC 7517 §4.4 / OIDC Core 1.0 §10.1 / #571 |
+| テスト | `RT57101_algごとの鍵でid_tokenを署名する` |
+
+**手順**
+
+1. Discovery の id_token_signing_alg_values_supported の alg ごとに、jwkcerts に `alg` の一致する JWK が 1 本ずつ在る
+1. RSA の JWK は、どれも `alg` を持ち、kid が互いに違う
+1. 登録の alg ごとに id_token を取り、kid が `alg` の一致する JWK を指し、その鍵で検証できる。同じ alg の access_token を、この認可サーバの `/userinfo` が受ける
+
+**検証（合否を判定する）**
+
+- alg=RS256 の JWK が 1 本
+- alg=RS384 の JWK が 1 本
+- alg=RS512 の JWK が 1 本
+- alg=PS256 の JWK が 1 本
+- alg=PS384 の JWK が 1 本
+- alg=PS512 の JWK が 1 本
+- alg=ES256 の JWK が 1 本
+- alg=ES384 の JWK が 1 本
+- alg=ES512 の JWK が 1 本
+- RSA の JWK がすべて `alg` を持つ
+- RSA の JWK の kid が互いに違う（6 本）
+- RS256：id_token の alg が登録の値
+- **RS256：kid の指す JWK の `alg` が、ヘッダの alg と同じ**
+- RS256：kid の JWK で検証できる
+- RS256：access_token の alg が登録の値
+- RS256：その access_token で /userinfo が通る
+- RS512：id_token の alg が登録の値
+- **RS512：kid の指す JWK の `alg` が、ヘッダの alg と同じ**
+- RS512：kid の JWK で検証できる
+- RS512：access_token の alg が登録の値
+- RS512：その access_token で /userinfo が通る
+- PS256：id_token の alg が登録の値
+- **PS256：kid の指す JWK の `alg` が、ヘッダの alg と同じ**
+- PS256：kid の JWK で検証できる
+- PS256：access_token の alg が登録の値
+- PS256：その access_token で /userinfo が通る
+- PS384：id_token の alg が登録の値
+- **PS384：kid の指す JWK の `alg` が、ヘッダの alg と同じ**
+- PS384：kid の JWK で検証できる
+- PS384：access_token の alg が登録の値
+- PS384：その access_token で /userinfo が通る
+- PS512：id_token の alg が登録の値
+- **PS512：kid の指す JWK の `alg` が、ヘッダの alg と同じ**
+- PS512：kid の JWK で検証できる
+- PS512：access_token の alg が登録の値
+- PS512：その access_token で /userinfo が通る
+- ES384：id_token の alg が登録の値
+- **ES384：kid の指す JWK の `alg` が、ヘッダの alg と同じ**
+- ES384：kid の JWK で検証できる
+- ES384：access_token の alg が登録の値
+- ES384：その access_token で /userinfo が通る
+- ES512：id_token の alg が登録の値
+- **ES512：kid の指す JWK の `alg` が、ヘッダの alg と同じ**
+- ES512：kid の JWK で検証できる
+- ES512：access_token の alg が登録の値
+- ES512：その access_token で /userinfo が通る
+- **7 つの alg の id_token の kid が、互いに違う**（alg ごとに別の鍵）
+
+**補足**
+
+- **同梱の構成ファイルは、RSA の 6 つの alg に別々の鍵を持つ**（`RsaPfxFilePath`・`Rs384PfxFilePath` ほか）。**鍵を設定していない alg は、広告・登録・発行しない**（`SigningKeys.AvailableAlgs`）。
+
+## RT-571.2 この認可サーバが RS256 で出した access_token・id_token を、**同じ RS256 の鍵で PS256 として署名し直し、ヘッダの alg を PS256・kid を RS256 の鍵のまま**にしたものは、`/userinfo` が 401 で断り、`id_token_hint` としても `invalid_request` で断る（元のトークンは通る）
+
+| | |
+|---|---|
+| 観点 | **1 つの鍵は、1 つの alg でだけ使い、暗号の処理のときにそれを確かめる**（RFC 8725 §3.1 の MUST）。**以前は kid で引いた JWK の鍵の種類（RSA）だけを見て、ヘッダの alg（PS256）で検証していた**ので、RS256 の鍵で作った PS256 の署名も通った。**JWK の `alg`（RFC 7517 §4.4）がヘッダの alg と違えば、その JWK で検証しない**（Open棟梁 の `JwsFactory.MatchJwkAlg`）。 |
+| 根拠 | RFC 8725 §3.1 / RFC 7517 §4.4 / OIDC Core 1.0 §3.1.2.2 / #571 |
+| テスト | `RT57102_RS256の鍵でPS256を名乗るトークンを受けない` |
+
+**手順**
+
+1. RS256 の access_token・id_token を取る（kid は alg=RS256 の JWK）
+1. /userinfo：元の access_token は 200、PS256 を名乗るものは 401
+1. id_token_hint（prompt=none）：元の id_token は認可コードを返し、PS256 を名乗るものは invalid_request
+
+**検証（合否を判定する）**
+
+- 元の access_token（RS256）は通る
+- **RS256 の鍵の kid で PS256 を名乗る access_token は 401**
+- 元の id_token（RS256）のヒントは通る
+- **PS256 を名乗る id_token のヒントでは、認可コードを返さない**
+- error
+
+**補足**
+
+- **署名し直す鍵は、この認可サーバの RS256 の鍵そのもの**（構成ファイルの `RsaPfxFilePath`）。**署名は PS256 として正しい**ので、断る理由は、JWK の `alg`（RS256）とヘッダの alg（PS256）の食い違いだけである。
+
+## RT-573.1 自己テストの ACS が、照合する SubjectConfirmation が bearer でない Assertion・評価できない条件の付いた Assertion を断り、それぞれの理由を出す
+
+| | |
+|---|---|
+| 観点 | **Web SSO の Assertion は bearer の確認を持つ**（SAML Profiles §4.1.4.2・§4.1.4.3）。**評価できない条件の付いた Assertion は Indeterminate で、拒否する**（SAML Core 2.5.1.1 の MUST）。**OpenTouryo#798 から、Open棟梁 の SP 側の検証が断る**（理由 `NotBearer`・`ConditionIndeterminate`）。**理由の表示に場合が無いと、「署名が不正」と出る**。**IdP の鍵で署名し直した Redirect の応答**（RT-450 の足場）で、Assertion だけを替えて渡す |
+| 根拠 | SAML Profiles §4.1.4.3・SAML Core 2.5.1.1 / OpenTouryo#798 / #573 |
+| テスト | `RT573_1_自己テストのACSがbearerでないAssertionや評価できない条件を断り理由を出す` |
+
+**手順**
+
+1. SubjectConfirmationData を持つ SubjectConfirmation の Method を holder-of-key にする。IdP の鍵で署名し直して渡す
+1. Assertion の Conditions に、評価できない条件（saml:Condition）を足す。IdP の鍵で署名し直して渡す
+
+**検証（合否を判定する）**
+
+- (1) 受けない（ABNORMAL_END）
+- (1) **理由に「SubjectConfirmation が bearer でない」を出す**（「署名が不正」ではない）
+- (2) 受けない（ABNORMAL_END）
+- (2) **理由に「評価できない条件が付いている」を出す**（「署名が不正」ではない）
+
+## RT-573.2 **発行者の証明書の RSA の鍵が 2048 ビットより短いと、その発行者の `software_statement` で登録できない**（unapproved_software_statement）。2048 ビットの鍵なら登録できる
+
+| | |
+|---|---|
+| 観点 | **RS256 の鍵は 2048 ビット以上でなければならない**（RFC 7518 §3.3 の MUST）。**以前は発行者の鍵の長さを見ず、1024 ビットの鍵の statement も受ける作りだった**（#554）。**OpenTouryo#816 から部品が短い鍵を断り、MPAS はその鍵を使えない鍵として飛ばす**（使える鍵が 1 本も無ければ、信頼していない発行者として断る） |
+| 根拠 | RFC 7518 §3.3 / OpenTouryo#816 / #554 / #573 |
+| テスト | `RT57302_発行者の鍵が短いとsoftware_statementで登録できない` |
+
+**手順**
+
+1. 対照：2048 ビットの RSA の鍵の証明書の本文で発行者を足し、その鍵で署名した statement で登録する
+1. 1024 ビットの RSA の鍵の証明書の本文で発行者を足し、その鍵で署名した statement で登録する
+
+**検証（合否を判定する）**
+
+- (1) HTTP の状態は 201（2048 ビットの鍵の発行者の statement で登録できる）
+- (2) HTTP の状態は 400（1024 ビットの鍵の発行者の statement では登録できない）
+- (2) error は unapproved_software_statement（使える鍵が無い発行者）
+
+## RT-575.1 古い形（`$2$`）のパスワードのハッシュでも、画面でサインインできる
+
+| | |
+|---|---|
+| 観点 | **新しく作るハッシュを PBKDF2 にしても、前に作った `$2$` のハッシュの利用者が入れなくならない**こと。**照合に通ったら今の形に置き換える**（`SuccessRehashNeeded`）。**誤ったパスワードでは入れない。** |
+| 根拠 | #575 |
+| テスト | `RT57501_古い形のハッシュでも画面でサインインできる` |
+
+**手順**
+
+1. 誤ったパスワードでは入れない
+1. 正しいパスワードで入れる（`$2$` の照合と、置き換えの経路）
+1. もう一度入れる（サイトがまた `$2$` に戻した後）
+
+**検証（合否を判定する）**
+
+- 誤ったパスワードでは入れない
+- 正しいパスワードで入れる
+- もう一度入れる
+
+## RT-575.2 古い形（`$2$`）のパスワードのハッシュでも、`/token` の `grant_type=password` でトークンが出る
+
+| | |
+|---|---|
+| 観点 | **この口は照合の結果を直に見ている**（`SignInManager` を通らない）。**`HasFlag(Success)` は `SuccessRehashNeeded` を含まない**ので、**古い形を「置き換えが要る」と返すようにすると、正しいパスワードでも断るところだった。****誤ったパスワードは、今までどおり `invalid_grant`。** |
+| 根拠 | RFC 6749 §4.3 / #575 |
+| テスト | `RT57502_古い形のハッシュでもROPCでトークンが出る` |
+
+**手順**
+
+1. 画面で 1 回サインインして、利用者を作らせる
+1. 正しいパスワードで、access_token が出る（`$2$` の照合と、置き換えの経路）
+1. もう一度、access_token が出る（サイトがまた `$2$` に戻した後）
+1. 誤ったパスワードは invalid_grant
+
+**検証（合否を判定する）**
+
+- access_token が出る
+- もう一度 access_token が出る
+- 誤ったパスワードは invalid_grant
+
+## RT-576.1 画面・API・静的ファイル・ルートに合わない要求（404）の応答の CSP に、`script-src 'self'` が付き、`'unsafe-inline'`・`'unsafe-eval'` を許さない
+
+| | |
+|---|---|
+| 観点 | **`script-src 'self'` は、同じオリジンのファイルのスクリプトだけを動かす**。**インラインのスクリプト・`on*` 属性・文字列の実行（`eval` など）は動かない**ので、挿し込まれたスクリプトが動かない。**`'unsafe-inline'`・`'unsafe-eval'` を足すと、その効きが無くなる**。 |
+| 根拠 | OWASP ASVS 5.0.0 3.4.3 / CSP Level 3 §6.1.10 / #576 |
+| テスト | `RT57601_すべての応答のCSPでスクリプトを同じオリジンに絞る` |
+
+**手順**
+
+1. 画面：サインインの画面
+1. API：Discovery
+1. 静的ファイル：サインインの画面が読むスクリプト
+1. ルートに合わない要求（404）
+
+**検証（合否を判定する）**
+
+- 画面（GET /Account/Login。HTTP 200）：CSP の script-src
+- 画面（GET /Account/Login。HTTP 200）：'unsafe-inline'・'unsafe-eval' を許さない
+- API（GET Discovery。HTTP 200）：CSP の script-src
+- API（GET Discovery。HTTP 200）：'unsafe-inline'・'unsafe-eval' を許さない
+- 前提：サインインの画面が、ハンドラを外のファイル（login.js）で読む
+- 前提：静的ファイルが返る
+- 静的ファイル（/js/multiauthsite/pages/login.js）：CSP の script-src
+- 静的ファイル（/js/multiauthsite/pages/login.js）：'unsafe-inline'・'unsafe-eval' を許さない
+- 404（GET /rt576-no-such-path。HTTP 404）：CSP の script-src
+- 404（GET /rt576-no-such-path。HTTP 404）：'unsafe-inline'・'unsafe-eval' を許さない
+
+## RT-576.2 CSP の `script-src 'self'` の下で、サインイン・共通の初期化・メニュー・form_post の応答・自己テストの Implicit の画面のスクリプトが動き、CSP の違反が出ない
+
+| | |
+|---|---|
+| 観点 | **インラインのスクリプトと `on*` 属性は、`script-src 'self'` では動かない**。**外のファイルに出したスクリプトが動いたこと**（画面の結果）と、**ブラウザが CSP の違反を出さないこと**を見る。 |
+| 根拠 | OWASP ASVS 5.0.0 3.4.3 / CSP Level 3 §6.1.10 / #576 |
+| テスト | `RT57602_CSPの下で画面のスクリプトが動く` |
+
+**手順**
+
+1. サインインの画面を開く（CSP が付いていることを確かめる）
+1. 入力してサインインのボタンを押す（login.js）
+1. 共通の初期化（layout.js の load のハンドラと、Open棟梁 の common.js の setTimeout）が動く
+1. メニュー（data-mpas-href）を押す
+1. form_post の応答の画面が、RP の redirect_uri へ自動で送る（autosubmit.js）
+1. 自己テストの Implicit の画面（implicitclient.js）
+1. ここまでの画面で、CSP の違反が出ていない
+
+**検証（合否を判定する）**
+
+- 前提：画面の CSP に script-src 'self' が付く
+- サインインの画面から移る
+- Open棟梁 の初期化が動いた（Fx_AjaxProgressDialog ができる）
+- baseUrl（layout.js が data-base-url で受ける）
+- メニューのトップへ移る
+- RP の redirect_uri へ code と state が POST で届く
+- #debug にフラグメントが出る
+- CSP の違反の数
+
+**観測（判定しない）**
+
+- 使っているブラウザ
+
+## RT-577.1 **上流の Token の口がループバックでない http の OIDC の上流で ID 連携すると、上流が認可コードを返しても、下流の戻りはエラーの画面（HTTP 200）で、サインインしない**
+
+| | |
+|---|---|
+| 観点 | **資格情報（client_secret・認可コード）を、暗号化しない接続で送らない**（Open棟梁 の部品が送らずに断る。OpenTouryo#806）。**断られたことは上流の設定の誤りなので、500 にせず、理由を残してエラーの画面にする。****以前は、部品の例外を受けず、戻りが 500 になった**（net48 は例外の画面への 302）。 |
+| 根拠 | RFC 6749 §10.8 / #577 |
+| テスト | `RT57701_上流のTokenの口がhttpsでなければ500にせず断る` |
+
+**手順**
+
+1. 管理画面で、Token の口だけをループバックでない http（http://upstream-rt577.invalid/token）にした OIDC の上流の行を足す
+1. 上流でサインインしておき、下流でその上流を選んで ID 連携する
+1. 下流の戻りは、Token の口へ送らずに、エラーの画面を出す
+
+**検証（合否を判定する）**
+
+- 上流は認可コードを返す（上流の行の認可の口とクライアントは正しい）
+- 下流の戻りの状態コード（エラーの画面。以前は 500、net48 は例外の画面への 302）
+- 下流にサインインしていない
+
+## RT-577.2 **ヘッダの `crit` に、理解しない拡張を挙げた client_assertion は、署名が合っていても `invalid_client` で断る。`crit` の無い同じ形の JWT は通る**
+
+| | |
+|---|---|
+| 観点 | **RFC 7515 §4.1.11 は、受け手が `crit` に挙げた拡張を理解しないなら、その JWS を無効とする（MUST）。****判定は Open棟梁 の部品の JWS の検証に在る**（OpenTouryo#813。以前は `crit` を見ずに受けていた）。 |
+| 根拠 | RFC 7515 §4.1.11 / #577 |
+| テスト | `RT57702_理解しないcritの在るclient_assertionは断る` |
+
+**手順**
+
+1. ヘッダに crit（理解しない拡張 urn:mpas:e2e:unknown）を入れた client_assertion で /revoke を呼ぶ
+1. 対照：crit の無い同じ形の client_assertion で /revoke を呼ぶ
+
+**検証（合否を判定する）**
+
+- HTTP 401 ＋ invalid_client
+- 認証が通る（HTTP 200）
+
+## RT-577.3 ID 連携の ACS が、上流の鍵で正しく署名していても、署名の方式が RSA-SHA1（ダイジェストが SHA-1）の応答を受けない（上流：Keycloak）
+
+| | |
+|---|---|
+| 観点 | **SHA-1 の署名は、衝突を作れるので受けない**（Open棟梁 の部品が、受ける署名の方式を許可リストで限るようになった。OpenTouryo#822）。**以前は、鍵が合えば方式を問わずに受けていた。** |
+| 根拠 | OpenTouryo#822 / #577 |
+| テスト | `RT577_3_ID連携のACSがRSA_SHA1で署名した応答を受けない` |
+
+**手順**
+
+1. 対照：Response を、上流の鍵で RSA-SHA256 で署名し直す
+1. Response を、上流の鍵で RSA-SHA1（ダイジェストは SHA-1）で署名し直す
+
+**検証（合否を判定する）**
+
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- サインインする（テストの署名を検証できる）
+- ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
+- サインインしない（RSA-SHA1 の署名は受けない。OpenTouryo#822）
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 
@@ -20260,7 +21103,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **補足**
 
-- **値は出さない。** 名前だけを見る（`14_TESTING.md` 9 節）。**`SessionTimeOut` だけは除いている** — **Open棟梁 の定数で、設定で分けられない**が、**雛形は `FxSessionTimeOutCheck` を `off` にしているので読まれない**（`13_CONFIGURATION.md` 11 節）。
+- **値は出さない。** 名前だけを見る（`14_TESTING.md` 9 節）。**Open棟梁 の `SessionTimeOut` も除かない** — MPAS の `CookieNamePrefix` は掛からないが、構成で Open棟梁 の設定 `FxCookieNamePrefix` を分けた（`__Host-upstream_` など。#577）。
 
 ## CN-5.1 下流コンテナから上流コンテナへ委譲して、下流にサインインできる
 

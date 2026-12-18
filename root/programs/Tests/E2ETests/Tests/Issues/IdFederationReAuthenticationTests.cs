@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/15  玄人 幸道         新規（#563）
+//*  2026/12/18  玄人 幸道         /Account/Logout は POST だけでサインアウトするので、SignOutAsync で POST する（#568）
 //**********************************************************************************
 
 using System;
@@ -174,7 +175,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Step("(2) 少し待ち、下流だけサインアウトして、もう一度 ID 連携する（上流のセッションのまま）");
 
                 await Task.Delay(TimeSpan.FromSeconds(4));
-                await client.GetAsync("/Account/Logout");
+                await client.SignOutAsync();
 
                 long secondStart = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 KeycloakIdP.Federation second = await fed.FederateAsync(client);
@@ -220,7 +221,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 await fed.FederateAsync(client);
                 Assert.True(await IdFederation.IsSignedInAsync(client), "前提: ID 連携でサインインできること");
                 await Flows.EnsureConsentAsync(client, reg);
-                await client.GetAsync("/Account/Logout");
+                await client.SignOutAsync();
 
                 r.Step("(2) 少し待ち、RP が max_age=2 で認可を求める（サインインしていないので、サインインの画面へ）");
 

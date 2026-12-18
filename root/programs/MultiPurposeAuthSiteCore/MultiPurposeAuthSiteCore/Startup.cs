@@ -49,6 +49,10 @@
 //*  2026/11/18  玄人 幸道         設定を読み込んだ直後に Helper を初期化し、共有の HttpClient（ID 連携のプロキシの組）を最初の要求から使うようにした（#406）
 //*  2026/11/24  玄人 幸道         テスト用の資源の経路を足した（#425）
 //*  2026/12/05  玄人 幸道         画面の応答に、枠への埋め込みを防ぐヘッダを付けるフィルタを足した（#475）
+//*  2026/12/16  玄人 幸道         起動のときに、JWK の alg と違う alg ではその JWK で検証しないようにした（MatchJwkAlg。#571）
+//*  2026/12/17  玄人 幸道         Secure の強制を既定にし、強制する配備では枠組みが名前を決める Cookie にも __Host- を付けて Path を / にした（ASVS 5.0.0 3.3.1・3.3.3。#566）
+//*  2026/12/17  玄人 幸道         すべての応答に、ブラウザ向けのセキュリティ ヘッダを付けるミドルウェアを足し、UseHsts をやめた（SecurityHeaders。#565）
+//*  2026/12/18  玄人 幸道         認証 Cookie の確かめで、サインインのセッションの絶対の上限を確かめるようにした（AuthCookieAbsoluteExpiresFromHours。OWASP ASVS 5.0.0 7.3.2。#568）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -57,6 +61,7 @@ using MultiPurposeAuthSite.TokenProviders;
 using MultiPurposeAuthSite.Data;
 using MultiPurposeAuthSite.Password;
 using MultiPurposeAuthSite.Notifications;
+using MultiPurposeAuthSite.Util.IdP;   // SecurityHeaders（#565）
 using MultiPurposeAuthSite.Util.Sts;
 using Sts = MultiPurposeAuthSite.Extensions.Sts;   // RateLimitProvider（#305 の段階 3）
 
@@ -146,6 +151,10 @@ namespace MultiPurposeAuthSite
         /// </summary>
         public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
         {            
+            // **JWK の alg と違う alg では、その JWK で検証しない**（Open棟梁 の JwsFactory.MatchJwkAlg。RFC 8725 §3.1。#571）。
+            //   プロセス全体に効く。どの口に効くかは SigningKeys.UseOneAlgPerJwk の remarks。
+            SigningKeys.UseOneAlgPerJwk();
+
             // **開発向けの設定が残っていないかを確かめる**（#219。13_CONFIGURATION.md 11 節）。
             //   起動は止めない。警告を OPERATION ログに出すだけ。
             ProductionCheck.WarnIfRisky();
@@ -213,6 +222,34 @@ namespace MultiPurposeAuthSite
 
             #endregion
 
+            #region ブラウザ向けのセキュリティ ヘッダ（#565）
+
+            //  **すべての応答に付ける**（`SecurityHeaders`。HSTS・CSP・nosniff・Referrer-Policy・X-Frame-Options）。
+            //    **転送ヘッダの取り込みの後に置く**（https かを、取り込んだスキームで決める）。
+            //    **エラー画面・静的ファイルより前に置き、応答を書き始めるとき（`OnStarting`）に付ける**ので、後ろのミドルウェアの応答すべてに付く。
+            //    **枠に入れてよい画面（form_post の応答）は、`FrameOptionsFilter` が応答の印を付ける。**
+            app.Use(async (context, next) =>
+            {
+                context.Response.OnStarting(() =>
+                {
+                    IHeaderDictionary headers = context.Response.Headers;
+
+                    SecurityHeaders.Apply(
+                        name => headers[name],
+                        (name, value) => headers[name] = value,
+                        name => headers.Remove(name),
+                        context.Request.IsHttps,
+                        context.Request.Host.Host,
+                        context.Items.ContainsKey(SecurityHeaders.FramableItemKey));
+
+                    return Task.CompletedTask;
+                });
+
+                await next();
+            });
+
+            #endregion
+
             if (env.IsDevelopment())
             {
                 app.UseDeveloperExceptionPage();
@@ -221,9 +258,8 @@ namespace MultiPurposeAuthSite
             {
                 app.UseExceptionHandler("/Home/Error");
 
-                // The default HSTS value is 30 days.
-                // You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
-                app.UseHsts();
+                //  **HSTS は、上のミドルウェア（`SecurityHeaders`）が付ける**（#565）。
+                //    **以前は `UseHsts()`（既定の 30 日・開発環境では付けない）だった**（OWASP ASVS 5.0.0 3.4.1 は 1 年以上を求める）。
             }
 
             //  **HTTPS へのリダイレクト**（#279。上流 #541）。
@@ -630,10 +666,10 @@ namespace MultiPurposeAuthSite
                 //   **`RT-279.1` が、この属性を見て固定している。**
                 options.MinimumSameSitePolicy = SameSiteMode.None;
 
-                // **Cookie の Secure 属性**（既定は空＝各 Cookie の設定に従う）。
-                //   TLS で公開するなら `always` にする。
-                //   **平文 HTTP の環境で `always` にすると、Cookie が送られず
-                //   サインインできなくなる**ので、既定では変えない。
+                // **Cookie の Secure 属性**（#566 で既定（空）を強制にした。ASVS 5.0.0 3.3.1）。
+                //   **平文 HTTP の環境で強制すると、Cookie が送られず
+                //   サインインできなくなる**ので、そのときだけ `sameasrequest` にする。
+                //   **強制すると、Cookie の名前に `__Host-` も付く**（`Config.PrefixedCookieName`）。
                 if (Config.CookieSecurePolicyAlways)
                 {
                     options.Secure = CookieSecurePolicy.Always;
@@ -746,11 +782,16 @@ namespace MultiPurposeAuthSite
             //   **net10.0 版だけの話。** net48 版の TempData はセッションに載る。
             //   **PostConfigure で掛ける。** 既定の名前が入った後に読みたいため
             //   （Configure だと、既定が入る前に走る余地がある）。
-            if (!string.IsNullOrEmpty(Config.CookieNamePrefix))
+            //
+            //   **Secure を強制する配備では、`CookieNamePrefix` が空でも掛ける**（`__Host-` を付ける。#566）。
+            //   **`__Host-` は `Path=/` でなければブラウザが捨てる**ので、パスも `/` にする
+            //   （枠組みの既定は、アプリのパス（`/MultiPurposeAuthSite`）。`UseHostCookiePath`）。
+            if (Config.CookieNamesArePrefixed)
             {
                 services.PostConfigure<CookieTempDataProviderOptions>(options =>
                 {
                     options.Cookie.Name = Config.PrefixedCookieName(options.Cookie.Name);
+                    Startup.UseHostCookiePath(options.Cookie);
                 });
 
                 // **AntiForgery の Cookie にも掛ける**（#282）。
@@ -766,6 +807,7 @@ namespace MultiPurposeAuthSite
                 services.PostConfigure<AntiforgeryOptions>(options =>
                 {
                     options.Cookie.Name = Config.PrefixedCookieName(options.Cookie.Name);
+                    Startup.UseHostCookiePath(options.Cookie);
                 });
 
                 // **Identity が使う Cookie すべてに掛ける**（#255）。
@@ -813,6 +855,7 @@ namespace MultiPurposeAuthSite
                                 : options.Cookie.Name;
 
                             options.Cookie.Name = Config.PrefixedCookieName(baseCookieName);
+                            Startup.UseHostCookiePath(options.Cookie);
                         });
                 }
             }
@@ -996,9 +1039,13 @@ namespace MultiPurposeAuthSite
 
                     options.Cookie.HttpOnly = true;
 
-                    // ※ SecurityStamp の検証（OnValidatePrincipal）は書かない。
-                    //    Identity が既定で設定しており、間隔は
-                    //    SecurityStampValidatorOptions.ValidationInterval で指定している（下の方）。
+                    // ※ SecurityStamp の検証（OnValidatePrincipal）は、Identity が既定で設定しており、
+                    //    間隔は SecurityStampValidatorOptions.ValidationInterval で指定している（下の方）。
+                    //    **その前に、セッションの絶対の上限を確かめる**（OWASP ASVS 5.0.0 7.3.2。#568。`SessionLifetime`）。
+                    //    **以前は、スライドで延び続け、使い続ける限りサインインしたままだった。**
+                    Func<CookieValidatePrincipalContext, Task> validateSecurityStamp = options.Events.OnValidatePrincipal;
+                    options.Events.OnValidatePrincipal = context => Startup.ValidateSessionLifetimeAsync(context, validateSecurityStamp);
+                    options.Events.OnSigningIn = Startup.WriteSessionSignedInAt;
                 });
 
             #endregion
@@ -1113,6 +1160,21 @@ namespace MultiPurposeAuthSite
 
         #endregion
 
+        /// <summary>`__Host-` を付ける配備なら、Cookie のパスを `/` にする（#566）</summary>
+        /// <param name="cookie">CookieBuilder</param>
+        /// <remarks>
+        /// **`__Host-` の接頭辞の Cookie は、`Path=/` でなければブラウザが捨てる**（RFC 6265bis §4.1.3.2）。
+        /// 枠組みの既定のパスは、アプリのパス（仮想ディレクトリ `/MultiPurposeAuthSite`）なので、そろえる。
+        /// **同じホストのほかのアプリにも送られるようになる**が、名前は `CookieNamePrefix` で分ける（net48 版はもとから `/`）。
+        /// </remarks>
+        private static void UseHostCookiePath(CookieBuilder cookie)
+        {
+            if (Config.CookieSecureRequired)
+            {
+                cookie.Path = "/";
+            }
+        }
+
         /// <summary>外部ログインの、プロバイダへの要求（トークン・ユーザー情報）の handler（#406）</summary>
         /// <returns>HttpMessageHandler</returns>
         /// <remarks>
@@ -1129,6 +1191,56 @@ namespace MultiPurposeAuthSite
                 Proxy = MultiPurposeAuthSite.Network.CreateProxy.GetProxy(proxyType),
                 UseProxy = MultiPurposeAuthSite.Network.CreateProxy.UsesProxy(proxyType)
             };
+        }
+
+        /// <summary>
+        /// 要求のたびに、セッションの絶対の上限を確かめ、過ぎていなければ SecurityStamp を確かめる（#568）。
+        /// </summary>
+        /// <param name="context">CookieValidatePrincipalContext</param>
+        /// <param name="validateSecurityStamp">Identity の既定の確かめ（SecurityStamp）</param>
+        /// <returns>Task</returns>
+        private static async Task ValidateSessionLifetimeAsync(
+            CookieValidatePrincipalContext context, Func<CookieValidatePrincipalContext, Task> validateSecurityStamp)
+        {
+            bool written;
+
+            if (SessionLifetime.IsExpired(context.Properties.Items, context.Properties.IssuedUtc,
+                DateTimeOffset.UtcNow, Config.AuthCookieAbsoluteExpiresFromHours, out written))
+            {
+                //  **上限を過ぎた。** 断り、Cookie を消す（サインインの画面へ送られる）。
+                Logging.MyOperationTrace(string.Format(
+                    "The sign-in session of {0} reached the absolute lifetime.",
+                    LogSanitizer.Sanitize(context.Principal?.Identity?.Name ?? "", Const.LogDetailMaxLength)));
+
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync(context.Scheme.Name);
+                return;
+            }
+
+            if (written)
+            {
+                //  **時刻を持たないチケット**（#568 の前に出したもの）に書き込んだので、出し直す。
+                context.ShouldRenew = true;
+            }
+
+            if (validateSecurityStamp != null)
+            {
+                await validateSecurityStamp(context);
+            }
+        }
+
+        /// <summary>
+        /// サインインするとき（チケットを作るとき）に、サインインした時刻を書く（#568）。
+        /// </summary>
+        /// <param name="context">CookieSigningInContext</param>
+        /// <returns>Task</returns>
+        /// <remarks>**管理画面の再サインイン**は、`HttpContext.Items` に置いた時刻を引き継ぐ（`SessionLifetime.CarryOverKey`）。</remarks>
+        private static Task WriteSessionSignedInAt(CookieSigningInContext context)
+        {
+            SessionLifetime.OnSigningIn(context.Properties.Items,
+                context.HttpContext.Items[SessionLifetime.CarryOverKey] as string, DateTimeOffset.UtcNow);
+
+            return Task.CompletedTask;
         }
 
         /// <summary>外部ログインの戻り（/signin-*）での失敗を記録する（#294）</summary>

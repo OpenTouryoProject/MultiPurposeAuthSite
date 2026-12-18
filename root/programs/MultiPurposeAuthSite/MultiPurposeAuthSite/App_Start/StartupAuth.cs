@@ -22,6 +22,8 @@
 //*  2026/09/30  玄人 幸道         認証 Cookie の名前を設定できるようにした（#250 の段階 4）
 //*  2026/09/30  玄人 幸道         認証 Cookie の名前に接頭辞を付けられるようにした（#255）
 //*  2026/11/18  玄人 幸道         外部ログイン（Microsoft アカウント・Google）のプロキシの組を、設定（ProxyForExternalLogin）で選ぶようにした（#406）
+//*  2026/12/17  玄人 幸道         認証・外部ログイン・2FA の Cookie に、Secure の強制と __Host- を掛け、認証 Cookie を SameSite=Lax にした（ASVS 5.0.0 3.3。#566）
+//*  2026/12/18  玄人 幸道         認証 Cookie の確かめで、サインインのセッションの絶対の上限を確かめ、サインインのときに時刻を書くようにした（AuthCookieAbsoluteExpiresFromHours。OWASP ASVS 5.0.0 7.3.2。#568）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -31,6 +33,7 @@ using MultiPurposeAuthSite.Data;
 using MultiPurposeAuthSite.Log;
 using MultiPurposeAuthSite.Network;
 using MultiPurposeAuthSite.TokenProviders;
+using MultiPurposeAuthSite.Util.IdP;
 
 using System;
 using System.Collections.Generic;
@@ -56,6 +59,7 @@ using Microsoft.Owin.Security.Facebook;
 using Microsoft.Owin.Security.Twitter;
 
 using Touryo.Infrastructure.Framework.Authentication;
+using Touryo.Infrastructure.Public.Log;
 
 namespace MultiPurposeAuthSite
 {
@@ -198,11 +202,19 @@ namespace MultiPurposeAuthSite
                     // 無効化できるようCookie認証チケットに、ログインに紐付くセキュリティスタンプを埋め込んでいる。
                     // http://kendik.hatenablog.com/entry/2014/08/17/212645
                     // --------------------------------------------------
-                    OnValidateIdentity = SecurityStampValidator.OnValidateIdentity<ApplicationUserManager, ApplicationUser>(
+                    //  **その前に、セッションの絶対の上限を確かめる**（OWASP ASVS 5.0.0 7.3.2。#568。`SessionLifetime`）。
+                    //    **以前は、スライドで延び続け、使い続ける限りサインインしたままだった。**
+                    OnValidateIdentity = StartupAuth.ValidateSessionLifetime(
+                        SecurityStampValidator.OnValidateIdentity<ApplicationUserManager, ApplicationUser>(
                         // SecurityStampValidatorによる検証の間隔
                         validateInterval: Config.SecurityStampValidateIntervalFromSeconds,
                         // ClaimsIdentityを返すdelegate
-                        regenerateIdentity: (manager, user) => user.GenerateUserIdentityAsync(manager)),
+                        regenerateIdentity: (manager, user) => user.GenerateUserIdentityAsync(manager))),
+
+                    //  **サインインするとき（チケットを作るとき）に、サインインした時刻を書く**（#568）。
+                    //    SecurityStamp の確かめの作り直しは、いまのプロパティでサインインし直すので、時刻を引き継ぐ。
+                    OnResponseSignIn = context => SessionLifetime.OnSigningIn(context.Properties.Dictionary,
+                        context.OwinContext.Get<string>(SessionLifetime.CarryOverKey), DateTimeOffset.UtcNow),
                         
                     #endregion
 
@@ -228,6 +240,13 @@ namespace MultiPurposeAuthSite
                 // Cookie認証チケットの有効期限を半分過ぎた祭の要求で再発行(Sliding)される。
                 SlidingExpiration = Config.AuthCookieSlidingExpiration,
 
+                // **SameSite は Lax にする**（#566。ASVS 5.0.0 3.3.2）。**以前は属性が無く**、ブラウザの既定に任せていた
+                //   （Chrome は Lax として扱うが、作られてから 2 分は別のサイトからの POST にも付けた）。
+                //   net10.0 版（部品の既定の Lax）とそろえる。**別のサイトからの POST の口は、認証 Cookie に頼らない**（#455・#456）。
+                CookieSameSite = Microsoft.Owin.SameSiteMode.Lax,
+
+                // **Secure は、配備の強制（`Web.config` の `<httpCookies requireSSL>`）に従う**（#566）。
+                CookieSecure = StartupAuth.CookieSecureOf(),
             };
 
             // **Cookie の名前を設定で変えられるようにする**（#250 の段階 4）。
@@ -243,12 +262,13 @@ namespace MultiPurposeAuthSite
             // **接頭辞を掛ける**（#255）。**名前を決めた後に付ける。**
             //   **先頭の `.` の後ろに入る**ので、`.AspNet.ApplicationCookie` は
             //   `.upstream_AspNet.ApplicationCookie` になる。
+            //   **Secure を強制する配備では、`CookieNamePrefix` が空でも掛け、先頭に `__Host-` が付く**（#566）。
             //
             //   **Owin は UseCookieAuthentication の中で既定名を決める**ため、
             //   **ここではまだ CookieName が null のことがある**（実測。null を戻すと
             //   ArgumentNullException で起動できない）。
             //   **null のときは、枠組みと同じ規則で組み立ててから**掛ける。
-            if (!string.IsNullOrEmpty(Config.CookieNamePrefix))
+            if (Config.CookieNamesArePrefixed)
             {
                 string baseCookieName = string.IsNullOrEmpty(cookieOptions.CookieName)
                     ? CookieAuthenticationDefaults.CookiePrefix + cookieOptions.AuthenticationType
@@ -265,7 +285,13 @@ namespace MultiPurposeAuthSite
 
             // 外部アイデンティティのためOWINミドルウェアベースの
             // Cookie認証を使用するようにアプリケーションを設定します。
-            app.UseExternalSignInCookie(DefaultAuthenticationTypes.ExternalCookie);
+            //
+            // **`UseExternalSignInCookie` と同じことを、名前と Secure を指定して行う**（#566）。
+            //   **部品の拡張メソッドは、名前（`.AspNet.` ＋ 種類）と Secure（要求に合わせる）を変えられない**ので、
+            //   接頭辞（`CookieNamePrefix`・`__Host-`）と Secure の強制を掛けられなかった。
+            app.SetDefaultSignInAsAuthenticationType(DefaultAuthenticationTypes.ExternalCookie);
+            app.UseCookieAuthentication(StartupAuth.PassiveCookieOptions(
+                DefaultAuthenticationTypes.ExternalCookie, TimeSpan.FromMinutes(5)));
 
             #endregion
 
@@ -275,9 +301,10 @@ namespace MultiPurposeAuthSite
 
             // Enables the application to temporarily store user information when they are verifying the second factor in the two-factor authentication process.
             // 2FAプロセスにおいて第 2 認証要素を検証しているユーザの情報を一時的に格納するようにします。
-            app.UseTwoFactorSignInCookie(
-                authenticationType: DefaultAuthenticationTypes.TwoFactorCookie,
-                expires: Config.TwoFactorCookieExpiresFromHours);
+            //
+            // **`UseTwoFactorSignInCookie` と同じことを、名前と Secure を指定して行う**（#566。上の外部ログインと同じ理由）。
+            app.UseCookieAuthentication(StartupAuth.PassiveCookieOptions(
+                DefaultAuthenticationTypes.TwoFactorCookie, Config.TwoFactorCookieExpiresFromHours));
 
             #endregion
 
@@ -291,8 +318,10 @@ namespace MultiPurposeAuthSite
             // このオプションをチェックすると、ログイン時プロセスの第二検証ステップでログインデバイス上に記憶されます。
             // これは、ログイン時の「このアカウントを記憶する」オプションに似ています。
 
-            app.UseTwoFactorRememberBrowserCookie(
-                DefaultAuthenticationTypes.TwoFactorRememberBrowserCookie);
+            //
+            // **`UseTwoFactorRememberBrowserCookie` と同じことを、名前と Secure を指定して行う**（#566。期限は部品の既定のまま）。
+            app.UseCookieAuthentication(StartupAuth.PassiveCookieOptions(
+                DefaultAuthenticationTypes.TwoFactorRememberBrowserCookie, null));
 
             #endregion
 
@@ -520,6 +549,75 @@ namespace MultiPurposeAuthSite
             #endregion
 
             #endregion
+        }
+
+        /// <summary>
+        /// 要求のたびに、セッションの絶対の上限を確かめ、過ぎていなければ SecurityStamp を確かめる（#568）。
+        /// </summary>
+        /// <param name="validateSecurityStamp">SecurityStamp の確かめ</param>
+        /// <returns>OnValidateIdentity</returns>
+        private static Func<CookieValidateIdentityContext, Task> ValidateSessionLifetime(
+            Func<CookieValidateIdentityContext, Task> validateSecurityStamp)
+        {
+            return async context =>
+            {
+                bool written;
+
+                if (SessionLifetime.IsExpired(context.Properties.Dictionary, context.Properties.IssuedUtc,
+                    DateTimeOffset.UtcNow, Config.AuthCookieAbsoluteExpiresFromHours, out written))
+                {
+                    //  **上限を過ぎた。** 断り、Cookie を消す（サインインの画面へ送られる）。
+                    Logging.MyOperationTrace(string.Format(
+                        "The sign-in session of {0} reached the absolute lifetime.",
+                        LogSanitizer.Sanitize(context.Identity?.Name ?? "", Const.LogDetailMaxLength)));
+
+                    context.RejectIdentity();
+                    context.OwinContext.Authentication.SignOut(context.Options.AuthenticationType);
+                    return;
+                }
+
+                //  **時刻を持たないチケット**（#568 の前に出したもの）に書き込んだ時刻は、
+                //    次の SecurityStamp の確かめの作り直し（いまのプロパティでサインインし直す）か、スライドの再発行で Cookie に入る。
+                await validateSecurityStamp(context);
+            };
+        }
+
+        /// <summary>Cookie の Secure（配備の強制に従う。#566）</summary>
+        /// <returns>`Web.config` の `<httpCookies requireSSL="true">` なら Always、でなければ要求に合わせる</returns>
+        private static CookieSecureOption CookieSecureOf()
+        {
+            return Config.CookieSecureRequired ? CookieSecureOption.Always : CookieSecureOption.SameAsRequest;
+        }
+
+        /// <summary>外部ログイン・2FA の途中の Cookie の設定（部品の拡張メソッドと同じ形に、名前と Secure を足す。#566）</summary>
+        /// <param name="authenticationType">認証の種類（`DefaultAuthenticationTypes` の値）</param>
+        /// <param name="expire">期限（null なら部品の既定）</param>
+        /// <returns>CookieAuthenticationOptions</returns>
+        /// <remarks>
+        /// **部品（`Microsoft.AspNet.Identity.Owin` の `UseExternalSignInCookie`・`UseTwoFactorSignInCookie`・`UseTwoFactorRememberBrowserCookie`）は、
+        /// 受け身（Passive）で、名前を `.AspNet.` ＋ 種類にした Cookie 認証を足す。** 同じ形にして、
+        /// 名前に接頭辞（`CookieNamePrefix`・`__Host-`）を、Secure に配備の強制を掛ける。**パスは部品の既定の `/`**（`__Host-` の条件を満たす）。
+        ///
+        /// **SameSite は付けない**（部品と同じく属性なし。ブラウザは Lax として扱う。ASVS 5.0.0 3.3.2）。
+        /// **外部ログインの戻りは、プロバイダからのトップレベルの GET**（Lax で送られる）で、2FA の途中は同じサイトの要求なので、
+        /// Lax で足りる。**`None` にはしない**（別のサイトからの要求すべてに付く）。net10.0 版の同じ Cookie は、部品の既定の Lax。
+        /// </remarks>
+        private static CookieAuthenticationOptions PassiveCookieOptions(string authenticationType, TimeSpan? expire)
+        {
+            CookieAuthenticationOptions options = new CookieAuthenticationOptions
+            {
+                AuthenticationType = authenticationType,
+                AuthenticationMode = AuthenticationMode.Passive,
+                CookieName = Config.PrefixedCookieName(CookieAuthenticationDefaults.CookiePrefix + authenticationType),
+                CookieSecure = StartupAuth.CookieSecureOf()
+            };
+
+            if (expire.HasValue)
+            {
+                options.ExpireTimeSpan = expire.Value;
+            }
+
+            return options;
         }
 
         /// <summary>Web API（WebApiConfig が登録したルート）への要求か</summary>

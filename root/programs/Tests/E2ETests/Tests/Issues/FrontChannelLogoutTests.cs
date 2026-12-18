@@ -33,6 +33,7 @@
 //*  2026/12/03  玄人 幸道         ブラウザが iframe を開いて戻り先へ進むことを測る RT-457.2 を足した（#457）
 //*  2026/12/03  玄人 幸道         起動していない対象は、対象を使う前に Skip するようにした（Linux で net48 版を Skip せずに落ちた。#457）
 //*  2026/12/15  玄人 幸道         サインアウトするテストを、使い捨ての利用者（ThrowawayUser）で回すようにした（サインアウトが SecurityStamp を変えるため。#559）
+//*  2026/12/18  玄人 幸道         /Account/Logout は POST だけでサインアウトするので、SignOutAsync で POST する（#568）
 //**********************************************************************************
 
 using System;
@@ -340,7 +341,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 ClientRegistration silent = Flows.Registration(
                     client, KnownClients.TestClient);
 
-                r.Target("GET /Account/Logout");
+                r.Target("POST /Account/Logout");
 
                 r.Step("(1) 登録が無い RP だけのセッションでは、画面が出ない");
 
@@ -353,7 +354,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     !string.IsNullOrEmpty(otherIdToken),
                     "出た", string.IsNullOrEmpty(otherIdToken) ? "**出ない**" : "出た");
 
-                HttpResponseMessage plain = await client.GetAsync("/Account/Logout");
+                HttpResponseMessage plain = await client.SignOutAsync();
 
                 r.VerifyEqual("従来どおりリダイレクトで返る（HTTP 302）",
                     "302", ((int)plain.StatusCode).ToString());
@@ -370,7 +371,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Verify("前提: id_token に sid が在る", !string.IsNullOrEmpty(sid),
                     "sid 有り", string.IsNullOrEmpty(sid) ? "**無い**" : "有り");
 
-                HttpResponseMessage res = await client.GetAsync("/Account/Logout");
+                HttpResponseMessage res = await client.SignOutAsync();
 
                 r.VerifyEqual("画面が返る（HTTP 200）",
                     "200", ((int)res.StatusCode).ToString());

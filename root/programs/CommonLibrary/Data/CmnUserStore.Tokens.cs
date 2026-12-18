@@ -33,6 +33,7 @@
 //*  2026/10/30  玄人 幸道         トークンを、DB に入れた後で一覧に足す（#294）
 //*  2026/11/02  玄人 幸道         回復コードの書き戻しを、読んだ値が一致するときだけにした（同時に使うと 2 回使えた。#316）
 //*  2026/11/03  玄人 幸道         読み取りの失敗を握らず投げ直す。デッドロックの犠牲なら読み直す（#331）
+//*  2026/12/18  玄人 幸道         回復コードを、PBKDF2（SecretHasher）のハッシュにして保管し、ハッシュで照合する。平文で保管したコードは照合に使わない（ASVS 5.0.0 6.5.2。#564）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -42,6 +43,7 @@ using MultiPurposeAuthSite.Entity;
 using MultiPurposeAuthSite;
 #endif
 using MultiPurposeAuthSite.Log;
+using MultiPurposeAuthSite.Password;
 using MultiPurposeAuthSite.Util.Sts;
 
 using System;
@@ -586,19 +588,54 @@ namespace MultiPurposeAuthSite.Data
 
             string mergedCodes = CmnUserStore.GetToken(user, CmnUserStore.InternalLoginProvider, CmnUserStore.RecoveryCodeTokenName) ?? "";
 
-            if (string.IsNullOrEmpty(mergedCodes))
+            //  **ハッシュの形のものだけを数える**（#564）。**平文で保管したコード（#564 の前に作ったもの）は使えない**ので数えない
+            //    （残りが 0 なら、画面は作り直しを促す）。
+            return CmnUserStore.SplitCodes(mergedCodes).Count(SecretHasher.IsHashedSecret);
+        }
+
+        /// <summary>つないだ回復コードを分ける</summary>
+        /// <param name="mergedCodes">; でつないだ回復コード</param>
+        /// <returns>回復コード（のハッシュ）</returns>
+        private static string[] SplitCodes(string mergedCodes)
+        {
+            return (mergedCodes ?? "").Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        /// <summary>使った 1 つを除いた残り（ハッシュの形のものだけ）をつなぐ</summary>
+        /// <param name="splitCodes">保管した回復コード（のハッシュ）</param>
+        /// <param name="code">送られた回復コード</param>
+        /// <param name="remaining">残りをつないだもの</param>
+        /// <returns>送られたコードが、どれかのハッシュと一致したら true</returns>
+        /// <remarks>
+        /// **ハッシュで照合する**（#564）。**一致した 1 つだけを除く**（同じ値のハッシュが 2 つ在っても、1 回の使用で 1 つ）。
+        /// **平文で保管したコードは、照合に使わず、ここで捨てる**（使えないものを残さない）。
+        /// </remarks>
+        private static bool TryRedeemFrom(string[] splitCodes, string code, out string remaining)
+        {
+            remaining = "";
+
+            //  **組のコードは共通のソルトなので、件数によらず導出は 1 回**（`SecretHasher`）
+            int matched = SecretHasher.IndexOfSecret(splitCodes, code);
+
+            if (matched < 0)
             {
-                return 0;
+                return false;
             }
-            else
-            {
-                return mergedCodes.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries).Length;
-            }
+
+            remaining = string.Join(";",
+                splitCodes.Where((hashed, i) => i != matched && SecretHasher.IsHashedSecret(hashed)));
+
+            return true;
         }
 
         /// <summary>ReplaceCodesAsync</summary>
         /// <param name="user">ApplicationUser</param>
-        /// <param name="recoveryCodes">IEnumerable(string)</param>
+        /// <param name="recoveryCodes">IEnumerable(string)（平文。作ったばかりのコード）</param>
+        /// <remarks>
+        /// **1 つずつ、PBKDF2 のハッシュ（組に共通のソルト）にして保管する**（ASVS 5.0.0 6.5.2。`SecretHasher`。#564）。
+        /// **以前は平文を ; でつないで保管した**ので、DB（`mem` の保管）を読める者は、回復コードをそのまま使えた。
+        /// **列（`TotpTokens.Value`）は 2000 文字**（ハッシュは 1 つ 133 文字。10 件で 1,339 文字。以前の 128 文字には入らない）。
+        /// </remarks>
         public static void ReplaceCodes(ApplicationUser user, IEnumerable<string> recoveryCodes)
         {
             // ストレージを直接、触らない。
@@ -610,7 +647,7 @@ namespace MultiPurposeAuthSite.Data
                 "." + MethodBase.GetCurrentMethod().Name +
                 Logging.GetParametersString(MethodBase.GetCurrentMethod().GetParameters()));
 
-            string mergedCodes = string.Join(";", recoveryCodes);
+            string mergedCodes = string.Join(";", SecretHasher.HashSecrets(recoveryCodes));
             CmnUserStore.SetToken(user, CmnUserStore.InternalLoginProvider, CmnUserStore.RecoveryCodeTokenName, mergedCodes);
         }
 
@@ -643,14 +680,14 @@ namespace MultiPurposeAuthSite.Data
                 lock (user)
                 {
                     string memoryCodes = CmnUserStore.GetToken(user, InternalLoginProvider, RecoveryCodeTokenName) ?? "";
-                    string[] memorySplit = memoryCodes.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
 
-                    if (!memorySplit.Contains(code))
+                    if (!CmnUserStore.TryRedeemFrom(CmnUserStore.SplitCodes(memoryCodes), code, out string memoryRemaining))
                     {
                         return false;
                     }
 
-                    CmnUserStore.ReplaceCodes(user, memorySplit.Where(s => s != code));
+                    //  **残りはハッシュのまま書く**（`ReplaceCodes` はハッシュにするので通さない。#564）
+                    CmnUserStore.SetToken(user, InternalLoginProvider, RecoveryCodeTokenName, memoryRemaining);
                     return true;
                 }
             }
@@ -661,15 +698,12 @@ namespace MultiPurposeAuthSite.Data
             for (int i = 0; i < CmnUserStore.ConcurrencyRetryCount; i++)
             {
                 string mergedCodes = CmnUserStore.GetToken(user, InternalLoginProvider, RecoveryCodeTokenName) ?? "";
-                string[] splitCodes = mergedCodes.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
 
-                if (!splitCodes.Contains(code))
+                // ココで使用されたRecoveryCodeが削除される（ハッシュで照合する。#564）。
+                if (!CmnUserStore.TryRedeemFrom(CmnUserStore.SplitCodes(mergedCodes), code, out string updatedCodes))
                 {
                     return false;
                 }
-
-                // ココで使用されたRecoveryCodeが削除される。
-                string updatedCodes = string.Join(";", splitCodes.Where(s => s != code));
 
                 if (CmnUserStore.TryReplaceRecoveryCodes(user, mergedCodes, updatedCodes))
                 {

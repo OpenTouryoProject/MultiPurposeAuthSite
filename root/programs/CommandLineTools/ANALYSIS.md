@@ -29,7 +29,7 @@
 | ツール | 何を作るか | 出力先 | 参照する設定キー |
 |---|---|---|---|
 | **`CreateClientsIdentity`** | OAuth2 クライアント定義（`client_id` / `client_secret` / `redirect_uri_*` / `client_name`）の雛形を **5 件**生成 | 標準出力（JSON、Indented） | なし（`appsettings.json` は `"xxx": "xxx"` のダミー） |
-| **`CreateJwkSetJson`** | X.509 証明書（`.cer`）から **JWK Set（`/jwkcerts` が返す `JwkSet.json`）** を生成・追記 | `JwkSetFilePath` のファイル | `RsaCerFilePath` `EcdsaCerFilePath` `Ecdsa384CerFilePath` `Ecdsa512CerFilePath`（空なら `SpRp_*CerFilePath`。#339） `JwkSetFilePath` |
+| **`CreateJwkSetJson`** | X.509 証明書（`.cer`）から **JWK Set（`/jwkcerts` が返す `JwkSet.json`）** を生成・追記 | `JwkSetFilePath` のファイル | `RsaCerFilePath` `Rs384CerFilePath` `Rs512CerFilePath` `Ps256CerFilePath` `Ps384CerFilePath` `Ps512CerFilePath`（#571） `EcdsaCerFilePath` `Ecdsa384CerFilePath` `Ecdsa512CerFilePath`（空なら `SpRp_*CerFilePath`。#339。#571 の RSA の 5 つには以前のキーが無い） `JwkSetFilePath` |
 | **`CreateJwtBearerTokenFlowAssertion`** | **JWT Bearer Token Flow 用の JWK 鍵と Jwt Assertion** を生成し、その場で検証して表示 | 標準出力 | `SpRp_RsaPfxFilePath` / `SpRp_RsaPfxPassword` / `SpRp_EcdsaPfxFilePath` / `SpRp_EcdsaPfxPassword` / `SpRp_Issuer`（改名前は `SpRp_Isser`） / `OAuth2AndOidcAudience` |
 
 ### 2.1 `CreateClientsIdentity`
@@ -61,6 +61,9 @@ SHA256ECDSA_Server.cer ──EccPublicKeyConverter.X509CerToJwk──┘
   流し忘れると `/jwkcerts` が古い鍵を返し、RP 側でトークン検証が通らなくなる。
 - 既定の出力先は `C:/root/files/resource/MultiPurposeAuthSite/JwkSet.json`
   （本リポジトリにコミット済み）。
+- **RSA の鍵は alg ごとに別**（RS256〜PS512 の 6 本。RFC 8725 §3.1。#571）。**JWK の `alg` は、その行の alg**（以前は RSA の 1 本に `RS256` だけ）。
+  **証明書を設定していない alg は飛ばす**（「(no key)」と出す）。
+- **同じ鍵（同じ `kid`）を 2 つ以上の alg に設定していたら、その組を出し、`JwkSet.json` を作らずに終わる**（終了コード 1。`SigningKeys.KeysSharedAcrossAlgs`。#571）。
 
 ### 2.3 `CreateJwtBearerTokenFlowAssertion`
 

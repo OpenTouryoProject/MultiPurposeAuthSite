@@ -19,6 +19,7 @@
     //*  2020/12/21  西野 大介         新規
     //*  2026/09/28  玄人 幸道         interval を表示し、hidden で持ち回す（#246 の 3-b）
     //*  2026/10/31  玄人 幸道         /device_authz が断った理由を出す（#294）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -54,7 +55,7 @@
     <li><a href="@ViewBag.VerificationUri" target="_blank">VerificationUri</a></li>
     <li><a href="@ViewBag.VerificationUriComplete" target="_blank">VerificationUriComplete</a></li>
 </ul>
-@using (Html.BeginForm("DeviceAuthZResponse", "Home", FormMethod.Post, new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+@using (Html.BeginForm("DeviceAuthZResponse", "Home", FormMethod.Post, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
 {
     @Html.AntiForgeryToken()
     <input type="hidden" id="@OAuth2AndOIDCConst.client_id" name="@OAuth2AndOIDCConst.client_id" value="@ViewBag.ClientId" />

@@ -91,7 +91,7 @@ CREATE TABLE [TotpTokens](       -- Users ---* TotpTokens
     [UserId] [nvarchar](38) NOT NULL,          -- PK
     [LoginProvider] [nvarchar](128) NOT NULL,  -- *PK
     [Name] [nvarchar](128) NOT NULL,           -- *PK
-    [Value] [nvarchar](128) NULL,
+    [Value] [nvarchar](2000) NULL,             -- （回復コードのハッシュを ; でつないで入れる。1 件 133 文字 × 10 件。以前は 128 で、平文のコードしか入らなかった。#564）
     CONSTRAINT [PK.TotpTokens] PRIMARY KEY NONCLUSTERED (
         [UserId] ASC,
         [LoginProvider] ASC,

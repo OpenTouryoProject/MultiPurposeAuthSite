@@ -34,6 +34,9 @@
 //*  2026/11/04  玄人 幸道         RT-294.37 は、ロックアウトの窓を過ぎてから確かめたときは数え直す（#331）
 //*  2026/12/08  玄人 幸道         RT-294.33 の手順と検証の文面に、実行のたびに変わる利用者の Id を書かない（対象に出す。#492）
 //*  2026/12/15  玄人 幸道         2FA の部品（EnableTwoFactorAsync ほか）を、ID 連携の 2FA のテストから使えるようにした（#562）
+//*  2026/12/17  玄人 幸道         RT-560.1 を足し、RT-294.40 の承認にサインインの試みの値（attempt）を添えた（#560）
+//*  2026/12/17  玄人 幸道         RT-566.2（2FA の途中とプッシュの試みの Cookie の属性と名前）を足した（#566）
+//*  2026/12/18  玄人 幸道         2FA の有効化で、今のパスワードを送るようにした（#568）
 //**********************************************************************************
 
 using System;
@@ -1241,10 +1244,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                         FcmOutbox.Message push = await FcmOutbox.WaitForTokenAsync(client.Target, deviceToken, MailTimeout);
                         string code = null;
+                        string attempt = null;
 
                         if (push != null)
                         {
                             push.Data.TryGetValue("code", out code);
+                            //  **承認には、通知の試みの値も送り返す**（#560。認証デバイスのアプリと同じ）。
+                            push.Data.TryGetValue("attempt", out attempt);
                         }
 
                         r.Verify("**登録した端末へ、コードのプッシュ通知が届く**", !string.IsNullOrEmpty(code),
@@ -1261,7 +1267,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                         r.Step("(3) 端末の役 : `/2fa_result` で承認する");
 
-                        JsonResponse approved = await client.TwoFactorPushResultAsync(accessToken, code);
+                        JsonResponse approved = await client.TwoFactorPushResultAsync(accessToken, code, attempt ?? "");
                         Assert.True(approved.StatusCode == HttpStatusCode.OK,
                             "前提: 承認を受け付けること（HTTP " + (int)approved.StatusCode + "）");
 
@@ -1288,7 +1294,260 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             }
         }
 
+        /// <summary>RT-560.1 プッシュの 2FA の承認は、通知を出したサインインの試み（ブラウザ）だけが受け取れる</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        /// <remarks>
+        /// **以前は承認を利用者の Id で保管した**ので、同じ利用者の 2FA の途中にある、どのブラウザでも受け取れた
+        /// （パスワードを知る者が、正規の利用者と同時に試みると、利用者が承認した通知で、先に問い合わせたほうがサインインした）。
+        /// **2FA のコードでは試みを見分けられない**（同じ窓の中の 2 つの試みに同じコードが出る）ので、
+        /// 試みの値（`attempt`）をプッシュとブラウザの Cookie に渡し、両方が合うときだけ受け取る。
+        /// </remarks>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT5601_プッシュの2FAの承認は通知を出したブラウザだけが受け取れる(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                FcmOutbox.SkipIfUnavailable(admin.Target);
+
+                string userName = AccountFlowTests.UniqueName();
+                string email = userName + "@example.com";
+                string deviceToken = "e2e-device-" + Guid.NewGuid().ToString("N");
+
+                TestReport r = this.Report("RT-560.1",
+                    "プッシュの 2FA（MobileApp）の承認は、その通知を出したサインインの試み（ブラウザ）だけが受け取れ、同じ利用者の 2FA の途中にあるほかのブラウザは受け取れない",
+                    "**承認を、利用者ではなくサインインの試みに結び付ける。** 同じ利用者の 2 つのブラウザ（A・B）が 2FA の途中にいるとき、"
+                    + "A の通知の承認を、B が先に問い合わせても受け取れず、A だけがサインインを終えること。"
+                    + "**試みの値（`attempt`）を送り返さない承認は受けない**こと",
+                    "OWASP ASVS 5.0.0 6.6.2 / #560");
+
+                r.Target("利用者名 = " + userName + "（2FA を有効にし、端末を登録した使い捨ての利用者）");
+
+                try
+                {
+                    await AccountFlowTests.CreateUserAsync(admin, userName, email);
+
+                    string accessToken;
+
+                    using (IdPClient user = this.Client(targetKey))
+                    {
+                        Assert.True(await user.TrySignInAsync(userName, user.Config.Get("TestUserPWD")),
+                            "前提: 作った利用者でサインインできること");
+
+                        //  **端末の登録は、2FA を有効にする前に**（RT-294.40 と同じ）。
+                        JsonResponse token = await Flows.RunAuthenticationDeviceFlowAsync(user);
+                        accessToken = token.AccessToken;
+
+                        Assert.False(string.IsNullOrEmpty(accessToken), "前提: 利用者の access_token が取れること");
+
+                        JsonResponse registered = await user.SetDeviceTokenAsync(accessToken, deviceToken);
+                        Assert.True(registered.StatusCode == HttpStatusCode.OK,
+                            "前提: 端末を登録できること（HTTP " + (int)registered.StatusCode + "）");
+
+                        await AccountFlowTests.EnableTwoFactorAsync(user);
+                    }
+
+                    using (IdPClient browserA = this.Client(targetKey))
+                    using (IdPClient browserB = this.Client(targetKey))
+                    {
+                        string returnUrl = new Uri(browserA.Target.Url("/Manage/Index")).AbsolutePath;
+                        List<string> seen = new List<string>();
+
+                        r.Step("(1) ブラウザ A : パスワードでサインインし、MobileApp でコードを送る");
+                        FcmOutbox.Message pushA = await AccountFlowTests.SendPushCodeAsync(browserA, userName, returnUrl, deviceToken, seen);
+
+                        r.Step("(2) ブラウザ B : 同じ利用者で、パスワードでサインインし、MobileApp でコードを送る");
+                        FcmOutbox.Message pushB = await AccountFlowTests.SendPushCodeAsync(browserB, userName, returnUrl, deviceToken, seen);
+
+                        string codeA = null, attemptA = null, codeB = null, attemptB = null;
+                        pushA.Data.TryGetValue("code", out codeA);
+                        pushA.Data.TryGetValue("attempt", out attemptA);
+                        pushB.Data.TryGetValue("code", out codeB);
+                        pushB.Data.TryGetValue("attempt", out attemptB);
+
+                        r.Observe("2 つの通知の 2FA のコードが同じか（時刻で決まる形なので、同じ窓の中なら同じになる）",
+                            codeA == codeB ? "同じ" : "違う");
+
+                        string status = "/Account/TwoFactorPushStatus?returnUrl=" + Uri.EscapeDataString(returnUrl)
+                            + "&rememberMe=false&rememberBrowser=false";
+
+                        r.Step("(3) 端末の役 : A の通知を `/2fa_result` で承認する（コードと A の試みの値）");
+
+                        JsonResponse approved = await browserA.TwoFactorPushResultAsync(accessToken, codeA, attemptA ?? "");
+
+                        r.Verify("A の通知の承認を、**受け付ける**（200）", approved.StatusCode == HttpStatusCode.OK,
+                            "HTTP 200", "HTTP " + (int)approved.StatusCode);
+
+                        r.Step("(4) ブラウザ B : A より先に、承認の状態を問い合わせる");
+
+                        string statusB = (await browserB.GetStringAsync(status)).Replace(" ", "");
+
+                        r.Verify("B : **`approved` は false**（A の試みの承認を受け取れない）",
+                            statusB.Contains("\"approved\":false"), "approved=false", statusB);
+
+                        HttpResponseMessage manageB = await browserB.GetAsync("/Manage/Index");
+
+                        r.Verify("B : **サインインしていない**（保護された画面が開かない）",
+                            manageB.StatusCode != HttpStatusCode.OK, "HTTP 200 以外", "HTTP " + (int)manageB.StatusCode);
+
+                        r.Step("(5) ブラウザ A : 承認の状態を問い合わせる");
+
+                        string statusA = (await browserA.GetStringAsync(status)).Replace(" ", "").Replace("\\/", "/");
+
+                        r.Verify("A : **`approved` が true で、戻り先が返る**",
+                            statusA.Contains("\"approved\":true") && statusA.Contains(returnUrl),
+                            "approved=true ＋ " + returnUrl, statusA);
+
+                        HttpResponseMessage manageA = await browserA.GetAsync("/Manage/Index");
+
+                        r.Verify("A : **サインインが完了している**（保護された画面が開く）",
+                            manageA.StatusCode == HttpStatusCode.OK, "HTTP 200", "HTTP " + (int)manageA.StatusCode);
+
+                        r.Step("(6) 端末の役 : B の通知を、試みの値を送り返さずに承認する（古い認証デバイスのアプリ）");
+
+                        JsonResponse withoutAttempt = await browserB.TwoFactorPushResultAsync(accessToken, codeB, null);
+
+                        r.Verify("試みの値の無い承認を、**受け付けない**（400）",
+                            withoutAttempt.StatusCode == HttpStatusCode.BadRequest,
+                            "HTTP 400", "HTTP " + (int)withoutAttempt.StatusCode);
+
+                        string statusB2 = (await browserB.GetStringAsync(status)).Replace(" ", "");
+
+                        r.Verify("B : その後も **`approved` は false**",
+                            statusB2.Contains("\"approved\":false"), "approved=false", statusB2);
+
+                        r.Verify("**通知ごとに、試みの値（`attempt`）が付き、2 つの通知で違う**",
+                            !string.IsNullOrEmpty(attemptA) && !string.IsNullOrEmpty(attemptB) && attemptA != attemptB,
+                            "A・B ともに在り、違う",
+                            "A = " + (string.IsNullOrEmpty(attemptA) ? "**無い**" : "在る")
+                            + "、B = " + (string.IsNullOrEmpty(attemptB) ? "**無い**" : "在る")
+                            + ((!string.IsNullOrEmpty(attemptA) && attemptA == attemptB) ? "（**同じ**）" : ""));
+                    }
+                }
+                finally
+                {
+                    await AccountFlowTests.CleanUpAsync(this, targetKey, userName);
+                }
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-566.2 2FA の途中とプッシュの 2FA の試みの Cookie も、Secure・HttpOnly・__Host- を持つ</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        /// <remarks>
+        /// **`RT-566.1` はサインイン（2FA なし）と自己テストの開始だけを測る**ので、2FA を有効にした利用者で、
+        /// パスワードでサインインしてから MobileApp でコードを送るまでに受けた `Set-Cookie` を見る
+        /// （2FA の途中の Cookie（net48 は `.AspNet.TwoFactorCookie`、net10.0 は `Identity.TwoFactorUserId`）と、プッシュの 2FA の試みの Cookie（#560））。
+        /// **net48 の試みの Cookie は、以前は要求のスキームで `Secure` を決めていた**（前段で TLS を終端すると `Secure` が付かず、`__Host-` の Cookie が捨てられる。#566 の別モデルのレビュー）。
+        /// </remarks>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT56602_2FAの途中とプッシュの試みのCookieも接頭辞と属性を持つ(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                FcmOutbox.SkipIfUnavailable(admin.Target);
+
+                string userName = AccountFlowTests.UniqueName();
+                string email = userName + "@example.com";
+                string deviceToken = "e2e-device-" + Guid.NewGuid().ToString("N");
+
+                TestReport r = this.Report("RT-566.2",
+                    "2FA を有効にした利用者が、パスワードでサインインして MobileApp でコードを送るまでに受けた Cookie（2FA の途中・プッシュの試み）も、Secure・HttpOnly・__Host- の接頭辞（Path=/・Domain なし）を持つ",
+                    "**ASVS 5.0.0 3.3.1・3.3.3・3.3.4 は、すべての Cookie に `Secure`・`__Host-`・`HttpOnly` を求める。**"
+                    + "`RT-566.1` が通らない 2FA の途中の Cookie と、プッシュの 2FA の試みの Cookie（#560）を見る（#566）。",
+                    "OWASP ASVS 5.0.0 3.3.1・3.3.3・3.3.4 / RFC 6265bis §4.1.3.2 / #566");
+
+                r.Target("利用者名 = " + userName + "（2FA を有効にし、端末を登録した使い捨ての利用者）");
+
+                try
+                {
+                    await AccountFlowTests.CreateUserAsync(admin, userName, email);
+
+                    using (IdPClient user = this.Client(targetKey))
+                    {
+                        Assert.True(await user.TrySignInAsync(userName, user.Config.Get("TestUserPWD")),
+                            "前提: 作った利用者でサインインできること");
+
+                        JsonResponse token = await Flows.RunAuthenticationDeviceFlowAsync(user);
+                        Assert.False(string.IsNullOrEmpty(token.AccessToken), "前提: 利用者の access_token が取れること");
+
+                        JsonResponse registered = await user.SetDeviceTokenAsync(token.AccessToken, deviceToken);
+                        Assert.True(registered.StatusCode == HttpStatusCode.OK,
+                            "前提: 端末を登録できること（HTTP " + (int)registered.StatusCode + "）");
+
+                        await AccountFlowTests.EnableTwoFactorAsync(user);
+                    }
+
+                    using (IdPClient browser = this.Client(targetKey))
+                    {
+                        string returnUrl = new Uri(browser.Target.Url("/Manage/Index")).AbsolutePath;
+
+                        r.Step("(1) パスワードでサインインし、MobileApp でコードを送る");
+
+                        await AccountFlowTests.SendPushCodeAsync(browser, userName, returnUrl, deviceToken, new List<string>());
+
+                        List<string> seen = browser.SetCookiesSeen.ToList();
+                        List<string> names = seen.Select(CookieAttributeTests.CookieName).Distinct(StringComparer.Ordinal).ToList();
+
+                        r.Note("**受けた Cookie の名前**（値は出さない）：" + string.Join(", ", names));
+
+                        r.Verify("プッシュの 2FA の試みの Cookie を受けた",
+                            names.Any(n => n.EndsWith("mpas_2fa_push_attempt", StringComparison.Ordinal)),
+                            "受けた", "**受けていない**");
+
+                        CookieAttributeTests.VerifySecureHostCookies(r, seen, "(2)", "(3)");
+                    }
+                }
+                finally
+                {
+                    await AccountFlowTests.CleanUpAsync(this, targetKey, userName);
+                }
+
+                r.Done();
+            }
+        }
+
         #region 補助
+
+        /// <summary>パスワードでサインインし、MobileApp でコードを送って、その通知を送信箱から読む（#560）</summary>
+        /// <param name="client">IdPClient（ブラウザ）</param>
+        /// <param name="userName">利用者名</param>
+        /// <param name="returnUrl">戻り先</param>
+        /// <param name="deviceToken">利用者の端末の宛先</param>
+        /// <param name="seen">読んだ通知（読んだものを足す。同じ端末への前の通知を飛ばす）</param>
+        /// <returns>通知</returns>
+        private static async Task<FcmOutbox.Message> SendPushCodeAsync(
+            IdPClient client, string userName, string returnUrl, string deviceToken, List<string> seen)
+        {
+            HttpResponseMessage login = await AccountFlowTests.PostLoginAsync(
+                client, userName, client.Config.Get("TestUserPWD"), returnUrl);
+
+            Assert.True(login.Headers.Location != null && login.Headers.Location.ToString().Contains("/Account/SendCode"),
+                "前提: 2FA の手段の選択へ送られること");
+
+            HttpResponseMessage send = await client.GetAsync(AccountFlowTests.Resolve(client, login.Headers.Location));
+            string sendBody = await send.Content.ReadAsStringAsync();
+
+            Dictionary<string, string> sendForm = Html.HiddenInputs(sendBody);
+            sendForm["SelectedProvider"] = "MobileApp";
+
+            HttpResponseMessage sent = await client.PostFormAsync(
+                AccountFlowTests.ActionOf(client, sendBody, "/Account/SendCode"), sendForm);
+
+            Assert.True(sent.Headers.Location != null && sent.Headers.Location.ToString().Contains("/Account/VerifyCode"),
+                "前提: コードの入力画面へ送られること");
+
+            FcmOutbox.Message push = await FcmOutbox.WaitForTokenAsync(client.Target, deviceToken, MailTimeout, seen);
+
+            Assert.True(push != null, "前提: 登録した端末へ、プッシュ通知が届くこと");
+            seen.Add(push.Path);
+
+            return push;
+        }
 
         /// <summary>この配備の設定値（環境変数が構成ファイルより強い。AuthFailureLockoutTests と同じ）</summary>
         /// <param name="client">IdPClient</param>
@@ -1338,8 +1597,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             HttpResponseMessage index = await user.GetAsync("/Manage/Index");
             string indexBody = await index.Content.ReadAsStringAsync();
 
+            //  **有効にするときも、今のパスワードを送る**（#568。利用者はどれも `TestUserPWD`）。
             HttpResponseMessage enabled = await user.PostFormAsync("/Manage/EnableTwoFactorAuthentication",
-                new Dictionary<string, string>() { { "__RequestVerificationToken", Html.Antiforgery(indexBody) } });
+                new Dictionary<string, string>()
+                {
+                    { "__RequestVerificationToken", Html.Antiforgery(indexBody) },
+                    { "password", user.Config.Get("TestUserPWD") }
+                });
 
             Skip.IfNot(enabled.StatusCode == HttpStatusCode.Found || enabled.StatusCode == HttpStatusCode.Redirect,
                 "2FA を有効にできません（CanEdit2FA / EnableEditingOfUserAttribute を確認）。");

@@ -20,6 +20,9 @@
     //*  2026/10/09  玄人 幸道         登録オプションの説明を出した（#277 の段階 2）
     //*  2026/10/30  玄人 幸道         パスワードの入力欄を足した（#294）
     //*  2026/12/15  玄人 幸道         userVerification の選択肢を消した（サーバが required にする。#561）
+    //*  2026/12/16  玄人 幸道         第三者の CDN から読んでいた SweetAlert・popper.js・その CSS を消した（ダイアログは ffWebauthn.js の画面の中の表示にした。RFC 9700 §4.2.4。#548）
+    //*  2026/12/17  玄人 幸道         インラインのスクリプト・onclick・onchange を、外のファイル（addwebauthn.js）に移した（CSP の script-src 'self'。#576）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -30,14 +33,12 @@
 @* スクリプト・セクション（RenderSection("HeaderScriptsSection", required: true)に出力されます） *@
 @section HeaderScriptsSection{
     <!-- Head 部の section -->
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.11.0/umd/popper.min.js"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/limonte-sweetalert2/6.10.1/sweetalert2.min.css" />
+    @* **第三者の CDN のスクリプト・スタイル（SweetAlert・popper.js）を読まない**（RFC 9700 §4.2.4。#548） *@
 }
 
 <h2>@ViewBag.Title</h2>
 
-@using (Html.BeginForm("AddWebAuthnData", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+@using (Html.BeginForm("AddWebAuthnData", "Manage", FormMethod.Post, new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
 {
     @Html.AntiForgeryToken()
     <input type="hidden" id="sequenceNo" name="sequenceNo" value="@ViewBag.SequenceNo" />
@@ -60,7 +61,7 @@
     <div class="form-group">
         <p class="col-md-2 control-label">Authenticator Type</p>
         <div class="col-md-3">
-            <select class="form-control" id="select-authenticator" onchange="detectFIDOUserVerifyingPlatformSupport()">
+            <select class="form-control" id="select-authenticator">
                 <option selected value="">Not specified</option>
                 <option value="cross-platform">Cross Platform (Token)</option>
                 <option value="platform">Platform (TPM)</option>
@@ -95,7 +96,7 @@
         <div class="warning-wrapper" id="warning-alert" style="display:none">
             <div class="alert alert-warning alert-dismissible fade show" role="alert">
                 <span id="warning-alert-msg"></span>
-                <button type="button" class="close" aria-label="Close" onclick="hideWarningAlert()">
+                <button type="button" class="close" aria-label="Close">
                     <span aria-hidden="true">&times;</span>
                 </button>
             </div>
@@ -103,7 +104,7 @@
     </div>
     <div class="form-group">
         <div class="col-md-offset-2 col-md-10">
-            <button id="register-button" class="btn btn-primary" type="button" onclick="makeCredential1()">@ManageViews.AddWebAuthnDataSubmit</button>
+            <button id="register-button" class="btn btn-primary" type="button">@ManageViews.AddWebAuthnDataSubmit</button>
         </div>
     </div>
 }
@@ -111,19 +112,6 @@
 @* スクリプト・セクション（RenderSection("FooterScriptsSection", required: true)に出力されます） *@
 @section FooterScriptsSection{
     <!-- Footer 部の section -->
-    <script>
-        // body.onload代替
-        detectFIDOSupport();
-
-        if ($("#sequenceNo").val() === "0") {
-            // makeCredential1();
-        }
-        else if ($("#sequenceNo").val() === "1") {
-            // makeCredential2() -> registerNewCredential();
-            makeCredential2();
-        }
-        else if ($("#sequenceNo").val() === "2") {
-            registeredNewCredential();
-        }
-    </script>
+    @* **ハンドラと段階ごとの処理は外のファイル**（CSP の script-src 'self'。#576） *@
+    <script src="~/js/multiauthsite/pages/addwebauthn.js" asp-append-version="true"></script>
 }

@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/07  玄人 幸道         新規（#279）
 //*  2026/11/30  玄人 幸道         押す自己テストのボタンを Saml2RedirectPostBinding にした（Saml2RedirectRedirectBinding を #445 で外した。測ることは変わらない）
+//*  2026/12/17  玄人 幸道         test_state の Cookie を名前の末尾で探すようにした（Secure を強制する配備では __Host- が付く。#566。測ることは変わらない）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -132,8 +133,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Step("(2) test_state の Cookie が SameSite=None のままである");
 
                 // **値は出さない**（state はこの経路の照合に使う値）。属性だけを見る。
+                //   **名前は末尾で探す**（配備の接頭辞と、Secure を強制する配備の `__Host-` が付く。#566）。
                 string target = cookies.FirstOrDefault(
-                    c => c.StartsWith("test_state=", System.StringComparison.OrdinalIgnoreCase));
+                    c => 0 < c.IndexOf('=')
+                        && c.Substring(0, c.IndexOf('=')).EndsWith("test_state", System.StringComparison.OrdinalIgnoreCase));
 
                 r.Verify("test_state の Set-Cookie がある", target != null,
                     "ある", (target != null) ? "ある" : "**無い**");
@@ -154,10 +157,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Verify("httponly が付く", attributes.Contains("httponly"),
                     "httponly", attributes.Contains("httponly") ? "付く" : "**付かない**");
 
-                r.Note("**`CookieSecurePolicy` は既定（空）のままなので、"
-                    + "`Secure` 属性は各 Cookie の宣言に従う。**"
-                    + "`always` にすると全部に付くが、**平文 HTTP では"
-                    + "サインインできなくなる**ので既定では変えない（#279）。");
+                r.Note("**`CookieSecurePolicy` の既定（空）は、`Secure` を強制する**（#566。以前は各 Cookie の宣言に従った）。"
+                    + "**平文 HTTP では サインインできなくなる**ので、そのときだけ `sameasrequest` にする。"
+                    + "強制する配備では、名前の先頭に `__Host-` が付く。");
 
                 r.Done();
             }

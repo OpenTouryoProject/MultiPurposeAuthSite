@@ -32,6 +32,8 @@
 //*  2026/12/12  玄人 幸道         ID 連携の ACS（SP の役）への攻撃の書き換えを足した（NameID のコメント・属性・宛先・期限・InResponseTo・XML Signature Wrapping の型。#485）
 //*  2026/12/13  玄人 幸道         IdP の役（/saml2request）への攻撃の書き換えを足した（署名した要求を包む・Issuer のコメント。#484）
 //*  2026/12/13  玄人 幸道         Response の Destination を外す WithoutDestination を足した（OpenTouryo#792。#539）
+//*  2026/12/16  玄人 幸道         SubjectConfirmation の Method を替える・知らない条件を足す書き換えを足した（OpenTouryo#798。#573）
+//*  2026/12/18  玄人 幸道         署名の方式（RSA-SHA1 など）を選んで Response を署名し直す版を足した（OpenTouryo#822。#577）
 //**********************************************************************************
 
 using System;
@@ -117,6 +119,22 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             return doc.OuterXml;
         }
 
+        /// <summary>Response だけを、署名の方式とダイジェストの方式を選んで署名し直した応答にする（#577）</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <param name="cert">IdP の証明書（秘密鍵付き）</param>
+        /// <param name="signatureMethod">署名の方式（`SignedXml.XmlDsigRSASHA1Url` など）</param>
+        /// <param name="digestMethod">ダイジェストの方式（`SignedXml.XmlDsigSHA1Url` など）</param>
+        /// <returns>Response だけを署名した応答</returns>
+        /// <remarks>**RSA-SHA1 は、Open棟梁 の部品が受けない方式**（OpenTouryo#822。許可リスト）。</remarks>
+        public static string SignResponseOnly(string responseXml, X509Certificate2 cert, string signatureMethod, string digestMethod)
+        {
+            XmlDocument doc = Saml2XmlSigner.Load(Saml2.RemoveXmlSignatures(responseXml));
+
+            Saml2XmlSigner.Sign(doc, doc.DocumentElement, cert, signatureMethod, digestMethod);
+
+            return doc.OuterXml;
+        }
+
         /// <summary>要求（AuthnRequest）を署名する（POST Binding。XML の中に署名を入れる）</summary>
         /// <param name="requestXml">要求の XML</param>
         /// <param name="cert">SP の証明書（秘密鍵付き）</param>
@@ -134,7 +152,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <param name="doc">XmlDocument</param>
         /// <param name="target">署名する要素（ID 属性が在ること）</param>
         /// <param name="cert">証明書（秘密鍵付き）</param>
-        private static void Sign(XmlDocument doc, XmlElement target, X509Certificate2 cert)
+        /// <param name="signatureMethod">署名の方式（既定は RSA-SHA256。#577）</param>
+        /// <param name="digestMethod">ダイジェストの方式（既定は SHA-256。#577）</param>
+        private static void Sign(XmlDocument doc, XmlElement target, X509Certificate2 cert,
+            string signatureMethod = SignedXml.XmlDsigRSASHA256Url, string digestMethod = SignedXml.XmlDsigSHA256Url)
         {
             string id = target.GetAttribute("ID");
 
@@ -147,9 +168,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             {
                 SignedXml signed = new SignedXml(doc) { SigningKey = rsa };
                 signed.SignedInfo.CanonicalizationMethod = SignedXml.XmlDsigExcC14NTransformUrl;
-                signed.SignedInfo.SignatureMethod = SignedXml.XmlDsigRSASHA256Url;
+                signed.SignedInfo.SignatureMethod = signatureMethod;
 
-                Reference reference = new Reference("#" + id) { DigestMethod = SignedXml.XmlDsigSHA256Url };
+                Reference reference = new Reference("#" + id) { DigestMethod = digestMethod };
                 reference.AddTransform(new XmlDsigEnvelopedSignatureTransform());
                 reference.AddTransform(new XmlDsigExcC14NTransform());
                 signed.AddReference(reference);
@@ -428,6 +449,57 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 }
 
                 doc.DocumentElement.RemoveAttribute("Destination");
+            });
+        }
+
+        /// <summary>SubjectConfirmationData を持つ SubjectConfirmation の Method を替える（OpenTouryo#798。#573）</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <param name="method">Method（例：holder-of-key の `urn:oasis:names:tc:SAML:2.0:cm:holder-of-key`）</param>
+        /// <returns>書き換えた応答（**署名は合わなくなる**。署名し直して使う）</returns>
+        /// <remarks>
+        /// **照合に使うのは、SubjectConfirmationData を持つ SubjectConfirmation**（SAML Profiles §4.1.4.3。部品も同じものを照合する）。
+        /// その Method だけを替え、Recipient・NotOnOrAfter・InResponseTo は残す（**ほかの理由で断られない**ようにする）。
+        /// </remarks>
+        public static string WithSubjectConfirmationMethod(string responseXml, string method)
+        {
+            return Saml2XmlSigner.Edit(responseXml, (doc, ns) =>
+            {
+                XmlNodeList nodes = doc.SelectNodes("//saml:Assertion/saml:Subject/saml:SubjectConfirmation[saml:SubjectConfirmationData]", ns);
+
+                if (nodes.Count == 0)
+                {
+                    throw new InvalidOperationException("応答に SubjectConfirmationData を持つ SubjectConfirmation がありません。");
+                }
+
+                foreach (XmlElement confirmation in nodes)
+                {
+                    confirmation.SetAttribute("Method", method);
+                }
+            });
+        }
+
+        /// <summary>Assertion の Conditions に、SAML Core 2.5.1 が定めない条件（`saml:Condition`）を足す（OpenTouryo#798。#573）</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <returns>書き換えた応答（**署名は合わなくなる**。署名し直して使う）</returns>
+        /// <remarks>
+        /// **`saml:Condition` は、拡張の条件を置くための抽象の要素**で、SP はそれを評価できない（SAML Core 2.5.1.1 の Indeterminate）。
+        /// 部品の単体テスト（OpenTouryo#798）と同じ形にした。
+        /// </remarks>
+        public static string WithUnknownCondition(string responseXml)
+        {
+            return Saml2XmlSigner.Edit(responseXml, (doc, ns) =>
+            {
+                XmlNodeList nodes = doc.SelectNodes("//saml:Assertion/saml:Conditions", ns);
+
+                if (nodes.Count == 0)
+                {
+                    throw new InvalidOperationException("応答に Conditions がありません。");
+                }
+
+                foreach (XmlElement conditions in nodes)
+                {
+                    conditions.AppendChild(doc.CreateElement("saml", "Condition", Saml2XmlSigner.UrnAssertion));
+                }
             });
         }
 

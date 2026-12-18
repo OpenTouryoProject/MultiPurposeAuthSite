@@ -31,6 +31,7 @@
 //*  2026/10/21  玄人 幸道         新規（#308 の段階 3）
 //*  2026/11/06  玄人 幸道         自分の証明書を、サーバ側のキー（RsaCerFilePath。空なら SpRp_RsaCerFilePath）で読む（#339）
 //*  2026/11/27  玄人 幸道         登録する証明書のパスを直書きせず、構成ファイルから作る（AppConfig.X509Path。#435）
+//*  2026/12/16  玄人 幸道         RT-573.2（発行者の証明書の鍵が 2048 ビットより短いと、software_statement で登録できない。OpenTouryo#816）を足した（#573・#554）
 //**********************************************************************************
 
 using System;
@@ -38,6 +39,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 using MultiPurposeAuthSite.Tests.E2E.Infrastructure;
@@ -315,6 +320,135 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     await SoftwareStatementAdmin.DeleteAsync(admin, key);
                 }
             }
+        }
+
+        #endregion
+
+        #region RT-573.2
+
+        /// <summary>RT-573.2 発行者の証明書の RSA の鍵が 2048 ビットより短いと、その発行者の software_statement で登録できない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        /// <remarks>
+        /// **短い鍵の判定は、Open棟梁 の部品**（OpenTouryo#816 から、`JwsFactory.CreateFromRsaParameters`・`CreateFromCertificate` が
+        /// 2048 ビットより短い RSA の鍵を `ArgumentException` で断る）。**MPAS は例外を受けて、その鍵を飛ばす**（`SoftwareStatementProvider`）。
+        /// **鍵と証明書はテストの中で作り**、証明書の本文（`CerBody`）で発行者を足す（RT-308.2 と同じ足場）。対照に 2048 ビットの鍵を置く。
+        /// </remarks>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT57302_発行者の鍵が短いとsoftware_statementで登録できない(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                await admin.SignInAsAdministratorAsync();
+                await SoftwareStatementAdmin.SkipIfLockedDownAsync(admin);
+
+                await Flows.SkipIfGrantTypeNotSupportedAsync(admin, "password");
+                string endpoint = await DynamicClientRegistration.SkipIfNotSupportedAsync(admin);
+
+                TestReport r = this.Report("RT-573.2",
+                    "**発行者の証明書の RSA の鍵が 2048 ビットより短いと、その発行者の `software_statement` で登録できない**（unapproved_software_statement）。2048 ビットの鍵なら登録できる",
+                    "**RS256 の鍵は 2048 ビット以上でなければならない**（RFC 7518 §3.3 の MUST）。"
+                    + "**以前は発行者の鍵の長さを見ず、1024 ビットの鍵の statement も受ける作りだった**（#554）。"
+                    + "**OpenTouryo#816 から部品が短い鍵を断り、MPAS はその鍵を使えない鍵として飛ばす**（使える鍵が 1 本も無ければ、信頼していない発行者として断る）",
+                    "RFC 7518 §3.3 / OpenTouryo#816 / #554 / #573");
+
+                r.Target("POST registration_endpoint（DB の発行者。本文の鍵で検証）");
+
+                foreach ((int bits, bool accepted) in new (int, bool)[] { (2048, true), (1024, false) })
+                {
+                    string key = "e2e_rt573_" + bits + "_" + targetKey;
+                    string iss = "https://e2e-rt573-" + bits + ".example.com/" + targetKey;
+
+                    await SoftwareStatementAdmin.DeleteAsync(admin, key);
+
+                    try
+                    {
+                        using (RSA rsa = RSA.Create(bits))
+                        {
+                            r.Step(accepted
+                                ? "(1) 対照：2048 ビットの RSA の鍵の証明書の本文で発行者を足し、その鍵で署名した statement で登録する"
+                                : "(2) 1024 ビットの RSA の鍵の証明書の本文で発行者を足し、その鍵で署名した statement で登録する");
+
+                            HttpResponseMessage created = await SoftwareStatementAdmin.CreateAsync(
+                                admin, key, iss,
+                                new Dictionary<string, string>() { { "CerBody", SoftwareStatementAdminTests.SelfSignedPem(rsa) } });
+
+                            Assert.True(SoftwareStatementAdminTests.IsRedirect(created),
+                                "前提: 画面から発行者を足せること（" + bits + " ビット）");
+
+                            await this.WithDcrAsync(admin, targetKey, async (client, token) =>
+                            {
+                                Dictionary<string, object> claims = new Dictionary<string, object>()
+                                {
+                                    { "iss", iss },
+                                    { "jti", Guid.NewGuid().ToString("N") },
+                                    { "iat", DateTimeOffset.UtcNow.ToUnixTimeSeconds() },
+                                    { "software_id", "e2e-rt573" },
+                                    { "redirect_uris", new string[] { SoftwareStatementAdminTests.UriA } }
+                                };
+
+                                JsonResponse res = await DynamicClientRegistration.RegisterAsync(
+                                    client, endpoint, token,
+                                    "{\"software_statement\":\"" + SoftwareStatementAdminTests.SignRS256(rsa, claims) + "\"}");
+
+                                if (accepted)
+                                {
+                                    r.VerifyEqual("(1) HTTP の状態は 201（2048 ビットの鍵の発行者の statement で登録できる）", "201",
+                                        ((int)res.StatusCode).ToString());
+                                }
+                                else
+                                {
+                                    r.VerifyEqual("(2) HTTP の状態は 400（1024 ビットの鍵の発行者の statement では登録できない）", "400",
+                                        ((int)res.StatusCode).ToString());
+
+                                    r.VerifyEqual("(2) error は unapproved_software_statement（使える鍵が無い発行者）",
+                                        "unapproved_software_statement", res.String("error") ?? "（無い）");
+                                }
+                            });
+                        }
+                    }
+                    finally
+                    {
+                        await SoftwareStatementAdmin.DeleteAsync(admin, key);
+                    }
+                }
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RSA の鍵の自己署名の証明書を、PEM にする（#573）</summary>
+        /// <param name="rsa">RSA の鍵</param>
+        /// <returns>PEM</returns>
+        private static string SelfSignedPem(RSA rsa)
+        {
+            CertificateRequest req = new CertificateRequest(
+                "CN=e2e-rt573", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+            using (X509Certificate2 cert = req.CreateSelfSigned(
+                DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1)))
+            {
+                return "-----BEGIN CERTIFICATE-----\n"
+                    + Convert.ToBase64String(cert.RawData, Base64FormattingOptions.InsertLineBreaks)
+                    + "\n-----END CERTIFICATE-----";
+            }
+        }
+
+        /// <summary>RS256 で署名する（実装の部品は使わない。#573）</summary>
+        /// <param name="rsa">RSA の鍵</param>
+        /// <param name="payload">クレーム</param>
+        /// <returns>JWS（Compact Serialization）</returns>
+        private static string SignRS256(RSA rsa, IDictionary<string, object> payload)
+        {
+            string header = Base64Url.Encode(Encoding.UTF8.GetBytes(
+                JsonSerializer.Serialize(new Dictionary<string, string>() { { "alg", "RS256" }, { "typ", "JWT" } })));
+            string body = Base64Url.Encode(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload)));
+
+            byte[] signature = rsa.SignData(Encoding.ASCII.GetBytes(header + "." + body),
+                HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+            return header + "." + body + "." + Base64Url.Encode(signature);
         }
 
         #endregion

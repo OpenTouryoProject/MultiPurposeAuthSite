@@ -71,6 +71,7 @@
 //*  2026/12/12  玄人 幸道         device_token の長さの上限（MaxLengthOfDeviceToken）を足した（#522）
 //*  2026/12/15  玄人 幸道         ID 連携で、上流へ再認証を求めた元の時刻を控える IdFederationReAuthAskedAt を足した（#563）
 //*  2026/12/15  玄人 幸道         利用者の関わらないトークンの印のクレーム ClientTokenClaim を足した（RFC 9700 §4.15.1。#544）
+//*  2026/12/17  玄人 幸道         refresh_token の一族の最初の発行の時刻のクレーム RefreshFamilyIssuedAtClaim を足した（ASVS 5.0.0 10.4.8。#556）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
@@ -810,6 +811,15 @@ namespace MultiPurposeAuthSite.Co
         /// **名前は衝突しにくい URI にする**（RFC 7519 §4.2。`AuthorizationIdClaim` と同じ流儀）。
         /// </remarks>
         public const string ClientTokenClaim = "urn:mpas:client_token";
+
+        /// <summary>refresh_token の一族の最初の発行の時刻（UNIX 時刻の秒。#556）</summary>
+        /// <remarks>
+        /// **refresh_token の預ける値（payload）にだけ書き、読むときに外す**（`RefreshTokenProvider`）。access_token には載らない。
+        /// **入れ替え（ローテーション）では、前の値の時刻を引き継ぐ。** ここから `OAuth2RefreshTokenExpireTimeSpanFromDays` を過ぎたら、
+        /// 使われ続けていても「無い」とする（ASVS 5.0.0 10.4.8 の絶対の期限）。
+        /// **名前は衝突しにくい URI にする**（RFC 7519 §4.2。`AuthorizationIdClaim` と同じ流儀）。
+        /// </remarks>
+        public const string RefreshFamilyIssuedAtClaim = "urn:mpas:refresh_family_issued_at";
 
         /// <summary>失効させた認可の ID を、access_token の失効の記録（`OAuth2Revocation` の `Jti`）に入れるときの接頭辞（#421）</summary>
         /// <remarks>

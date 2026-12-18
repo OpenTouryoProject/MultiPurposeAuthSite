@@ -29,6 +29,8 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/06  玄人 幸道         新規（#478）
+//*  2026/12/17  玄人 幸道         ループバックの IP の redirect_uri を、ポートを問わずに受ける RT-545.1 を足した（RFC 8252 §7.3。#545）
+//*  2026/12/17  玄人 幸道         認可コード・Hybrid も、ループバックでない http を断る RT-546.1 を足し、RT-478.3 から断らない側の 2 つを外した（RFC 9700 §2.6。#546）
 //**********************************************************************************
 
 using System;
@@ -56,7 +58,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// |---|---|---|---|
     /// | `RT-478.1` | fapi2（TestClient_52） | ループバックでない http は断り、ループバックの http は断らない | FAPI 2.0 SP §5.3.2.2 |
     /// | `RT-478.2` | fapi1（TestClient_53） | ループバックの http も断る | FAPI 1.0 Baseline §5.2.2 の 20 |
-    /// | `RT-478.3` | normal（TestClient_54） | Implicit はループバックでない http を断る。ループバックの Implicit・Hybrid・認可コードは断らない | OIDC Core 1.0 §3.2.2.1・§3.3.2.1 |
+    /// | `RT-478.3` | normal（TestClient_54） | Implicit はループバックでない http を断る。ループバックの Implicit は断らない | OIDC Core 1.0 §3.2.2.1 |
+    /// | `RT-545.1` | normal（TestClient_54） | ループバックの IP（127.0.0.1・[::1]）の http は、ポートを問わずに受ける。localhost とパス違いは受けない | RFC 8252 §7.3・RFC 9700 §2.1 |
+    /// | `RT-546.1` | normal（TestClient_54） | 認可コード・Hybrid も、ループバックでない http を断る。ループバックの認可コードは断らない | RFC 9700 §2.6 |
+    ///
+    /// **#478 では、normal の認可コード・Hybrid は http を断らなかった**（OIDC Core 1.0 §3.1.2.1 は https を SHOULD とするだけ）。
+    /// **RFC 9700 §2.6 は登録種別・経路によらず禁じるので、#546 で広げた**（`RT-478.3` が確かめていた「断らない」の 2 つは、`RT-546.1` で逆の向きに測る）。
     /// </remarks>
     public class HttpRedirectUriTests : TargetTestBase
     {
@@ -141,7 +148,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             }
         }
 
-        /// <summary>RT-478.3 Implicit の応答は、ループバックでない http の redirect_uri を断る（Hybrid・認可コードは断らない）</summary>
+        /// <summary>RT-478.3 Implicit の応答は、ループバックでない http の redirect_uri を断る（ループバックの http は断らない）</summary>
         /// <param name="targetKey">core / netfx</param>
         /// <returns>Task</returns>
         [SkippableTheory]
@@ -154,10 +161,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 TestReport r = this.Report("RT-478.3",
                     "Implicit（`response_type=id_token`）は、**ループバックでない http** の `redirect_uri` に応答しない（エラー画面）。"
-                    + "**ループバックの http の Implicit、http の Hybrid（`code id_token`）・認可コード（`code`）**は断らない",
+                    + "**ループバックの http の Implicit** は断らない",
                     "**Implicit の Redirection URI は、ネイティブ アプリのループバック（localhost・127.0.0.1・[::1]）のほか、http を使ってはならない**（OIDC Core 1.0 §3.2.2.1 の MUST NOT）。"
-                    + "**Hybrid は §3.1.2.1（認可コードのフロー）を引き、http を禁じていない**（§3.3.2.1）。",
-                    "OIDC Core 1.0 §3.2.2.1 / §3.3.2.1 / #478");
+                    + "**認可コード・Hybrid は `RT-546.1`**（#546）。",
+                    "OIDC Core 1.0 §3.2.2.1 / #478");
 
                 r.Target("GET /authorize（client_name=" + KnownClients.TestClient_54 + "（normal）。redirect_uri は登録した http の 2 件）");
 
@@ -169,9 +176,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 foreach (string[] c in new[]
                 {
-                    new[] { "Implicit ＋ ループバックの http", "id_token", KnownClients.LoopbackRedirectUri478 },
-                    new[] { "Hybrid ＋ ループバックでない http", "code id_token", KnownClients.HttpRedirectUri478 },
-                    new[] { "認可コード ＋ ループバックでない http", "code", KnownClients.HttpRedirectUri478 }
+                    new[] { "Implicit ＋ ループバックの http", "id_token", KnownClients.LoopbackRedirectUri478 }
                 })
                 {
                     r.Step(c[0] + "（response_type=" + c[1] + "）");
@@ -181,6 +186,158 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     r.Verify(c[0] + "：**登録した redirect_uri へ応答する**（断らない）",
                         (authz.Location ?? "").StartsWith(c[2], StringComparison.Ordinal) && string.IsNullOrEmpty(authz.Get("error")),
                         c[2] + " へ、エラー無しで", authz.ToString());
+                }
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-546.1 認可コード・Hybrid も、ループバックでない http の redirect_uri を断る（ループバックの http は断らない）</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT54601_認可コードとHybridもループバックでないhttpのredirect_uriを断る(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient_54);
+
+                TestReport r = this.Report("RT-546.1",
+                    "fapi1・fapi2 でない登録（normal）でも、認可コード（`code`）・Hybrid（`code id_token`）の要求は、**ループバックでない http** の `redirect_uri` に応答しない（エラー画面）。"
+                    + "**ループバックの http の認可コード**は断らない",
+                    "**認可応答を暗号化しない接続で送らない。ループバックを使うネイティブ クライアント（RFC 8252 §7.3）のほかは、http の redirect URI を許さない**（RFC 9700 §2.6 の MUST NOT）。"
+                    + "**以前は、fapi1・fapi2 と Implicit だけを断り（#478）、normal の認可コード・Hybrid は、ループバックでない http に認可コードを返していた**（#546）。",
+                    "RFC 9700 §2.6 / #546");
+
+                r.Target("GET /authorize（client_name=" + KnownClients.TestClient_54 + "（normal）。redirect_uri は登録した http の 2 件）");
+
+                //  **redirect_uri を確かめる前に断る要求**（知らない値を含む response_type。`code` を含むので、Implicit ではなく Hybrid として照合し直す）は、**エラーの返し先を、登録と照合し直して決める**
+                //  （`ResolveErrorRedirectUri`）。**そこでも、ループバックでない http へエラーを返さない。**
+                r.Step("知らない値を含む response_type（code unknown_type）＋ ループバックでない http：エラーの返し先を決め直す経路");
+
+                AuthZResponse unknown = await client.AuthorizeAsync(HttpRedirectUriTests.Parameters(reg, "code unknown_type", KnownClients.HttpRedirectUri478, "state-rt54601"));
+
+                r.Verify("**その redirect_uri へエラーを返さない**（Location が無い・別の宛先）",
+                    !(unknown.Location ?? "").StartsWith(KnownClients.HttpRedirectUri478, StringComparison.Ordinal),
+                    KnownClients.HttpRedirectUri478 + " へ送らない", unknown.Location ?? "（Location 無し）");
+
+                r.Verify("エラー画面になる",
+                    unknown.Where == ParameterLocation.None && (unknown.Body ?? "").Contains("text-danger"),
+                    "エラー画面", unknown.Where == ParameterLocation.None ? Html.Describe(unknown.Body) : "**" + unknown.ToString() + "**");
+
+                foreach (string[] c in new[]
+                {
+                    new[] { "認可コード ＋ ループバックでない http", "code" },
+                    new[] { "Hybrid ＋ ループバックでない http", "code id_token" }
+                })
+                {
+                    r.Step(c[0] + "（response_type=" + c[1] + "。" + KnownClients.HttpRedirectUri478 + "）");
+
+                    AuthZResponse denied = await client.AuthorizeAsync(HttpRedirectUriTests.Parameters(reg, c[1], KnownClients.HttpRedirectUri478, "state-rt54601"));
+
+                    HttpRedirectUriTests.VerifyErrorScreen(r, denied, KnownClients.HttpRedirectUri478);
+                }
+
+                r.Step("認可コード ＋ ループバックの http（" + KnownClients.LoopbackRedirectUri478 + "）");
+
+                AuthZResponse authz = await client.AuthorizeAndGrantAsync(HttpRedirectUriTests.Parameters(reg, "code", KnownClients.LoopbackRedirectUri478, "state-rt54601"));
+
+                r.Verify("認可コード ＋ ループバックの http：**登録した redirect_uri へ認可コードを返す**（断らない）",
+                    (authz.Location ?? "").StartsWith(KnownClients.LoopbackRedirectUri478, StringComparison.Ordinal)
+                        && string.IsNullOrEmpty(authz.Get("error")) && !string.IsNullOrEmpty(authz.Get("code")),
+                    KnownClients.LoopbackRedirectUri478 + " へ、code を", authz.ToString());
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-545.1 ループバックの IP の http の redirect_uri は、ポートを問わずに受ける</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT54501_ループバックのIPのredirect_uriはポートを問わずに受ける(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient_54);
+
+                TestReport r = this.Report("RT-545.1",
+                    "ループバックの IP（`127.0.0.1`・`[::1]`）の http の `redirect_uri` は、**登録とポートだけが違っても（ポートが無くても）受け**、要求のポートへ認可コードを返す。"
+                    + "引き換えは、要求で使った値（要求のポート）で照合する。**`localhost` のポート違いと、パス違いは受けない**",
+                    "**認可サーバは、ループバックの IP の redirect URI について、要求のときに任意のポートを受けなければならない**（RFC 8252 §7.3 の MUST。RFC 9700 §2.1 が完全一致の例外として引く）。"
+                    + "**`localhost` は §8.3 が NOT RECOMMENDED**なので、例外に入れない（#545 で決めた）。"
+                    + "**以前は、ポートまで完全一致させ、ポートだけが違う要求をエラー画面で断っていた**（#545）。",
+                    "RFC 8252 §7.3 / RFC 9700 §2.1 / #545");
+
+                r.Target("GET /authorize・POST /token（client_name=" + KnownClients.TestClient_54
+                    + "（normal）。登録は http://127.0.0.1:12347/cb・http://[::1]:12349/cb・http://localhost:12348/cb）");
+
+                string first = null;
+
+                foreach (string[] c in new[]
+                {
+                    new[] { "127.0.0.1 のポート違い", "http://127.0.0.1:50001/cb" },
+                    new[] { "127.0.0.1 のポート無し", "http://127.0.0.1/cb" },
+                    new[] { "[::1] のポート違い", "http://[::1]:50002/cb" }
+                })
+                {
+                    r.Step(c[0] + "（" + c[1] + "）");
+
+                    AuthZResponse authz = await client.AuthorizeAndGrantAsync(HttpRedirectUriTests.Parameters(reg, "code", c[1], "state-rt54501"));
+
+                    r.Verify(c[0] + "：**要求の redirect_uri へ認可コードを返す**",
+                        (authz.Location ?? "").StartsWith(c[1] + "?", StringComparison.Ordinal)
+                            && string.IsNullOrEmpty(authz.Get("error")) && !string.IsNullOrEmpty(authz.Code),
+                        c[1] + " へ、code を", authz.ToString());
+
+                    if (first == null && !string.IsNullOrEmpty(authz.Code))
+                    {
+                        first = authz.Code;
+
+                        r.Step("引き換え：要求で使った値（ポート 50001）では引き換えられ、登録の値（ポート 12347）では引き換えられない");
+
+                        JsonResponse wrong = await client.TokenWithBasicAuthAsync(new Dictionary<string, string>()
+                        {
+                            { "grant_type", "authorization_code" },
+                            { "code", authz.Code },
+                            { "redirect_uri", KnownClients.LoopbackRedirectUri478 }
+                        }, reg.ClientId, reg.ClientSecret);
+
+                        r.Verify("登録の値（ポート 12347）では引き換えられない", (int)wrong.StatusCode == 400 && string.IsNullOrEmpty(wrong.AccessToken),
+                            "400・アクセス トークン無し", "HTTP " + (int)wrong.StatusCode + " / " + wrong.String("error"));
+
+                        AuthZResponse again = await client.AuthorizeAndGrantAsync(HttpRedirectUriTests.Parameters(reg, "code", c[1], "state-rt54501"));
+
+                        JsonResponse token = await client.TokenWithBasicAuthAsync(new Dictionary<string, string>()
+                        {
+                            { "grant_type", "authorization_code" },
+                            { "code", again.Code },
+                            { "redirect_uri", c[1] }
+                        }, reg.ClientId, reg.ClientSecret);
+
+                        r.Verify("要求で使った値（ポート 50001）では引き換えられる", (int)token.StatusCode == 200 && !string.IsNullOrEmpty(token.AccessToken),
+                            "200・アクセス トークン", "HTTP " + (int)token.StatusCode + " / " + token.String("error"));
+                    }
+                }
+
+                foreach (string[] c in new[]
+                {
+                    new[] { "localhost のポート違い（localhost は例外にしない）", "http://localhost:50003/cb" },
+                    new[] { "127.0.0.1 のパス違い", "http://127.0.0.1:12347/other" }
+                })
+                {
+                    r.Step(c[0] + "（" + c[1] + "）");
+
+                    AuthZResponse denied = await client.AuthorizeAsync(HttpRedirectUriTests.Parameters(reg, "code", c[1], "state-rt54501"));
+
+                    r.Verify(c[0] + "：**その redirect_uri へ応答しない**", !(denied.Location ?? "").StartsWith(c[1], StringComparison.Ordinal),
+                        c[1] + " へ送らない", denied.Location ?? "（Location 無し）");
+
+                    r.Verify(c[0] + "：エラー画面になる",
+                        denied.Where == ParameterLocation.None && (denied.Body ?? "").Contains("text-danger"),
+                        "エラー画面", denied.Where == ParameterLocation.None ? Html.Describe(denied.Body) : "**" + denied.ToString() + "**");
                 }
 
                 r.Done();

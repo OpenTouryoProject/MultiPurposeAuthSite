@@ -9,6 +9,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/03  玄人 幸道         新規（Helper から切り出し。#294）
+//*  2026/12/18  玄人 幸道         古い形（$2$）のパスワードのテスト利用者を、サインインの度に作り・戻す SeedLegacyPasswordTestUserOnSignIn を足した（#575）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -193,6 +194,37 @@ namespace MultiPurposeAuthSite.Controllers
             }
             
             #endregion
+        }
+
+        /// <summary>
+        /// 古い形（`$2$`）のパスワードのテスト利用者でのサインインなら、利用者を作り、ハッシュを `$2$` に戻す（#575）。
+        /// </summary>
+        /// <param name="uid">サインインの画面に入力された値</param>
+        /// <returns>Task</returns>
+        /// <remarks>
+        /// **本番（テスト データを撒かない配備）では、何もしない。**
+        /// **戻した後のサインインが、古い形の照合と置き換えの経路を通る**（`RT-575.*`。`TestLegacyPassword`）。
+        /// **初期化済みの DB にも居なければ作る**（`CreateTestUsers` は、初期化済みなら何もしない）。
+        /// </remarks>
+        private async Task SeedLegacyPasswordTestUserOnSignIn(string uid)
+        {
+            if (!TestLegacyPassword.Applies(uid))
+            {
+                return;
+            }
+
+            if (await this.UserManager.FindByNameAsync(uid) == null)
+            {
+                ApplicationUser user = ApplicationUser.CreateUser(uid, uid + TestUserEmailDomain, true);
+
+                if ((await this.UserManager.CreateAsync(user, Config.TestUserPWD)).Succeeded)
+                {
+                    ApplicationUser created = await this.UserManager.FindByNameAsync(uid);
+                    await this.UserManager.AddToRoleAsync(created.Id, Const.Role_User);
+                }
+            }
+
+            TestLegacyPassword.ResetOnSignIn(uid);
         }
     }
 }

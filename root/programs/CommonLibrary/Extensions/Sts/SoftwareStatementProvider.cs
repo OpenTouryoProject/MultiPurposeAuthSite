@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/20  玄人 幸道         新規（#307 の段階 4）
 //*  2026/11/06  玄人 幸道         Open棟梁 の OAuth2AndOIDCConst に在る名前は、そちらを使うようにした（OpenTouryo#663。#337）
+//*  2026/12/16  玄人 幸道         発行者の鍵が短い（OpenTouryo#816）ときも、読めない証明書と同じく次の鍵を試し、理由に例外の文言を残す（#573・#554）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -264,13 +265,14 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 }
                 catch (Exception ex)
                 {
-                    //  **設定の誤り**（証明書が無い・読めない・本文が壊れている）。
-                    //    **理由を残す**（#253 の方針）。**statement が壊れている訳ではない。**
-                    //    **他の鍵が在れば、そちらを試す**（**1 本の誤りで全部を止めない**）。
+                    //  **設定の誤り**（証明書が無い・読めない・本文が壊れている）か、
+                    //  **2048 ビットより短い RSA の鍵**（部品が `ArgumentException` で断る。OpenTouryo#816。RFC 7518 §3.3。#573・#554）。
+                    //    **理由を残す**（#253 の方針。文言で、短い鍵と読めない証明書を見分けられる）。**statement が壊れている訳ではない。**
+                    //    **他の鍵が在れば、そちらを試す**（**1 本の誤りで全部を止めない**）。**1 本も使えなければ、信頼していない発行者として断る。**
                     Logging.MyOperationTrace(string.Format(
                         "The certificate ({0}, {1}) of the software_statement issuer {2} "
-                        + "could not be read. ({3})",
-                        i + 1, isBody ? "body" : "file", issuer.Label, ex.GetType().Name));
+                        + "could not be read. ({3}: {4})",
+                        i + 1, isBody ? "body" : "file", issuer.Label, ex.GetType().Name, ex.Message));
 
                     continue;
                 }

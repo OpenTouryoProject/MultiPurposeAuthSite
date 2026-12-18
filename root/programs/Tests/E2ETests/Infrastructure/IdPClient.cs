@@ -72,10 +72,14 @@
 //*  2026/12/13  玄人 幸道         すべての応答の SAML2 の自動送信フォームに、形の規則（Saml2ResponseShape）を当てる（#484）
 //*  2026/12/13  玄人 幸道         ほかのブラウザの Cookie をすべて写す口（CopyCookiesFrom）を足した（#535）
 //*  2026/12/15  玄人 幸道         SignInAsync の既定の利用者を替える DefaultUserName を足した（使い捨ての利用者。#559）
+//*  2026/12/17  玄人 幸道         /2fa_result にサインインの試みの値（attempt）を添えて送る口を足した（#560）
+//*  2026/12/17  玄人 幸道         受けた Set-Cookie の名前と属性（値を除く）を控える口（SetCookiesSeen）を足した（#566）
+//*  2026/12/18  玄人 幸道         サインアウトの口（SignOutAsync）を足した（/Account/Logout は偽造防止のトークン付きの POST だけで受ける。#568）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography.X509Certificates;
@@ -107,6 +111,51 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
         /// <summary>応答を見る中継（SAML2 の形の規則を当てる。#484）</summary>
         private readonly Saml2ShapeHandler _shape;
+
+        /// <summary>受けた Set-Cookie（値を除く。#566）</summary>
+        private readonly List<string> _setCookiesSeen = new List<string>();
+
+        /// <summary>
+        /// これまでに受けたすべての応答の `Set-Cookie` を、**値を除いて**（`名前; 属性…`）受けた順に返す（#566）。
+        /// </summary>
+        /// <remarks>
+        /// **Cookie の属性（`Secure`・`HttpOnly`・`SameSite`・`Path`）と名前の接頭辞を測る**ために在る（ASVS 5.0.0 3.3。`RT-566.*`）。
+        /// `CookieContainer` は属性の一部（`SameSite`）を持たないので、応答のヘッダから拾う。**値は返さない**（`CookieNames` と同じ考え）。
+        /// </remarks>
+        public IReadOnlyList<string> SetCookiesSeen
+        {
+            get
+            {
+                lock (this._setCookiesSeen)
+                {
+                    return this._setCookiesSeen.ToList();
+                }
+            }
+        }
+
+        /// <summary>Set-Cookie を、値を除いて控える（#566）</summary>
+        /// <param name="res">応答</param>
+        private void RecordSetCookies(HttpResponseMessage res)
+        {
+            IEnumerable<string> values;
+
+            if (!res.Headers.TryGetValues("Set-Cookie", out values))
+            {
+                return;
+            }
+
+            lock (this._setCookiesSeen)
+            {
+                foreach (string v in values)
+                {
+                    int eq = v.IndexOf('=');
+                    int semi = v.IndexOf(';');
+                    string name = (0 <= eq) ? v.Substring(0, eq).Trim() : v.Trim();
+                    string attributes = (0 <= semi) ? v.Substring(semi) : "";
+                    this._setCookiesSeen.Add(name + attributes);
+                }
+            }
+        }
 
         /// <summary>テスト対象</summary>
         public TargetInfo Target { get; }
@@ -265,7 +314,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             this._handler.ServerCertificateCustomValidationCallback =
                 HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
 
-            this._shape = new Saml2ShapeHandler(this._handler);
+            this._shape = new Saml2ShapeHandler(this._handler, this.RecordSetCookies);
             this._http = new HttpClient(this._shape, false);
             this._http.Timeout = TimeSpan.FromSeconds(60);
             IdPClient.UseJapanese(this._http);
@@ -341,10 +390,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// </remarks>
         private sealed class Saml2ShapeHandler : DelegatingHandler
         {
+            /// <summary>応答を受けたときに呼ぶ（Set-Cookie を控える。#566）</summary>
+            private readonly Action<HttpResponseMessage> _onResponse;
+
             /// <summary>コンストラクタ</summary>
             /// <param name="inner">HttpClientHandler（Cookie を持つ）</param>
-            public Saml2ShapeHandler(HttpMessageHandler inner) : base(inner)
+            /// <param name="onResponse">応答を受けたときに呼ぶ（#566）</param>
+            public Saml2ShapeHandler(HttpMessageHandler inner, Action<HttpResponseMessage> onResponse) : base(inner)
             {
+                this._onResponse = onResponse;
             }
 
             /// <summary>SendAsync</summary>
@@ -355,6 +409,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 HttpRequestMessage request, System.Threading.CancellationToken cancellationToken)
             {
                 HttpResponseMessage res = await base.SendAsync(request, cancellationToken);
+
+                this._onResponse?.Invoke(res);
 
                 if (res.Content != null && res.Content.Headers.ContentType != null
                     && res.Content.Headers.ContentType.MediaType == "text/html")
@@ -1808,8 +1864,24 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <returns>JsonResponse（本文は "OK" / "NG"）</returns>
         public Task<JsonResponse> TwoFactorPushResultAsync(string accessToken, string code)
         {
-            return this.PostJsonWithAuthorizationAsync("/2fa_result",
-                new Dictionary<string, string>() { { "code", code } },
+            return this.TwoFactorPushResultAsync(accessToken, code, null);
+        }
+
+        /// <summary>/2fa_result に、サインインの試みの値（attempt）も添えて承認を送る（#560）</summary>
+        /// <param name="accessToken">認証デバイスのクライアントの access_token</param>
+        /// <param name="code">2FA のコード</param>
+        /// <param name="attempt">プッシュの data の attempt（null なら送らない）</param>
+        /// <returns>JsonResponse</returns>
+        public Task<JsonResponse> TwoFactorPushResultAsync(string accessToken, string code, string attempt)
+        {
+            Dictionary<string, string> form = new Dictionary<string, string>() { { "code", code } };
+
+            if (attempt != null)
+            {
+                form["attempt"] = attempt;
+            }
+
+            return this.PostJsonWithAuthorizationAsync("/2fa_result", form,
                 accessToken == null ? null : "Bearer " + accessToken);
         }
 
@@ -1966,6 +2038,35 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             HttpResponseMessage res = await this.GetAsync("/Manage/Index");
 
             return res.StatusCode == HttpStatusCode.OK;
+        }
+
+        /// <summary>
+        /// 画面からサインアウトする（POST /Account/Logout。#568）。
+        /// </summary>
+        /// <returns>POST の応答</returns>
+        /// <remarks>
+        /// **`/Account/Logout` は、偽造防止のトークン付きの POST だけでサインアウトする**（GET は確認の画面。OWASP ASVS 5.0.0 3.5.3）。
+        /// **確認の画面（GET）からトークンを取り、POST する。** サインインしていなければ、確認の画面は出ずにトークンを取れないので、例外にする。
+        /// </remarks>
+        public async Task<HttpResponseMessage> SignOutAsync()
+        {
+            HttpResponseMessage get = await this.GetAsync("/Account/Logout");
+            string html = await get.Content.ReadAsStringAsync();
+
+            Match m = AntiforgeryRegex.Match(html);
+            if (!m.Success)
+            {
+                throw new InvalidOperationException(
+                    "サインアウトの確認の画面から __RequestVerificationToken を取得できませんでした（HTTP "
+                    + (int)get.StatusCode + "。サインインしていない？）。");
+            }
+
+            HttpResponseMessage res = await this.PostFormAsync("/Account/Logout",
+                new Dictionary<string, string>() { { "__RequestVerificationToken", m.Groups["value"].Value } });
+
+            this.IsSignedIn = false;
+
+            return res;
         }
 
         /// <summary>ログアウトが行われた（リダイレクトで返った）ら、サインイン済みの印を降ろす</summary>

@@ -178,6 +178,24 @@ namespace MultiPurposeAuthSite.Resources {
         }
 
         /// <summary>
+        ///   The SubjectConfirmation of the assertion is not bearer (Web SSO accepts only a bearer assertion). に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string Saml2NotBearer {
+            get {
+                return ResourceManager.GetString("Saml2NotBearer", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   The assertion has a condition that cannot be evaluated (Conditions other than AudienceRestriction, OneTimeUse and ProxyRestriction, or an unknown attribute). に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string Saml2ConditionIndeterminate {
+            get {
+                return ResourceManager.GetString("Saml2ConditionIndeterminate", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   InResponseTo differs from the ID of the sent request: {0} (expected: {1}) に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string Saml2InResponseToMismatch {
@@ -390,6 +408,15 @@ namespace MultiPurposeAuthSite.Resources {
         public static string CheckLegacyCerFilePathKey {
             get {
                 return ResourceManager.GetString("CheckLegacyCerFilePathKey", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   The same signing key is set for more than one alg ({0}). Set a different key for each alg (RFC 8725 section 3.1). に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string CheckSigningKeySharedAcrossAlgs {
+            get {
+                return ResourceManager.GetString("CheckSigningKeySharedAcrossAlgs", resourceCulture);
             }
         }
 

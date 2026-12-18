@@ -24,6 +24,9 @@
     //*  2026/11/24  玄人 幸道         認可の要求から来たときは、クライアントのロゴ・ポリシー・利用規約を出す（#427）
     //*  2026/11/28  玄人 幸道         ボタンのハンドラを、jQuery の ready を待たずに付ける（#440）
     //*  2026/12/15  玄人 幸道         WebAuthn の userVerification の選択肢を消した（サーバが required にする。#561）
+    //*  2026/12/16  玄人 幸道         第三者の CDN から読んでいた SweetAlert・popper.js・その CSS を消した（ダイアログは ffWebauthn.js の画面の中の表示にした。RFC 9700 §4.2.4。#548）
+    //*  2026/12/17  玄人 幸道         インラインのスクリプト・onclick を、外のファイル（login.js）に移した（CSP の script-src 'self'。#576）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -38,9 +41,7 @@
 @* スクリプト・セクション（RenderSection("HeaderScriptsSection", required: true)に出力されます） *@
 @section HeaderScriptsSection{
     <!-- Head 部の section -->
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.11.0/umd/popper.min.js"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/limonte-sweetalert2/6.10.1/sweetalert2.min.css" />
+    @* **第三者の CDN のスクリプト・スタイル（SweetAlert・popper.js）を読まない**（RFC 9700 §4.2.4。#548） *@
 }
 
 <h2>@ViewBag.Title</h2>
@@ -55,7 +56,7 @@
             @await Html.PartialAsync("_ClientDisplayPartial", clientDisplay)
         }
         <section id="loginForm">
-            @using (Html.BeginForm("Login", "Account", FormMethod.Post, new { id = "LoginForm", @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+            @using (Html.BeginForm("Login", "Account", FormMethod.Post, new { id = "LoginForm", @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
             {
                 @Html.AntiForgeryToken()
                 @Html.ValidationSummary(true, "", new { @class = "text-danger" })
@@ -181,7 +182,7 @@
             <div class="sample-box-1">
                 @AccountViews.WebAuthnLogin
                 <section>
-                    <button id="webauthn_signin" class="btn btn-primary" type="button" onclick="getAssertion1()">@AccountViews.WebAuthnLoginSubmit</button>
+                    <button id="webauthn_signin" class="btn btn-primary" type="button">@AccountViews.WebAuthnLoginSubmit</button>
                     @* **利用者の確認（userVerification）は選ばせない。サーバが required にする**（#561） *@
                     <div class="form-group">
                         <div class="alert-wrapper" id="error-alert" style="display:none">
@@ -192,7 +193,7 @@
                         <div class="warning-wrapper" id="warning-alert" style="display:none">
                             <div class="alert alert-warning alert-dismissible fade show" role="alert">
                                 <span id="warning-alert-msg"></span>
-                                <button type="button" class="close" aria-label="Close" onclick="hideWarningAlert()">
+                                <button type="button" class="close" aria-label="Close">
                                     <span aria-hidden="true">&times;</span>
                                 </button>
                             </div>
@@ -207,53 +208,6 @@
 @* スクリプト・セクション（RenderSection("FooterScriptsSection", required: true)に出力されます） *@
 @section FooterScriptsSection{
     <!-- Footer 部の section -->
-    <script>
-        //  **ボタンのハンドラは、ready を待たずに、この場で付ける**（document への委譲。#440）。
-        //    **ボタンは type="button" で、送信するのはこのハンドラだけ**である。
-        //    **jQuery 3 は $(function) をタイマーで後から呼ぶ**ので、それまでに押すと何も起きなかった
-        //    （読み込みの途中で押した利用者、適合性テストの自動操作のブラウザ。RT-440.1）。
-        $(document).on("click", "#normal_signin", function () {
-            // button name
-            $("#submitButtonName").val(this.value);
-            // submit
-            $("#LoginForm").submit();
-        });
-    </script>
-
-    <script>
-        // Id federationLogin
-        //  **ID 連携のボタンは、OIDC も SAML2 も、1 件でも n 件でも同じ扱い**（#292 の段階 1）。
-        //    **class で束ねる。** **id で束ねていた頃は、SAML2 のボタンに
-        //    ハンドラが付いておらず、ブラウザでは押しても何も起きなかった**
-        //    （E2E はフォームを直接 POST するので、気付けなかった）。
-        //  **サインインのボタンと同じく、ready を待たずに付ける**（#440）。
-        $(document).on("click", ".id_federation_button", function () {
-            // button name
-            $("#submitButtonName").val(this.value);
-            // **どの上流か**（空なら既定）
-            $("#IdpKey").val($(this).data("idp-key"));
-            // submit
-            $("#LoginForm").submit();
-        });
-    </script>
-    @if (Config.FIDOServerMode == EnumFidoType.WebAuthn)
-    {
-        <script>
-            // WebAuthn
-
-            // body.onload代替
-            detectFIDOSupport();
-
-            if ($("#SequenceNo").val() === "0") {
-                // getAssertion1();
-            }
-            else if ($("#SequenceNo").val() === "1") {
-                // getAssertion2() -> verifyAssertion();
-                getAssertion2();
-            }
-            else if ($("#SequenceNo").val() === "2") {
-                verifiedAssertion();
-            }
-        </script>
-    }
+    @* **ボタンのハンドラ（サインイン・ID 連携・WebAuthn）は外のファイルで付ける**（CSP の script-src 'self'。#576）。**ready を待たずに付けるのは同じ**（#440） *@
+    <script src="~/js/multiauthsite/pages/login.js" asp-append-version="true"></script>
 }

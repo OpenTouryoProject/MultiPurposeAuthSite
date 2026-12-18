@@ -37,6 +37,7 @@
 //*  2026/12/03  玄人 幸道         ReasonOf に NotYetValid（NotBefore が未来・読めない。OpenTouryo#733）の理由を足した（#453）
 //*  2026/12/13  玄人 幸道         ReasonOf に DestinationMismatch（署名した応答の Destination が ACS URL と違う・無い。OpenTouryo#792）の理由を足した（#539）
 //*  2026/12/13  玄人 幸道         ReasonOf のエラー応答の理由に、2 段目の状態コードを添える（SAML Core 3.2.2.2。OpenTouryo#794。#539）
+//*  2026/12/16  玄人 幸道         ReasonOf に NotBearer・ConditionIndeterminate（OpenTouryo#798）の理由を足した（#573）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -194,6 +195,16 @@ namespace MultiPurposeAuthSite.SamlProviders
                     //  **OpenTouryo#792 から部品が照合する。** **以前は `default` に落ち、「署名が不正」と出していた**（#539）。
                     return string.Format(Resources.Diagnostics.Saml2DestinationMismatch,
                         CmnSaml2Response.OrNone(result.Destination), expectedAcsUrl);
+
+                case SAML2VerifyResult.Reasons.NotBearer:
+                    //  **照合する SubjectConfirmation（SubjectConfirmationData を持つもの）の Method が bearer でない**（SAML Profiles §4.1.4.2・§4.1.4.3）。
+                    //  **OpenTouryo#798 から部品が断る。** case が無いと `default` に落ち、「署名が不正」と出る（#573）。
+                    return Resources.Diagnostics.Saml2NotBearer;
+
+                case SAML2VerifyResult.Reasons.ConditionIndeterminate:
+                    //  **Conditions に評価できない条件が在る**（Indeterminate の Assertion は拒否する。SAML Core 2.5.1.1）。
+                    //  **OpenTouryo#798 から部品が断る。** case が無いと `default` に落ち、「署名が不正」と出る（#573）。
+                    return Resources.Diagnostics.Saml2ConditionIndeterminate;
 
                 case SAML2VerifyResult.Reasons.InResponseToMismatch:
                     return string.Format(Resources.Diagnostics.Saml2InResponseToMismatch,

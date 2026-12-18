@@ -27,6 +27,7 @@
 //*  2026/11/08  玄人 幸道         FAPI2 の引き換えと、結果の画面の更新・取り消し・照会を、登録の方法で送る。FAPI2 は code_verifier も送る（OpenTouryo#676。#345）
 //*  2026/11/17  玄人 幸道         自己テストの SP 役は、応答の Audience を自分の entityID と照合する（#389）
 //*  2026/12/03  玄人 幸道         IdToken.Verify を、必須のハッシュ・クレームを受ける版にし、None を明示した（トークン エンドポイントの ID トークンでは任意。OpenTouryo#734。#459）
+//*  2026/12/17  玄人 幸道         自己テストの途中の値の Cookie の名前に、配備の接頭辞と __Host- を掛けた（#566）
 //**********************************************************************************
 
 /*
@@ -80,10 +81,10 @@ namespace MultiPurposeAuthSite.Controllers
             }
             else
             {
-                clientId = Request.Cookies[Const.TestClientId]?.Value;
+                clientId = Request.Cookies[Config.PrefixedCookieName(Const.TestClientId)]?.Value;
                 if (!string.IsNullOrEmpty(clientId))
                 {
-                    Response.Cookies[Const.TestClientId].Value = "";
+                    Response.Cookies[Config.PrefixedCookieName(Const.TestClientId)].Value = "";
                 }
             }
 
@@ -95,10 +96,10 @@ namespace MultiPurposeAuthSite.Controllers
             }
             else
             {
-                state = Request.Cookies[Const.TestState]?.Value;
+                state = Request.Cookies[Config.PrefixedCookieName(Const.TestState)]?.Value;
                 if (!string.IsNullOrEmpty(state))
                 {
-                    Response.Cookies[Const.TestState].Value = "";
+                    Response.Cookies[Config.PrefixedCookieName(Const.TestState)].Value = "";
                 }
             }
 
@@ -110,10 +111,10 @@ namespace MultiPurposeAuthSite.Controllers
             }
             else
             {
-                redirect_uri = Request.Cookies[Const.TestRedirectUri]?.Value;
+                redirect_uri = Request.Cookies[Config.PrefixedCookieName(Const.TestRedirectUri)]?.Value;
                 if (!string.IsNullOrEmpty(redirect_uri))
                 {
-                    Response.Cookies[Const.TestRedirectUri].Value = "";
+                    Response.Cookies[Config.PrefixedCookieName(Const.TestRedirectUri)].Value = "";
                 }
             }
 
@@ -125,10 +126,10 @@ namespace MultiPurposeAuthSite.Controllers
             }
             else
             {
-                nonce = Request.Cookies[Const.TestNonce]?.Value;
+                nonce = Request.Cookies[Config.PrefixedCookieName(Const.TestNonce)]?.Value;
                 if (!string.IsNullOrEmpty(nonce))
                 {
-                    Response.Cookies[Const.TestNonce].Value = "";
+                    Response.Cookies[Config.PrefixedCookieName(Const.TestNonce)].Value = "";
                 }
             }
 
@@ -140,10 +141,10 @@ namespace MultiPurposeAuthSite.Controllers
             }
             else
             {
-                code_verifier = Request.Cookies[Const.TestCodeVerifier]?.Value;
+                code_verifier = Request.Cookies[Config.PrefixedCookieName(Const.TestCodeVerifier)]?.Value;
                 if (!string.IsNullOrEmpty(code_verifier))
                 {
-                    Response.Cookies[Const.TestCodeVerifier].Value = "";
+                    Response.Cookies[Config.PrefixedCookieName(Const.TestCodeVerifier)].Value = "";
                 }
             }
         }
@@ -165,11 +166,11 @@ namespace MultiPurposeAuthSite.Controllers
             }
             else
             {
-                id = Request.Cookies[Const.TestSamlRequestId]?.Value;
+                id = Request.Cookies[Config.PrefixedCookieName(Const.TestSamlRequestId)]?.Value;
 
                 if (!string.IsNullOrEmpty(id))
                 {
-                    Response.Cookies[Const.TestSamlRequestId].Value = "";
+                    Response.Cookies[Config.PrefixedCookieName(Const.TestSamlRequestId)].Value = "";
                 }
             }
 

@@ -17,6 +17,7 @@
     //*  日時        更新者            内容
     //*  ----------  ----------------  -------------------------------------------------
     //*  2026/10/20  玄人 幸道         新規（#307 の段階 5-a-2 / D-4）
+    //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -93,7 +94,7 @@ else
                     </td>
                     <td>
                         @using (Html.BeginForm("RemoveSaml2OAuth2Data", "Manage", FormMethod.Post,
-                            new { @class = "form-horizontal", role = "form", onsubmit = "Fx_OnSubmit();" }))
+                            new { @class = "form-horizontal", role = "form", data_mpas_onsubmit = "1" }))
                         {
                             @Html.AntiForgeryToken()
                             <input type="hidden" name="clientId" value="@registration.ClientID" />

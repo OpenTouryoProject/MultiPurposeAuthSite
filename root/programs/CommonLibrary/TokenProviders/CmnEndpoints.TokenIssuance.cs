@@ -42,6 +42,8 @@
 //*  2026/11/24  玄人 幸道         fapi2 の登録は、登録の項目によらず、送信者に縛れないトークン要求を断る（FAPI 2.0 Security Profile §5.3.2.1 の 4。#429）
 //*  2026/12/08  玄人 幸道         fapi1・fapi_ciba の登録も、登録の項目によらず、送信者に縛れないトークン要求を断るようにした（#499・#502）
 //*  2026/12/10  玄人 幸道         id_token を暗号化する RSA の鍵が 2048 ビットより短ければ、その登録の要求を unauthorized_client で断るようにした（#482）
+//*  2026/12/16  玄人 幸道         登録の署名の alg は、鍵を設定したものだけ受けるようにした（#571）
+//*  2026/12/18  玄人 幸道         ROPC で照合に通った古い形のパスワードのハッシュを、今の形に置き換える ReplaceUserPasswordHash を足した（#575）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -52,6 +54,7 @@ using MultiPurposeAuthSite.Data;
 using MultiPurposeAuthSite.Util.Sts;
 using MultiPurposeAuthSite.Log;
 using MultiPurposeAuthSite.Extensions.Sts;
+using MultiPurposeAuthSite.Password;
 
 using System;
 using System.Collections.Generic;
@@ -180,6 +183,36 @@ namespace MultiPurposeAuthSite.TokenProviders
                 "{0}({1}) could not be updated. (conflicts at the token endpoint)", user.Id, user.UserName));
         }
 
+        /// <summary>古い形のパスワードのハッシュを、今の形に置き換える（#575）</summary>
+        /// <param name="user">ApplicationUser（照合に通った利用者）</param>
+        /// <param name="password">照合に通ったパスワード</param>
+        /// <remarks>
+        /// **パスワードは変わっていない**ので、ハッシュだけを置き換える（`ReplacePasswordHash`。変更日も SecurityStamp も変えない）。
+        /// **画面のサインイン（`UserManagerCore`・`ApplicationUserManager` の `VerifyPasswordAsync`）と同じ扱い。**
+        /// **書けなくても応答は変えない**（次の照合で置き換える）。
+        /// **競合して読み直したら、ハッシュが照合したハッシュのままのときだけ置き換える**（その間にパスワードを変えていたら、古いパスワードで書き戻さない。#575 の別モデルのレビュー）。
+        /// </remarks>
+        private static void ReplaceUserPasswordHash(ApplicationUser user, string password)
+        {
+#if NETFX
+            string hash = (new CustomPasswordHasher()).HashPassword(password);
+#else
+            string hash = (new CustomPasswordHasher<ApplicationUser>()).HashPassword(user, password);
+#endif
+            string verified = user.PasswordHash;
+
+            CmnEndpoints.RetryOnUserConflict(user, (current) =>
+            {
+                if (!string.Equals(current.PasswordHash, verified, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                current.ReplacePasswordHash(hash);
+                CmnUserStore.Update(current);
+            });
+        }
+
         /// <summary>成功したので、数えた分を消す</summary>
         /// <param name="user">ApplicationUser</param>
         /// <remarks>**書くことが無ければ、書かない**（成功のたびに UPDATE を撃たない）。</remarks>
@@ -280,7 +313,8 @@ namespace MultiPurposeAuthSite.TokenProviders
             //   ここで止めないと、**発行の直前で既定（RS256）に落ちて、設定の誤りが分からない。**
             string signingAlg = Helper.GetInstance().GetIdTokenSignedResponseAlg(client_id);
 
-            if (!JwsFactory.IsSupported(signingAlg))
+            //   **鍵を設定していない alg も断る**（RSA の鍵は alg ごと。#571）。
+            if (!SigningKeys.IsAvailable(signingAlg))
             {
                 err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.unauthorized_client);
                 err.Add(OAuth2AndOIDCConst.error_description,
@@ -289,7 +323,7 @@ namespace MultiPurposeAuthSite.TokenProviders
             }
 
             // **JARM の署名 alg も同じく確かめる**（#370）。**応答を返す直前に例外にしないため。**
-            if (!JwsFactory.IsSupported(Helper.GetInstance().GetAuthorizationSignedResponseAlg(client_id)))
+            if (!SigningKeys.IsAvailable(Helper.GetInstance().GetAuthorizationSignedResponseAlg(client_id)))
             {
                 err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.unauthorized_client);
                 err.Add(OAuth2AndOIDCConst.error_description,

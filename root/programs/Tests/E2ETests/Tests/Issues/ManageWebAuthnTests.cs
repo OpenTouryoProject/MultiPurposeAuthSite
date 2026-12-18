@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/10  玄人 幸道         新規（#277 の段階 7）
 //*  2026/10/29  玄人 幸道         RT-294.62（利用者名を変えると資格情報も移る）を足した（#294）
+//*  2026/12/18  玄人 幸道         パスキーを消すとき、今のパスワードを送るようにした（#568）
 //**********************************************************************************
 
 using System;
@@ -312,6 +313,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             foreach (string key in publicKeys)
             {
                 form.Add(new KeyValuePair<string, string>("publicKeys", key));
+            }
+
+            //  **消すときは、今のパスワードを送る**（#568）。
+            if (0 < publicKeys.Count)
+            {
+                form.Add(new KeyValuePair<string, string>("password", client.Config.Get("TestUserPWD")));
             }
 
             HttpResponseMessage res = await client.PostFormAsync(

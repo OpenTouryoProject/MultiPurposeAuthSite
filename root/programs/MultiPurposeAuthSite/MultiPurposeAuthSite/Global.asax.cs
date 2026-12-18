@@ -28,6 +28,9 @@
 //*  2026/11/18  玄人 幸道         起動のときの HttpClient にも、時間と大きさの上限（既定の値）を掛けるようにした（#375）
 //*  2026/11/18  玄人 幸道         Helper を起動のときに初期化し、共有の HttpClient（ID 連携のプロキシの組）を最初の要求から使うようにした（#406）
 //*  2026/12/05  玄人 幸道         AntiForgery に X-Frame-Options を付けさせないようにした（グローバル フィルタが付ける。#475）
+//*  2026/12/16  玄人 幸道         起動のときに、JWK の alg と違う alg ではその JWK で検証しないようにした（MatchJwkAlg。#571）
+//*  2026/12/17  玄人 幸道         Secure を強制する配備では、AntiForgery の Cookie の名前にも __Host- を付ける（#566）
+//*  2026/12/17  玄人 幸道         X-Frame-Options を付ける箇所のコメントを、SecurityHeadersModule に直した（#565）
 //**********************************************************************************
 
 // System
@@ -113,6 +116,10 @@ namespace MultiPurposeAuthSite
                     "The shared HttpClient could not be initialized at startup. ({0})", ex.GetType().Name));
             }
 
+            // **JWK の alg と違う alg では、その JWK で検証しない**（Open棟梁 の JwsFactory.MatchJwkAlg。RFC 8725 §3.1。#571）。
+            //   プロセス全体に効く。どの口に効くかは SigningKeys.UseOneAlgPerJwk の remarks。
+            MultiPurposeAuthSite.TokenProviders.SigningKeys.UseOneAlgPerJwk();
+
             // **開発向けの設定が残っていないかを確かめる**（#219。13_CONFIGURATION.md 11 節）。
             //   起動は止めない。警告を OPERATION ログに出すだけ。
             ProductionCheck.WarnIfRisky();
@@ -139,14 +146,16 @@ namespace MultiPurposeAuthSite
             //   net10.0 版は `PostConfigure<AntiforgeryOptions>`（Startup）で行っている。
             //
             //   **接頭辞が空なら、名前は従来どおりである**（PrefixCookieName がそのまま返す）。
-            if (!string.IsNullOrEmpty(Config.CookieNamePrefix))
+            //   **Secure を強制する配備（`<httpCookies requireSSL="true">`）では、接頭辞が空でも `__Host-` を付ける**（#566）。
+            //   Secure とパス（`/`）は、`<httpCookies>` の既定で付く。
+            if (Config.CookieNamesArePrefixed)
             {
                 AntiForgeryConfig.CookieName =
                     Config.PrefixedCookieName(AntiForgeryConfig.CookieName);
             }
 
             // **AntiForgery には、X-Frame-Options を付けさせない**（#475）。
-            //   **画面の応答すべてに、グローバル フィルタ（FrameOptionsFilter）が付ける。**
+            //   **すべての応答に、SecurityHeadersModule（#565。Web.config の modules）が付ける。**
             //   **部品は `AddHeader` で足す**ので、両方が付けると `X-Frame-Options` が 2 つになる。
             //   **部品が付けるのは偽造防止のトークンを出す画面だけ**で、ほかの画面には付いていなかった。
             AntiForgeryConfig.SuppressXFrameOptionsHeader = true;

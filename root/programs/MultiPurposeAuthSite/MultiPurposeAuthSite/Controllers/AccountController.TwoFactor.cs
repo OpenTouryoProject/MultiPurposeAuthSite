@@ -18,6 +18,8 @@
 //*  2026/10/25  玄人 幸道         新規（AccountController.cs から partial に分割。#294）
 //*  2026/10/28  玄人 幸道         ブラウザ記憶の既定を外し、アカウント記憶は RememberMe で決める、2FA のサインインをログに残す（#294）
 //*  2026/10/28  玄人 幸道         SendCode で選択肢を照合する（net10.0 版に揃えた。#294）
+//*  2026/12/17  玄人 幸道         プッシュの 2FA の承認を、サインインの試み（attempt）に結び付けた（#560）
+//*  2026/12/17  玄人 幸道         プッシュの 2FA の試みの Cookie の名前に、配備の接頭辞と __Host- を掛けた（#566）
 //**********************************************************************************
 
 /*
@@ -25,9 +27,11 @@
 （TOTP の認証アプリ・回復コードは net10.0 版だけ）
 */
 
+using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Entity;
 using MultiPurposeAuthSite.ViewModels;
 using MultiPurposeAuthSite.Manager;
+using MultiPurposeAuthSite.Notifications;
 using MultiPurposeAuthSite.Log;
 using MultiPurposeAuthSite.Util.IdP;
 using Sts = MultiPurposeAuthSite.Extensions.Sts;
@@ -153,7 +157,11 @@ namespace MultiPurposeAuthSite.Controllers
 
                 try
                 {
-                    sent = await SignInManager.SendTwoFactorCodeAsync(model.SelectedProvider);
+                    //  **MobileApp は、承認をこのサインインの試みに結び付けて送る**（OWASP ASVS 5.0.0 6.6.2。#560）。
+                    //    SendTwoFactorCodeAsync（プロバイダの NotifyAsync）は、このブラウザに試みの値を控えられない。
+                    sent = (model.SelectedProvider == MobileAppTokenProvider.ProviderName)
+                        ? await this.SendTwoFactorPushAsync(userId)
+                        : await SignInManager.SendTwoFactorCodeAsync(model.SelectedProvider);
                 }
                 catch (Exception ex)
                 {
@@ -344,7 +352,10 @@ namespace MultiPurposeAuthSite.Controllers
             }
 
             // 認証デバイスからの承認（無ければ null）
-            string code = TwoFactorPushProvider.Receive(userId);
+            //  **このブラウザの試み（Cookie）と、2FA の途中の利用者の両方が合う承認だけを受け取る**（#560）。
+            //    以前は利用者の Id だけで引いたので、同じ利用者の 2FA の途中にあるほかのブラウザでも受け取れた。
+            System.Web.HttpCookie attemptCookie = this.Request.Cookies[TwoFactorPushProvider.AttemptCookie];
+            string code = TwoFactorPushProvider.Receive(userId, attemptCookie == null ? null : attemptCookie.Value);
 
             if (string.IsNullOrEmpty(code))
             {
@@ -366,6 +377,9 @@ namespace MultiPurposeAuthSite.Controllers
                 // セッションの初期化
                 this.InitSessionAfterlogin();
 
+                // 試みは使い終えた（#560）
+                this.SetTwoFactorPushAttempt("", DateTime.Now.AddDays(-1));
+
                 // オペレーション・トレース・ログ出力
                 await this.LogTwoFactorSignInAsync(userId);
 
@@ -382,6 +396,66 @@ namespace MultiPurposeAuthSite.Controllers
             // 承認はあったが、サインインは成立しなかった（コードの期限切れ、ロックアウトなど）。
             // 画面は、そのまま手入力での完了を続けられる。
             return Json(new { approved = false }, JsonRequestBehavior.AllowGet);
+        }
+
+        /// <summary>プッシュの 2FA のコードを、試みの値と一緒に認証デバイスへ送る（#560）</summary>
+        /// <param name="userId">2FA の途中の利用者の id</param>
+        /// <returns>送れたら true（端末が登録されていなければ false）</returns>
+        /// <remarks>
+        /// SignInManager.SendTwoFactorCodeAsync と同じく、コードを作って送る。
+        /// **試みの値を、プッシュ（認証デバイスが `/2fa_result` へ送り返す）と、
+        /// このブラウザの Cookie（`TwoFactorPushStatus` が照らす）の両方に渡す。**
+        /// **コードでは試みを見分けられない**（同じ窓の中の 2 つの試みに同じコードが出る）。
+        /// </remarks>
+        private async Task<bool> SendTwoFactorPushAsync(string userId)
+        {
+            ApplicationUser user = await UserManager.FindByIdAsync(userId);
+
+            if (user == null || string.IsNullOrEmpty(user.DeviceToken))
+            {
+                return false;
+            }
+
+            string code = await UserManager.GenerateTwoFactorTokenAsync(userId, MobileAppTokenProvider.ProviderName);
+            //  **このブラウザの前の試みは捨てる**（前の通知の承認を、受け取る者の無いまま受け付けない）。
+            System.Web.HttpCookie previous = this.Request.Cookies[TwoFactorPushProvider.AttemptCookie];
+            TwoFactorPushProvider.Discard(userId, previous == null ? null : previous.Value);
+            string attempt = TwoFactorPushProvider.Issue(userId);
+
+            //  **通知の title・data の code は、MobileAppTokenProvider.NotifyAsync と揃える**（認証デバイスが読む）。
+            await FcmService.GetInstance().SendAsync(
+                user.DeviceToken, "2FA", "Two factor authentication",
+                new Dictionary<string, string>()
+                {
+                    { "code", code },
+                    { TwoFactorPushProvider.AttemptDataKey, attempt }
+                });
+
+            this.SetTwoFactorPushAttempt(attempt,
+                DateTime.Now.AddMinutes(TwoFactorPushProvider.ExpireMinutes));
+
+            return true;
+        }
+
+        /// <summary>プッシュの 2FA の試みの値を、このブラウザに控える（#560）</summary>
+        /// <param name="attempt">試みの値（消すときは空）</param>
+        /// <param name="expires">期限（消すときは過去）</param>
+        /// <remarks>
+        /// **待っている画面のポーリング（`TwoFactorPushStatus`）は同じサイトの要求**なので、`SameSite=Strict` でよい。
+        /// スクリプトから読む必要は無い（`HttpOnly`）。
+        /// </remarks>
+        private void SetTwoFactorPushAttempt(string attempt, DateTime expires)
+        {
+            this.Response.Cookies.Add(new System.Web.HttpCookie(TwoFactorPushProvider.AttemptCookie, attempt ?? "")
+            {
+                HttpOnly = true,
+                //  **配備が Secure を強制するなら、要求のスキームを問わず付ける**（#566。名前に `__Host-` が付くので、
+                //   Secure が無いとブラウザが捨てる。前段で TLS を終端すると IsSecureConnection は false になる）。
+                Secure = Config.CookieSecureRequired || this.Request.IsSecureConnection,
+                SameSite = System.Web.SameSiteMode.Strict,
+                Path = "/",
+                Expires = expires
+            });
         }
 
         /// <summary>2FA でサインインしたことをログに残す（#294）</summary>

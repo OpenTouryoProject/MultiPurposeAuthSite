@@ -18,6 +18,8 @@
 //*  2026/10/25  玄人 幸道         新規（AccountController.cs から partial に分割。#294）
 //*  2026/10/28  玄人 幸道         TOTP・回復コードでセッションを初期化、コードの誤りの文言、ロックアウトの画面、
 //*                                戻り先の保持、選択肢の照合、ブラウザ記憶の既定を直した（#294）
+//*  2026/12/17  玄人 幸道         プッシュの 2FA の承認を、サインインの試み（attempt）に結び付けた（#560）
+//*  2026/12/17  玄人 幸道         プッシュの 2FA の試みの Cookie の名前に、配備の接頭辞と __Host- を掛けた（#566）
 //**********************************************************************************
 
 /*
@@ -25,6 +27,7 @@
 TOTP の認証アプリ・回復コード）を担うAccountControllerの一部
 */
 
+using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.ViewModels;
 using MultiPurposeAuthSite.Notifications;
 using MultiPurposeAuthSite.Log;
@@ -37,6 +40,7 @@ using System.Linq;
 using System.Threading.Tasks;
 
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using AspNetId = Microsoft.AspNetCore.Identity;
@@ -206,12 +210,23 @@ namespace MultiPurposeAuthSite.Controllers
                     else if (model.SelectedProvider == _2FA_MobileApp)
                     {
                         // MobileApp
+                        //  **承認を、このサインインの試みに結び付ける**（OWASP ASVS 5.0.0 6.6.2。#560）。
+                        //    試みの値を、プッシュ（認証デバイスが `/2fa_result` へ送り返す）と、
+                        //    このブラウザの Cookie（`TwoFactorPushStatus` が照らす）の両方に渡す。
+                        //    **コードでは試みを見分けられない**（同じ窓の中の 2 つの試みに同じコードが出る）。
+                        //    **このブラウザの前の試みは捨てる**（前の通知の承認を、受け取る者の無いまま受け付けない）。
+                        TwoFactorPushProvider.Discard(user.Id, this.Request.Cookies[TwoFactorPushProvider.AttemptCookie]);
+                        string attempt = TwoFactorPushProvider.Issue(user.Id);
+
                         await FcmService.GetInstance().SendAsync(
                             user.DeviceToken, "2FA", "Two factor authentication",
                             new Dictionary<string, string>()
                             {
-                                { "code", code}
+                                { "code", code},
+                                { TwoFactorPushProvider.AttemptDataKey, attempt }
                             });
+
+                        this.SetTwoFactorPushAttempt(attempt);
                     }
                 }
                 catch (Exception ex)
@@ -398,7 +413,10 @@ namespace MultiPurposeAuthSite.Controllers
             }
 
             // 認証デバイスからの承認（無ければ null）
-            string code = TwoFactorPushProvider.Receive(user.Id);
+            //  **このブラウザの試み（Cookie）と、2FA の途中の利用者の両方が合う承認だけを受け取る**（#560）。
+            //    以前は利用者の Id だけで引いたので、同じ利用者の 2FA の途中にあるほかのブラウザでも受け取れた。
+            string code = TwoFactorPushProvider.Receive(
+                user.Id, this.Request.Cookies[TwoFactorPushProvider.AttemptCookie]);
 
             if (string.IsNullOrEmpty(code))
             {
@@ -420,6 +438,9 @@ namespace MultiPurposeAuthSite.Controllers
                 // セッションの初期化
                 this.InitSessionAfterlogin();
 
+                // 試みは使い終えた（#560）
+                this.Response.Cookies.Delete(TwoFactorPushProvider.AttemptCookie, new CookieOptions() { Path = "/" });
+
                 // オペレーション・トレース・ログ出力
                 Logging.MyOperationTrace(string.Format("{0}({1}) has signed in with 2FA.", user.Id, user.UserName));
 
@@ -436,6 +457,26 @@ namespace MultiPurposeAuthSite.Controllers
             // 承認はあったが、サインインは成立しなかった（コードの期限切れ、ロックアウトなど）。
             // 画面は、そのまま手入力での完了を続けられる。
             return this.Json(new { approved = false });
+        }
+
+        /// <summary>プッシュの 2FA の試みの値を、このブラウザに控える（#560）</summary>
+        /// <param name="attempt">試みの値（TwoFactorPushProvider.Issue）</param>
+        /// <remarks>
+        /// **待っている画面のポーリング（`TwoFactorPushStatus`）は同じサイトの要求**なので、`SameSite=Strict` でよい。
+        /// スクリプトから読む必要は無い（`HttpOnly`）。期限は、試みを保持する時間に合わせる。
+        /// </remarks>
+        private void SetTwoFactorPushAttempt(string attempt)
+        {
+            this.Response.Cookies.Append(TwoFactorPushProvider.AttemptCookie, attempt ?? "",
+                new CookieOptions()
+                {
+                    HttpOnly = true,
+                    //  **配備が Secure を強制するなら、要求のスキームを問わず付ける**（#566。Cookie ポリシーも付けるが、net48 版とそろえる）。
+                    Secure = Config.CookieSecureRequired || this.Request.IsHttps,
+                    SameSite = SameSiteMode.Strict,
+                    Path = "/",
+                    MaxAge = TimeSpan.FromMinutes(TwoFactorPushProvider.ExpireMinutes)
+                });
         }
 
         #endregion

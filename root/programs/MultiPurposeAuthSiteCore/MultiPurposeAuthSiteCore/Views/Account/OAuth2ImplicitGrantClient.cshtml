@@ -37,6 +37,7 @@
     //*  2019/02/18  西野 大介         FAPI2 CC対応実施
     //*  2020/01/07  西野 大介         PPID対応実施
     //*  2026/12/14  玄人 幸道         フラグメントを innerHTML ではなく textContent で書くようにした（OP のオリジンでスクリプトが動いた。#558）
+    //*  2026/12/17  玄人 幸道         インラインのスクリプトを、外のファイル（implicitclient.js）に移した（CSP の script-src 'self'。#576）
     //**********************************************************************************
 *@
 
@@ -68,81 +69,6 @@
 
 @* スクリプト・セクション（RenderSection("FooterScriptsSection", required: true)に出力されます） *@
 @section FooterScriptsSection{
-    <script type="text/javascript">
-
-        var fragment = "";
-
-        function CallOAuthAPI(url, token, requestData) {
-            alert(
-                "<url>" + "\n" + url + "\n" +
-                "<token>" + "\n" + token + "\n" +
-                "<data>" + "\n" + requestData);
-
-            var authorizationHeaders = null;
-
-            if (token) {
-                authorizationHeaders = { 'Authorization': 'Bearer ' + token };
-
-                $.ajax({
-                    type: 'get',
-                    url: url,
-                    crossDomain: true,
-                    headers: authorizationHeaders,
-                    success: function (responseData, textStatus, jqXHR) {
-                        alert(textStatus + ', ' + JSON.stringify(responseData));
-                    },
-                    error: function (responseData, textStatus, errorThrown) {
-                        alert(textStatus + ', ' + errorThrown.message);
-                    }
-                });
-            }
-            else {
-                $.ajax({
-                    type: 'post',
-                    url: url,
-                    crossDomain: true,
-                    data: requestData,
-                    success: function (responseData, textStatus, jqXHR) {
-                        alert(textStatus + ', ' + JSON.stringify(responseData));
-                    },
-                    error: function (responseData, textStatus, errorThrown) {
-                        alert(textStatus + ', ' + errorThrown.message);
-                    }
-                });
-            }
-        }
-
-        $(function () {
-
-            // フラグメントを取得し、
-            fragment = getFragment();
-
-            //alert("location.hash : " + window.location.hash);
-            //alert("Objected fragment : " + JSON.stringify(fragment));
-
-            // **フラグメントは外（URL を作った者）が決める値なので、HTML として書かない**（#558）。
-            //   innerHTML に書くと、`<img onerror=...>` のような値で、OP のオリジンでスクリプトが動いた。
-            document.getElementById("debug").textContent
-                = "Objected fragment : " + JSON.stringify(fragment);
-
-            // 「access_token」（Bearer Token）が
-            // "露見"しないようwindow.location.hashを消去。
-            // ~~~~~~
-            window.location.hash = fragment.state || '';
-
-            // OAuthGetUserClaimsWebAPI
-            //   access_token (Bearer Token) を使用して
-            //   AuthorizationServerのWebAPIにアクセスする。
-            $('#OAuth2UserInfoEndpoint').on('click', function () {
-                CallOAuthAPI($('#OAuth2UserInfoEndpoint').attr("url"), fragment.access_token, null);
-            });
-
-            // TestHybridFlowWebAPI
-            //   Hybridのテスト用のAuthorizationServerのWebAPIにアクセスする。
-            $('#TestHybridFlowWebAPI').on('click', function () {
-                CallOAuthAPI($('#TestHybridFlowWebAPI').attr("url"), null, 'code=' + fragment.code);
-            });
-        });
-
-    </script>
+    @* **スクリプトは外のファイル**（CSP の script-src 'self'。#576） *@
+    <script src="~/js/multiauthsite/pages/implicitclient.js" asp-append-version="true"></script>
 }

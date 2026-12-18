@@ -22,6 +22,7 @@
 //*  2026/10/30  玄人 幸道         電話番号の追加でパスワードを確かめる（#294）
 //*  2026/10/30  玄人 幸道         電話番号の追加で、送ると決めてから検証コードを作る（net10.0 版に揃えた。#294）
 //*  2026/12/07  玄人 幸道         電話番号を E.164 の形にそろえて受ける（#479）
+//*  2026/12/18  玄人 幸道         2FA の有効化で、今のパスワードを確かめるようにした（OWASP ASVS 5.0.0 7.5.1。#568）
 //**********************************************************************************
 
 /*
@@ -321,14 +322,24 @@ namespace MultiPurposeAuthSite.Controllers
         /// 2FAの有効化
         /// POST: /Manage/EnableTwoFactorAuthentication
         /// </summary>
+        /// <param name="password">今のパスワード（#568）</param>
         /// <returns>ActionResultを非同期に返す</returns>
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<ActionResult> EnableTwoFactorAuthentication()
+        public async Task<ActionResult> EnableTwoFactorAuthentication(string password)
         {
             if (Config.CanEdit2FA
                 && Config.EnableEditingOfUserAttribute)
             {
+                // **パスワードを確かめる**（OWASP ASVS 5.0.0 7.5.1。#568。無効化（#294）とそろえた）。
+                //   **以前はセッションだけで有効にできた**ので、乗っ取ったセッションで、攻撃者の手段の 2FA を足せた。
+                MultiPurposeAuthSite.Entity.ApplicationUser user = await UserManager.FindByIdAsync(User.Identity.GetUserId());
+                EnumManageMessageId? error = await this.VerifyPasswordAsync(user, password);
+                if (error != null)
+                {
+                    return RedirectToAction("Index", new { Message = error });
+                }
+
                 // 2FAの有効化
                 await UserManager.SetTwoFactorEnabledAsync(User.Identity.GetUserId(), true);
 
