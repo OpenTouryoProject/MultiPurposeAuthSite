@@ -274,6 +274,7 @@
     <Compile Include="Manager\ApplicationUserManager.cs" />
     <Compile Include="Manager\MobileAppTokenProvider.cs" />
     <Compile Include="Password\CustomPasswordHasher.cs" />
+    <Compile Include="Password\PasswordDenyList.cs" />
     <Compile Include="Password\SecretHasher.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Resources\AccountController.Designer.cs">
@@ -369,6 +370,11 @@
     <Compile Include="ViewModels\UsersAdminSearchViewModel.cs" />
   </ItemGroup>
   <ItemGroup>
+    <!-- 使わせないパスワードの同梱の一覧（#567。名前は PasswordDenyList.ResourceName） -->
+    <EmbeddedResource Include="Password\CommonPasswords.txt">
+      <LogicalName>MultiPurposeAuthSite.Password.CommonPasswords.txt</LogicalName>
+    </EmbeddedResource>
+    <None Include="Password\CommonPasswords.NOTICE.md" />
     <EmbeddedResource Include="Resources\AccountController.ja.resx">
       <SubType>Designer</SubType>
     </EmbeddedResource>

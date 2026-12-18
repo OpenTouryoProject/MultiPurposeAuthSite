@@ -22,6 +22,7 @@
 //*  2026/11/03  玄人 幸道         変更を当て直してやり直す UpdateWithRetryAsync を足した（#331）
 //*  2026/11/04  玄人 幸道         外部ログイン・クレームの追加と外部ログインの解除も、後の更新が競合したらやり直す（#331。RT-294.23 の原因）
 //*  2026/12/18  玄人 幸道         古い形のパスワードのハッシュを、照合に通ったときに今の形へ置き換える（#575）
+//*  2026/12/19  玄人 幸道         利用者が決めるパスワードを、使わせないパスワード（よく使われる・文脈に固有の語）と照らして断る（#567）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Entity;
@@ -103,6 +104,37 @@ namespace MultiPurposeAuthSite.Manager
             }
 
             return result != PasswordVerificationResult.Failed;
+        }
+
+        /// <summary>UpdatePassword</summary>
+        /// <param name="passwordStore">IUserPasswordStore</param>
+        /// <param name="user">ApplicationUser</param>
+        /// <param name="newPassword">新しいパスワード</param>
+        /// <returns>IdentityResult</returns>
+        /// <remarks>
+        /// **使わせないパスワード（よく使われる・文脈に固有の語）を断る**（ASVS 5.0.0 6.2.4・6.2.11。#567。`PasswordDenyList`）。
+        /// **利用者が決めるパスワードは、すべてここを通る**（作成・変更・追加・リセット。ASP.NET Identity 2 の基底）。
+        /// **`PasswordValidator`（`IIdentityValidator&lt;string&gt;`）には利用者が渡らない**ので、文脈に固有の語（利用者名・メアド）を照らすためにここで照らす。
+        /// 長さなどの規則（`PasswordValidator`）は、基底が先に確かめる（ここで断ると、長さの誤りより先に一覧の誤りが出るので、基底の後に照らす）。
+        /// net10.0 版は `DenyListPasswordValidator`。
+        /// </remarks>
+        protected override async Task<IdentityResult> UpdatePassword(
+            IUserPasswordStore<ApplicationUser, string> passwordStore, ApplicationUser user, string newPassword)
+        {
+            //  **基底の規則（長さなど）を先に確かめる**（基底は規則に通ってから、ハッシュを入れる）
+            IdentityResult result = await this.PasswordValidator.ValidateAsync(newPassword);
+            if (!result.Succeeded)
+            {
+                return result;
+            }
+
+            PasswordDenyList.Reason reason = PasswordDenyList.Check(newPassword, user.UserName, user.Email);
+            if (reason != PasswordDenyList.Reason.None)
+            {
+                return IdentityResult.Failed(PasswordDenyList.DescriptionOf(reason));
+            }
+
+            return await base.UpdatePassword(passwordStore, user, newPassword);
         }
 
         /// <summary>AccessFailedAsync</summary>

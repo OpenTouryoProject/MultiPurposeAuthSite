@@ -35,6 +35,7 @@
 //*  2026/12/18  玄人 幸道         CookieNamePrefix の説明に、Open棟梁 の SessionTimeOut は FxCookieNamePrefix で分けることを書いた（#577）
 //*  2026/12/18  玄人 幸道         StretchCount を外した（パスワードのハッシュは PBKDF2 の固定の回数。#575）
 //*  2026/12/18  玄人 幸道         サインインのセッションの絶対の上限 AuthCookieAbsoluteExpiresFromHours を足した（OWASP ASVS 5.0.0 7.3.2。#568）
+//*  2026/12/19  玄人 幸道         使わせないパスワードの設定 PasswordDenyListFilePath・PasswordContextWords を足した（OWASP ASVS 5.0.0 6.2.4・6.2.11・6.2.12。#567）
 //**********************************************************************************
 
 #if NETCORE
@@ -230,6 +231,30 @@ namespace MultiPurposeAuthSite.Co
             get
             {
                 return Convert.ToBoolean(GetConfigParameter.GetConfigValue("RequireUppercase"));
+            }
+        }
+
+        /// <summary>
+        /// 配備が足す、使わせないパスワードの一覧のファイル（1 行 1 件の UTF-8。無ければ同梱の一覧だけ。#567）
+        /// </summary>
+        /// <remarks>漏えいしたパスワードの一覧などを置ける（ASVS 5.0.0 6.2.12）。**読めなければ、ログに書き、同梱の一覧だけで続ける。**</remarks>
+        public static string PasswordDenyListFilePath
+        {
+            get
+            {
+                return GetConfigParameter.GetConfigValue("PasswordDenyListFilePath");
+            }
+        }
+
+        /// <summary>
+        /// パスワードに含ませない、文脈に固有の語（`,` 区切り。組織名・製品名など。無ければ利用者名・メアドだけ。#567）
+        /// </summary>
+        /// <remarks>ASVS 5.0.0 6.1.2・6.2.11。**4 文字に満たない語は使わない**（`PasswordDenyList.MinContextWordLength`）。</remarks>
+        public static string PasswordContextWords
+        {
+            get
+            {
+                return GetConfigParameter.GetConfigValue("PasswordContextWords");
             }
         }
 

@@ -53,6 +53,7 @@
 //*  2026/12/17  玄人 幸道         Secure の強制を既定にし、強制する配備では枠組みが名前を決める Cookie にも __Host- を付けて Path を / にした（ASVS 5.0.0 3.3.1・3.3.3。#566）
 //*  2026/12/17  玄人 幸道         すべての応答に、ブラウザ向けのセキュリティ ヘッダを付けるミドルウェアを足し、UseHsts をやめた（SecurityHeaders。#565）
 //*  2026/12/18  玄人 幸道         認証 Cookie の確かめで、サインインのセッションの絶対の上限を確かめるようにした（AuthCookieAbsoluteExpiresFromHours。OWASP ASVS 5.0.0 7.3.2。#568）
+//*  2026/12/19  玄人 幸道         使わせないパスワード（よく使われる・文脈に固有の語）を断る DenyListPasswordValidator を足した（#567）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -923,6 +924,7 @@ namespace MultiPurposeAuthSite
                 //.AddEntityFrameworkStores<ApplicationDbContext>()
                 .AddUserStore<UserStoreCore>()
                 .AddUserManager<UserManagerCore>() // 楽観排他の競合をやり直す（#316）
+                .AddPasswordValidator<DenyListPasswordValidator>() // 使わせないパスワード（よく使われる・文脈に固有の語）を断る（#567）
                 .AddRoleStore<RoleStoreCore>()
                 .AddDefaultTokenProviders();
             
