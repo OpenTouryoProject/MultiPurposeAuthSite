@@ -421,6 +421,11 @@ services:
       #   **HTTPS（upstream:8081）にはしない。**
       #   **コンテナの中でホストの開発用証明書を検証できない**ため。
       #   **8080 はホストに公開していない**ので、コンテナ ネットワークの外には出ない。
+      #
+      #   **Open棟梁 の部品は、https（かループバックの http）でない口へは送らない**（OpenTouryo#806・#811）ので、
+      #   **このコンテナだけ、その確かめを外す**（#577。人の判断。上流の行の口・鍵・メタデータの取得も同じ設定に従う）。
+      #   **断ることそのものは、手元のサイトの `RT-577.1` が測る**（確かめを外していない構成）。
+      - appSettings__OAuth2AndOidcRequireHttps=false
       - appSettings__IdFederationAuthorizeEndpoint=https://localhost:44301/authorize
       - appSettings__IdFederationTokenEndpoint=http://upstream:8080/token
       - appSettings__IdFederationUserInfoEndpoint=http://upstream:8080/userinfo

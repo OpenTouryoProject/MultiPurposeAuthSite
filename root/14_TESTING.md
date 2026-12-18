@@ -1905,6 +1905,17 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **`Referrer-Policy` は #565 で付けた**（`RT-565.1`。脅威の一覧の `THR-RFC9700-4.2-1` は測る）
 - **`RT-548.1` が見るのは `script` の `src` と `link` の `href` だけ**（`img`・`iframe`・CSS の `@import`・スクリプトが後から作る要素は見ない）。**画面を読み込んだときのほかのオリジンへの要求は、`RT-548.2` が WebAuthn の流れの中でだけ見る。** **未サインインで認可の要求から来たサインインの画面は、クライアントのロゴ（`logo_uri`）を、クライアントのサイトから `img` で読む**（#427。測っていない。`RT-548.1` は認可の要求を付けずに開く）
 
+##### Open棟梁 の部品（OpenTouryo#833）への追随：ID 連携の上流の口が https でなければ、500 にせず断る（`RT-577.*`。#577）
+
+| | 測ること |
+|---|---|
+| **`RT-577.1`** | **両版で、管理画面で Token の口だけをループバックでない http（`http://upstream-rt577.invalid/token`）にした OIDC の上流の行を足し、その上流で ID 連携すると、上流は認可コードを返すが、下流の戻りはエラーの画面（HTTP 200）で、サインインしない**（`IdFederationHttpsTests`） |
+
+- **Open棟梁 の部品（OpenTouryo#806）は、https（かループバックの http）でない口へは資格情報を送らず、`ArgumentException` で断る。以前は、下流がその例外を受けず、戻りが 500 になった**（net48 は例外の画面への 302）
+- **行に上流の `issuer` を入れる**（無いと、Token の要求より前の、認可応答の `iss` の照合（#549）で断られ、この分岐に届かない。**はじめの版はそうなっており、直す前の版でも通った**。入れた後は、直す前の版で net10.0 が 500、net48 が 302 で落ちた）
+- **`container/E2E` の下流は、上流（コンテナの中）へ http で送るので、`OAuth2AndOidcRequireHttps=false` にしてある**（人の判断）。入れないと、`CN-5.1`・`5.2`・`5.4`・`5.6` が落ちる
+- **測っていないもの**：UserInfo の口が http のとき（Token の口と同じ形で受ける）。鍵（`jwks_uri`・discovery）・SAML2 のメタデータの取得元が http のとき
+
 ##### Open棟梁 の部品（OpenTouryo#827）への追随：bearer でない確認・評価できない条件の理由と、短い鍵（`RT-573.*`。#573）
 
 | | 測ること |

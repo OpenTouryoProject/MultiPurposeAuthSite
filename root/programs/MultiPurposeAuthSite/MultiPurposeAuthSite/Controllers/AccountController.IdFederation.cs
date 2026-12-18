@@ -34,6 +34,7 @@
 //*  2026/12/15  玄人 幸道         ID 連携で、再認証を求められていれば上流にも求め（OIDC は prompt=login・max_age=0、SAML2 は ForceAuthn）、サインインの auth_time を上流の認証時刻にした（再認証を求めたのに上流が認証し直していなければ断る。#563）
 //*  2026/12/16  玄人 幸道         上流の証明書の鍵を IdFederationJwks.KeyFromCertificate で作り、短い鍵（OpenTouryo#816）・読めない証明書で 500 にせず断る（#573・#554）
 //*  2026/12/16  玄人 幸道         上流が認可応答に iss を返すと（上流の登録の設定か Discovery で）分かっているときは、iss の無い応答を断るようにした（RFC 9207 §2.4。#549）
+//*  2026/12/18  玄人 幸道         上流の Token・UserInfo の口が https でなく、Open棟梁 の部品が送らずに断ったとき（ArgumentException）、500 にせずエラーの画面を出す（OpenTouryo#806。#577）
 //**********************************************************************************
 
 /*
@@ -298,9 +299,21 @@ namespace MultiPurposeAuthSite.Controllers
                     // Tokenエンドポイントにアクセス。自己テストの WebAPI 呼び出し（SelfTestWebApi）は使わない（#140）。
                     //   SelfTestWebApi は、自己ホストをコンテナ化した配備（Windows 以外で OAuth2Containerizated* を設定）では、
                     //   宛先のホストを自分の認可サーバへ書き換える。相手は上流の IdP なので、その配備では宛先が変わって壊れる。
-                    model.Response = await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
-                            new Uri(upstream.TokenEndpoint),
-                            client_id, client_secret, redirect_uri, code, codeVerifier);
+                    //  **Open棟梁 の部品は、https（かループバックの http）でない口へは送らず、`ArgumentException` で断る**（OpenTouryo#806）。
+                    //    **上流の設定の誤りなので、500 にせず、理由を残してエラーの画面にする**（#577。設定 `OAuth2AndOidcRequireHttps=false` で外せる）。
+                    try
+                    {
+                        model.Response = await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                                new Uri(upstream.TokenEndpoint),
+                                client_id, client_secret, redirect_uri, code, codeVerifier);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        Logging.MyOperationTrace(
+                            "The token request of the ID federation was refused by the framework: " + ex.Message);
+
+                        return View("Error");
+                    }
 
                     dic = JsonConvert.DeserializeObject<Dictionary<string, string>>(model.Response);
 
@@ -449,8 +462,21 @@ namespace MultiPurposeAuthSite.Controllers
                     // Userinfoエンドポイントにアクセス。自己テストの WebAPI 呼び出し（SelfTestWebApi）は使わない（#246）。
                     //   SelfTestWebApi は、自己ホストをコンテナ化した配備（Windows 以外で OAuth2Containerizated* を設定）では、
                     //   宛先のホストを自分の認可サーバへ書き換える。相手は上流の IdP なので、その配備では宛先が変わって壊れる。
-                    string response = await OAuth2AndOIDCClient.GetUserInfoAsync(
-                        new Uri(upstream.UserInfoEndpoint), dic[OAuth2AndOIDCConst.AccessToken]);
+                    //  **Token の口と同じく、https でない口は部品が断る**（OpenTouryo#806。#577）。
+                    string response;
+
+                    try
+                    {
+                        response = await OAuth2AndOIDCClient.GetUserInfoAsync(
+                            new Uri(upstream.UserInfoEndpoint), dic[OAuth2AndOIDCConst.AccessToken]);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        Logging.MyOperationTrace(
+                            "The userinfo request of the ID federation was refused by the framework: " + ex.Message);
+
+                        return View("Error");
+                    }
 
                     // クレーム情報（ID情報とe-mail, name情報）を抽出
                     jobj = (JObject)JsonConvert.DeserializeObject(response);
