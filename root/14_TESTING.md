@@ -1794,7 +1794,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **以前は、CSP に `script-src` が無く、両版の画面がインラインのスクリプト（15 個）・`on*` 属性・`javascript:` の URL を使っていた**（#565 は `object-src`・`base-uri` まで。OWASP ASVS 5.0.0 3.4.3）
 - **人の判断で、nonce は使わず `'self'`（許す一覧）だけで絞る**（3.4.3 の L2 は許す一覧でよい）。サーバの値は `data-*` 属性で渡す。**外す設定は作らない**（`ContentSecurityPolicyScriptSrc` は元を足すだけ）
 - **1 回目の書き換えは、HTML の属性だけを探し、HTML ヘルパの属性のオブジェクトで出るフォームの `onsubmit = "Fx_OnSubmit();"`（両版の 74 ファイル・83 か所）を見落とした。`RT-576.2` がブラウザのコンソールの違反（「Executing inline event handler」）で見つけた**ので、印（`data-mpas-onsubmit`）と `layout.js` の `submit` のハンドラに移し、`ViewScriptPolicyTests` の探し方を広げた（`Fx_OnSubmit` の戻り値は以前も使っていなかったので、送信を止めない振る舞いは同じ）
-- **Open棟梁 の雛形から写した `touryo/common.js` は、`setTimeout` に文字列を渡していた**ので、関数を渡す形に直した（雛形は OpenTouryo#832）
+- **Open棟梁 の雛形から写した `touryo/common.js` は、`setTimeout` に文字列を渡していた**ので、関数を渡す形に直した（雛形も OpenTouryo#832 で同じ形に直った。#577）
 - **直す前に落ちることを確かめた**：`ViewScriptPolicyTests` は、直す前の版の `Login.cshtml`・`common.js` に戻すと落ち、`onsubmit` を見落としていた版でも落ちた（探し方を広げた後）。`RT-576.1`・`RT-576.2` は、`script-src` が無ければ前提で落ちる（`RT-576.2` は `script-src` を足した直後に、`onsubmit` の違反で 2 件落ちた）
 - **ほかのブラウザのテストも、CSP の下で外に出したスクリプトを通る**（違反の数は数えないが、動かなければ落ちる）：RP-Initiated Logout の送り直し（`EndSessionResubmit` の `autosubmit.js`。`RT-455.*`）、SAML2 の HTTP-POST Binding（`PostBinding` の `autosubmit.js`。`RT-456.1`・`RT-457.1`）、WebAuthn の登録（net10.0 の `addwebauthn.js`。`WebAuthnProgressTests`）。フォームの `data-mpas-onsubmit`（`Fx_OnSubmit`）は、`RT-576.2` のサインインのフォームで通る
 - **ブラウザのテストで `WaitForFunctionAsync` を使わない**：待つ間の判定を、画面の中で文字列から関数を作って動かすので、**CSP の `script-src 'self'` の画面では断られて例外になる**（#576 の後の通しで、`RT-449.1` が ID 連携の上流の画面で落ちた）。**`WebUi.WaitUntilAsync`（`EvaluateAsync` で繰り返し確かめる。画面の CSP を受けない）で待つ**
@@ -1826,7 +1826,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **以前は、接頭辞がどの Cookie にも無く、`Secure` は雛形で強制していなかった**（net10.0 は `CookieSecurePolicy` が空なら要求に合わせた。net48 は `<httpCookies>` が無く、セッション・偽造防止・`auth_time`・自己テストの値の Cookie に付かなかった）。**net48 の認証 Cookie には `SameSite` が無く、`auth_time` の Cookie には `HttpOnly` が無かった**
 - **直し方は、人の判断で、`Secure` を強制する配備でだけ `__Host-` を付けた**（net10.0 は `CookieSecurePolicy` の空を強制にし、外すのは `sameasrequest` だけ。net48 は `Web.config` の `<httpCookies httpOnlyCookies="true" requireSSL="true">` と、`sessionState` の `cookieName="__Host-mas_session"`）。**名前は `Config.PrefixedCookieName` が付ける**（`CookieNamePrefix` の前に付く。`__Host-upstream_auth_time`）。**`__Host-` は `Path=/` でなければブラウザが捨てる**ので、net10.0 の枠組みの Cookie（認証・偽造防止・TempData）のパスを、アプリのパスから `/` にした。net48 の外部ログイン・2FA の Cookie は、部品の拡張メソッドでは名前と `Secure` を変えられないので、同じ形の `UseCookieAuthentication` に置き換えた
 - **HttpClient は接頭辞の規則も `Secure` も見ない**ので、受けた `Set-Cookie` の属性を直に見る（`IdPClient.SetCookiesSeen`。値は控えない）
-- **Open棟梁 の `SessionTimeOut` だけは、名前とパスの確かめから外す**（部品がアプリのパス（`/MultiPurposeAuthSite/`）で書き、`Secure` を要求のスキームで決めるので、`__Host-` を付けられない。名前は Open棟梁 の `FxCookieNamePrefix` で変えられる。OpenTouryo#831。雛形は `FxSessionTimeOutCheck` を `off` にしており、サインインのときに値を空にして書くだけ。`Secure`・`HttpOnly` は付く）
+- **Open棟梁 の `SessionTimeOut` も測る**（#577）。部品は、Open棟梁 の設定 `FxCookieNamePrefix` が `__Host-` で始まるときだけ `Path=/`・`Secure` で書く（OpenTouryo#831）ので、雛形の `FxCookieNamePrefix` を `__Host-` にし、**`__Host-SessionTimeOut` を受けたことも名前で確かめる**（設定が外れて名前が戻ると、属性の確かめだけでは気付けない）。**#566 では、部品がアプリのパス（`/MultiPurposeAuthSite/`）で書いたので、名前とパスの確かめから外していた**。雛形は `FxSessionTimeOutCheck` を `off` にしており、サインインのときに値を空にして書くだけ
 - **`RT-279.1` は、`test_state` の Cookie を名前の末尾で探すようにした**（`__Host-` が付くため。検証は変えていない）
 - **直す前に落ちることを確かめた**：直す前の版で `RT-566.1` を回すと、両版とも `Secure` の無い Cookie で落ちた（net10.0 は偽造防止・セッション・`auth_time`・`op_session`・自己テストの値など 9 件、net48 はセッション・偽造防止・`auth_time`・自己テストの値の 7 件）
 - **net48 のプッシュの 2FA の試みの Cookie は、要求のスキームで `Secure` を決めていた**（`IsSecureConnection`。明示すると `<httpCookies requireSSL>` の既定を上書きする）ので、前段で TLS を終端すると `Secure` の無い `__Host-` の Cookie になり、ブラウザに捨てられるところだった。**配備の強制（`Config.CookieSecureRequired`）でも付けるようにした**（両版。別モデルのレビューで見つかった。E2E は IIS Express が直に https で受けるので、直す前でも `RT-566.2` は通る）
@@ -1905,16 +1905,19 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **`Referrer-Policy` は #565 で付けた**（`RT-565.1`。脅威の一覧の `THR-RFC9700-4.2-1` は測る）
 - **`RT-548.1` が見るのは `script` の `src` と `link` の `href` だけ**（`img`・`iframe`・CSS の `@import`・スクリプトが後から作る要素は見ない）。**画面を読み込んだときのほかのオリジンへの要求は、`RT-548.2` が WebAuthn の流れの中でだけ見る。** **未サインインで認可の要求から来たサインインの画面は、クライアントのロゴ（`logo_uri`）を、クライアントのサイトから `img` で読む**（#427。測っていない。`RT-548.1` は認可の要求を付けずに開く）
 
-##### Open棟梁 の部品（OpenTouryo#833）への追随：ID 連携の上流の口が https でなければ、500 にせず断る（`RT-577.*`。#577）
+##### Open棟梁 の部品（OpenTouryo#833）への追随：ID 連携の上流の口が https でなければ、500 にせず断る・`crit` の在る JWS を断る（`RT-577.*`。#577）
 
 | | 測ること |
 |---|---|
 | **`RT-577.1`** | **両版で、管理画面で Token の口だけをループバックでない http（`http://upstream-rt577.invalid/token`）にした OIDC の上流の行を足し、その上流で ID 連携すると、上流は認可コードを返すが、下流の戻りはエラーの画面（HTTP 200）で、サインインしない**（`IdFederationHttpsTests`） |
+| **`RT-577.2`** | **両版で、ヘッダの `crit` に理解しない拡張（`urn:mpas:e2e:unknown`）を挙げた `client_assertion`（署名は正しい）で `/revoke` を呼ぶと `401 invalid_client`、`crit` の無い同じ形の JWT は通る**（RFC 7515 §4.1.11。判定は Open棟梁 の部品の JWS の検証。OpenTouryo#813。`JwsCritHeaderTests`） |
 
 - **Open棟梁 の部品（OpenTouryo#806）は、https（かループバックの http）でない口へは資格情報を送らず、`ArgumentException` で断る。以前は、下流がその例外を受けず、戻りが 500 になった**（net48 は例外の画面への 302）
 - **行に上流の `issuer` を入れる**（無いと、Token の要求より前の、認可応答の `iss` の照合（#549）で断られ、この分岐に届かない。**はじめの版はそうなっており、直す前の版でも通った**。入れた後は、直す前の版で net10.0 が 500、net48 が 302 で落ちた）
 - **`container/E2E` の下流は、上流（コンテナの中）へ http で送るので、`OAuth2AndOidcRequireHttps=false` にしてある**（人の判断）。入れないと、`CN-5.1`・`5.2`・`5.4`・`5.6` が落ちる
-- **測っていないもの**：UserInfo の口が http のとき（Token の口と同じ形で受ける）。鍵（`jwks_uri`・discovery）・SAML2 のメタデータの取得元が http のとき
+- **測っていないもの**：UserInfo の口が http のとき（Token の口と同じ形で受ける）。鍵（`jwks_uri`・discovery）・SAML2 のメタデータの取得元が http のとき。`crit` を、`client_assertion` のほかの JWS（Request Object・CIBA の要求・JWT Bearer の `assertion`・DPoP の証明）で送ったとき（同じ部品の検証を通る）
+- **`RT-577.2` は、#813 の前の部品では回していない**（Open棟梁 の部品は git に無く、前の版が手元に無い）。対照（`crit` の無い JWT が通る）で、署名・クレームの誤りで断られているのではないことを確かめる
+- **Open棟梁 の `SessionTimeOut`**（OpenTouryo#831）は、雛形の `FxCookieNamePrefix` を `__Host-` にして、`RT-566.1` で測るようにした（`RT-566.1` の節。`container/E2E` は `__Host-upstream_` などで分け、`CN-4.1` で除くのもやめた）
 
 ##### Open棟梁 の部品（OpenTouryo#827）への追随：bearer でない確認・評価できない条件の理由と、短い鍵（`RT-573.*`。#573）
 
@@ -5747,11 +5750,11 @@ docker compose up -d upstream
 > ID フェデレーションの途中で使う**ので、ここが混ざると連携が壊れる。
 > `auth_time` は**再認証の要否**、TempData は**画面のメッセージ**に効く。
 >
-> **`CookieNamePrefix` で分けられないものが 1 つ残っている。**
+> **`CookieNamePrefix` で分けられないものが 1 つある。**
 >
 > | Cookie | いまの扱い |
 > |---|---|
-> | `SessionTimeOut` | **Open棟梁 の部品が名前を決める**（`FxHttpCookieIndex`）ので、MPAS の `CookieNamePrefix` は掛からない。**Open棟梁 の設定 `FxCookieNamePrefix` で分けられる**が、上流・下流の構成は設定していない。雛形は `FxSessionTimeOutCheck` を `off` にしており、**読まれないので無害** |
+> | `SessionTimeOut` | **Open棟梁 の部品が名前を決める**（`FxHttpCookieIndex`）ので、MPAS の `CookieNamePrefix` は掛からない。**構成で Open棟梁 の設定 `FxCookieNamePrefix` を分けた**（`__Host-upstream_`・`__Host-upstream2_`・`__Host-downstream_`。#577。以前は分けず、`CN-4.1` で除いていた）。雛形は `FxSessionTimeOutCheck` を `off` にしており、読まれない |
 >
 > **net48 版は、そもそも同名になりにくい**（実測）。
 > セッションは `mas_session`、AntiForgery は `__RequestVerificationToken` で、

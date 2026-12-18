@@ -60,7 +60,7 @@
 // ---------------------------------------------------------------
 function Fx_Document_OnLoad() {
     // OnLoad処理を別スレッドで実行
-    // **関数を渡す**（文字列を渡すと、CSP の script-src 'self' では 'unsafe-eval' が無いので動かない。MPAS #576。雛形は OpenTouryo#832）
+    // **関数を渡す**（文字列を渡すと、CSP の script-src 'self' では 'unsafe-eval' が無いので動かない。MPAS #576。雛形も OpenTouryo#832 で同じ形に直った）
     setTimeout(Fx_Document_OnLoad2, 1);
 }
 

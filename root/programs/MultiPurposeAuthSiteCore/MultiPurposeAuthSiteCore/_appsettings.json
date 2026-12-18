@@ -27,6 +27,9 @@
     "FxLog4NetConfFile": "C:/root/files/resource/MultiPurposeAuthSite/Log/SampleLogConf.Core.xml",
     // セッションタイムアウト検出機能のon・off
     "FxSessionTimeOutCheck": "off", // 外部ログイン不具合対応
+    // Open棟梁 の Cookie（セッションタイムアウト検出用。SessionTimeOut）の名前の接頭辞（#577）
+    //  __Host- で始めると Path=/・Secure で書く（OpenTouryo#831）。Secure を強制しない配備（CookieSecurePolicy）では空にする
+    "FxCookieNamePrefix": "__Host-",
     // ONにするとOpen棟梁 GetConfigParameterで設定ファイルより環境変数を優先。
     "FxContainerization": "on",
     // キャッシュ制御機能のon・off

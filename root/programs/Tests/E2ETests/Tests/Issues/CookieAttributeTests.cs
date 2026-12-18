@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/17  玄人 幸道         新規（#566）
+//*  2026/12/18  玄人 幸道         Open棟梁 の SessionTimeOut を除くのをやめた（雛形の FxCookieNamePrefix を __Host- にした。OpenTouryo#831・#577）
 //**********************************************************************************
 
 using System;
@@ -57,8 +58,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// - **`__Host-` は、ブラウザが「`Secure` 付き・`Path=/`・`Domain` なし」のときだけ受け付ける**（RFC 6265bis §4.1.3.2）ので、その 3 つも測る
     /// - **HttpClient は接頭辞の規則を見ない**ので、受けた `Set-Cookie` の属性を直に見る（`IdPClient.SetCookiesSeen`。値は見ない）
     /// - 測るのは、サインインの画面・サインイン・自己テストの開始で書く Cookie（認証・セッション・偽造防止・`auth_time`・`op_session`・自己テストの途中の値）
-    /// - **Open棟梁 の `SessionTimeOut` だけは、`__Host-` を付けられない**（名前は Open棟梁 の `FxCookieNamePrefix` で変えられるが、部品がアプリのパス（`/MultiPurposeAuthSite/`）で書き、`Secure` を要求のスキームで決める。OpenTouryo#831）。
-    ///   **雛形は `FxSessionTimeOutCheck` を `off` にしており、サインインでセッションを切り替えるときに、値を空にした Set-Cookie だけが出る**（`FxSessionAbandon`）ので、
+    /// - **Open棟梁 の `SessionTimeOut` も測る**（#577）。部品は、Open棟梁 の設定 `FxCookieNamePrefix` が `__Host-` で始まるときだけ、`Path=/`・`Secure` で書く（OpenTouryo#831）ので、
+    ///   **雛形の `FxCookieNamePrefix` を `__Host-` にした**（#566 では、部品がアプリのパスで書いたので、名前とパスの確かめから外していた）。
+    ///   雛形は `FxSessionTimeOutCheck` を `off` にしており、サインインでセッションを切り替えるときに、値を空にした Set-Cookie だけが出る（`FxSessionAbandon`）
     ///   名前とパスの確かめからだけ外す（`Secure`・`HttpOnly` は測る）
     /// </remarks>
     public class CookieAttributeTests : TargetTestBase
@@ -82,8 +84,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     "サインインと自己テストの開始で書く Cookie が、Secure・HttpOnly・__Host- の接頭辞（Path=/・Domain なし）を持ち、認証 Cookie は SameSite=Lax である",
                     "**ASVS 5.0.0 3.3.1・3.3.3 は `Secure` と `__Host-` の接頭辞を、3.3.4 は `HttpOnly` を、3.3.2 は用途に合う `SameSite` を求める。**"
                     + "**以前は接頭辞が無く、`Secure` は強制せず、net48 の認証 Cookie に `SameSite`、`auth_time` に `HttpOnly` が無かった**（#566）。"
-                    + "**`__Host-` は `Secure`・`Path=/`・`Domain` なしでなければブラウザが捨てる**ので、それも測る。",
-                    "OWASP ASVS 5.0.0 3.3.1・3.3.2・3.3.3・3.3.4 / RFC 6265bis §4.1.3.2 / #566");
+                    + "**`__Host-` は `Secure`・`Path=/`・`Domain` なしでなければブラウザが捨てる**ので、それも測る。"
+                    + "**Open棟梁 の `SessionTimeOut` も測る**（#577。以前は名前とパスの確かめから外していた）。",
+                    "OWASP ASVS 5.0.0 3.3.1・3.3.2・3.3.3・3.3.4 / RFC 6265bis §4.1.3.2 / #566 / #577");
 
                 r.Target("GET・POST /Account/Login、POST /Home/Saml2OAuth2Starters の Set-Cookie");
 
@@ -99,6 +102,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 List<string> names = seen.Select(CookieAttributeTests.NameOf).Distinct(StringComparer.Ordinal).ToList();
                 r.Note("**受けた Cookie の名前**（値は出さない）：" + string.Join(", ", names));
+
+                //  **Open棟梁 の SessionTimeOut も、__Host- の名前で受ける**（雛形の FxCookieNamePrefix。OpenTouryo#831・#577）。
+                //    設定が外れると、名前が SessionTimeOut に戻り、下の確かめでは「受けていない」ことに気付けないので、名前で確かめる。
+                r.Verify("Open棟梁 の SessionTimeOut を __Host-SessionTimeOut で受けた",
+                    names.Contains("__Host-SessionTimeOut", StringComparer.Ordinal),
+                    "__Host-SessionTimeOut あり",
+                    names.Contains("__Host-SessionTimeOut", StringComparer.Ordinal) ? "__Host-SessionTimeOut あり"
+                        : "無い（SessionTimeOut：" + (names.Contains("SessionTimeOut", StringComparer.Ordinal) ? "あり" : "無し") + "）");
 
                 CookieAttributeTests.VerifySecureHostCookies(r, seen, "(2)", "(3)");
 
@@ -137,12 +148,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
             r.Step(stepName + " すべての Cookie の名前が __Host- で始まり、Path=/・Domain なしである");
 
-            //  **Open棟梁 の SessionTimeOut は、パスを `/` にできず `__Host-` を付けられない**（OpenTouryo#831）ので、この 2 つからだけ外す（クラスの remarks）。
-            List<string> ours = seen.Where(c => CookieAttributeTests.NameOf(c) != CookieAttributeTests.FxSessionTimeOut).ToList();
-
-            CookieAttributeTests.VerifyAll(r, ours, "名前が __Host- で始まる（Open棟梁 の SessionTimeOut を除く）",
+            //  **Open棟梁 の SessionTimeOut も外さない**（雛形の FxCookieNamePrefix を __Host- にした。OpenTouryo#831・#577。クラスの remarks）。
+            CookieAttributeTests.VerifyAll(r, seen, "名前が __Host- で始まる",
                 c => CookieAttributeTests.NameOf(c).StartsWith("__Host-", StringComparison.Ordinal));
-            CookieAttributeTests.VerifyAll(r, ours, "path=/ である（Open棟梁 の SessionTimeOut を除く）",
+            CookieAttributeTests.VerifyAll(r, seen, "path=/ である",
                 c => CookieAttributeTests.ValueOf(c, "path") == "/");
             CookieAttributeTests.VerifyAll(r, seen, "domain を持たない",
                 c => CookieAttributeTests.ValueOf(c, "domain") == null);
@@ -155,9 +164,6 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         {
             return CookieAttributeTests.NameOf(cookie);
         }
-
-        /// <summary>Open棟梁 のセッションの期限切れを見分ける Cookie の名前（部品が名前とパスを決める。変えられない）</summary>
-        private const string FxSessionTimeOut = "SessionTimeOut";
 
         /// <summary>すべての Set-Cookie が条件を満たすかを確かめる（満たさない名前を出す）</summary>
         /// <param name="r">TestReport</param>

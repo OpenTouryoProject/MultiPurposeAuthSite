@@ -149,6 +149,8 @@ services:
       #   **auth_time が混ざると再認証の要否を誤り、TempData が混ざると
       #   画面のメッセージが出なくなる**（どちらもサインインは妨げない）。
       - appSettings__CookieNamePrefix=upstream_
+      #   Open棟梁 の SessionTimeOut も名前で分ける（雛形は __Host-。OpenTouryo#831・#577）
+      - appSettings__FxCookieNamePrefix=__Host-upstream_
 
       # ---------------------------------------------------------------- E2E 用のクライアント登録
       #   **ID フェデレーションを E2E で駆動するために要る**（#250 の段階 5）。
@@ -311,6 +313,8 @@ services:
       # **Cookie の名前を 3 つで分ける**（ポートでは分かれない。RFC 6265 §8.5）
       - appSettings__AuthCookieName=.MultiPurposeAuthSite
       - appSettings__CookieNamePrefix=upstream2_
+      #   Open棟梁 の SessionTimeOut も名前で分ける（雛形は __Host-。OpenTouryo#831・#577）
+      - appSettings__FxCookieNamePrefix=__Host-upstream2_
       - sessionState__SessionCookieName=MultiPurposeAuthSiteSession
 
       # **利用者名を下流へ渡す**（1 つ目の上流と同じ。#151 の段階 4）
@@ -535,6 +539,8 @@ services:
       #   混ざると、**後にサインインした側が相手を蹴り出す**（#250 の段階 4 で実測）。
       - appSettings__AuthCookieName=.MultiPurposeAuthSite
       - appSettings__CookieNamePrefix=downstream_
+      #   Open棟梁 の SessionTimeOut も名前で分ける（雛形は __Host-。OpenTouryo#831・#577）
+      - appSettings__FxCookieNamePrefix=__Host-downstream_
       - sessionState__SessionCookieName=MultiPurposeAuthSiteSession
 
       # **利用者名を下流へ渡すのは上流の役だけ**なので、ここには無い。

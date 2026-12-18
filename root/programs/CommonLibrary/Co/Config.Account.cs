@@ -32,6 +32,7 @@
 //*  2026/11/30  玄人 幸道         ID 連携の途中の状態の Cookie の名前を足した（#449）
 //*  2026/11/30  玄人 幸道         サインインを待つ SAML2 の POST の要求の Cookie の名前を足した（#448）
 //*  2026/12/17  玄人 幸道         Secure を強制する配備では、Cookie の名前に __Host- の接頭辞を付ける（PrefixedCookieName・CookieNamesArePrefixed。ASVS 5.0.0 3.3.1・3.3.3。#566）
+//*  2026/12/18  玄人 幸道         CookieNamePrefix の説明に、Open棟梁 の SessionTimeOut は FxCookieNamePrefix で分けることを書いた（#577）
 //**********************************************************************************
 
 #if NETCORE
@@ -307,7 +308,8 @@ namespace MultiPurposeAuthSite.Co
         /// **外部ログインの Cookie も要る。** **ID フェデレーションの途中で使う**ので、
         /// ここが混ざると連携が壊れる（サインインの Cookie だけでは足りない）。
         ///
-        /// **Open棟梁 が書く `SessionTimeOut` は分けられない**（`FxHttpCookieIndex` の定数）。
+        /// **Open棟梁 が書く `SessionTimeOut` には掛からない**（名前は Open棟梁 の部品が決める）。
+        /// 分けるなら Open棟梁 の設定 `FxCookieNamePrefix` を使う（雛形は `__Host-`。`container/E2E` は `__Host-upstream_` など。#577）。
         /// 雛形は `FxSessionTimeOutCheck` を `off` にしているため、**いまは読まれない。**
         ///
         /// **net48 版のセッション Cookie は対象外**
