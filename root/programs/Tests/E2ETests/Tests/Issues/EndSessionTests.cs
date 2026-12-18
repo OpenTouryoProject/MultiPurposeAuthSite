@@ -31,6 +31,7 @@
 //*  2026/09/27  玄人 幸道         新規（#232）
 //*  2026/10/21  玄人 幸道         Front-Channel Logout が広告されるようになった（#310 の段階 3）
 //*  2026/12/15  玄人 幸道         サインアウトするテストを、使い捨ての利用者（ThrowawayUser）で回すようにした（サインアウトが SecurityStamp を変えるため。#559）
+//*  2026/12/18  玄人 幸道         /Account/Logout は POST だけでサインアウトするので、SignOutAsync で POST する（#568）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -469,7 +470,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Step("(1) 先に自サイトからサインアウトする");
 
-                await client.GetAsync("/Account/Logout");
+                await client.SignOutAsync();
 
                 r.Verify("サインアウトできた", !await client.IsSessionAliveAsync(),
                     "セッション無し", "セッション無し");

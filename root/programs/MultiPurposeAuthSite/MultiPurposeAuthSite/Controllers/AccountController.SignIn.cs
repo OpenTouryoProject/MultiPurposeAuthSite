@@ -28,6 +28,7 @@
 //*  2026/12/15  玄人 幸道         サインアウト（Logout・EndSession）で SecurityStamp を変え、写した認証 Cookie もサーバの側で断るようにした（#559）
 //*  2026/12/15  玄人 幸道         サインインの後のセッションの初期化（InitSessionAfterlogin）に、auth_time にする認証の時刻を渡せるようにした（ID 連携では上流の認証時刻。#563）
 //*  2026/12/18  玄人 幸道         E2E 専用の、古い形のパスワードのテスト利用者のフックを足した（#575）
+//*  2026/12/18  玄人 幸道         サインアウト（/Account/Logout）を、偽造防止のトークン付きの POST だけで受け、GET は確認の画面にした（ASVS 5.0.0 3.5.3。#568）
 //**********************************************************************************
 
 /*
@@ -356,12 +357,39 @@ namespace MultiPurposeAuthSite.Controllers
         }
 
         /// <summary>
+        /// サインアウトの確認の画面
+        /// GET: /Account/Logout
+        /// </summary>
+        /// <returns>ActionResult</returns>
+        /// <remarks>
+        /// **GET ではサインアウトしない**（状態を変える要求は POST で受ける。OWASP ASVS 5.0.0 3.5.3。#568）。
+        /// **以前は GET でサインアウトしていた**ので、ほかのサイトが利用者をこの URL へ遷移させるだけで、
+        /// その利用者のすべての端末のセッションが終わった（#559 で SecurityStamp を変えるようにした後）。
+        /// 古いリンク・ブックマークのために、確認の画面（POST のボタン）を出す。
+        /// </remarks>
+        [HttpGet]
+        [AllowAnonymous]
+        [ActionName("Logout")]
+        public ActionResult LogoutConfirm()
+        {
+            if (!User.Identity.IsAuthenticated)
+            {
+                // サインインしていなければ、することが無い
+                return RedirectToAction("Index", "Home");
+            }
+
+            return View("Logout");
+        }
+
+        /// <summary>
         /// サインアウト
-        /// Get: /Account/Logout
+        /// POST: /Account/Logout
         /// </summary>
         /// <returns>ActionResult(RedirectToAction)</returns>
-        [HttpGet]
+        /// <remarks>**偽造防止のトークンを確かめる**（#568）。</remarks>
+        [HttpPost]
         [AllowAnonymous] // 空振りできるように。
+        [ValidateAntiForgeryToken]
         public async Task<ActionResult> Logout()
         {
             List<string> iframeUrls = new List<string>();

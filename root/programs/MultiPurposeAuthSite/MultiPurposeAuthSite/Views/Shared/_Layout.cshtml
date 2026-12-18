@@ -23,6 +23,7 @@
     //*  2026/10/14  玄人 幸道         IdFederationAdmin のメニューを足した（#292 の段階 2）
     //*  2026/10/21  玄人 幸道         SoftwareStatementAdmin のメニューを足した（#308 の段階 2）
     //*  2026/12/17  玄人 幸道         インラインのスクリプト・body の onload・onclick を、外のファイル（layout.js）と data-mpas-href に移した（CSP の script-src 'self'。#576）
+    //*  2026/12/18  玄人 幸道         サインアウトのボタンを、偽造防止のトークン付きの POST の form にした（ASVS 5.0.0 3.5.3。#568）
     //**********************************************************************************
 *@
 @* マスタ・ページに相当 *@
@@ -99,7 +100,12 @@
 @if (User.Identity.IsAuthenticated)
 {
             @* サインアウトボタンは、ユーザーが認証されている時だけ表示する *@
-            <button type="button" class="btn btn-primary float-right" data-mpas-href="@Url.Action("Logout", "Account")">Sign-out</button>
+            @* **サインアウトは、偽造防止のトークン付きの POST で送る**（GET ではサインアウトしない。ASVS 5.0.0 3.5.3。#568） *@
+            using (Html.BeginForm("Logout", "Account", FormMethod.Post, new { @class = "float-right" }))
+            {
+                @Html.AntiForgeryToken()
+                <button type="submit" class="btn btn-primary">Sign-out</button>
+            }
 }
 else
 {

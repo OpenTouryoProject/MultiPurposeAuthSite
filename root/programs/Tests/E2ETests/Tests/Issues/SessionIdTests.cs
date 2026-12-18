@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/21  玄人 幸道         新規（#310 の段階 1）
 //*  2026/12/15  玄人 幸道         サインアウトするテストを、使い捨ての利用者（ThrowawayUser）で回すようにした（サインアウトが SecurityStamp を変えるため。#559）
+//*  2026/12/18  玄人 幸道         /Account/Logout は POST だけでサインアウトするので、SignOutAsync で POST する（#568）
 //**********************************************************************************
 
 using System.Net.Http;
@@ -249,9 +250,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 Assert.False(string.IsNullOrEmpty(sidBefore),
                     "前提: id_token に sid が在ること（" + before.ToString() + "）");
 
-                r.Step("(2) サインアウトする（/Account/Logout）");
+                r.Step("(2) サインアウトする（POST /Account/Logout）");
 
-                HttpResponseMessage logout = await client.GetAsync("/Account/Logout");
+                HttpResponseMessage logout = await client.SignOutAsync();
 
                 r.Verify("サインアウトできた（リダイレクトで返る）",
                     (int)logout.StatusCode == 302,

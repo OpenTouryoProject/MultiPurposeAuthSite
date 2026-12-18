@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/15  玄人 幸道         新規（#562）
+//*  2026/12/18  玄人 幸道         /Account/Logout は POST だけでサインアウトするので、SignOutAsync で POST する（#568）
 //**********************************************************************************
 
 using System;
@@ -269,7 +270,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     r.Step("(2) 同じブラウザで 2FA を有効にし、サインアウトする");
 
                     await AccountFlowTests.EnableTwoFactorAsync(client);
-                    await client.GetAsync("/Account/Logout");
+                    await client.SignOutAsync();
 
                     r.Step("(3) 同じブラウザで、パスワードでサインインする");
 

@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/15  玄人 幸道         新規（#559）
+//*  2026/12/18  玄人 幸道         /Account/Logout は POST だけでサインアウトするので、SignOutAsync で POST する（#568）
 //**********************************************************************************
 
 using System;
@@ -84,11 +85,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 + "**サインアウトで SecurityStamp を変え、確かめの間隔のうちに古いチケットを断る**（同じ利用者のほかのセッションも終わる。人の判断）。",
                 "OWASP ASVS 5.0.0 7.4.1 / #559");
 
-            r.Target("GET /Account/Logout → 写した Cookie・ほかのセッションで GET /Manage/Index（利用者 = " + user.UserName + "）");
+            r.Target("POST /Account/Logout → 写した Cookie・ほかのセッションで GET /Manage/Index（利用者 = " + user.UserName + "）");
 
             await this.MeasureAsync(r, user, async (signedIn) =>
             {
-                HttpResponseMessage res = await signedIn.GetAsync("/Account/Logout");
+                HttpResponseMessage res = await signedIn.SignOutAsync();
                 r.Observe("/Account/Logout の状態コード", ((int)res.StatusCode).ToString());
             });
 

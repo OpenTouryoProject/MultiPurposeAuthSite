@@ -74,6 +74,7 @@
 //*  2026/12/15  玄人 幸道         SignInAsync の既定の利用者を替える DefaultUserName を足した（使い捨ての利用者。#559）
 //*  2026/12/17  玄人 幸道         /2fa_result にサインインの試みの値（attempt）を添えて送る口を足した（#560）
 //*  2026/12/17  玄人 幸道         受けた Set-Cookie の名前と属性（値を除く）を控える口（SetCookiesSeen）を足した（#566）
+//*  2026/12/18  玄人 幸道         サインアウトの口（SignOutAsync）を足した（/Account/Logout は偽造防止のトークン付きの POST だけで受ける。#568）
 //**********************************************************************************
 
 using System;
@@ -2037,6 +2038,35 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             HttpResponseMessage res = await this.GetAsync("/Manage/Index");
 
             return res.StatusCode == HttpStatusCode.OK;
+        }
+
+        /// <summary>
+        /// 画面からサインアウトする（POST /Account/Logout。#568）。
+        /// </summary>
+        /// <returns>POST の応答</returns>
+        /// <remarks>
+        /// **`/Account/Logout` は、偽造防止のトークン付きの POST だけでサインアウトする**（GET は確認の画面。OWASP ASVS 5.0.0 3.5.3）。
+        /// **確認の画面（GET）からトークンを取り、POST する。** サインインしていなければ、確認の画面は出ずにトークンを取れないので、例外にする。
+        /// </remarks>
+        public async Task<HttpResponseMessage> SignOutAsync()
+        {
+            HttpResponseMessage get = await this.GetAsync("/Account/Logout");
+            string html = await get.Content.ReadAsStringAsync();
+
+            Match m = AntiforgeryRegex.Match(html);
+            if (!m.Success)
+            {
+                throw new InvalidOperationException(
+                    "サインアウトの確認の画面から __RequestVerificationToken を取得できませんでした（HTTP "
+                    + (int)get.StatusCode + "。サインインしていない？）。");
+            }
+
+            HttpResponseMessage res = await this.PostFormAsync("/Account/Logout",
+                new Dictionary<string, string>() { { "__RequestVerificationToken", m.Groups["value"].Value } });
+
+            this.IsSignedIn = false;
+
+            return res;
         }
 
         /// <summary>ログアウトが行われた（リダイレクトで返った）ら、サインイン済みの印を降ろす</summary>
