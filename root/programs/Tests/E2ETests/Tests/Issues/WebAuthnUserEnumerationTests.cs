@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/15  玄人 幸道         新規（#570）
+//*  2026/12/18  玄人 幸道         手順の文面から、実行のたびに作る利用者名の乱数を外した（TESTCASES.md の差分。#578）
 //**********************************************************************************
 
 using System;
@@ -84,7 +85,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     await client.WebAuthnAssertionOptionsAsync(user.UserName));
 
                 string unknownName = "e2e_nobody_" + Guid.NewGuid().ToString("N").Substring(0, 8);
-                r.Step("居ない利用者の名前（" + unknownName + "）で、options を受け取る");
+                //  **手順の文面に乱数を入れない**（TESTCASES.md に載り、作り直すたびに差分が出る。#578）
+                r.Step("居ない利用者の名前（e2e_nobody_<乱数>）で、options を受け取る");
                 string unknownJson = Html.FieldValue(
                     await client.WebAuthnAssertionOptionsAsync(unknownName) ?? "", "Fido2Data") ?? "";
                 JsonElement unknown = WebAuthnUserEnumerationTests.OptionsOf(unknownJson);
