@@ -33,6 +33,7 @@
 //*  2026/10/31  玄人 幸道         Extensions/Sts から Util/Sts へ移した（配置の見直し。#294）
 //*  2026/11/06  玄人 幸道         PAR と JWK Set の口を、Config で読む（OpenTouryo#666。#339）
 //*  2026/12/10  玄人 幸道         /ros を対象に足した（/par と揃える。#511）
+//*  2026/12/19  玄人 幸道         サインインの画面（/Account/Login の POST）を、送信元ごとに別の上限で数える CheckSignIn を足した（#569）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -289,6 +290,40 @@ namespace MultiPurposeAuthSite.Util.Sts
             }
 
             return retryAfter;
+        }
+
+        /// <summary>サインインの画面のパス（アプリからの相対）</summary>
+        public const string SignInPath = "/Account/Login";
+
+        /// <summary>サインインの画面の POST を通すか（送信元ごと。#569）</summary>
+        /// <param name="path">要求のパス（アプリからの相対）</param>
+        /// <param name="method">HTTP のメソッド</param>
+        /// <param name="ipAddress">送信元アドレス（分からなければ空）</param>
+        /// <returns>通すなら null、断るなら待つ秒数（`Retry-After`）</returns>
+        /// <remarks>
+        /// **口ごとの制限（`Check`）とは別のバケツ・別の上限**（`RateLimitSignInPerIpPermits`）で数える。
+        /// **数えるのは POST だけ**（画面を開く GET は数えない）。**成否を問わない**（スプレーは失敗も成功も混ぜて試す）。
+        /// **断るときも数える**（`Check` と同じ。窓の中で叩き続けるかぎり、上限の際で通らない）。
+        /// </remarks>
+        public static int? CheckSignIn(string path, string method, string ipAddress)
+        {
+            if (!string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(RateLimitProvider.Normalize(path),
+                    RateLimitProvider.Normalize(RateLimitProvider.SignInPath), StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            int permits = Config.RateLimitSignInPerIpPermits;
+            int window = Config.RateLimitWindowSeconds;
+
+            if (permits <= 0 || window <= 0 || string.IsNullOrEmpty(ipAddress))
+            {
+                return null;
+            }
+
+            return RateLimitProvider.Count(
+                "signin", "ip:" + RateLimitProvider.Shorten(ipAddress), permits, window);
         }
 
         /// <summary>`Authorization: Basic` から client_id を取り出す</summary>

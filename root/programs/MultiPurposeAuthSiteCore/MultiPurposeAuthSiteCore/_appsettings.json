@@ -671,6 +671,9 @@
     "RateLimitPerClientPermits": "120",
     "RateLimitPerIpPermits": "600",
     "RateLimitWindowSeconds": "60",
+    // サインインの画面（/Account/Login の POST）の、送信元アドレス 1 つあたりの上限（窓は RateLimitWindowSeconds）。
+    //   口ごとの上限とは別に数える。パスワード スプレー・ほかの利用者のロックアウトに備える（#569）。0 なら制限しない。
+    "RateLimitSignInPerIpPermits": "30",
 
     // [メールの送り過ぎ]
     // **メアド検証・パスワード リセットのメールを、1 人に送る間隔（秒）**（#294）。
