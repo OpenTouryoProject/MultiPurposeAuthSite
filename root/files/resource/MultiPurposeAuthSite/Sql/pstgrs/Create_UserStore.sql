@@ -71,7 +71,7 @@ CREATE TABLE TotpTokens(       -- Users ---* TotpTokens
     UserId varchar(38) NOT NULL,             -- PK
     LoginProvider varchar(128) NOT NULL,     -- *PK
     Name varchar(128) NOT NULL,              -- *PK
-    Value varchar(128) NULL,
+    Value varchar(2000) NULL,                -- （回復コードのハッシュを ; でつないで入れる。1 件 133 文字 × 10 件。以前は 128 で、平文のコードしか入らなかった。#564）
     CONSTRAINT PK_TotpTokens PRIMARY KEY (
         UserId,
         LoginProvider,
