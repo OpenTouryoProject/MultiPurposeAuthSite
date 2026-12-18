@@ -552,7 +552,7 @@ CreateJwkSetJson.exe
 | `RequireNonLetterOrDigit`・`RequireDigit`・`RequireLowercase`・`RequireUppercase` | **`false`**（#567 の前は `true`） | **文字の組み合わせは課さない**（6.2.5。NIST SP 800-63B-4 §3.1.1.2 も禁じる）。組み合わせの規則は、推測しやすい形（`Password1!`）に寄せるだけだったため |
 | （設定なし） | — | **よく使われるパスワード**（6.2.4）。同梱の一覧（英国 NCSC の `PwnedPasswordTop100k.txt`。大文字・小文字を区別しない 97,850 件。出典は `CommonLibrary/Password/CommonPasswords.NOTICE.md`）と、**パスワードの全体**を照らす |
 | `PasswordDenyListFilePath`（新設） | 空 | **配備が足す一覧**（1 行に 1 つ。UTF-8）。**漏えいしたパスワードの一覧を置く場所**（6.2.12）。空なら同梱の一覧だけ |
-| `PasswordContextWords`（新設） | `MultiPurposeAuthSite,OpenTouryo` | **文脈に固有の語**（6.1.2・6.2.11。`,` 区切り）。**利用者名・メアドとその `@` の前は、自動で加わる**。この語を**含む**パスワードを断る。4 文字に満たない語は使わない |
+| `PasswordContextWords`（新設） | `MultiPurposeAuthSite,OpenTouryo` | **文脈に固有の語**（6.1.2・6.2.11。`,` 区切り）。**利用者名・メアドとその `@` の前は、自動で加わる**。この語を**含む**パスワードを断る。4 文字に満たない語は使わない。**利用者名が一般の語（`john`・`user` など）だと、その語を含むパスフレーズも断る**（利用者には、理由（「利用者名…を含めないでください」）が画面に出る） |
 
 - **長さは 8 文字のまま**（人の判断）。**2FA を求めない配備では、15 文字以上（`RequiredLength` を `15`）を推奨する** — NIST SP 800-63B-4 §3.1.1.2 は、1 要素のパスワードに 15 文字以上を求め（SHALL）、多要素の一部なら 8 文字以上とする。ASVS 5.0.0 6.2.1 も 15 文字以上を強く勧める。MPAS の 2FA は利用者が選ぶ（任意）ので、雛形では 8 文字にした
 - **漏えいしたパスワードの照合は、外部の API（Have I Been Pwned など）には送らない**（人の判断。パスワードのハッシュの一部も外へ出さない）。照らすなら、配備が一覧をファイルで置く（6.2.12 は一部）
