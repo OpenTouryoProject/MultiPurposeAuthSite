@@ -6756,3 +6756,8 @@ HTTP 200 / keys=[access_token, expires_in, id_token, refresh_token, token_type] 
 **net10.0 版の Razor は非 ASCII を数値文字参照（`&#x8A8D;` など）で出す**が、net48 版はそのまま出す。
 そのため `html.Contains("認証要求が…")` は **net48 版だけ通る**（`RT-246.2` で踏んだ）。
 `System.Net.WebUtility.HtmlDecode` を通してから判定する。
+
+**手順・観点・補足（`Step`・`Report`・`Note`）の文面に、実行のたびに変わる値（作った利用者名・コード・乱数）を入れない。**
+**これらの文面は `TESTCASES.md` に載る**ので、作り直すたびに、テストの振る舞いは変わらないのに差分が出る
+（`RT-570.1` の利用者名は #578、`RT-569.7` の TOTP のコードは #591 で外した）。
+**観測（`Observe`）にも入れない**（前回の値と比べるので、通しのたびに「観測の変化」に出る）。値は判定のコードの中だけで使う。

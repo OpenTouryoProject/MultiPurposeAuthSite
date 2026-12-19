@@ -43,6 +43,7 @@
 //*  2026/12/19  玄人 幸道         RT-569.7（使った認証アプリの TOTP のコードを、別のサインインの試みでもう一度使えるかを観測する）を足した（#569）
 //*  2026/12/19  玄人 幸道         RT-569.7 を観測から検証に上げ、使ったコードを先頭に 0 を付けた形で送っても断られることを足した（#585）
 //*  2026/12/19  玄人 幸道         RT-585.1（認証アプリのコードは、前後 1 刻みだけで受ける）を足した（#585）
+//*  2026/12/20  玄人 幸道         RT-569.7 の手順の文面から、実行のたびに変わるコードの値を外した（#591）
 //**********************************************************************************
 
 using System;
@@ -223,10 +224,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     TotpUser totp = await TwoFactorTests.PrepareTotpUserAsync(admin, targetKey, userName, this);
                     string code = totp.CodeForNextStep();
 
+                    //  **値は手順の文面に入れない**（実行のたびに変わるので、TESTCASES.md を作り直すたびに差分が出ていた。#591）。
                     string padded = "0" + code;
 
                     foreach (string step in new[] { "(1) パスワードと TOTP のコードでサインインする", "(2) 別のブラウザで、(1) と同じコードでサインインする",
-                        "(3) 別のブラウザで、(1) のコードの先頭に 0 を付けて（" + padded + "）サインインする" })
+                        "(3) 別のブラウザで、(1) のコードの先頭に 0 を付けた形でサインインする" })
                     {
                         using (IdPClient client = this.Client(targetKey))
                         {
