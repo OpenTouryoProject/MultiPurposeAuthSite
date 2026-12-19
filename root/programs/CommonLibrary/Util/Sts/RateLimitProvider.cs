@@ -34,6 +34,7 @@
 //*  2026/11/06  玄人 幸道         PAR と JWK Set の口を、Config で読む（OpenTouryo#666。#339）
 //*  2026/12/10  玄人 幸道         /ros を対象に足した（/par と揃える。#511）
 //*  2026/12/19  玄人 幸道         サインインの画面（/Account/Login の POST）を、送信元ごとに別の上限で数える CheckSignIn を足した（#569）
+//*  2026/12/19  玄人 幸道         CheckSignIn で、/Account/Login の下のパス（既定のルートの {id} で同じアクションに届く /Account/Login/x）と、続けた / も数えるようにした（#569。別モデルのレビュー）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -308,8 +309,7 @@ namespace MultiPurposeAuthSite.Util.Sts
         public static int? CheckSignIn(string path, string method, string ipAddress)
         {
             if (!string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(RateLimitProvider.Normalize(path),
-                    RateLimitProvider.Normalize(RateLimitProvider.SignInPath), StringComparison.OrdinalIgnoreCase))
+                || !RateLimitProvider.IsSignInPath(path))
             {
                 return null;
             }
@@ -324,6 +324,27 @@ namespace MultiPurposeAuthSite.Util.Sts
 
             return RateLimitProvider.Count(
                 "signin", "ip:" + RateLimitProvider.Shorten(ipAddress), permits, window);
+        }
+
+        /// <summary>サインインの画面のアクションに届くパスか</summary>
+        /// <param name="path">要求のパス（アプリからの相対）</param>
+        /// <returns>届くなら true</returns>
+        /// <remarks>
+        /// **`/Account/Login` と、その下のパス**（`/Account/Login/x`）**を当てる** — **既定のルート `{controller}/{action}/{id?}` で、同じアクションに届く。**
+        /// **完全一致だけで見ていたので、セグメントを足すだけで上限を外せた**（#569 の別モデルのレビュー）。
+        /// **続けた `/` は 1 つにまとめる**（`//Account//Login`）。大文字・小文字は区別しない。
+        /// </remarks>
+        public static bool IsSignInPath(string path)
+        {
+            string normalized = RateLimitProvider.Normalize(path);
+
+            while (normalized.Contains("//"))
+            {
+                normalized = normalized.Replace("//", "/");
+            }
+
+            return string.Equals(normalized, RateLimitProvider.SignInPath, StringComparison.OrdinalIgnoreCase)
+                || normalized.StartsWith(RateLimitProvider.SignInPath + "/", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>`Authorization: Basic` から client_id を取り出す</summary>

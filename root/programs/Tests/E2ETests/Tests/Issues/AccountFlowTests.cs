@@ -1848,12 +1848,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="returnUrl">戻り先（null なら付けない）</param>
         /// <returns>応答</returns>
         internal static async Task<HttpResponseMessage> PostLoginAsync(
-            IdPClient client, string userName, string password, string returnUrl = null)
+            IdPClient client, string userName, string password, string returnUrl = null, string postPath = "/Account/Login")
         {
             HttpResponseMessage get = await client.GetAsync("/Account/Login");
             string loginBody = await get.Content.ReadAsStringAsync();
 
-            return await client.PostFormAsync("/Account/Login", new Dictionary<string, string>()
+            return await client.PostFormAsync(postPath, new Dictionary<string, string>()
             {
                 { "__RequestVerificationToken", Html.Antiforgery(loginBody) },
                 { "Email", userName },

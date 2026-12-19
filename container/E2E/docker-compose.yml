@@ -56,6 +56,9 @@ services:
       - ../Common/mpas-common.env
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
+      # **サインインの画面の送信元ごとの上限は外す**（#569。雛形は 30。E2E の要求はどれも同じ送信元（Docker のゲートウェイ）から来るので、
+      #   上流にサインインするテストが続くと 429 になる。test.ps1 が起動するサイトと同じ扱い）。
+      - appSettings__RateLimitSignInPerIpPermits=0
       - ASPNETCORE_HTTPS_PORTS=8081
 
       # ---------------------------------------------------------------- 署名鍵（#293 の段階 1）
@@ -275,6 +278,9 @@ services:
       - ../Common/mpas-common.env
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
+      # **サインインの画面の送信元ごとの上限は外す**（#569。雛形は 30。E2E の要求はどれも同じ送信元（Docker のゲートウェイ）から来るので、
+      #   上流にサインインするテストが続くと 429 になる。test.ps1 が起動するサイトと同じ扱い）。
+      - appSettings__RateLimitSignInPerIpPermits=0
       - ASPNETCORE_HTTPS_PORTS=8081
       - Kestrel__Certificates__Default__Path=/https/aspnetapp.pfx
       - Kestrel__Certificates__Default__Password=${CERT_PASSWORD}
@@ -370,6 +376,9 @@ services:
       - ../Common/mpas-common.env
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
+      # **サインインの画面の送信元ごとの上限は外す**（#569。雛形は 30。E2E の要求はどれも同じ送信元（Docker のゲートウェイ）から来るので、
+      #   上流にサインインするテストが続くと 429 になる。test.ps1 が起動するサイトと同じ扱い）。
+      - appSettings__RateLimitSignInPerIpPermits=0
       - ASPNETCORE_HTTPS_PORTS=8081
       - Kestrel__Certificates__Default__Path=/https/aspnetapp.pfx
       - Kestrel__Certificates__Default__Password=${CERT_PASSWORD}

@@ -128,6 +128,9 @@ services:
       - appSettings__EnableImplicitGrantType=true
       #   ROPC（FAPI-CIBA の端末役が、テスト利用者のトークンを取る。RunTestPlan.ps1 の「CIBA の端末役」）
       - appSettings__EnableResourceOwnerPasswordCredentialsGrantType=true
+      # **サインインの画面の送信元ごとの上限は外す**（#569。雛形は 30。適合性テストの自動操作はどれも同じ送信元から来るので、
+      #   プランの途中で 429 になりうる。E2E と同じ扱い）。
+      - appSettings__RateLimitSignInPerIpPermits=0
       # **Conformance Suite の nginx の証明書だけを信頼する**（#350 ph3。Back-Channel Logout の POST の宛先）。
       #   .NET（Linux）は OpenSSL の SSL_CERT_FILE を信頼の起点に使う。**OP の検証は緩めていない**（名前と信頼の両方を確かめる）。
       - SSL_CERT_FILE=/cts-ca/nginx.crt

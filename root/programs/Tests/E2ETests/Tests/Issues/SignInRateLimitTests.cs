@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/19  玄人 幸道         新規（#569）
+//*  2026/12/19  玄人 幸道         RT-569.1 に、同じアクションに届く別のパス（/Account/Login/569・大文字小文字の違い）も上限に掛かることを足した（#569。別モデルのレビュー）
 //**********************************************************************************
 
 using System;
@@ -145,6 +146,26 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 {
                     r.Verify("GET /Account/Login は 200", get.StatusCode == HttpStatusCode.OK,
                         "200", ((int)get.StatusCode).ToString());
+                }
+
+                r.Step("(3) 同じアクションに届く別のパス（既定のルートの `{id}`・大文字小文字の違い）への POST も、上限に掛かる");
+
+                //  **完全一致だけで見ていたので、`/Account/Login/x` で上限を外せた**（#569 の別モデルのレビュー）。
+                //    **断っても数える**ので、途中で窓が変わっても、上限まで送れば 429 になる。
+                foreach (string variant in new[] { "/Account/Login/569", "/account/LOGIN" })
+                {
+                    int status = 0;
+
+                    for (int i = 0; i < permits * 2 + 10 && status != 429; i++)
+                    {
+                        using (HttpResponseMessage res = await AccountFlowTests.PostLoginAsync(
+                            client, userName, "wrong-password-569", null, variant))
+                        {
+                            status = (int)res.StatusCode;
+                        }
+                    }
+
+                    r.Verify("POST " + variant + " も 429", status == 429, "429", status.ToString());
                 }
 
                 r.Note("**この上限は、送信元アドレスで数える**（口ごとのレート制限とは別のバケツ）。"
