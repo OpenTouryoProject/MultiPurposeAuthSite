@@ -4246,6 +4246,24 @@ ALTER TABLE CibaData ADD COLUMN ClientID varchar(256) NULL;
 > **id_token には `client_id`・`scope` を写さない**（id_token は変えていない）。
 > **配備の前に出したトークン**は、認可コード・`refresh_token` から作り直したときに、署名する直前に付く（預けた値には書かない）。
 
+> **利用者の関わらないトークン（M2M）の見分け方**（#544・#586。RFC 9700 §4.15.1）。
+>
+> **client_credentials と JWT Bearer（RFC 7523 §2.1）のトークンは、利用者の関わらないトークン**である（MPAS の JWT Bearer は、assertion の `sub` に `client_id` だけを受ける。#553）。
+> **このトークンの `sub` はクライアントの識別の名前**（管理画面・動的登録では所有者の利用者名）で、**ほかの利用者の `Users.Id` と同じ文字列になりうる**（利用者名は利用者が決める）。
+> **`sub` を利用者として引いてはならない。** 印のクレーム **`urn:mpas:client_token`（値は `true`）** で見分ける（利用者のトークンには付かない）。
+>
+> | 資源サーバ | 見分け方 |
+> |---|---|
+> | **MPAS の中の口**（`/userinfo`・CIBA・Push・動的登録の管理の口） | `CmnAccessToken.VerifyAccessToken` で確かめ、利用者は **`CmnAccessToken.UserOf`** で引く（印があれば null。失効の記録も引く） |
+> | **Open棟梁 で作る資源サーバ** | **`AccessToken.VerifyForResource(at, jws, iss, auds, AccessToken.KindByBooleanClaim("urn:mpas:client_token"))`**（OpenTouryo#825）。**結果の `Kind` が `User` のときだけ、`sub` を利用者として扱う**（`Client` なら利用者を引かない） |
+> | **ほかの資源サーバ** | 署名・`iss`・`exp`・`aud`・`typ`（`at+jwt`）を確かめた後に、ペイロードの `urn:mpas:client_token` が `true` なら利用者を引かない |
+>
+> - `VerifyForResource` の `jws` は、MPAS の `jwks_uri` の鍵のうち、トークンのヘッダの `kid` の鍵。`auds` は、受け付けるクライアントの `client_id` の一覧（MPAS は `aud` に `client_id` を入れる。#288）
+> - **`VerifyForResource` は失効を確かめない。** 失効も見るなら、`isRevoked` を受ける版を使うか、照会（`/introspect`）で確かめる
+> - **MPAS の中の口は、`VerifyForResource` に寄せていない**（利用者を DB から引き、失効の記録も引くため。人の判断。#586）
+> - **`/userinfo` は、利用者の関わらないトークンに、200 で `sub` だけを返す**（誰の値も引かない）
+> - 測定は `RT-544.1`（client_credentials）・`RT-544.3`（JWT Bearer）
+
 **絶対パスで書かれている。** リポジトリの `root/files/resource/X509` を、
 そのパスへ配置するか、値を書き換える。生成用のバッチが同じフォルダにある。
 

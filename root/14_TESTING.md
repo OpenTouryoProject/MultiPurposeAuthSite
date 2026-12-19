@@ -2748,6 +2748,17 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **公開クライアントが証明書を提示した要求・`client_secret` を付けた要求・空の秘密の Basic ヘッダ（net48）** | 証明書は使わない（`x509` を捨てる。`tls_client_auth` の登録なら公開扱いにしない）。秘密を付ければ公開扱いにせず、従来のクライアント認証で `invalid_client`。組み合わせを足していない |
 | **OpenTouryo の `SpRp_CLI2`（Duende.IdentityModel.OidcClient）を相手にすること** | Open棟梁 の側の E2E（`CliLoginE2E.ps1`）で測る。こちらは同じ形の要求を E2E で送った |
 
+##### JWT Bearer のトークンを、資源の側で利用者のトークンとして扱わない（`RT-544.3`。#586）
+
+| | 測ること |
+|---|---|
+| **`RT-544.3`** | **両版で、利用者名を A の `Users.Id` にした利用者 B が、管理画面で公開鍵（RSA）を登録したクライアントで JWT Bearer（RFC 7523 §2.1）のトークンを取ると、トークンに印（`urn:mpas:client_token: true`）が在り、そのトークンで `/userinfo` を呼んでも A のメアド・利用者名が返らないこと**（RFC 9700 §4.15.1） |
+
+- **`RT-544.1`・`.2` は client_credentials のトークンしか測っていなかった。** JWT Bearer のトークンも同じ作り方（`CmnAccessToken.CreateFromClaims` に利用者名を渡さない）を通るので今は印が付くが、**作り方を変えたときに気付けなかった**（#586）
+- **トークンの `sub` が A の `Users.Id` であることを前提として確かめる**（取り違えの形を作れていなければ測れない）
+- **直す前の形で落ちることを確かめた**：印を書かない形に一時的に戻すと、`RT-544.3` は両版で印の確かめで落ちた（`RT-544.1`・`.2` も落ちた）
+- **`/userinfo` は、利用者の関わらないトークンに 200 で `sub` だけを返す**（誰の値も引かない）。状態は観測に残す
+
 ##### アクセス トークンと照会の応答の `client_id`・`scope`（`RT-584.*`。#584）
 
 | | 測ること |
