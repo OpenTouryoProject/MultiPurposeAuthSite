@@ -10,6 +10,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/03  玄人 幸道         新規（Helper から切り出し。#294）
 //*  2026/12/18  玄人 幸道         古い形（$2$）のパスワードのテスト利用者を、サインインの度に作り・戻す SeedLegacyPasswordTestUserOnSignIn を足した（#575）
+//*  2026/12/19  玄人 幸道         雛形の穴埋めの値（[...]）のままの TestUserPWD では、テスト データを撒かない（#567）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -17,6 +18,7 @@ using MultiPurposeAuthSite.Entity;
 using MultiPurposeAuthSite.Data;
 using MultiPurposeAuthSite.Log;
 using MultiPurposeAuthSite.Notifications;
+using MultiPurposeAuthSite.Password;
 using MultiPurposeAuthSite.Util.IdP;
 using MultiPurposeAuthSite.Util.Sts;
 using MultiPurposeAuthSite.Util.Test;
@@ -35,13 +37,14 @@ namespace MultiPurposeAuthSite.Controllers
     //   **それを使わない処理は `Util/Test` に置く**（`TestClients`・`TestCredentials`）。
     public partial class AccountController
     {
-        /// <summary>テスト データを撒く配備か（IsDebug ＋ TestUserPWD）</summary>
+        /// <summary>テスト データを撒く配備か（IsDebug ＋ TestUserPWD。TestUserPWD が雛形の値のままなら撒かない）</summary>
         private static bool SeedsTestData
         {
             get
             {
                 return Config.IsDebug
-                    && !string.IsNullOrWhiteSpace(Config.TestUserPWD);
+                    && !string.IsNullOrWhiteSpace(Config.TestUserPWD)
+                    && !PasswordDenyList.IsPlaceholder(Config.TestUserPWD); // **雛形の値（`[...]`）のままなら撒かない**（#567）
             }
         }
 

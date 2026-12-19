@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.requirement.md — 仕様の要求の一覧と、測るテスト
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-17（#543 で REQ-FCIBA-5.2.2-3 を直した。#541 で REQ-PAR-2.2-2・REQ-PAR-7.1-1 を直した。#542 で REQ-DPOP-6.2-1 を直した。#573 で REQ-SAML-CORE-2.5.1.1-1 を測るにした。#544 で REQ-RFC9700-4.15.1-1 を直した。#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役、#487 で PAR・DPoP・JARM・FAPI-CIBA・RFC 9700 を足した）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-19（#587 で REQ-CIBA-7.1.1-3 の測るテストに `RT-587.*` を足した。#543 で REQ-FCIBA-5.2.2-3 を直した。#541 で REQ-PAR-2.2-2・REQ-PAR-7.1-1 を直した。#542 で REQ-DPOP-6.2-1 を直した。#573 で REQ-SAML-CORE-2.5.1.1-1 を測るにした。#544 で REQ-RFC9700-4.15.1-1 を直した。#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役、#487 で PAR・DPoP・JARM・FAPI-CIBA・RFC 9700 を足した）
 
 **仕様の MUST・MUST NOT・SHALL を 1 行 1 要求で抜き出し、それぞれを測るテストを対応させる。**
 [`ANALYSIS-IdP.function.md`](ANALYSIS-IdP.function.md) は**標準からのズレ**の側から書くので、ズレていないと思っている所の漏れは見えない。本書は、仕様の文面の側から漏れを探す。
@@ -147,7 +147,7 @@ MPAS の資源サーバの役は `/userinfo` などの保護された口。
 | REQ-CIBA-7.1-3 | ping・push では `client_notification_token` を求め、長さと形を確かめる | — | — | 測らない（ping・push に対応しない） |
 | REQ-CIBA-7.1.1-1 | 署名した要求の JWT は、認証要求のパラメタをすべて含む | 各 ensure-request-object-* | `RT-233.1`〜`.3` | 測る |
 | REQ-CIBA-7.1.1-2 | 署名した要求は、非対称の署名で守る | ensure-request-object-signature-algorithm-is-none-fails・ensure-request-object-signature-algorithm-is-bad-fails | `RT-395.2` | 測る |
-| REQ-CIBA-7.1.1-3 | 署名した要求は `aud`・`iss`・`exp`・`iat`・`nbf`・`jti` を含む | ensure-request-object-missing-*-fails（6 つ） | `RT-234.2`・`RT-234.3`・`RT-336.5` | 測る |
+| REQ-CIBA-7.1.1-3 | 署名した要求は `aud`・`iss`・`exp`・`iat`・`nbf`・`jti` を含む | ensure-request-object-missing-*-fails（6 つ） | `RT-234.2`・`RT-234.3`・`RT-336.5`・`RT-587.1`・`RT-587.2` | 測る（`jti` は、`iss` と組で、要求の `exp` まで 1 回だけ使わせる（MPAS の方針。#587）） |
 | REQ-CIBA-7.1.1-4 | `aud` は OP の issuer | ensure-request-object-bad-aud-fails | `RT-234.1` | 測る |
 | REQ-CIBA-7.1.1-5 | `iss` はクライアントの `client_id` | ensure-request-object-bad-iss-fails・ensure-different-client-id-and-issuer-in-backchannel-authorization-request | `RT-234.5` | 測る |
 | REQ-CIBA-7.1.1-6 | 署名した要求のとき、認証要求のパラメタを JWT の外（HTTP の要求のパラメタ）に置かない | — | `RT-233.2`（`request` と `request_uri` の両方なら `request` を使う） | 測らない（クライアントへの要求。OP が断ることは原典に無い） |
@@ -620,7 +620,7 @@ ID の `<仕様>` は `DPOP`。**§6・§7.1・§11（Security Considerations）
 | REQ-RFC9700-4.14.2-1 | refresh_token をクライアントに出すかを、リスクの評価で決める | — | — | 測らない（配備と登録で決まる（登録の `grant_types`）） |
 | REQ-RFC9700-4.14.2-2 | refresh_token を、利用者が同意した scope と資源サーバに縛る | — | `RT-487.6`・`EX-1.1` | 測る（更新の要求の scope を受けず、元の範囲で出し直す） |
 | REQ-RFC9700-4.14.2-3 | refresh_token の値に、それが属するグラントを特定する情報を入れるなら、値の完全性を守る（署名など） | — | — | 測らない（refresh_token は参照の値（`RefreshTokenProvider` の GUID）で、中身を持たない） |
-| REQ-RFC9700-4.15.1-1 | クライアントの識別子と利用者の識別子が同じ名前空間にあり、クライアントが `client_id` などを左右することを避けられないなら、資源サーバが 2 種類のアクセス トークン（利用者の関わるものと関わらないもの）を見分けられる手段を用意する | — | `RT-544.*` | 測る（#544 で直した。利用者の関わらないトークン（client_credentials・JWT Bearer）に印のクレーム `urn:mpas:client_token` を書き、資源の側は印があれば利用者を引かない。以前は、`sub`（クライアントの識別の名前）をまず利用者として引いた） |
+| REQ-RFC9700-4.15.1-1 | クライアントの識別子と利用者の識別子が同じ名前空間にあり、クライアントが `client_id` などを左右することを避けられないなら、資源サーバが 2 種類のアクセス トークン（利用者の関わるものと関わらないもの）を見分けられる手段を用意する | — | `RT-544.*` | 測る（#544 で直した。利用者の関わらないトークン（client_credentials・JWT Bearer）に印のクレーム `urn:mpas:client_token` を書き、資源の側は印があれば利用者を引かない。以前は、`sub`（クライアントの識別の名前）をまず利用者として引いた。JWT Bearer のトークンは `RT-544.3`（#586）） |
 | REQ-RFC9700-4.16-1 | クリックジャッキングを防ぐ | — | `RT-469.2`・`RT-475.1`・`RT-475.2` | 測る |
 
 ---

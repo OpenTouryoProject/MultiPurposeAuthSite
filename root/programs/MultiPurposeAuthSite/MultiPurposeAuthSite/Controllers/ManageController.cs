@@ -37,6 +37,7 @@
 //*  2026/10/29  玄人 幸道         ManageController.*.cs のレビュー指摘を反映（各ファイルの履歴を参照。#294）
 //*  2026/10/30  玄人 幸道         ManageController.*.cs の 2 回目のレビュー指摘を反映（各ファイルの履歴を参照。#294）
 //*  2026/10/30  玄人 幸道         利用者を引けなければ、管理画面をエラー画面にする（net10.0 版に揃えた。#294）
+//*  2026/12/19  玄人 幸道         2FA を求める利用者を、2FA の設定へ送ったときの知らせ（TwoFactorRequired）を足した（#569）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -108,7 +109,9 @@ namespace MultiPurposeAuthSite.Controllers
             /// <summary>PasswordNotSet（再確認するパスワードが無い。#294）</summary>
             PasswordNotSet,
             /// <summary>Error</summary>
-            Error
+            Error,
+            /// <summary>TwoFactorRequired（2FA を求める利用者を、2FA の設定へ送った。#569）</summary>
+            TwoFactorRequired
         }
 
 
@@ -197,6 +200,7 @@ namespace MultiPurposeAuthSite.Controllers
                 : message == EnumManageMessageId.PasswordIncorrect ? Resources.ManageController.PasswordIncorrect
                 : message == EnumManageMessageId.PasswordNotSet ? Resources.ManageController.PasswordNotSet
                 : message == EnumManageMessageId.Error ? Resources.ManageController.Error
+                : message == EnumManageMessageId.TwoFactorRequired ? Resources.ManageController.TwoFactorRequired
                 : "";
 
                 // ユーザの取得

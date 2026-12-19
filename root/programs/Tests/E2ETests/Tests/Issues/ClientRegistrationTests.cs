@@ -56,6 +56,7 @@
 //*  2026/12/15  玄人 幸道         RT-552.1（1 つの RSA の鍵は 1 つの alg でだけ client_assertion を受ける）を追加し、RT-477.1 の対照を RS256 にした（RFC 8725 §3.1。#552）
 //*  2026/12/16  玄人 幸道         RT-552.2（JWT Bearer のグラントの assertion も、RSA の鍵の 1 つの alg でだけ受ける）を追加（RFC 8725 §3.1。#552）
 //*  2026/12/17  玄人 幸道         RT-433 は、自動で送る form を onload の文字列ではなく、印（data-mpas-autosubmit）で見分ける（自動で送るのを外のファイルに移した。#576）
+//*  2026/12/20  玄人 幸道         アクセス トークンの範囲を、独自の scopes ではなく scope から読むようにした（#589）
 //**********************************************************************************
 
 using System;
@@ -1267,7 +1268,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         "前提: アクセス トークンが取れること");
 
                     JsonElement payload = Jwt.Payload(accessToken);
-                    List<string> scopes = Jwt.Strings(payload, "scopes");
+                    List<string> scopes = Jwt.Scopes(payload);
 
                     r.VerifyEqual("scope は専用の 1 本だけ",
                         DynamicClientRegistration.Scope, string.Join(" ", scopes));
@@ -1537,7 +1538,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         "前提: アクセス トークンが取れること"
                         + "（error=" + (tokenWithEmail.String("error") ?? "なし") + "）");
 
-                    List<string> scopes = Jwt.Strings(Jwt.Payload(accessToken), "scopes");
+                    List<string> scopes = Jwt.Scopes(Jwt.Payload(accessToken));
 
                     r.Observe("トークンに載った scope", string.Join(" ", scopes));
 
@@ -1758,7 +1759,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         "前提: アクセス トークンが取れること"
                         + "（error=" + (exchanged.String("error") ?? "なし") + "）");
 
-                    List<string> scopes = Jwt.Strings(Jwt.Payload(accessToken), "scopes");
+                    List<string> scopes = Jwt.Scopes(Jwt.Payload(accessToken));
 
                     r.Observe("トークンに載った scope", string.Join(" ", scopes));
 

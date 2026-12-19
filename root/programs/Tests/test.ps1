@@ -824,6 +824,26 @@ function Set-IdFederationEnv
         $env:RateLimitPerIpPermits = '0'
     }
 
+    # **サインインの画面の送信元ごとの上限**（#569）も、**通しでは切る（0）** — 理由は上と同じ（全ケースが 127.0.0.1 を共有し、
+    #   サインインは通しの多くのケースが行う）。**呼ぶ側が先に入れていたら尊重する**（`RT-569.1` を単独で回して測るため）。
+    #
+    #     $env:RateLimitSignInPerIpPermits = '5'
+    #     .\2_RunAllTests.ps1 -Launch -Filter "FullyQualifiedName~SignInRateLimitTests"
+    if (-not $env:RateLimitSignInPerIpPermits)
+    {
+        $env:RateLimitSignInPerIpPermits = '0'
+    }
+
+    # **2FA を求める利用者**（#569）も、**通しでは求めない（none）** — 求めると、管理者・テスト利用者が 2FA の設定へ送られ、
+    #   ほかのケースが回らない。**呼ぶ側が先に入れていたら尊重する**（`RT-569.4`・`.5` を単独で回して測るため）。
+    #
+    #     $env:RequireTwoFactorFor = 'all'
+    #     .\2_RunAllTests.ps1 -Launch -Filter "FullyQualifiedName~TwoFactorRequirementTests"
+    if (-not $env:RequireTwoFactorFor)
+    {
+        $env:RequireTwoFactorFor = 'none'
+    }
+
     # **転送ヘッダの取り込みも、呼ぶ側が先に入れていたら尊重する。**
     #   **`RT-305.7`（断りが送信元ごとに分かれる）を単独で回して測るため**である。
     #   **通しの全ケースは 127.0.0.1 を共有する**ので、

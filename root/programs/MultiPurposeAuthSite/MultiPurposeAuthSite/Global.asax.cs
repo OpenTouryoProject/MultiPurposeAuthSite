@@ -31,6 +31,7 @@
 //*  2026/12/16  玄人 幸道         起動のときに、JWK の alg と違う alg ではその JWK で検証しないようにした（MatchJwkAlg。#571）
 //*  2026/12/17  玄人 幸道         Secure を強制する配備では、AntiForgery の Cookie の名前にも __Host- を付ける（#566）
 //*  2026/12/17  玄人 幸道         X-Frame-Options を付ける箇所のコメントを、SecurityHeadersModule に直した（#565）
+//*  2026/12/19  玄人 幸道         サインインの画面の POST を、送信元ごとの別の上限で数える（RateLimitSignInPerIpPermits。#569）
 //**********************************************************************************
 
 // System
@@ -277,13 +278,6 @@ namespace MultiPurposeAuthSite
         /// </remarks>
         void Application_OnBeginRequest(object sender, EventArgs e)
         {
-            // 1. 判定対象外のスキップ（アーリーリターン）
-            // 機能がオフ、対象外のパスのリクエストの場合
-            if (!RateLimitProvider.Enabled)
-            {
-                return;
-            }
-
             //  **アプリからの相対パスにする**（仮想パスに置いた配備でも突き合わせられるように）。
             string path = this.Request.Url.AbsolutePath;
             string appPath = this.Request.ApplicationPath;
@@ -292,6 +286,30 @@ namespace MultiPurposeAuthSite
                 && path.StartsWith(appPath, StringComparison.OrdinalIgnoreCase))
             {
                 path = path.Substring(appPath.Length);
+            }
+
+            // 0. **サインインの画面の POST は、送信元ごとに別の上限で数える**（#569。OWASP ASVS 5.0.0 6.3.1）。
+            //    口ごとの制限（下）とは別のバケツで、`RateLimitSignInPerIpPermits` が 0 なら数えない。
+            int? signInRetryAfter = RateLimitProvider.CheckSignIn(
+                path, this.Request.HttpMethod, this.Request.UserHostAddress);
+
+            if (signInRetryAfter.HasValue)
+            {
+                //  **429 ＋ `Retry-After`**（RFC 6585 §4）。**本体は返さない**（口ごとの制限と同じ）。
+                this.Response.StatusCode = 429;
+                this.Response.AddHeader(Const.HeaderRetryAfter, signInRetryAfter.Value.ToString());
+                this.Response.TrySkipIisCustomErrors = true;
+                this.Response.SuppressContent = true;
+
+                this.CompleteRequest();
+                return;
+            }
+
+            // 1. 判定対象外のスキップ（アーリーリターン）
+            // 機能がオフ、対象外のパスのリクエストの場合
+            if (!RateLimitProvider.Enabled)
+            {
+                return;
             }
 
             if (!RateLimitProvider.IsLimitedPath(path))

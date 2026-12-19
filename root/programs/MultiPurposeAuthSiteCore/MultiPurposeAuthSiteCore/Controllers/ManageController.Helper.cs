@@ -24,6 +24,7 @@
 //*  2026/10/30  玄人 幸道         TOTP の登録画面に、保存済みの鍵を出さない（#294）
 //*  2026/12/18  玄人 幸道         再サインインで、サインインした時刻を引き継ぐようにした（セッションの絶対の上限を延ばさない。#568）
 //*  2026/12/18  玄人 幸道         時刻を持たないチケットで管理画面の再サインインをしても、チケットを出した時刻を引き継ぐ（CarryOver）ようにした（#568 の別モデルのレビュー）
+//*  2026/12/19  玄人 幸道         再サインインで、パスキーでサインインした印（TwoFactorRequirement.SignedInWithKey）を引き継ぐようにした（#569）
 //**********************************************************************************
 
 /*
@@ -96,9 +97,16 @@ namespace MultiPurposeAuthSite.Controllers
                 }
 
                 // 再度サインイン
-                await SignInManager.SignInAsync(
-                        user,
-                        isPersistent: isPersistent);  // アカウント記憶
+                //   **パスキーでサインインした印を引き継ぐ**（#569。`TwoFactorRequirement`）。
+                //   **引き継がないと、2FA を求める利用者が管理画面で操作した後に、2FA の設定へ送られる。**
+                AuthenticationProperties properties = new AuthenticationProperties() { IsPersistent = isPersistent }; // アカウント記憶
+
+                if (TwoFactorRequirement.IsSignedInWithPasskey(current?.Properties?.Items))
+                {
+                    properties.Items[TwoFactorRequirement.SignedInWithKey] = TwoFactorRequirement.Passkey;
+                }
+
+                await SignInManager.SignInAsync(user, properties);
                         //rememberBrowser: true);     // ブラウザ記憶(2FA) // 既定値
 
                 return true;

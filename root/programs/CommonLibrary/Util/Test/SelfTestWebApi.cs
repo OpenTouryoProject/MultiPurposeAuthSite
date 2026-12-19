@@ -39,6 +39,7 @@
 //*  2026/12/08  玄人 幸道         fapi1・fapi_ciba の登録の引き換え・更新・CIBA のトークン要求にも DPoP の証明を添える（fapi1・fapi_ciba の登録も、送信者に縛れないトークン要求を断る。#499・#502）
 //*  2026/12/08  玄人 幸道         CIBA の開始・トークン要求を、登録の方法（private_key_jwt）で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //*  2026/12/13  玄人 幸道         使われていない、request_uri を渡す独自の形の CibaAuthZRequestAsync を消した（Open棟梁 の部品から消えた。OpenTouryo#788）
+//*  2026/12/20  玄人 幸道         DPoP の署名器（JWS）を、要求ごとに作るようにした（鍵は同じ。OpenTouryo#839。#592）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -98,20 +99,20 @@ namespace MultiPurposeAuthSite.Util.Test
         /// <remarks>
         /// **DPoP の鍵は、登録が要らない**（その場で作り、トークンはその鍵の指紋に縛られる。RFC 9449 §1）。
         /// **プロセスが続く間は同じ鍵**なので、結果の画面のボタン（`/userinfo`・更新）も同じ鍵で証明できる。
+        /// **持つのは鍵（JWK）だけで、署名器（`JWS`）は要求ごとに作る。**
+        /// JWS のインスタンスはスレッドセーフでない（Open棟梁 の前提。OpenTouryo#839）ので、要求をまたいで共有しない（#592）。
         /// </remarks>
-        private static readonly Lazy<Tuple<JWS, JObject>> DPoPKey =
-            new Lazy<Tuple<JWS, JObject>>(SelfTestWebApi.CreateDPoPKey);
+        private static readonly Lazy<Tuple<JObject, JObject>> DPoPKey =
+            new Lazy<Tuple<JObject, JObject>>(SelfTestWebApi.CreateDPoPKey);
 
         /// <summary>DPoP の鍵を作る</summary>
-        /// <returns>署名する JWS と、公開鍵の JWK</returns>
-        private static Tuple<JWS, JObject> CreateDPoPKey()
+        /// <returns>秘密鍵の JWK（署名器を作る材料）と、公開鍵の JWK</returns>
+        private static Tuple<JObject, JObject> CreateDPoPKey()
         {
             using (ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256))
             {
                 JObject privateJwk = JObject.Parse(
                     new EccPrivateKeyConverter().ParamToJwk(ecdsa.ExportParameters(true)));
-
-                JWS signer = JwsFactory.CreateFromPrivateJwk("ES256", privateJwk);
 
                 //  **公開鍵は必須の項目だけ**（RFC 7638 の指紋の材料。秘密の `d` を出さない）。
                 JObject publicJwk = new JObject()
@@ -122,7 +123,7 @@ namespace MultiPurposeAuthSite.Util.Test
                     { "y", privateJwk["y"] }
                 };
 
-                return Tuple.Create(signer, publicJwk);
+                return Tuple.Create(privateJwk, publicJwk);
             }
         }
 
@@ -197,7 +198,7 @@ namespace MultiPurposeAuthSite.Util.Test
         private static async Task<string> SendWithDPoPAsync(
             HttpMethod method, Uri uri, Func<HttpContent> createContent, string accessToken)
         {
-            Tuple<JWS, JObject> key = SelfTestWebApi.DPoPKey.Value;
+            Tuple<JObject, JObject> key = SelfTestWebApi.DPoPKey.Value;
             Uri sendUri = SelfTestWebApi.ToContainerUri(uri);
             string htu = uri.GetLeftPart(UriPartial.Path);
             string nonce = null;
@@ -211,8 +212,11 @@ namespace MultiPurposeAuthSite.Util.Test
                         req.Content = createContent();
                     }
 
+                    //  **署名器は、証明ごとに作る**（並行した要求と共有しない。OpenTouryo#839。#592）。
+                    JWS signer = JwsFactory.CreateFromPrivateJwk("ES256", key.Item1);
+
                     req.Headers.Add(OAuth2AndOIDCConst.HttpHeader_DPoP,
-                        DPoPProof.Create(key.Item1, key.Item2, method.Method, htu, accessToken, nonce));
+                        DPoPProof.Create(signer, key.Item2, method.Method, htu, accessToken, nonce));
 
                     if (accessToken != null)
                     {

@@ -34,6 +34,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 使わせないパスワードの同梱の一覧（#567。名前は PasswordDenyList.ResourceName） -->
+    <None Remove="Password\CommonPasswords.txt" />
+    <EmbeddedResource Include="Password\CommonPasswords.txt">
+      <LogicalName>MultiPurposeAuthSite.Password.CommonPasswords.txt</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <ItemGroup>
     <None Remove="App.config" />
     <None Remove="packages.config" />
   </ItemGroup>

@@ -29,12 +29,15 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/15  玄人 幸道         新規（#544）
+//*  2026/12/19  玄人 幸道         RT-544.3（JWT Bearer のトークン）を足した（#586）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
+using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 using MultiPurposeAuthSite.Tests.E2E.Infrastructure;
@@ -45,7 +48,7 @@ using Xunit.Abstractions;
 namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 {
     /// <summary>
-    /// RT-544. client_credentials のトークンを、資源の側（`/userinfo`）で利用者のトークンとして扱わない（#544）。
+    /// RT-544. client_credentials・JWT Bearer のトークンを、資源の側（`/userinfo`）で利用者のトークンとして扱わない（#544・#586）。
     /// </summary>
     /// <remarks>
     /// **client_credentials のトークンの `sub` は、クライアントの識別の名前**（管理画面で登録したクライアントでは、所有者の利用者名）である。
@@ -238,6 +241,106 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     await admin.SignInAsAdministratorAsync();
                     await UsersAdmin.DeleteByUserNameAsync(admin, victimId);
                     await UsersAdmin.DeleteByUserNameAsync(admin, victimName);
+                }
+            }
+        }
+
+        /// <summary>RT-544.3 利用者名をほかの利用者の Users.Id にした利用者のクライアントの JWT Bearer のトークンで、その利用者の値を受け取れない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        /// <remarks>
+        /// **JWT Bearer（RFC 7523 §2.1）のトークンも、client_credentials と同じく利用者の関わらないトークン**である（MPAS は assertion の `sub` に `client_id` だけを受ける。#553）。
+        /// **トークンの `sub` は、client_credentials と同じくクライアントの識別の名前**（管理画面で登録したクライアントでは、所有者の利用者名）になる。
+        /// **今は同じ作り方（`CmnAccessToken.CreateFromClaims` に利用者名を渡さない）を通るので印が付く**が、RT-544.1 は client_credentials しか測っていなかった（#586）。
+        /// **JWT Bearer の作り方を変えて印が付かなくなったら、ここで落ちる。**
+        /// </remarks>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT54403_JWTBearerのトークンでほかの利用者の値を受け取れない(string targetKey)
+        {
+            //  **なりすまされる利用者**（A）。
+            await using ThrowawayUser victim = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_victim_");
+
+            string victimId = await ClientTokenSubjectTests.CreateImpersonatorAsync(this, targetKey, victim.UserName);
+
+            try
+            {
+                using (IdPClient attacker = await this.SignedInClientAsync(targetKey, victimId))
+                {
+                    TestReport r = this.Report("RT-544.3",
+                        "利用者名をほかの利用者の Users.Id にした利用者のクライアントで、JWT Bearer のトークンを取って /userinfo を呼んでも、その利用者の値は返らない",
+                        "**JWT Bearer のトークンも、client_credentials と同じく利用者の関わらないトークン**で、sub はクライアントの識別の名前（所有者の利用者名）になる。"
+                        + "**トークンに印（urn:mpas:client_token）が付き、資源の側はほかの利用者の値を返さない。**",
+                        "RFC 9700 §4.15.1 / RFC 7523 §2.1 / #544 / #586");
+
+                    r.Target("POST /token（grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer）→ GET /userinfo");
+
+                    r.Step("利用者名を A の Users.Id にした利用者 B で、管理画面から、公開鍵（RSA）を登録したクライアントを登録する");
+                    (string ClientId, string ClientSecret) registered =
+                        await ManageClientRegistration.RegisterWithSecretAsync(attacker,
+                            new Dictionary<string, string>()
+                            {
+                                { "JwkRsaPublickey", Base64Url.Encode(Encoding.UTF8.GetBytes(JwsSigner.PublicRsaJwk(attacker))) }
+                            });
+                    Assert.False(string.IsNullOrEmpty(registered.ClientId), "前提: クライアントを登録できること");
+
+                    try
+                    {
+                        r.Step("そのクライアントの鍵で署名した assertion（iss・sub は client_id、scope=openid profile email）で、トークンを取る");
+                        JsonResponse token = await attacker.TokenAsync(
+                            new Dictionary<string, string>()
+                            {
+                                { "grant_type", JwtBearerAssertion.GrantType },
+                                {
+                                    "assertion", JwtBearerAssertion.Create(attacker, registered.ClientId,
+                                        new Dictionary<string, object>() { { "scope", "openid profile email" } })
+                                }
+                            });
+
+                        string accessToken = token.String("access_token");
+                        Assert.False(string.IsNullOrEmpty(accessToken),
+                            "前提: JWT Bearer のトークンを取れること（HTTP " + (int)token.StatusCode + "）");
+
+                        JsonElement payload = Jwt.Payload(accessToken);
+                        r.Observe("トークンの sub", Jwt.String(payload, "sub") ?? "(sub が無い)");
+
+                        //  **sub が A の Users.Id になっていなければ、取り違えの形を作れていない**（測る前提）。
+                        Assert.True(string.Equals(Jwt.String(payload, "sub"), victimId, StringComparison.Ordinal),
+                            "前提: トークンの sub が A の Users.Id（B の利用者名）であること");
+
+                        bool marked = Jwt.KindOf(payload, "urn:mpas:client_token") == JsonValueKind.True;
+                        r.Verify("トークンに、利用者の関わらないトークンの印（urn:mpas:client_token: true）が在る",
+                            marked, "true", marked ? "true" : Jwt.KindOf(payload, "urn:mpas:client_token").ToString());
+
+                        r.Step("そのトークンで /userinfo を呼ぶ");
+                        JsonResponse userinfo = await attacker.UserInfoAsync(accessToken);
+
+                        r.Observe("/userinfo の応答の状態", ((int)userinfo.StatusCode).ToString());
+
+                        string email = userinfo.IsJson ? userinfo.String("email") : null;
+                        r.Verify("A のメアドが返らない",
+                            !string.Equals(email, victim.Email, StringComparison.OrdinalIgnoreCase),
+                            "A のメアドでない", email ?? "(email が無い)");
+
+                        string name = userinfo.IsJson ? userinfo.String("name") : null;
+                        r.Verify("A の利用者名（profile の name）が返らない",
+                            !string.Equals(name, victim.UserName, StringComparison.Ordinal),
+                            "A の利用者名でない", name ?? "(name が無い)");
+
+                        r.Done();
+                    }
+                    finally
+                    {
+                        await ManageClientRegistration.RemoveOneAsync(attacker, registered.ClientId);
+                    }
+                }
+            }
+            finally
+            {
+                using (IdPClient admin = this.Client(targetKey))
+                {
+                    await admin.SignInAsAdministratorAsync();
+                    await UsersAdmin.DeleteByUserNameAsync(admin, victimId);
                 }
             }
         }

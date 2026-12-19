@@ -35,6 +35,7 @@
 //*  2026/10/03  玄人 幸道         テスト利用者をターゲットごとに引く（#260）
 //*  2026/11/04  玄人 幸道         クライアント名を改めた（TestClient1〜4・6。TestClient5 は種データの TestClient_36 へ移した）
 //*  2026/12/08  玄人 幸道         fapi_ciba の /ciba_authz・CIBA のトークン要求を client_assertion で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
+//*  2026/12/19  玄人 幸道         RT-234.3 の注を、記録を汎用の表 UsedOnce へ移したことに合わせた（#587）
 //**********************************************************************************
 
 using System;
@@ -475,8 +476,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     "1 回目と違うエラー",
                     "1 回目 = " + (first.Error ?? "（無し）") + " / 2 回目 = " + (second.Error ?? "（無し）"));
 
-                r.Note("**記録は Request Object のストアを使い回している**（接頭辞付きのキー）。"
-                    + "#188 で入れた有効期限と掃除がそのまま効くので、新しい表を作っていない。");
+                r.Note("**記録は、使い切りの記録の汎用の表 `UsedOnce`（名前の空間 `ciba-jti`）に持つ**（#587。"
+                    + "以前は Request Object のストアに接頭辞付きのキーで相乗りしていた）。");
 
                 r.Done();
             }

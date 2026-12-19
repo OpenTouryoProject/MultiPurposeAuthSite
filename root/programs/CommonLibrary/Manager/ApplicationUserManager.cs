@@ -22,6 +22,8 @@
 //*  2026/11/03  玄人 幸道         変更を当て直してやり直す UpdateWithRetryAsync を足した（#331）
 //*  2026/11/04  玄人 幸道         外部ログイン・クレームの追加と外部ログインの解除も、後の更新が競合したらやり直す（#331。RT-294.23 の原因）
 //*  2026/12/18  玄人 幸道         古い形のパスワードのハッシュを、照合に通ったときに今の形へ置き換える（#575）
+//*  2026/12/19  玄人 幸道         利用者が決めるパスワードを、使わせないパスワード（よく使われる・文脈に固有の語）と照らして断る（#567）
+//*  2026/12/19  玄人 幸道         確かめに通った 2FA のコードを使ったものとして記録し、もう一度使わせない（#585）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Entity;
@@ -29,6 +31,7 @@ using MultiPurposeAuthSite.Password;
 using MultiPurposeAuthSite.Data;
 using MultiPurposeAuthSite.Notifications;
 using MultiPurposeAuthSite.Co;
+using MultiPurposeAuthSite.Util.IdP;
 
 using Microsoft.Owin;
 using Microsoft.Owin.Security.DataProtection;
@@ -105,6 +108,37 @@ namespace MultiPurposeAuthSite.Manager
             return result != PasswordVerificationResult.Failed;
         }
 
+        /// <summary>UpdatePassword</summary>
+        /// <param name="passwordStore">IUserPasswordStore</param>
+        /// <param name="user">ApplicationUser</param>
+        /// <param name="newPassword">新しいパスワード</param>
+        /// <returns>IdentityResult</returns>
+        /// <remarks>
+        /// **使わせないパスワード（よく使われる・文脈に固有の語）を断る**（ASVS 5.0.0 6.2.4・6.2.11。#567。`PasswordDenyList`）。
+        /// **利用者が決めるパスワードは、すべてここを通る**（作成・変更・追加・リセット。ASP.NET Identity 2 の基底）。
+        /// **`PasswordValidator`（`IIdentityValidator&lt;string&gt;`）には利用者が渡らない**ので、文脈に固有の語（利用者名・メアド）を照らすためにここで照らす。
+        /// 長さなどの規則（`PasswordValidator`）は、基底が先に確かめる（ここで断ると、長さの誤りより先に一覧の誤りが出るので、基底の後に照らす）。
+        /// net10.0 版は `DenyListPasswordValidator`。
+        /// </remarks>
+        protected override async Task<IdentityResult> UpdatePassword(
+            IUserPasswordStore<ApplicationUser, string> passwordStore, ApplicationUser user, string newPassword)
+        {
+            //  **基底の規則（長さなど）を先に確かめる**（基底は規則に通ってから、ハッシュを入れる）
+            IdentityResult result = await this.PasswordValidator.ValidateAsync(newPassword);
+            if (!result.Succeeded)
+            {
+                return result;
+            }
+
+            PasswordDenyList.Reason reason = PasswordDenyList.Check(newPassword, user.UserName, user.Email);
+            if (reason != PasswordDenyList.Reason.None)
+            {
+                return IdentityResult.Failed(PasswordDenyList.DescriptionOf(reason));
+            }
+
+            return await base.UpdatePassword(passwordStore, user, newPassword);
+        }
+
         /// <summary>AccessFailedAsync</summary>
         /// <param name="userId">利用者の Id</param>
         /// <returns>IdentityResult</returns>
@@ -139,6 +173,27 @@ namespace MultiPurposeAuthSite.Manager
         public override Task<IdentityResult> SetTwoFactorEnabledAsync(string userId, bool enabled)
         {
             return this.RetryOnConflictAsync(() => base.SetTwoFactorEnabledAsync(userId, enabled));
+        }
+
+        /// <summary>VerifyTwoFactorTokenAsync</summary>
+        /// <param name="userId">利用者の Id</param>
+        /// <param name="twoFactorProvider">2FA の手段（プロバイダの名前）</param>
+        /// <param name="token">コード</param>
+        /// <returns>確かめに通り、初めて使うコードなら true</returns>
+        /// <remarks>
+        /// **確かめに通ったコードを、使ったものとして記録し、寿命の間にもう一度使わせない**（OWASP ASVS 5.0.0 6.5.1。#585。`TwoFactorCodeLedger`）。
+        /// **以前は部品の既定のままで、使ったコードを寿命の間は何度でも受けていた。**
+        /// 2FA のサインイン（すべての手段）（プッシュを含む）が、ここを通る。
+        /// **使ったことのあるコードは、誤ったコードと同じに断る**（サインインの部品は、失敗として数える）。
+        /// </remarks>
+        public override async Task<bool> VerifyTwoFactorTokenAsync(string userId, string twoFactorProvider, string token)
+        {
+            if (!await base.VerifyTwoFactorTokenAsync(userId, twoFactorProvider, token))
+            {
+                return false;
+            }
+
+            return TwoFactorCodeLedger.TryUse(userId, twoFactorProvider, token, DateTime.Now);
         }
 
         /// <summary>AddLoginAsync</summary>

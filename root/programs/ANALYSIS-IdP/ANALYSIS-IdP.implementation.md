@@ -99,7 +99,7 @@
 | 単位（`QUALITY.md` 1 節） | #294 でレビューした | まだ見ていない（ファイル単位のレビューの記録が無い） |
 |---|---|---|
 | `TokenProviders`（高） | `CmnEndpoints.*`・`CmnAccessToken.*` | **`CmnIdToken`**（I-1・I-2）・**`AuthorizationCodeProvider`** |
-| `Extensions.Sts`（高） | 動的登録（`ClientRegistrationProvider.*`） | **`CmnRequestObjectEndpoint`・`CmnDPoP`・`DPoPProofProvider`・`CibaProvider`・`DeviceAuthZProvider`・Logout の部品**（Issue ごとには直しているが、ファイル単位のレビューの記録は無い） |
+| `Extensions.Sts`（高） | 動的登録（`ClientRegistrationProvider.*`） | **`CmnRequestObjectEndpoint`・`CmnDPoP`・`CibaProvider`・`DeviceAuthZProvider`・Logout の部品**（Issue ごとには直しているが、ファイル単位のレビューの記録は無い） |
 | `SamlProviders`（高） | `AccountController.Saml2`（呼び出し側） | **`SamlProviders/*` 本体**（#445 はここ） |
 | `Controllers`（高） | `AccountController.*`・`ManageController`・`OAuth2EndpointController`・`HomeController` | **`UsersAdminController`・`RolesAdminController`・`ErrorController`・`OAuth2ResourceServerController`**（#431 で一部） |
 | `Extensions.FIDO`（高） | — | **全体**（C-47・C-32 は Issue ごとに直した） |

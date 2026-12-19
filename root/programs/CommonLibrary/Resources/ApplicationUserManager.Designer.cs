@@ -88,6 +88,24 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
+        ///   The password must not contain your user name, your email address, or the name of this service. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string PasswordHasContextWord {
+            get {
+                return ResourceManager.GetString("PasswordHasContextWord", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   This password is too commonly used. Choose a different password. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string PasswordInDenyList {
+            get {
+                return ResourceManager.GetString("PasswordInDenyList", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Phone Code に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string PhoneCode {

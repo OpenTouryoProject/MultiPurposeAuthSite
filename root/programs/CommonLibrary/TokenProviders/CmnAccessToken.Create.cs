@@ -36,6 +36,9 @@
 //*  2026/11/10  玄人 幸道         access_token の email / phone のクレームも、値が無ければ出さない（userinfo とそろえた。#354）
 //*  2026/11/23  玄人 幸道         CreatePayloadForCode に認可の ID を書けるようにした（#421）
 //*  2026/12/15  玄人 幸道         利用者名を渡さないトークン（client_credentials・JWT Bearer）に、利用者の関わらないトークンの印を書く（RFC 9700 §4.15.1。#544）
+//*  2026/12/19  玄人 幸道         アクセス トークンに client_id・scope のクレームを書くようにした（RFC 9068 §2.2・§2.2.3。#584）
+//*  2026/12/20  玄人 幸道         資源の側の検証（AddClaims）で、範囲を scope から読むようにした（ScopesOf を足した。#589）
+//*  2026/12/20  玄人 幸道         アクセス トークンと預ける payload から独自の scopes を消し、範囲を scope だけで持つようにした（#589）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -49,6 +52,7 @@ using MultiPurposeAuthSite.Util.Sts;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Security.Claims;
 using System.Security.Cryptography.X509Certificates;
 
@@ -151,8 +155,8 @@ namespace MultiPurposeAuthSite.TokenProviders
                 tokenClaimSet.Add(Const.ClientTokenClaim, true);
             }
 
-            // scopes
-            tokenClaimSet.Add(OAuth2AndOIDCConst.scopes, scopes);
+            //  **範囲は `scope`（空白区切り）だけで持つ**（下の `AddClientIdAndScope`。RFC 9068 §2.2.3）。
+            //    **以前は独自の `scopes`（配列）も書いていた**（#584 までは `scopes` だけ）。**#589 で消した。**
 
             // auth_time（**JSON の数値**。OIDC Core §2。#294）
             long? authTime = CmnAccessToken.ToNumericDate(auth_time);
@@ -170,6 +174,9 @@ namespace MultiPurposeAuthSite.TokenProviders
             // claims（`CreatePayloadForCode` と同じ形で載せる。#294）
             if (!string.IsNullOrEmpty(claims))
                 tokenClaimSet.Add(OAuth2AndOIDCConst.claims, JObject.Parse(claims));
+
+            // client_id・scope（RFC 9068 §2.2・§2.2.3。#584）
+            CmnAccessToken.AddClientIdAndScope(tokenClaimSet, audience, scopes);
 
             tokenClaimSet.Add(OAuth2AndOIDCConst.jti, jti);
             // exp/nbf/iat は NumericDate（RFC 7519 2章）＝JSONの数値。文字列にしない。
@@ -310,8 +317,11 @@ namespace MultiPurposeAuthSite.TokenProviders
             // sub
             tokenClaimSet.Add(OAuth2AndOIDCConst.sub, sub);
 
-            // scopes
-            tokenClaimSet.Add(OAuth2AndOIDCConst.scopes, scopes);
+            // scope（**空白区切りの文字列**。RFC 9068 §2.2.3。値が無ければ書かない。#589）
+            //   **以前は独自の `scopes`（配列）で預けていた。** 配備の前に預けた認可コード・refresh_token（`scopes` しか無い）は考えない（人の判断）。
+            string scope = string.Join(" ", scopes.Where(x => !string.IsNullOrEmpty(x)));
+            if (!string.IsNullOrEmpty(scope))
+                tokenClaimSet.Add(OAuth2AndOIDCConst.scope, scope);
 
             // auth_time（**JSON の数値**。OIDC Core §2。#294）
             long? authTime = CmnAccessToken.ToNumericDate(auth_time);
@@ -407,6 +417,22 @@ namespace MultiPurposeAuthSite.TokenProviders
             }
 
             // 書込２
+            // - client_id・scope（RFC 9068 §2.2・§2.2.3。#584）
+            //   **`client_id` は預けた payload（認可コード・refresh_token）には書かず、署名する直前に書く**（保管する値を長くしない。#514）。
+            //   **範囲は、預けた payload の `scope` から読む**（#589。以前は独自の `scopes`）。
+            {
+                List<string> scopes = CmnAccessToken.ScopesOf(payload);
+
+                Dictionary<string, object> added = new Dictionary<string, object>();
+                CmnAccessToken.AddClientIdAndScope(added, audience, scopes);
+                payload.Remove(OAuth2AndOIDCConst.client_id);
+                payload.Remove(OAuth2AndOIDCConst.scope);
+                foreach (KeyValuePair<string, object> kv in added)
+                {
+                    payload[kv.Key] = JToken.FromObject(kv.Value);
+                }
+            }
+
             // - cnf
             CmnAccessToken.WriteCnf(payload, x509, jkt);
 
@@ -445,6 +471,72 @@ namespace MultiPurposeAuthSite.TokenProviders
         #endregion
 
         #region private
+
+        #region AddClientIdAndScope
+
+        /// <summary>RFC 9068 の client_id・scope のクレームを書く（#584）</summary>
+        /// <param name="tokenClaimSet">書く先</param>
+        /// <param name="audience">トークンの aud（client_id。#288）</param>
+        /// <param name="scopes">許された scope の並び</param>
+        /// <remarks>
+        /// | クレーム | 原典 | 値 |
+        /// |---|---|---|
+        /// | `client_id` | RFC 9068 §2.2（REQUIRED。RFC 8693 §4.3） | トークンを要求したクライアントの識別子。**MPAS は `aud` に `client_id` を入れる**（#288）ので、同じ値 |
+        /// | `scope` | RFC 9068 §2.2.3（要求に scope があれば SHOULD。RFC 8693 §4.2） | 許された scope を空白でつないだ文字列 |
+        ///
+        /// - **以前は `client_id` が無く、範囲は独自の `scopes`（配列）だけだった**（#584）。RFC 9068 に沿った資源サーバは、クライアントを特定できなかった
+        /// - **範囲は `scope` だけで持つ**（#589 で独自の `scopes` を消した。資源サーバは `scope` を読む。Open棟梁 は OpenTouryo#838 の版から読む）
+        /// - **値が無ければ、名前ごと書かない**（#354 と同じ）
+        /// - **`id_token` には写さない**（`CmnIdToken.ChangeToIdTokenFromAccessToken` が残す名前に入れていない）
+        /// </remarks>
+        private static void AddClientIdAndScope(
+            Dictionary<string, object> tokenClaimSet, string audience, IEnumerable<string> scopes)
+        {
+            if (!string.IsNullOrEmpty(audience))
+            {
+                tokenClaimSet[OAuth2AndOIDCConst.client_id] = audience;
+            }
+
+            string scope = string.Join(" ", scopes.Where(x => !string.IsNullOrEmpty(x)));
+            if (!string.IsNullOrEmpty(scope))
+            {
+                tokenClaimSet[OAuth2AndOIDCConst.scope] = scope;
+            }
+        }
+
+        #endregion
+
+        #region ScopesOf
+
+        /// <summary>アクセス トークンの `scope`（空白区切り）を、範囲の並びにする（#589）</summary>
+        /// <param name="scope">`scope` のクレームの値（文字列。無ければ null）</param>
+        /// <returns>範囲の並び（無ければ空）</returns>
+        /// <remarks>
+        /// - **範囲は RFC 9068 §2.2.3 の `scope`（空白区切りの文字列）だけで読む**（#589）。**独自の `scopes`（配列）は読まない**
+        /// - **配備の前に出したトークン（`scopes` しか無い）は考えない**（人の判断。寿命が尽きるまで、範囲が空として扱われる）
+        /// - **区切りは空白（%x20）だけ**（RFC 6749 §3.3）。空の要素は捨てる
+        /// </remarks>
+        public static List<string> ScopesOf(string scope)
+        {
+            if (string.IsNullOrEmpty(scope))
+            {
+                return new List<string>();
+            }
+
+            return scope.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+        }
+
+        /// <summary>アクセス トークンの payload の `scope` を、範囲の並びにする（#589）</summary>
+        /// <param name="payload">アクセス トークンの payload</param>
+        /// <returns>範囲の並び（無い・文字列でなければ空）</returns>
+        public static List<string> ScopesOf(JObject payload)
+        {
+            JToken scope = payload?[OAuth2AndOIDCConst.scope];
+            return CmnAccessToken.ScopesOf(
+                scope != null && scope.Type == JTokenType.String ? (string)scope : null);
+        }
+
+        #endregion
 
         #region ToNumericDate
 
@@ -497,12 +589,9 @@ namespace MultiPurposeAuthSite.TokenProviders
             identity.AddClaim(new Claim(OAuth2AndOIDCConst.UrnJwtIdClaim, (string)tokenClaimSet[OAuth2AndOIDCConst.jti]));
 
             // 基本Claimを追加
-            // scopes
-            List<string> scopes = new List<string>();
-            foreach (string s in (JArray)tokenClaimSet[OAuth2AndOIDCConst.scopes])
-            {
-                scopes.Add(s);
-            }
+            // scope（RFC 9068 §2.2.3。**独自の `scopes` は読まない**。#589）
+            List<string> scopes = CmnAccessToken.ScopesOf(
+                tokenClaimSet.TryGetValue(OAuth2AndOIDCConst.scope, out object scope) ? scope as string : null);
             // nonceは、認可リクエストで指定されなかった場合、Tokenに含まれない（#191）。
             tokenClaimSet.TryGetValue(OAuth2AndOIDCConst.nonce, out object nonce);
 

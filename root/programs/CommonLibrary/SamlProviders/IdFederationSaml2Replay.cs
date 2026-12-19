@@ -29,10 +29,11 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/13  玄人 幸道         新規（SAML Profiles §4.1.4.5。#533）
+//*  2026/12/19  玄人 幸道         使った応答の記録を、表 ClientAssertion の相乗りから汎用の表 UsedOnce（名前の空間 saml2-request）へ移した（#587）
 //**********************************************************************************
 
-using MultiPurposeAuthSite.TokenProviders;
 using MultiPurposeAuthSite.Util.IdP;
+using MultiPurposeAuthSite.Util.Sts;
 
 using System;
 
@@ -51,23 +52,22 @@ namespace MultiPurposeAuthSite.SamlProviders
     /// |---|---|
     /// | **何を記録するか** | **送った要求の ID**（部品が照合した `InResponseTo`）。**Assertion の ID ではない**（下記） |
     /// | **いつ記録するか** | **検証に通った後**（署名・Issuer・Audience・Recipient・InResponseTo・RelayState・期限）。**壊れた応答で記録を焼かせない** |
-    /// | **どう判定するか** | **記録できたら初回、できなかったら 2 回目**（読んでから書かない。`ClientAssertionProvider` の判定） |
+    /// | **どう判定するか** | **記録できたら初回、できなかったら 2 回目**（読んでから書かない。`UsedOnceProvider` の判定） |
     /// | **いつまで持つか** | **Assertion の `NotOnOrAfter` と、開始の状態の期限（`IdFederationStateCookie.Lifetime`）の遅い方の 60 秒後まで** |
     ///
     /// - **送った要求の ID で足りる理由**：**IdP から始まる応答（`InResponseTo` の無いもの）は受けない**（#449）ので、
     ///   **受ける応答は、どれも開始で控えた要求の ID と照合済み**である。その ID を使い切りにすれば、同じ応答（と、同じ開始に対する別の応答）は 2 回通らない。
     ///   **Assertion の ID は部品の検証の結果に無く**、XML から読み直すと、**署名した Assertion とは別の要素の ID を読む**（XML Signature Wrapping）危険がある
     /// - **要求の ID は MPAS が作る値**（上流が決めない）なので、上流ごとに分けなくても衝突しない
-    /// - **記録先は `ClientAssertionProvider` の表を使い回す**（#472。DDL を変えない。持つ期限を行ごとに決められ、掃除も効く）。
-    ///   **名前の空間を分ける**（`Namespace` と要求の ID の組の指紋）ので、`client_assertion` の記録と混ざらない
-    /// - **記録できない（表が無い・繋がらない）なら、通さない**（使い回しを止められないため。`ClientAssertionProvider` と同じ）
+    /// - **記録先は使い切りの記録の汎用の表**（`UsedOnceProvider` の名前の空間 `saml2-request`）。**#533 では `client_assertion` の表に名前の空間を分けて相乗りしていた**（#587 で移した）
+    /// - **記録できない（表が無い・繋がらない）なら、通さない**（使い回しを止められないため。`UsedOnceProvider` と同じ）
     /// - **`mem` はプロセスごと**（複数のサーバで止めるのは、DB のストアのとき）
     /// - **OIDC の ID 連携には当てない**（認可コードは、上流が 1 回だけ引き換える）
     /// </remarks>
     public static class IdFederationSaml2Replay
     {
-        /// <summary>記録の名前の空間（`client_assertion` の `iss` に当たる値。クライアントの `client_id` と重ならない URN）</summary>
-        private const string Namespace = "urn:mpas:id-federation:saml2:request-id";
+        /// <summary>記録の名前の空間（`UsedOnceProvider`。#587）</summary>
+        internal const string Kind = "saml2-request";
 
         /// <summary>検証に通った応答を使ったことを記録する</summary>
         /// <param name="requestId">送った要求の ID（開始で控え、部品が `InResponseTo` と照合したもの）</param>
@@ -82,12 +82,13 @@ namespace MultiPurposeAuthSite.SamlProviders
                 return false;
             }
 
-            return ClientAssertionProvider.TryRecord(
-                ClientAssertionProvider.CreateId(IdFederationSaml2Replay.Namespace, requestId),
-                ClientAssertionProvider.KeepUntil(IdFederationSaml2Replay.KeepUntilUnixSeconds(notOnOrAfterUtc, nowUtc)));
+            return UsedOnceProvider.TryRecord(
+                IdFederationSaml2Replay.Kind,
+                UsedOnceProvider.CreateId(requestId),
+                UsedOnceProvider.KeepUntil(IdFederationSaml2Replay.KeepUntilUnixSeconds(notOnOrAfterUtc, nowUtc)));
         }
 
-        /// <summary>記録を持つ期限の基準（UNIX 時間の秒。`ClientAssertionProvider.KeepUntil` が 60 秒を足す）</summary>
+        /// <summary>記録を持つ期限の基準（UNIX 時間の秒。`UsedOnceProvider.KeepUntil` が 60 秒を足す）</summary>
         /// <param name="notOnOrAfterUtc">Assertion の期限（UTC。無ければ null）</param>
         /// <param name="nowUtc">いまの時刻（UTC）</param>
         /// <returns>Assertion の期限と、開始の状態の期限の遅い方</returns>

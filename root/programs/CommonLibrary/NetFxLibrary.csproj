@@ -125,8 +125,11 @@
       <DependentUpon>CmnUserStore.cs</DependentUpon>
     </Compile>
     <Compile Include="Util\Sts\AuthFailureProvider.cs" />
+    <Compile Include="Util\Sts\UsedOnceProvider.cs" />
+    <Compile Include="Util\IdP\TwoFactorCodeLedger.cs" />
     <Compile Include="Util\IdP\AuthTimeCookie.cs" />
     <Compile Include="Util\IdP\SessionLifetime.cs" />
+    <Compile Include="Util\IdP\TwoFactorRequirement.cs" />
     <Compile Include="Util\IdP\IdFederationAuthTime.cs" />
     <Compile Include="Util\IdP\FrameOptions.cs" />
     <Compile Include="Util\IdP\SecurityHeaders.cs" />
@@ -172,7 +175,6 @@
     <Compile Include="Extensions\Sts\FrontChannelLogout.cs" />
     <Compile Include="Util\Test\TestFrontChannelLogoutBox.cs" />
     <Compile Include="Util\Test\TestLogoutTokenBox.cs" />
-    <Compile Include="Extensions\Sts\DPoPProofProvider.cs" />
     <Compile Include="Util\Test\TestClients.cs" />
     <Compile Include="Util\Test\TestLegacyPassword.cs" />
     <Compile Include="Util\Test\TestOutbox.cs" />
@@ -185,7 +187,6 @@
     <Compile Include="SamlProviders\IdFederationSaml2Metadata.cs" />
     <Compile Include="SamlProviders\IdFederationSaml2Replay.cs" />
     <Compile Include="SamlProviders\IdFederationSaml2Request.cs" />
-    <Compile Include="TokenProviders\ClientAssertionProvider.cs" />
     <Compile Include="TokenProviders\AuthorizationCodeProvider.cs" />
     <Compile Include="Extensions\Sts\Saml2OAuth2DataProvider.cs" />
     <Compile Include="Util\Sts\Helper.cs" />
@@ -274,6 +275,7 @@
     <Compile Include="Manager\ApplicationUserManager.cs" />
     <Compile Include="Manager\MobileAppTokenProvider.cs" />
     <Compile Include="Password\CustomPasswordHasher.cs" />
+    <Compile Include="Password\PasswordDenyList.cs" />
     <Compile Include="Password\SecretHasher.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Resources\AccountController.Designer.cs">
@@ -369,6 +371,11 @@
     <Compile Include="ViewModels\UsersAdminSearchViewModel.cs" />
   </ItemGroup>
   <ItemGroup>
+    <!-- 使わせないパスワードの同梱の一覧（#567。名前は PasswordDenyList.ResourceName） -->
+    <EmbeddedResource Include="Password\CommonPasswords.txt">
+      <LogicalName>MultiPurposeAuthSite.Password.CommonPasswords.txt</LogicalName>
+    </EmbeddedResource>
+    <None Include="Password\CommonPasswords.NOTICE.md" />
     <EmbeddedResource Include="Resources\AccountController.ja.resx">
       <SubType>Designer</SubType>
     </EmbeddedResource>

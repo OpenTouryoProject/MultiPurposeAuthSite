@@ -174,6 +174,9 @@
   <data name="SetPasswordSuccess" xml:space="preserve">
     <value>Your password has been set.</value>
   </data>
+  <data name="TwoFactorRequired" xml:space="preserve">
+    <value>Two-factor authentication is required for your account. Set up two-factor authentication (email, SMS or authenticator app) or register a passkey and sign in with it, before you continue.</value>
+  </data>
   <data name="SetTwoFactorSuccess" xml:space="preserve">
     <value>Your two-factor authentication provider has been set.</value>
   </data>

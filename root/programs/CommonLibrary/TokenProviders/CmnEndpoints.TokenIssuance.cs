@@ -44,6 +44,7 @@
 //*  2026/12/10  玄人 幸道         id_token を暗号化する RSA の鍵が 2048 ビットより短ければ、その登録の要求を unauthorized_client で断るようにした（#482）
 //*  2026/12/16  玄人 幸道         登録の署名の alg は、鍵を設定したものだけ受けるようにした（#571）
 //*  2026/12/18  玄人 幸道         ROPC で照合に通った古い形のパスワードのハッシュを、今の形に置き換える ReplaceUserPasswordHash を足した（#575）
+//*  2026/12/20  玄人 幸道         出したアクセス トークンの範囲を、scope から読むようにした（#589）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -791,7 +792,8 @@ namespace MultiPurposeAuthSite.TokenProviders
                                 access_token.Split('.')[1]), CustomEncode.us_ascii));
 
             // id_token
-            JArray jAry = (JArray)jObjPayload[OAuth2AndOIDCConst.scopes];
+            //  **範囲は `scope` から読む**（独自の `scopes` は読まない。#589）。
+            List<string> jAry = CmnAccessToken.ScopesOf(jObjPayload);
 
             foreach (string s in jAry)
             {

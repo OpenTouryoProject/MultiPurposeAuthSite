@@ -53,6 +53,10 @@
 //*  2026/12/17  玄人 幸道         Secure の強制を既定にし、強制する配備では枠組みが名前を決める Cookie にも __Host- を付けて Path を / にした（ASVS 5.0.0 3.3.1・3.3.3。#566）
 //*  2026/12/17  玄人 幸道         すべての応答に、ブラウザ向けのセキュリティ ヘッダを付けるミドルウェアを足し、UseHsts をやめた（SecurityHeaders。#565）
 //*  2026/12/18  玄人 幸道         認証 Cookie の確かめで、サインインのセッションの絶対の上限を確かめるようにした（AuthCookieAbsoluteExpiresFromHours。OWASP ASVS 5.0.0 7.3.2。#568）
+//*  2026/12/19  玄人 幸道         使わせないパスワード（よく使われる・文脈に固有の語）を断る DenyListPasswordValidator を足した（#567）
+//*  2026/12/19  玄人 幸道         サインインの画面の POST を、送信元ごとの別の上限で数える（RateLimitSignInPerIpPermits。#569）
+//*  2026/12/19  玄人 幸道         2FA を求める利用者を、2FA を有効にするまで 2FA の設定へ送るフィルタを足した（TwoFactorEnrollmentFilter。#569）
+//*  2026/12/19  玄人 幸道         認証アプリのコードを前後 1 刻みだけで受けるプロバイダに差し替えた（#585）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -322,6 +326,21 @@ namespace MultiPurposeAuthSite
             app.Use(async (context, next) =>
             {
                 string path = context.Request.Path.Value;
+
+                // 0. **サインインの画面の POST は、送信元ごとに別の上限で数える**（#569。OWASP ASVS 5.0.0 6.3.1）。
+                //    口ごとの制限（下）とは別のバケツで、`RateLimitSignInPerIpPermits` が 0 なら数えない。
+                int? signInRetryAfter = RateLimitProvider.CheckSignIn(path, context.Request.Method,
+                    (context.Connection.RemoteIpAddress == null)
+                        ? "" : context.Connection.RemoteIpAddress.ToString());
+
+                if (signInRetryAfter.HasValue)
+                {
+                    //  **429 ＋ `Retry-After`**（RFC 6585 §4）。**本体は返さない**（口ごとの制限と同じ）。
+                    context.Response.StatusCode = 429;
+                    context.Response.Headers[Const.HeaderRetryAfter] = signInRetryAfter.Value.ToString();
+
+                    return;
+                }
 
                 // 1. 判定対象外のスキップ（アーリーリターン）
                 // 機能がオフ、対象外のパスのリクエストの場合
@@ -755,6 +774,9 @@ namespace MultiPurposeAuthSite
                     // **画面の応答に、枠への埋め込みを防ぐヘッダを付ける**（#475。FrameOptionsFilter）。
                     //   **偽造防止の部品は、Cookie を新しく作った応答にしか付けない**ので、部品に任せない。
                     options.Filters.Add(new FrameOptionsFilter());
+
+                    // **2FA を求める利用者（RequireTwoFactorFor）を、2FA を有効にするまで 2FA の設定へ送る**（#569。TwoFactorEnrollmentFilter）。
+                    options.Filters.Add(new TwoFactorEnrollmentFilter());
                 })// MVC & WebAPI
                 .AddNewtonsoftJson();// JSON シリアライザの変更
 
@@ -923,8 +945,11 @@ namespace MultiPurposeAuthSite
                 //.AddEntityFrameworkStores<ApplicationDbContext>()
                 .AddUserStore<UserStoreCore>()
                 .AddUserManager<UserManagerCore>() // 楽観排他の競合をやり直す（#316）
+                .AddPasswordValidator<DenyListPasswordValidator>() // 使わせないパスワード（よく使われる・文脈に固有の語）を断る（#567）
                 .AddRoleStore<RoleStoreCore>()
-                .AddDefaultTokenProviders();
+                .AddDefaultTokenProviders()
+                // 認証アプリのコードは、前後 1 刻みだけで受ける（OWASP ASVS 5.0.0 6.5.5。部品の既定は前後 2 刻み。#585）
+                .AddTokenProvider<NarrowAuthenticatorTokenProvider>(TokenOptions.DefaultAuthenticatorProvider);
             
             // Add application services.
             services.AddTransient<IUserStore<ApplicationUser>, UserStoreCore>();

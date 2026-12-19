@@ -23,6 +23,7 @@
 //*  2026/11/02  玄人 幸道         E2E 専用のクライアントを 2 つのサイトが同時に作っても、サインイン画面を落とさない（#325）
 //*  2026/11/03  玄人 幸道         テスト データの作成を AccountController.TestData.cs と Util/Test へ移した（#294）
 //*                                初期化の確認を 1 回に、管理者の作成の失敗を記録、テスト利用者のメアドを example.com に（#294）
+//*  2026/12/19  玄人 幸道         雛形の穴埋めの値（[...]）のままの AdministratorPWD では、管理者を作らない（#567）
 //**********************************************************************************
 
 /*
@@ -35,6 +36,7 @@ using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Data;
 using MultiPurposeAuthSite.Log;
 using MultiPurposeAuthSite.Notifications;
+using MultiPurposeAuthSite.Password;
 using MultiPurposeAuthSite.Util.IdP;
 using MultiPurposeAuthSite.Util.Sts;
 using MultiPurposeAuthSite.Util.Test;
@@ -312,24 +314,35 @@ namespace MultiPurposeAuthSite.Controllers
 
                     #region 管理者ユーザ
 
-                    user = ApplicationUser.CreateUser(
-                            UserIdentifier.UserNameFromEmail(Config.AdministratorUID),
-                            Config.AdministratorUID, true);
-                    result = await this.UserManager.CreateAsync(user, Config.AdministratorPWD);
-
-                    if (result.Succeeded)
+                    if (PasswordDenyList.IsPlaceholder(Config.AdministratorPWD))
                     {
-                        await this.UserManager.AddToRoleAsync(user, Const.Role_SystemAdmin);
-                        await this.UserManager.AddToRoleAsync(user, Const.Role_User);
-                        await this.UserManager.AddToRoleAsync(user, Const.Role_Admin);
+                        //  **雛形の穴埋めの値（`[...]`）のままなら、作らない**（#567）。
+                        //    文字の組み合わせの規則を雛形で外したので、雛形の値が長さだけで規則に通り、
+                        //    公開されている値をパスワードにした管理者ができてしまう。
+                        Logging.MyOperationTrace(
+                            "The administrator could not be created. (AdministratorPWD is the template placeholder)");
                     }
                     else
                     {
-                        //  **作れなかった理由を残す**（#294。AdministratorPWD がパスワードの規則に合わないなど）。
-                        //    以前は何も残らず、管理者の居ない状態で動き続けた。
-                        Logging.MyOperationTrace(string.Format(
-                            "The administrator could not be created. ({0})",
-                            string.Join(", ", result.Errors.Select(e => e.Code))));
+                        user = ApplicationUser.CreateUser(
+                                UserIdentifier.UserNameFromEmail(Config.AdministratorUID),
+                                Config.AdministratorUID, true);
+                        result = await this.UserManager.CreateAsync(user, Config.AdministratorPWD);
+
+                        if (result.Succeeded)
+                        {
+                            await this.UserManager.AddToRoleAsync(user, Const.Role_SystemAdmin);
+                            await this.UserManager.AddToRoleAsync(user, Const.Role_User);
+                            await this.UserManager.AddToRoleAsync(user, Const.Role_Admin);
+                        }
+                        else
+                        {
+                            //  **作れなかった理由を残す**（#294。AdministratorPWD がパスワードの規則に合わないなど）。
+                            //    以前は何も残らず、管理者の居ない状態で動き続けた。
+                            Logging.MyOperationTrace(string.Format(
+                                "The administrator could not be created. ({0})",
+                                string.Join(", ", result.Errors.Select(e => e.Code))));
+                        }
                     }
 
                     #endregion

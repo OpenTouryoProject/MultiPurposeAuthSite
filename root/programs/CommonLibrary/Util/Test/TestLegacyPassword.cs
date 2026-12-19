@@ -27,6 +27,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/18  玄人 幸道         新規作成（#575）
+//*  2026/12/19  玄人 幸道         雛形の穴埋めの値（[...]）のままの TestUserPWD では、テスト データを撒かない（#567）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -34,6 +35,7 @@ using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Entity;
 #endif
 using MultiPurposeAuthSite.Data;
+using MultiPurposeAuthSite.Password;
 
 using Touryo.Infrastructure.Public.Security;
 using Touryo.Infrastructure.Public.Security.Pwd;
@@ -74,6 +76,7 @@ namespace MultiPurposeAuthSite.Util.Test
         {
             return Config.IsDebug
                 && !string.IsNullOrWhiteSpace(Config.TestUserPWD)
+                && !PasswordDenyList.IsPlaceholder(Config.TestUserPWD) // 雛形の値のままなら撒かない（#567）
                 && userName == TestLegacyPassword.UserName;
         }
 

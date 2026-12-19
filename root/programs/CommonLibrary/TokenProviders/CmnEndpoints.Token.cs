@@ -56,9 +56,11 @@
 //*  2026/12/15  玄人 幸道         JWT Bearer のグラントの assertion を、jti が在れば 1 回だけ使わせるようにした（RFC 8725 §2.8。#550）
 //*  2026/12/17  玄人 幸道         入れ替えで、一族の最初の発行の時刻を引き継ぐ（絶対の期限。ASVS 5.0.0 10.4.8。#556）
 //*  2026/12/18  玄人 幸道         ROPC で、古い形のパスワードのハッシュ（SuccessRehashNeeded）も成功として扱い、今の形に置き換える。E2E 専用の利用者のハッシュを戻すフックを足した（#575）
+//*  2026/12/19  玄人 幸道         ROPC は、2FA を有効にした利用者と、2FA を求める利用者（RequireTwoFactorFor）を断るようにした（OWASP ASVS 5.0.0 6.3.3。#569）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
+using MultiPurposeAuthSite.Util.IdP;
 #if NETFX
 using MultiPurposeAuthSite.Entity;
 #endif
@@ -778,6 +780,24 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                             //  **成功したので、数えた分は消す**（#305 の段階 4）。
                             CmnEndpoints.ResetUserAccessFailed(user);
+
+                            //  **2FA を有効にした利用者と、2FA を求める利用者（`RequireTwoFactorFor`）は断る**（#569。OWASP ASVS 5.0.0 6.3.3）。
+                            //    **ROPC は 2FA を行えない**ので、以前は、2FA を有効にした利用者にも、パスワードだけでトークンを出していた。
+                            //    **応答は誤パスワードと同じ `invalid_grant`**（#443。理由はログに書く）。
+                            //    **パスワードが合ったときだけ見る**（合わない要求に、2FA の有無を教えない）。
+                            if (user.TwoFactorEnabled
+                                || TwoFactorRequirement.AppliesTo(CmnUserStore.GetRoles(user)))
+                            {
+                                Logging.MyOperationTrace(string.Format(
+                                    "{0}({1}) was refused in the 'resource owner password credentials flow' by {2}, because the two-factor authentication is enabled or required.",
+                                    user.Id, user.UserName, client_id));
+
+                                err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
+                                err.Add(OAuth2AndOIDCConst.error_description,
+                                    ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.access_denied)));
+
+                                return false;
+                            }
 
                             // ClaimsIdentityにClaimを追加する。
                             ClaimsIdentity identity = new ClaimsIdentity(OAuth2AndOIDCConst.Bearer);

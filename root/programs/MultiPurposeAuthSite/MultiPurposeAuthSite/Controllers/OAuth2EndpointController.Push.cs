@@ -35,6 +35,7 @@
 //*  2026/12/12  玄人 幸道         保存する列の幅（2000 文字）を超える device_token を 400 で断る（Oracle・PostgreSQL で 500 になっていた。#522）
 //*  2026/12/15  玄人 幸道         トークンから利用者を引くのを CmnAccessToken.UserOf にし、利用者の関わらないトークンでは引かないようにした（RFC 9700 §4.15.1。#544）
 //*  2026/12/17  玄人 幸道         2FA のプッシュの承認に、サインインの試みの値（attempt）を求め、その試みに結び付けて記録する（#560）
+//*  2026/12/19  玄人 幸道         承認のコードは確かめるだけで、使ったコードとして記録しない（#585）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -219,8 +220,17 @@ namespace MultiPurposeAuthSite.Controllers
             // **保存する前に、そのコードがこの利用者のものかを確かめる。**
             //   他人のコードや、期限切れ・でたらめなコードを記録させないため。
             //   プロバイダは、送信時（MobileAppTokenProvider）と揃える。
-            if (!await UserManager.VerifyTwoFactorTokenAsync(
-                user.Id, MobileAppTokenProvider.ProviderName, code))
+            //  **確かめるだけで、使ったコードとして記録しない**（#585）。**承認したコードで、待っているブラウザがサインインする**ので、
+            //    ここで記録すると、そのサインインが「使ったことのあるコード」で断られる。
+            bool verified;
+
+            using (TwoFactorCodeLedger.VerifyOnly())
+            {
+                verified = await UserManager.VerifyTwoFactorTokenAsync(
+                    user.Id, MobileAppTokenProvider.ProviderName, code);
+            }
+
+            if (!verified)
             {
                 // 合わないコード（存在を推測させないよう、パラメタの不備と同じ応答にする）
                 return this.NGResult(400, Const.EndpointTwoFactorResult, null);

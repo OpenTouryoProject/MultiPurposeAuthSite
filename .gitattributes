@@ -14,3 +14,6 @@
 #   docker compose が読んだ値の末尾に CR が残る。
 #   パスの末尾に CR が付くと、**そのファイルを使った瞬間に落ちる。**
 *.env text eol=lf
+
+# 同梱した NCSC の上位 10 万件（#567）。原本（CRLF）のバイト列を変えない（原本の SHA-1 と照らせるように）
+root/programs/CommonLibrary/Password/CommonPasswords.txt -text

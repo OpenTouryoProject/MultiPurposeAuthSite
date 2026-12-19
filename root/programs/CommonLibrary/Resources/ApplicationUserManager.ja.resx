@@ -126,6 +126,12 @@
   <data name="EmailCode_sub" xml:space="preserve">
     <value>セキュリティ コード</value>
   </data>
+  <data name="PasswordHasContextWord" xml:space="preserve">
+    <value>パスワードに、利用者名・メール アドレス・このサービスの名前を含めないでください。</value>
+  </data>
+  <data name="PasswordInDenyList" xml:space="preserve">
+    <value>このパスワードは、よく使われているため使えません。別のパスワードを選んでください。</value>
+  </data>
   <data name="PhoneCode" xml:space="preserve">
     <value>電話コード</value>
   </data>

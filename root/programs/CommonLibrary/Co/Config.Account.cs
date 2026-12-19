@@ -35,6 +35,8 @@
 //*  2026/12/18  玄人 幸道         CookieNamePrefix の説明に、Open棟梁 の SessionTimeOut は FxCookieNamePrefix で分けることを書いた（#577）
 //*  2026/12/18  玄人 幸道         StretchCount を外した（パスワードのハッシュは PBKDF2 の固定の回数。#575）
 //*  2026/12/18  玄人 幸道         サインインのセッションの絶対の上限 AuthCookieAbsoluteExpiresFromHours を足した（OWASP ASVS 5.0.0 7.3.2。#568）
+//*  2026/12/19  玄人 幸道         使わせないパスワードの設定 PasswordDenyListFilePath・PasswordContextWords を足した（OWASP ASVS 5.0.0 6.2.4・6.2.11・6.2.12。#567）
+//*  2026/12/19  玄人 幸道         2FA を求める利用者の設定 RequireTwoFactorFor を足した（OWASP ASVS 5.0.0 6.3.3。#569）
 //**********************************************************************************
 
 #if NETCORE
@@ -230,6 +232,30 @@ namespace MultiPurposeAuthSite.Co
             get
             {
                 return Convert.ToBoolean(GetConfigParameter.GetConfigValue("RequireUppercase"));
+            }
+        }
+
+        /// <summary>
+        /// 配備が足す、使わせないパスワードの一覧のファイル（1 行 1 件の UTF-8。無ければ同梱の一覧だけ。#567）
+        /// </summary>
+        /// <remarks>漏えいしたパスワードの一覧などを置ける（ASVS 5.0.0 6.2.12）。**読めなければ、ログに書き、同梱の一覧だけで続ける。**</remarks>
+        public static string PasswordDenyListFilePath
+        {
+            get
+            {
+                return GetConfigParameter.GetConfigValue("PasswordDenyListFilePath");
+            }
+        }
+
+        /// <summary>
+        /// パスワードに含ませない、文脈に固有の語（`,` 区切り。組織名・製品名など。無ければ利用者名・メアドだけ。#567）
+        /// </summary>
+        /// <remarks>ASVS 5.0.0 6.1.2・6.2.11。**4 文字に満たない語は使わない**（`PasswordDenyList.MinContextWordLength`）。</remarks>
+        public static string PasswordContextWords
+        {
+            get
+            {
+                return GetConfigParameter.GetConfigValue("PasswordContextWords");
             }
         }
 
@@ -563,6 +589,42 @@ namespace MultiPurposeAuthSite.Co
         }
 
         /// <summary>
+        /// 2FA を求める利用者（#569。OWASP ASVS 5.0.0 6.3.3）
+        /// </summary>
+        /// <remarks>
+        /// | 値 | |
+        /// |---|---|
+        /// | **`none`（または未設定・空）** | **求めない**（従来どおり。利用者が自分で 2FA を有効にする） |
+        /// | `admin` | ロール `SystemAdmin`・`Admin` の利用者に求める |
+        /// | `all` | すべての利用者に求める |
+        /// | **それ以外（綴りの誤りなど）** | **`all` として扱う**（セキュリティの設定なので、誤りで求めなくならないように倒す） |
+        ///
+        /// **求められた利用者が 2FA を有効にしていなければ、サインインの後、2FA を有効にするまで管理画面の 2FA の設定と
+        /// サインアウトのほかへ進めない**（`TwoFactorRequirement`）。**パスキーでサインインしたセッションは、多要素として扱う。**
+        /// **ROPC（`grant_type=password`）は、求められた利用者を断る**（2FA を行えない）。
+        /// </remarks>
+        public static TwoFactorRequirementScope RequireTwoFactorFor
+        {
+            get
+            {
+                string value = (GetConfigParameter.GetConfigValue("RequireTwoFactorFor") ?? "").Trim();
+
+                if (value.Length == 0 || string.Equals(value, "none", StringComparison.OrdinalIgnoreCase))
+                {
+                    return TwoFactorRequirementScope.None;
+                }
+                else if (string.Equals(value, "admin", StringComparison.OrdinalIgnoreCase))
+                {
+                    return TwoFactorRequirementScope.Admin;
+                }
+                else
+                {
+                    return TwoFactorRequirementScope.All;
+                }
+            }
+        }
+
+        /// <summary>
         /// 2FAのCookieの有効期限
         /// </summary>
         public static TimeSpan TwoFactorCookieExpiresFromHours
@@ -772,5 +834,16 @@ namespace MultiPurposeAuthSite.Co
         }
 
         #endregion
+    }
+
+    /// <summary>2FA を求める利用者の範囲（`Config.RequireTwoFactorFor`。#569）</summary>
+    public enum TwoFactorRequirementScope
+    {
+        /// <summary>求めない</summary>
+        None,
+        /// <summary>管理者（SystemAdmin・Admin）に求める</summary>
+        Admin,
+        /// <summary>すべての利用者に求める</summary>
+        All
     }
 }

@@ -32,6 +32,7 @@
 //*  2026/10/28  玄人 幸道         メアド検証・パスワード リセットのメールの間隔を足した（#294）
 //*  2026/11/18  玄人 幸道         クライアントが登録した URL へ取りに行く先の設定（OutboundUrlAllowLoopbackHttp・OutboundUrlAllowedHosts）を足した（#376）
 //*  2026/11/18  玄人 幸道         OP が外へ出す要求の上限の設定（OutboundHttpTimeoutSeconds・OutboundHttpMaxResponseBytes）を足した（#375）
+//*  2026/12/19  玄人 幸道         サインインの画面の送信元ごとの上限（RateLimitSignInPerIpPermits）を足した（ASVS 5.0.0 6.3.1。#569）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.IdP;
@@ -198,6 +199,36 @@ namespace MultiPurposeAuthSite.Co
             get
             {
                 string value = GetConfigParameter.GetConfigValue("RateLimitPerIpPermits");
+
+                if (string.IsNullOrEmpty(value))
+                {
+                    return 0;
+                }
+
+                int permits = 0;
+                return int.TryParse(value, out permits) ? permits : 0;
+            }
+        }
+
+        /// <summary>
+        /// サインインの画面の、送信元アドレス 1 つあたりの上限（#569）
+        /// </summary>
+        /// <remarks>
+        /// **`/Account/Login` の POST を、送信元ごとに数える**（成否を問わない。窓は `RateLimitWindowSeconds`）。
+        /// **多くの利用者に少しずつ試す攻撃（パスワード スプレー）と、ほかの利用者を次々にロックアウトさせる攻撃**を、
+        /// 利用者ごとのロックアウトでは止められないため（OWASP ASVS 5.0.0 6.3.1）。
+        /// **口ごとのレート制限（`RateLimitPerIpPermits`）とは別に数える**（サインインだけを厳しくする）。
+        ///
+        /// | 値 | |
+        /// |---|---|
+        /// | **0（または未設定・読めない値）** | **制限しない**（従来どおり） |
+        /// | 正の回数（雛形は 30） | **窓の中でこの回数を超えた POST に `429`**（`Retry-After` 付き） |
+        /// </remarks>
+        public static int RateLimitSignInPerIpPermits
+        {
+            get
+            {
+                string value = GetConfigParameter.GetConfigValue("RateLimitSignInPerIpPermits");
 
                 if (string.IsNullOrEmpty(value))
                 {

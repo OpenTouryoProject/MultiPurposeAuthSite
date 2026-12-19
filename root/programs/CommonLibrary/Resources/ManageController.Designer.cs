@@ -241,6 +241,15 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
+        ///   Two-factor authentication is required for your account. ... に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string TwoFactorRequired {
+            get {
+                return ResourceManager.GetString("TwoFactorRequired", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Your two-factor authentication provider has been set. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string SetTwoFactorSuccess {
