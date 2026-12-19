@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.requirement.md — 仕様の要求の一覧と、測るテスト
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-17（#543 で REQ-FCIBA-5.2.2-3 を直した。#541 で REQ-PAR-2.2-2・REQ-PAR-7.1-1 を直した。#542 で REQ-DPOP-6.2-1 を直した。#573 で REQ-SAML-CORE-2.5.1.1-1 を測るにした。#544 で REQ-RFC9700-4.15.1-1 を直した。#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役、#487 で PAR・DPoP・JARM・FAPI-CIBA・RFC 9700 を足した）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役。SAML 2.0 は IdP と、ID 連携の SP の役） / 最終更新: 2026-12-19（#587 で REQ-CIBA-7.1.1-3 の測るテストに `RT-587.*` を足した。#543 で REQ-FCIBA-5.2.2-3 を直した。#541 で REQ-PAR-2.2-2・REQ-PAR-7.1-1 を直した。#542 で REQ-DPOP-6.2-1 を直した。#573 で REQ-SAML-CORE-2.5.1.1-1 を測るにした。#544 で REQ-RFC9700-4.15.1-1 を直した。#469 で作成。#485 で SAML 2.0 の SP の役、#484 で IdP の役、#487 で PAR・DPoP・JARM・FAPI-CIBA・RFC 9700 を足した）
 
 **仕様の MUST・MUST NOT・SHALL を 1 行 1 要求で抜き出し、それぞれを測るテストを対応させる。**
 [`ANALYSIS-IdP.function.md`](ANALYSIS-IdP.function.md) は**標準からのズレ**の側から書くので、ズレていないと思っている所の漏れは見えない。本書は、仕様の文面の側から漏れを探す。
@@ -147,7 +147,7 @@ MPAS の資源サーバの役は `/userinfo` などの保護された口。
 | REQ-CIBA-7.1-3 | ping・push では `client_notification_token` を求め、長さと形を確かめる | — | — | 測らない（ping・push に対応しない） |
 | REQ-CIBA-7.1.1-1 | 署名した要求の JWT は、認証要求のパラメタをすべて含む | 各 ensure-request-object-* | `RT-233.1`〜`.3` | 測る |
 | REQ-CIBA-7.1.1-2 | 署名した要求は、非対称の署名で守る | ensure-request-object-signature-algorithm-is-none-fails・ensure-request-object-signature-algorithm-is-bad-fails | `RT-395.2` | 測る |
-| REQ-CIBA-7.1.1-3 | 署名した要求は `aud`・`iss`・`exp`・`iat`・`nbf`・`jti` を含む | ensure-request-object-missing-*-fails（6 つ） | `RT-234.2`・`RT-234.3`・`RT-336.5` | 測る |
+| REQ-CIBA-7.1.1-3 | 署名した要求は `aud`・`iss`・`exp`・`iat`・`nbf`・`jti` を含む | ensure-request-object-missing-*-fails（6 つ） | `RT-234.2`・`RT-234.3`・`RT-336.5`・`RT-587.1`・`RT-587.2` | 測る（`jti` は、`iss` と組で、要求の `exp` まで 1 回だけ使わせる（MPAS の方針。#587）） |
 | REQ-CIBA-7.1.1-4 | `aud` は OP の issuer | ensure-request-object-bad-aud-fails | `RT-234.1` | 測る |
 | REQ-CIBA-7.1.1-5 | `iss` はクライアントの `client_id` | ensure-request-object-bad-iss-fails・ensure-different-client-id-and-issuer-in-backchannel-authorization-request | `RT-234.5` | 測る |
 | REQ-CIBA-7.1.1-6 | 署名した要求のとき、認証要求のパラメタを JWT の外（HTTP の要求のパラメタ）に置かない | — | `RT-233.2`（`request` と `request_uri` の両方なら `request` を使う） | 測らない（クライアントへの要求。OP が断ることは原典に無い） |

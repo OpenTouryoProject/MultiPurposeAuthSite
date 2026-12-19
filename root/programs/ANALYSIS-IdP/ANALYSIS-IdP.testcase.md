@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.testcase.md — テストの役割と、足りないテスト
 
-対象: `root/programs/Tests`（E2E・単体テスト）と `container/CTS`（適合性テスト） / 最終更新: 2026-12-16（#541）
+対象: `root/programs/Tests`（E2E・単体テスト）と `container/CTS`（適合性テスト） / 最終更新: 2026-12-19（#587 で、使い切りの値の表に CIBA の署名した要求の `jti` の行を足した。#541）
 
 **どのテストが何を受け持ち、どこに足りないところがあるか**を書く。
 テストの構成・回し方は [`../Tests/README.md`](../Tests/README.md) と [`../../14_TESTING.md`](../../14_TESTING.md)、個々のケースは [`../Tests/TESTCASES.md`](../Tests/TESTCASES.md)（生成物）が一次情報である。
@@ -123,6 +123,7 @@
 | `device_code`（RFC 8628 §3.4・§3.5） | ✅ `EX-4.5` | ✅ `RT-483.10`（`-ShortLifetimes`） | ✅ 別のクライアント `RT-387.*` | ✅ `RT-332.3` | ✅ 承認の前 `EX-4.2`、拒否 `EX-4.4`、速すぎる `RT-305.1`、拒否の後にもう一度ポーリング `RT-483.5` |
 | `auth_req_id`（CIBA Core 1.0 §11） | ✅ `RT-483.4` | ✅ `RT-483.11`（`-ShortLifetimes`） | ✅ 別のクライアント `RT-387.*`、他の要求に波及しない `EX-8.3`、別の利用者の承認 `EX-8.4` | ✅ `RT-332.4` | ✅ 拒否 `EX-8.2`、速すぎる `RT-305.2`、拒否の後にもう一度ポーリング `RT-483.6` |
 | `client_assertion` の `jti`（OIDC Core 1.0 §9、RFC 7523 §3） | ✅ 同じ口・別の口 `RT-472.1` | ✅ `exp` の後 `EX-7.4`・`RT-245.5` | — 別のクライアント（`iss` と組で記録する。`RT-472.*`） | ✅ `RT-483.2` | ✅ CIBA の要求の `jti` `RT-234.3` |
+| CIBA の署名した要求の `jti`（CIBA Core 1.0 §7.1.1。使い切りは MPAS の方針） | ✅ `RT-234.3` | ✅ 要求の `exp` の 60 秒後まで記録を持つ（単体テスト `CibaJtiLedgerTests`。E2E では最長 60 分を待てない） | ✅ 別のクライアントの同じ `jti` では塞がれない `RT-587.2` | ✅ `RT-587.1`（#587） | — |
 | DPoP の証明の `jti`（RFC 9449 §11.1） | ✅ `/userinfo`・`/token` `RT-311.8` | — 証明の寿命（`iat`）は秒の窓で、仕様が値を定めない（観測にもしない） | ✅ 別の鍵は塞がない `RT-311.9` | ✅ `RT-483.3`（`/userinfo`） | — |
 
 #### OP のセッション（OIDC Core 1.0 §3.1.2.1、RP-Initiated Logout 1.0 §2・§3、Front-Channel Logout 1.0、Back-Channel Logout 1.0 §2.6）
