@@ -37,6 +37,7 @@
 //*  2026/11/21  玄人 幸道         ConsumeRequestObject を、redirect_uri へエラーを返すコントローラから呼べるようにした（#420）
 //*  2026/12/07  玄人 幸道         認可エンドポイントで出すコードかを、コードの生成に渡すようにした（fapi2 の寿命の上限。#471）
 //*  2026/12/10  玄人 幸道         預けた request_uri を使い切れなかった要求（同時に来た 2 つ目以降）には、認可コード・トークンを返さないようにした（#520）
+//*  2026/12/20  玄人 幸道         出したアクセス トークンの範囲を、scope から読むようにした（#589）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -241,8 +242,8 @@ namespace MultiPurposeAuthSite.TokenProviders
                     //    **代わりに、scope のクレームを id_token に入れる**（OIDC Core 1.0 §5.4。UserInfo を引く access token が無い）。
                     bool returnsAccessToken = CmnEndpoints.ReturnsAccessToken(response_type);
 
-                    JArray jAry = (JArray)jObj[OAuth2AndOIDCConst.scopes];
-                    foreach (string s in jAry)
+                    //  **範囲は `scope` から読む**（独自の `scopes` は読まない。#589）。
+                    foreach (string s in CmnAccessToken.ScopesOf(jObj))
                     {
                         if (s == OAuth2AndOIDCConst.Scope_Openid)
                         {
@@ -360,8 +361,8 @@ namespace MultiPurposeAuthSite.TokenProviders
                                 access_token.Split('.')[1]), CustomEncode.us_ascii));
 
             // id_token
-            JArray jAry = (JArray)jObj[OAuth2AndOIDCConst.scopes];
-            foreach (string s in jAry)
+            //  **範囲は `scope` から読む**（独自の `scopes` は読まない。#589）。
+            foreach (string s in CmnAccessToken.ScopesOf(jObj))
             {
                 if (s == OAuth2AndOIDCConst.Scope_Openid)
                 {

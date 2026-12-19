@@ -42,6 +42,7 @@
 //*  2026/12/03  玄人 幸道         at_hash・c_hash・s_hash を、署名の alg のハッシュで作るようにした（#453）
 //*  2026/12/16  玄人 幸道         署名の鍵を SigningKeys.ForSigning で引き、署名の鍵（pfx）の無い alg を例外にしないようにした（#571）
 //*  2026/12/19  玄人 幸道         アクセス トークンに足した client_id を、id_token に残さないようにした（#584）
+//*  2026/12/20  玄人 幸道         id_token を作るかの判定を scope から読み、残すクレームの名前を完全な一致にした（#589）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -74,6 +75,24 @@ namespace MultiPurposeAuthSite.TokenProviders
     /// <summary>CmnIdToken</summary>
     public class CmnIdToken
     {
+        /// <summary>アクセス トークンから id_token に残すクレームの名前（#589）</summary>
+        /// <remarks>
+        /// - **完全な一致**（`StringComparer.Ordinal`）。**後からアクセス トークンに積むクレームを増やしても、ここに足さない限り id_token に出ない**
+        /// - **`client_id`・`scope` は残さない**（#584 でアクセス トークンに足した。RFC 9068 §2.2）
+        /// - scope で返すクレーム（OIDC Core 1.0 §5.4）は、`response_type=id_token` のときだけ、別に残す（`IsScopeClaim`。#360）
+        /// </remarks>
+        private static readonly HashSet<string> KeptClaimNames = new HashSet<string>(StringComparer.Ordinal)
+        {
+            OAuth2AndOIDCConst.iss,
+            OAuth2AndOIDCConst.sub,
+            OAuth2AndOIDCConst.aud,
+            OAuth2AndOIDCConst.exp,
+            OAuth2AndOIDCConst.iat,
+            OAuth2AndOIDCConst.nonce,
+            OAuth2AndOIDCConst.auth_time,
+            OAuth2AndOIDCConst.sid
+        };
+
         /// <summary>scope で返すクレーム（OIDC Core 1.0 §5.4）か（#360）</summary>
         /// <param name="claim">クレーム名</param>
         /// <returns>profile・email・address・phone の scope のクレームなら true</returns>
@@ -121,12 +140,12 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                 // ・access_tokenがJWTで、payloadに"scope=openid"クレームが存在する場合、
                 //   nonceは、Authorization Codeフローでは任意（OIDC Core 3.1.2.1）なので条件にしない。
-                if (tokenClaimSet.ContainsKey(OAuth2AndOIDCConst.scopes))
+                //   **範囲は `scope` から読む**（独自の `scopes` は読まない。#589）。
                 {
-                    JArray scopes = (JArray)tokenClaimSet[OAuth2AndOIDCConst.scopes];
+                    List<string> scopes = CmnAccessToken.ScopesOf(tokenClaimSet);
 
                     // ・OpenID Connect : response_type=codeに対応する。
-                    if (scopes.Any(x => x.ToString() == OAuth2AndOIDCConst.Scope_Openid))
+                    if (scopes.Contains(OAuth2AndOIDCConst.Scope_Openid))
                     {
                         // claimsクレームを退避
                         JObject claims = (JObject)tokenClaimSet[OAuth2AndOIDCConst.claims];
@@ -138,7 +157,9 @@ namespace MultiPurposeAuthSite.TokenProviders
                         foreach (KeyValuePair<string, JToken> item in tokenClaimSet)
                         {
                             //  **client_id は残さない**（#584 でアクセス トークンに足した。RFC 9068 §2.2。id_token は変えない）。
-                            if ("iss sub aud exp iat nonce auth_time sid".IndexOf(item.Key) == -1
+                            //  **残す名前は、完全な一致で決める**（#589。以前は `"iss sub … sid".IndexOf(名前)` の部分文字列の一致で、
+                            //    `s`・`at`・`time` や空の名前も残り、比べ方も文化に依った）。
+                            if (!CmnIdToken.KeptClaimNames.Contains(item.Key)
                                 //  **scope のクレームは、`response_type=id_token` のときだけ残す**（#360。OIDC Core 1.0 §5.4）。
                                 //    **値は access token の組み立て（`CmnAccessToken.CreateFromClaims`）が決めている**
                                 //    （許された scope の分だけ。値が空なら出さない。#354）。
@@ -295,12 +316,8 @@ namespace MultiPurposeAuthSite.TokenProviders
                     }
                     else
                     {
-                        // OIDCでない。
+                        // OIDCでない（scope に openid が無い）。
                     }
-                }
-                else
-                {
-                    // OIDCでない。
                 }
             }
             else

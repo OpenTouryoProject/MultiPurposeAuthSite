@@ -37,6 +37,7 @@
 //*  2026/11/23  玄人 幸道         CreatePayloadForCode に認可の ID を書けるようにした（#421）
 //*  2026/12/15  玄人 幸道         利用者名を渡さないトークン（client_credentials・JWT Bearer）に、利用者の関わらないトークンの印を書く（RFC 9700 §4.15.1。#544）
 //*  2026/12/19  玄人 幸道         アクセス トークンに client_id・scope のクレームを書くようにした（RFC 9068 §2.2・§2.2.3。#584）
+//*  2026/12/20  玄人 幸道         資源の側の検証（AddClaims）で、範囲を scope から読むようにした（ScopesOf を足した。#589）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -508,6 +509,38 @@ namespace MultiPurposeAuthSite.TokenProviders
 
         #endregion
 
+        #region ScopesOf
+
+        /// <summary>アクセス トークンの `scope`（空白区切り）を、範囲の並びにする（#589）</summary>
+        /// <param name="scope">`scope` のクレームの値（文字列。無ければ null）</param>
+        /// <returns>範囲の並び（無ければ空）</returns>
+        /// <remarks>
+        /// - **範囲は RFC 9068 §2.2.3 の `scope`（空白区切りの文字列）だけで読む**（#589）。**独自の `scopes`（配列）は読まない**
+        /// - **配備の前に出したトークン（`scopes` しか無い）は考えない**（人の判断。寿命が尽きるまで、範囲が空として扱われる）
+        /// - **区切りは空白（%x20）だけ**（RFC 6749 §3.3）。空の要素は捨てる
+        /// </remarks>
+        public static List<string> ScopesOf(string scope)
+        {
+            if (string.IsNullOrEmpty(scope))
+            {
+                return new List<string>();
+            }
+
+            return scope.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+        }
+
+        /// <summary>アクセス トークンの payload の `scope` を、範囲の並びにする（#589）</summary>
+        /// <param name="payload">アクセス トークンの payload</param>
+        /// <returns>範囲の並び（無い・文字列でなければ空）</returns>
+        public static List<string> ScopesOf(JObject payload)
+        {
+            JToken scope = payload?[OAuth2AndOIDCConst.scope];
+            return CmnAccessToken.ScopesOf(
+                scope != null && scope.Type == JTokenType.String ? (string)scope : null);
+        }
+
+        #endregion
+
         #region ToNumericDate
 
         /// <summary>時刻の文字列を NumericDate（Unix 秒）にする（#294）</summary>
@@ -559,12 +592,9 @@ namespace MultiPurposeAuthSite.TokenProviders
             identity.AddClaim(new Claim(OAuth2AndOIDCConst.UrnJwtIdClaim, (string)tokenClaimSet[OAuth2AndOIDCConst.jti]));
 
             // 基本Claimを追加
-            // scopes
-            List<string> scopes = new List<string>();
-            foreach (string s in (JArray)tokenClaimSet[OAuth2AndOIDCConst.scopes])
-            {
-                scopes.Add(s);
-            }
+            // scope（RFC 9068 §2.2.3。**独自の `scopes` は読まない**。#589）
+            List<string> scopes = CmnAccessToken.ScopesOf(
+                tokenClaimSet.TryGetValue(OAuth2AndOIDCConst.scope, out object scope) ? scope as string : null);
             // nonceは、認可リクエストで指定されなかった場合、Tokenに含まれない（#191）。
             tokenClaimSet.TryGetValue(OAuth2AndOIDCConst.nonce, out object nonce);
 
