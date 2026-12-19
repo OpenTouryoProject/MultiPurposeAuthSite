@@ -56,6 +56,7 @@
 //*  2026/12/19  玄人 幸道         使わせないパスワード（よく使われる・文脈に固有の語）を断る DenyListPasswordValidator を足した（#567）
 //*  2026/12/19  玄人 幸道         サインインの画面の POST を、送信元ごとの別の上限で数える（RateLimitSignInPerIpPermits。#569）
 //*  2026/12/19  玄人 幸道         2FA を求める利用者を、2FA を有効にするまで 2FA の設定へ送るフィルタを足した（TwoFactorEnrollmentFilter。#569）
+//*  2026/12/19  玄人 幸道         認証アプリのコードを前後 1 刻みだけで受けるプロバイダに差し替えた（#585）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -946,7 +947,9 @@ namespace MultiPurposeAuthSite
                 .AddUserManager<UserManagerCore>() // 楽観排他の競合をやり直す（#316）
                 .AddPasswordValidator<DenyListPasswordValidator>() // 使わせないパスワード（よく使われる・文脈に固有の語）を断る（#567）
                 .AddRoleStore<RoleStoreCore>()
-                .AddDefaultTokenProviders();
+                .AddDefaultTokenProviders()
+                // 認証アプリのコードは、前後 1 刻みだけで受ける（OWASP ASVS 5.0.0 6.5.5。部品の既定は前後 2 刻み。#585）
+                .AddTokenProvider<NarrowAuthenticatorTokenProvider>(TokenOptions.DefaultAuthenticatorProvider);
             
             // Add application services.
             services.AddTransient<IUserStore<ApplicationUser>, UserStoreCore>();

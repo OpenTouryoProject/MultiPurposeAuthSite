@@ -62,7 +62,7 @@ namespace MultiPurposeAuthSite.Util.Sts
     /// - **記録できない（表が無い・繋がらない）なら、2 回目と同じに扱う**（使い回しを止められないので、通さない）
     /// - **`mem` はプロセスごと**（複数のインスタンスで止めるのは、DB のストアのとき）
     /// - **表は `UsedOnce`**（`Create_UserStore.sql`）。**既に配備された DB には、表を足すこと**（`13_CONFIGURATION.md`）
-    /// - 既存の使い切りの記録（`ClientAssertionProvider`・`DPoPProofProvider`・CIBA の `jti`）は、まだ別の表に在る（移すのは #585 の後の Issue）
+    /// - 既存の使い切りの記録（`ClientAssertionProvider`・`DPoPProofProvider`・CIBA の `jti`）は、まだ別の表に在る（移すのは #587）
     /// </remarks>
     public static class UsedOnceProvider
     {

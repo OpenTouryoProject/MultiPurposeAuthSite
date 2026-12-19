@@ -74,7 +74,7 @@ namespace MultiPurposeAuthSite.Util.IdP
 
         /// <summary>認証アプリのコードを持つ長さ</summary>
         /// <remarks>
-        /// **30 秒の刻みの前後 2 刻みを受ける間**（今の刻みの残りと 2 刻みで最長およそ 90 秒）より長くする。
+        /// **30 秒の刻みの前後 1 刻みを受ける**（`NarrowAuthenticatorTokenProvider`。コードが通るのは最長でおよそ 90 秒）ので、それより長くする。
         /// </remarks>
         public static readonly TimeSpan AuthenticatorKeep = TimeSpan.FromMinutes(3);
 

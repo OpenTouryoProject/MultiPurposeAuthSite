@@ -42,6 +42,7 @@
 //*  2026/12/18  玄人 幸道         RT-294.63 の手順 3 の、資格情報を確かめずにサインインし直す操作を、2FA の有効化から非構造化データの削除に替えた（#568 で有効化もパスワードを確かめるため）
 //*  2026/12/19  玄人 幸道         RT-569.7（使った認証アプリの TOTP のコードを、別のサインインの試みでもう一度使えるかを観測する）を足した（#569）
 //*  2026/12/19  玄人 幸道         RT-569.7 を観測から検証に上げ、使ったコードを先頭に 0 を付けた形で送っても断られることを足した（#585）
+//*  2026/12/19  玄人 幸道         RT-585.1（認証アプリのコードは、前後 1 刻みだけで受ける）を足した（#585）
 //**********************************************************************************
 
 using System;
@@ -267,6 +268,94 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 }
 
                 r.Done();
+            }
+        }
+
+        /// <summary>RT-585.1 認証アプリのコードは、今の刻みの前後 1 刻みだけで受ける</summary>
+        /// <param name="targetKey">core</param>
+        /// <returns>Task</returns>
+        /// <remarks>
+        /// **刻みの差がちょうど 2 になる時刻**（今から 60 秒前・後）のコードを使う。**差が 1 のコード**（30 秒後）は、通ることを確かめる（狭めすぎていないか）。
+        /// **それぞれ別のブラウザで、別のコードを送る**（使い切りに当たらない）。
+        /// **コードは、刻みの始めまで待ってから、送る直前に計算する** — **計算してから送るまでに刻みの境目をまたぐと、差が変わる**
+        /// （60 秒後のコードは差が 1 に縮んで通る。別モデルのレビュー）。
+        /// </remarks>
+        [SkippableTheory]
+        [MemberData(nameof(CoreOnly))]
+        public async Task RT58501_認証アプリのコードは前後1刻みだけで受ける(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                string userName = TwoFactorTests.UniqueName();
+
+                TestReport r = this.Report("RT-585.1",
+                    "認証アプリのコードは、今の刻みの前後 1 刻みだけで受ける",
+                    "**TOTP の寿命は 30 秒以内（6.5.5）。** **以前は部品の既定のまま前後 2 刻みを受け、コードが最長でおよそ 150 秒通った。** "
+                    + "**後ろへ 1 刻みは送る間の遅れのため（RFC 6238 §5.2）、前へ 1 刻みは端末の時計のずれのために受ける。**",
+                    "OWASP ASVS 5.0.0 6.5.5 / RFC 6238 §5.2 / #585");
+
+                r.Target("利用者名 = " + userName + "（TOTP を有効にした使い捨ての利用者）");
+
+                try
+                {
+                    TotpUser totp = await TwoFactorTests.PrepareTotpUserAsync(admin, targetKey, userName, this);
+
+                    var cases = new[]
+                    {
+                        new { Step = "(1) 2 刻み前（60 秒前）のコード", Offset = -60, Accept = false },
+                        new { Step = "(2) 2 刻み後（60 秒後）のコード", Offset = 60, Accept = false },
+                        new { Step = "(3) 1 刻み後（30 秒後）のコード", Offset = 30, Accept = true }
+                    };
+
+                    foreach (var c in cases)
+                    {
+                        using (IdPClient client = this.Client(targetKey))
+                        {
+                            string returnUrl = TwoFactorTests.LocalPath(client, "/Manage/Index");
+
+                            r.Step(c.Step + "でサインインする");
+
+                            string totpUrl = await TwoFactorTests.StartTwoFactorAsync(client, userName, returnUrl, AuthenticatorProvider);
+
+                            Assert.True((totpUrl ?? "").Contains("/Account/LoginWithTwoFactorAuthenticator"),
+                                "前提: TOTP の入力画面へ送られること");
+
+                            HttpResponseMessage page = await client.GetAsync(totpUrl);
+                            string body = await page.Content.ReadAsStringAsync();
+
+                            //  **刻みの始めまで待ち、送る直前にコードを計算する**（送るまでに刻みの境目をまたがない）。
+                            await TwoFactorTests.WaitForEarlyInStepAsync();
+
+                            HttpResponseMessage res = await TwoFactorTests.PostTotpAsync(
+                                client, body, totp.CodeAt(DateTimeOffset.UtcNow.AddSeconds(c.Offset)));
+
+                            bool signedIn = TwoFactorTests.IsRedirectTo(res, returnUrl);
+
+                            r.Verify(c.Step + " : " + (c.Accept ? "通る" : "断られる"),
+                                signedIn == c.Accept, c.Accept ? "通る" : "断られる",
+                                signedIn ? "通った" : "断られた（" + TwoFactorTests.Describe(res) + "）");
+                        }
+                    }
+                }
+                finally
+                {
+                    await TwoFactorTests.CleanUpAsync(admin, userName);
+                }
+
+                r.Done();
+            }
+        }
+
+        /// <summary>TOTP の刻み（30 秒）の始めの 10 秒の中になるまで待つ（#585）</summary>
+        /// <returns>Task</returns>
+        /// <remarks>コードを計算してから、サーバが確かめるまでに、刻みの境目をまたがないようにする（20 秒の余裕）。</remarks>
+        private static async Task WaitForEarlyInStepAsync()
+        {
+            long ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() % 30000;
+
+            if (10000 < ms)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(30000 - ms + 200));
             }
         }
 
@@ -1552,12 +1641,20 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
             /// <summary>
             /// 次の時間刻みのコード（登録で使った刻みと重ならないように、1 つ先を使う。
-            /// 検証は前後 2 刻みまで受ける）
+            /// 検証は前後 1 刻みまで受ける。#585）
             /// </summary>
             /// <returns>6 桁のコード</returns>
             public string CodeForNextStep()
             {
                 return Totp.Compute(this.Secret, DateTimeOffset.UtcNow.AddSeconds(30));
+            }
+
+            /// <summary>指定した時刻の刻みのコード（#585）</summary>
+            /// <param name="at">時刻</param>
+            /// <returns>6 桁のコード</returns>
+            public string CodeAt(DateTimeOffset at)
+            {
+                return Totp.Compute(this.Secret, at);
             }
         }
 
