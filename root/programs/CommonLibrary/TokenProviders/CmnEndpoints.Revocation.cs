@@ -36,6 +36,7 @@
 //*  2026/12/05  玄人 幸道         照会の exp・iat・nbf を JSON の数値で返す（RFC 7662 §2.2。#473）
 //*  2026/12/16  玄人 幸道         照会の token_type を、DPoP の鍵に縛ったアクセス トークンでは DPoP にする（RFC 9449 §6.2。#542）
 //*  2026/12/17  玄人 幸道         refresh_token の照会に、絶対の期限を exp で返す（RFC 7662 §2.2。#556）
+//*  2026/12/19  玄人 幸道         照会の応答に scope・client_id を返すようにした（RFC 7662 §2.2。#584）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -291,6 +292,21 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                 ret.Add(OAuth2AndOIDCConst.UrnScopesClaim.Substring(
                     OAuth2AndOIDCConst.UrnClaimBase.Length), scopes.Trim());
+
+                //  **`scope`・`client_id`**（RFC 7662 §2.2 の OPTIONAL。#584）。
+                //    **以前は範囲を独自の `scopes` だけで返し、`client_id` を返していなかった**ので、RFC 7662 に沿った資源サーバは範囲もクライアントも読めなかった。
+                //    **`scopes` は残す**（今の利用者が読んでいる）。**`client_id` は `aud`**（#288。トークンを出したクライアント）。
+                if (!string.IsNullOrEmpty(scopes.Trim()))
+                {
+                    ret.Add(OAuth2AndOIDCConst.scope, scopes.Trim());
+                }
+
+                string clientIdOfToken = identity.Claims
+                    .FirstOrDefault(c => c.Type == OAuth2AndOIDCConst.UrnAudienceClaim)?.Value;
+                if (!string.IsNullOrEmpty(clientIdOfToken))
+                {
+                    ret.Add(OAuth2AndOIDCConst.client_id, clientIdOfToken);
+                }
 
                 return ret; // 成功
             }

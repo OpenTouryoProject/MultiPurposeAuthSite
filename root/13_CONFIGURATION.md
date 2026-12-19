@@ -4233,6 +4233,19 @@ ALTER TABLE CibaData ADD COLUMN ClientID varchar(256) NULL;
 > **配備したとき、発行済みの access_token は検証に通らなくなる**（`typ` が `JWT` のため）。
 > **有効期限が切れるまでの間だけ**で、**`refresh_token` で取り直せば新しい `typ` になる。**
 
+> **アクセス トークンの `client_id`・`scope`**（#584。RFC 9068 §2.2・§2.2.3）。
+>
+> | クレーム | 値 | 備考 |
+> |---|---|---|
+> | `client_id` | トークンを要求したクライアント | **`aud` と同じ値**（#288。MPAS は `aud` に `client_id` を入れる） |
+> | `scope` | 許された scope を空白でつないだ文字列 | **値が無ければ入れない** |
+> | `scopes` | 同じ範囲の配列（MPAS の独自） | **残している**（本サイトの資源の口・利用者の Web API が読んでいる） |
+>
+> **以前は `client_id` が無く、範囲は `scopes` だけだった**ので、RFC 9068 に沿った資源サーバ（Open棟梁 の `AccessToken.VerifyForResource` など）は、クライアントを特定できなかった。
+> **照会（`/introspect`）の応答も、`scope`（空白区切り）と `client_id` を返す**（RFC 7662 §2.2。`scopes` も残す）。
+> **id_token には `client_id`・`scope` を写さない**（id_token は変えていない）。
+> **配備の前に出したトークン**は、認可コード・`refresh_token` から作り直したときに、署名する直前に付く（預けた値には書かない）。
+
 **絶対パスで書かれている。** リポジトリの `root/files/resource/X509` を、
 そのパスへ配置するか、値を書き換える。生成用のバッチが同じフォルダにある。
 

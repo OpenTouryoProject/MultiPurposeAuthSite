@@ -41,6 +41,7 @@
 //*  2026/11/11  玄人 幸道         response_type=id_token のとき、scope のクレームを id_token に残すようにした（#360）
 //*  2026/12/03  玄人 幸道         at_hash・c_hash・s_hash を、署名の alg のハッシュで作るようにした（#453）
 //*  2026/12/16  玄人 幸道         署名の鍵を SigningKeys.ForSigning で引き、署名の鍵（pfx）の無い alg を例外にしないようにした（#571）
+//*  2026/12/19  玄人 幸道         アクセス トークンに足した client_id を、id_token に残さないようにした（#584）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -136,7 +137,8 @@ namespace MultiPurposeAuthSite.TokenProviders
                         List<string> keys = new List<string>();
                         foreach (KeyValuePair<string, JToken> item in tokenClaimSet)
                         {
-                            if ("iss sub aud client_id exp iat nonce auth_time sid".IndexOf(item.Key) == -1
+                            //  **client_id は残さない**（#584 でアクセス トークンに足した。RFC 9068 §2.2。id_token は変えない）。
+                            if ("iss sub aud exp iat nonce auth_time sid".IndexOf(item.Key) == -1
                                 //  **scope のクレームは、`response_type=id_token` のときだけ残す**（#360。OIDC Core 1.0 §5.4）。
                                 //    **値は access token の組み立て（`CmnAccessToken.CreateFromClaims`）が決めている**
                                 //    （許された scope の分だけ。値が空なら出さない。#354）。

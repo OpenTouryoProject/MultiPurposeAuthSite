@@ -2748,6 +2748,17 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **公開クライアントが証明書を提示した要求・`client_secret` を付けた要求・空の秘密の Basic ヘッダ（net48）** | 証明書は使わない（`x509` を捨てる。`tls_client_auth` の登録なら公開扱いにしない）。秘密を付ければ公開扱いにせず、従来のクライアント認証で `invalid_client`。組み合わせを足していない |
 | **OpenTouryo の `SpRp_CLI2`（Duende.IdentityModel.OidcClient）を相手にすること** | Open棟梁 の側の E2E（`CliLoginE2E.ps1`）で測る。こちらは同じ形の要求を E2E で送った |
 
+##### アクセス トークンと照会の応答の `client_id`・`scope`（`RT-584.*`。#584）
+
+| | 測ること |
+|---|---|
+| **`RT-584.1`** | **両版で、アクセス トークン（認可コード・更新・client_credentials・Implicit）に、`client_id`（要求したクライアント）と `scope`（`scopes` を空白でつないだ文字列）が入り、`scopes` も残ること**（RFC 9068 §2.2・§2.2.3）。**同じ要求の id_token には `client_id`・`scope`・`scopes` が入らないこと** |
+| **`RT-584.2`** | **両版で、照会（`/introspect`）の応答に、`scope`（空白区切りの文字列）と `client_id`（トークンを出したクライアント）が返り、`scopes` も残ること**（RFC 7662 §2.2） |
+
+- **トークンを作る経路は 2 つ**（クレームから作る `CreateFromClaims`：Implicit・client_credentials・JWT Bearer・ROPC、預けた payload から作る `ProtectFromPayload`：認可コード・更新・CIBA・Device）なので、両方の経路を測る
+- **直す前に落ちることを確かめた**：直す前の実装で `RT-584.1`・`.2` は両版で落ちた。**id_token の側だけを直す前（残す名前に `client_id` が在る）に戻すと、`RT-584.1` の id_token の確かめが両版で落ちた**
+- **JWT Bearer・ROPC・CIBA・Device のトークンは測っていない**（同じ 2 つの経路を通る）
+
 ##### CIBA の署名した要求の使い切り（`RT-587.*`。#587）
 
 | | 測ること |
