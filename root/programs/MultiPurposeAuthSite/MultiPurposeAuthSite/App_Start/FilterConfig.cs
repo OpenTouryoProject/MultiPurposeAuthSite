@@ -17,6 +17,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2017/04/24  西野 大介         新規
 //*  2026/12/05  玄人 幸道         枠への埋め込みを防ぐヘッダを付けるフィルタを足した（#475）
+//*  2026/12/19  玄人 幸道         2FA を求める利用者を、2FA を有効にするまで 2FA の設定へ送るフィルタを足した（TwoFactorEnrollmentFilter。#569）
 //**********************************************************************************
 
 using System.Web.Mvc;
@@ -44,6 +45,8 @@ namespace MultiPurposeAuthSite
             filters.Add(new AuthorizeAttribute());
             // **画面の応答に、枠への埋め込みを防ぐヘッダを付ける**（#475。FrameOptionsFilter）
             filters.Add(new FrameOptionsFilter());
+            // **2FA を求める利用者（RequireTwoFactorFor）を、2FA を有効にするまで 2FA の設定へ送る**（#569。TwoFactorEnrollmentFilter）
+            filters.Add(new TwoFactorEnrollmentFilter());
 
             //// OutputCache アクションフィルタ
             //// 全てのページを 60 秒間キャッシュする

@@ -193,6 +193,10 @@
     // 2FA : TwoFactorAuthentication
     // 必要に応じてユーザが有効にするので初期値は false
     "TwoFactorEnabled": "false",
+    // 2FA を求める利用者（#569。OWASP ASVS 5.0.0 6.3.3）。none（求めない）・admin（SystemAdmin・Admin）・all（すべての利用者）。
+    //   求められた利用者は、2FA を有効にするまで、管理画面の 2FA の設定とサインアウトのほかへ進めない（パスキーでサインインしたセッションは通す）。
+    //   ROPC は、求められた利用者と 2FA を有効にした利用者を断る。綴りの誤りは all として扱う。
+    "RequireTwoFactorFor": "none",
     // 2FA Cookieの有効期限は2週間 24 * 14 = 336 時間
     "TwoFactorCookieExpiresFromHours": "336",
 

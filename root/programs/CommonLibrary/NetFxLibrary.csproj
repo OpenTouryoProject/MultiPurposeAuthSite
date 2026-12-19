@@ -127,6 +127,7 @@
     <Compile Include="Util\Sts\AuthFailureProvider.cs" />
     <Compile Include="Util\IdP\AuthTimeCookie.cs" />
     <Compile Include="Util\IdP\SessionLifetime.cs" />
+    <Compile Include="Util\IdP\TwoFactorRequirement.cs" />
     <Compile Include="Util\IdP\IdFederationAuthTime.cs" />
     <Compile Include="Util\IdP\FrameOptions.cs" />
     <Compile Include="Util\IdP\SecurityHeaders.cs" />

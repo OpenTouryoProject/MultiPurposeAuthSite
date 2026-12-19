@@ -32,6 +32,7 @@
 //*  2026/12/18  玄人 幸道         E2E 専用の、古い形のパスワードのテスト利用者のフックを足した（#575）
 //*  2026/12/18  玄人 幸道         サインアウト（/Account/Logout）を、偽造防止のトークン付きの POST だけで受け、GET は確認の画面にした（ASVS 5.0.0 3.5.3。#568）
 //*  2026/12/19  玄人 幸道         パスキーのサインインは、ロックアウトの間も通すようにした（ロックアウトの悪用への備え。#569）
+//*  2026/12/19  玄人 幸道         パスキーのサインインに、チケットの印（TwoFactorRequirement.SignedInWithKey）を付けるようにした（2FA を求める利用者の多要素の扱い。#569）
 //**********************************************************************************
 
 /*
@@ -353,7 +354,12 @@ namespace MultiPurposeAuthSite.Controllers
                             // 2FAは不要（デバイス特定されているため）
                             else
                             {
-                                await SignInManager.SignInAsync(user, false);
+                                //  **パスキーでサインインした印を、チケットのプロパティに付ける**（#569。`TwoFactorRequirement`）。
+                                //    **2FA を求める利用者（`RequireTwoFactorFor`）でも、このセッションは多要素として扱う。**
+                                AuthenticationProperties properties = new AuthenticationProperties() { IsPersistent = false };
+                                properties.Items[TwoFactorRequirement.SignedInWithKey] = TwoFactorRequirement.Passkey;
+
+                                await SignInManager.SignInAsync(user, properties);
                                 signInStatus = AspNetId.SignInResult.Success;
                             }
 
