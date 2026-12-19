@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/19  玄人 幸道         新規（#585。使った 2FA のコードの記録に使う）
+//*  2026/12/19  玄人 幸道         既存の使い切りの記録（client_assertion・JWT Bearer・SAML2 の応答・DPoP の証明）をこの表へ移し、exp から持つ期限を作る KeepUntil を ClientAssertionProvider から移した（#587）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -54,7 +55,7 @@ namespace MultiPurposeAuthSite.Util.Sts
     /// | | |
     /// |---|---|
     /// | **何を記録するか** | **名前の空間（`Kind`）と、値の指紋（`Id`）の組**。指紋は、値を組み立てる部品を JSON の配列にしてから SHA-256 の Base64url にしたもの（`CreateId`。43 文字） |
-    /// | **どう判定するか** | **記録できたら初回、できなかったら 2 回目**（**読んでから書かない**。一度の書き込みで決める。`ClientAssertionProvider` と同じ） |
+    /// | **どう判定するか** | **記録できたら初回、できなかったら 2 回目**（**読んでから書かない**。一度の書き込みで決める） |
     /// | **いつまで持つか** | **呼び出し側が決める期限（`KeepUntil`）まで**。値が通らなくなる時刻より後にする |
     /// | **いつ消すか** | **書き込みのついでに、5 分に 1 回**（常駐の仕組みを増やさない） |
     ///
@@ -62,7 +63,15 @@ namespace MultiPurposeAuthSite.Util.Sts
     /// - **記録できない（表が無い・繋がらない）なら、2 回目と同じに扱う**（使い回しを止められないので、通さない）
     /// - **`mem` はプロセスごと**（複数のインスタンスで止めるのは、DB のストアのとき）
     /// - **表は `UsedOnce`**（`Create_UserStore.sql`）。**既に配備された DB には、表を足すこと**（`13_CONFIGURATION.md`）
-    /// - 既存の使い切りの記録（`ClientAssertionProvider`・`DPoPProofProvider`・CIBA の `jti`）は、まだ別の表に在る（移すのは #587）
+    ///
+    /// | 名前の空間 | 何を記録するか | 使う所 |
+    /// |---|---|---|
+    /// | `jwt-assertion` | 使った `client_assertion`（OIDC Core 1.0 §9。#472）と JWT Bearer の `assertion`（#550）。**同じ空間に置き、互いに流用させない** | `CmnEndpoints.TryUseClientAssertionOnce`・`TryUseJwtBearerAssertionOnce` |
+    /// | `saml2-request` | ID 連携（SAML2）で、使った応答に対する、送った要求の ID（#533） | `IdFederationSaml2Replay` |
+    /// | `dpop-proof` | 使った DPoP の証明（RFC 9449 §11.1。#311） | `CmnDPoP` |
+    /// | `2fa-code` | 使った 2FA のコード（#585） | `TwoFactorCodeLedger` |
+    ///
+    /// - **以前は、用途ごとに表（`ClientAssertion`・`DPoPProof`）と部品が分かれていた**（#587 でこの表へ移し、古い表を消した）。CIBA の `jti` は、まだ `RequestObject` の表に在る（#587 の区切り 2 で移す）
     /// </remarks>
     public static class UsedOnceProvider
     {
@@ -107,6 +116,29 @@ namespace MultiPurposeAuthSite.Util.Sts
                 return Convert.ToBase64String(sha.ComputeHash(bytes))
                     .TrimEnd('=').Replace('+', '-').Replace('/', '_');
             }
+        }
+
+        /// <summary>`exp` の後も記録を持つ秒（`KeepUntil`）</summary>
+        public const long KeepMarginSeconds = 60;
+
+        /// <summary>`exp`（UNIX 時間の秒）を、行を持つ期限（この機械の時刻）にする</summary>
+        /// <param name="exp">exp（小数の NumericDate も受ける）</param>
+        /// <returns>期限</returns>
+        /// <remarks>
+        /// - **`exp` の 60 秒後まで持つ**（`KeepMarginSeconds`）。**部品の検証は `exp` と同じ秒も通し**（`CmnJwtToken.VerifyExpClaim`）、
+        ///   **DB を共有するサーバの時計は少しずれうる**ので、`exp` ちょうどで消すと、その間に使い回せる
+        /// - **表せない遠い未来は、表せる最後の時刻にする**（例外にしない。**短くはしない**：短くすると、消した後に使い回せる）
+        /// - #472 の `ClientAssertionProvider.KeepUntil` から移した（#587）
+        /// </remarks>
+        public static DateTime KeepUntil(double exp)
+        {
+            //  **9999-12-30T00:00:00Z**（UTC の最後の時刻にすると、時差を足した手元の時刻が `DateTime` に収まらない）。
+            const long max = 253402128000;
+
+            long seconds = (exp >= max - UsedOnceProvider.KeepMarginSeconds)
+                ? max : (long)Math.Ceiling(Math.Max(exp, 0)) + UsedOnceProvider.KeepMarginSeconds;
+
+            return DateTimeOffset.FromUnixTimeSeconds(seconds).LocalDateTime;
         }
 
         /// <summary>この値を初めて使ったことを記録する</summary>

@@ -305,22 +305,9 @@ CREATE TABLE "RequestObject"(
     CONSTRAINT "PK.RequestObject" PRIMARY KEY ("Urn")
 );
 
--- 使った DPoP の証明の台帳（#311 の段階 3。SQL Server 側の注と同じ）
-CREATE TABLE "DPoPProof"(
-    "ProofId" NVARCHAR2(64) NOT NULL,            -- PK, 証明の指紋（43文字）
-    "CreatedDate" DATE NOT NULL,
-    CONSTRAINT "PK.DPoPProof" PRIMARY KEY ("ProofId")
-);
-
--- 使ったクライアント認証の JWT（client_assertion）の台帳（OIDC Core 1.0 §9。#472）
-CREATE TABLE "ClientAssertion"(
-    "AssertionId" NVARCHAR2(64) NOT NULL,        -- PK, iss と jti の組の指紋（43文字）
-    "KeepUntil" DATE NOT NULL,                   -- 掃除の基準（JWT の exp）
-    CONSTRAINT "PK.ClientAssertion" PRIMARY KEY ("AssertionId")
-);
-
 -- 使い切りの記録（一度使った値を、期限まで二度と通さない）の汎用の表（#585）
---   **名前の空間（Kind）で用途を分ける**（今は 2FA のコード `2fa-code`）。**Id は値の指紋**（BASE64URL(SHA-256)。43文字）。
+--   **名前の空間（Kind）で用途を分ける**（`jwt-assertion`（client_assertion・JWT Bearer）・`saml2-request`（ID 連携の SAML2）・`dpop-proof`・`2fa-code`）。**Id は値の指紋**（BASE64URL(SHA-256)。43文字）。
+--   **#587 で、表 ClientAssertion・DPoPProof の記録をこの表へ移し、2 つの表を消した。**
 --   **一度の書き込みで決める**（主キーの違反なら 2 回目）。**書き込みのついでに、KeepUntil を過ぎた行を消す。**
 CREATE TABLE "UsedOnce"(
     "Kind" NVARCHAR2(32) NOT NULL,               -- *PK, 名前の空間（用途）

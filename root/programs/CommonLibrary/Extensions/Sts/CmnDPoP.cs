@@ -33,11 +33,13 @@
 //*  2026/11/13  玄人 幸道         PAR の口の宛先（ParEndpointUri）を足した（RFC 9449 §10.1。#365）
 //*  2026/11/24  玄人 幸道         テスト用の資源の口も、DPoP の htu を照合する口にした（#425）
 //*  2026/12/07  玄人 幸道         証明を台帳に記録せずに確かめる PreVerify を足した（PAR がクライアント認証の前に nonce を求める。#472）
+//*  2026/12/19  玄人 幸道         使った証明の記録を、表 DPoPProof から汎用の表 UsedOnce（名前の空間 dpop-proof）へ移した（#587）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Extensions.Sts;
 using MultiPurposeAuthSite.Log;
+using MultiPurposeAuthSite.Util.Sts;
 
 using System;
 using System.Security.Cryptography;
@@ -71,7 +73,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
     /// |---|---|
     /// | **`/token` で証明を受け、`cnf.jkt` を書く** | **段階 1**（この型） |
     /// | **保護されたリソースで照合する**（`ath` / `Authorization: DPoP`） | 段階 2 |
-    /// | **`jti` の使い回しを拒む**（記録と掃除が要る） | **段階 3**（`DPoPProofProvider`） |
+    /// | **`jti` の使い回しを拒む**（記録と掃除が要る） | **段階 3**（使い切りの記録の汎用の表 `UsedOnceProvider`。名前の空間 `dpop-proof`。#587 で表 `DPoPProof` から移した） |
     /// | **`DPoP-Nonce`・認可要求の `dpop_jkt`・`refresh_token` の縛り** | **段階 4** |
     ///
     /// **証明そのものの検証（形・`typ`・`alg`・`jwk`・署名・`jti`・`htm`・`htu`・`iat`）は、
@@ -82,10 +84,19 @@ namespace MultiPurposeAuthSite.Extensions.Sts
     {
         #region 定数
 
+        /// <summary>使った証明を記録する名前の空間（`UsedOnceProvider`。#587）</summary>
+        /// <remarks>
+        /// - **指紋は、鍵の指紋（`jkt`）と `jti` の組**（`DPoPProof.CreateProofId`）。**`jti` だけを鍵にすると、クライアントが互いを塞げる**
+        ///   （`jti` の値はクライアントが決めるので、先に使われた値は、ほかの相手が使えなくなる。RFC 9449 §11.1 も、証明の公開鍵と組にして持つことを挙げる）
+        /// - **記録できたら初回、できなかったら 2 回目**（読んでから書くと、同時に 2 本来たときに両方とも通る）。**記録できないときも通さない**
+        /// - **#311 では、専用の表 `DPoPProof`（部品 `DPoPProofProvider`）に、記録した時刻を持っていた**（#587 で汎用の表へ移した）
+        /// </remarks>
+        internal const string ProofKind = "dpop-proof";
+
         /// <summary>1 つの証明が通りうる長さ（#311 の段階 3）</summary>
         /// <remarks>
         /// **窓の中なら、同じ証明が何度でも通りうる** —
-        /// **だから、台帳はこの長さだけ持てばよい**（`DPoPProofProvider`）。
+        /// **だから、台帳はこの長さだけ持てばよい**（記録する時刻にこの長さを足して、持つ期限にする。`CheckNonceAndRecord`）。
         ///
         /// **「過去 ＋ 未来」である**ことに意味が在る。
         /// **`iat` が 1 分先の証明は、作られてから 6 分後まで窓の中**にいる
@@ -354,7 +365,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
         /// | | |
         /// |---|---|
         /// | **`nonce`** | **`noncePurpose` が在り、要求する配備のときだけ見る**（段階 4） |
-        /// | **使い回し** | **記録できたら初回**（段階 3。`DPoPProofProvider`） |
+        /// | **使い回し** | **記録できたら初回**（段階 3。`UsedOnceProvider`） |
         ///
         /// **読めない値でも例外にしない**（外から来る値である。#241 と同じ扱い）。
         /// **断った理由はログに残す**（**値そのものは出さない**）。
@@ -472,8 +483,10 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             //    **ここが最後**であることに意味が在る —
             //    **検証に通らなかった証明で、`jti` を焼かせない**
             //    （**署名を壊した証明を投げるだけで、相手の `jti` を使えなくできてしまう**）。
-            if (!DPoPProofProvider.TryRecord(
-                DPoPProof.CreateProofId(jkt, (string)payload[OAuth2AndOIDCConst.jti])))
+            if (!UsedOnceProvider.TryRecord(
+                CmnDPoP.ProofKind,
+                DPoPProof.CreateProofId(jkt, (string)payload[OAuth2AndOIDCConst.jti]),
+                DateTime.Now + CmnDPoP.ProofReplayWindow))
             {
                 errDescription = "The DPoP proof has already been used.";
                 return CmnDPoP.Deny(errDescription);

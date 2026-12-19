@@ -1703,7 +1703,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 
 - **以前は、ACS が開始の状態の Cookie をブラウザから消すだけで、サーバの側に記録を残さず**、写した Cookie と応答の組は、Cookie の中の期限（20 分）まで何度でも通った
 - **記録するのは、送った要求の ID**（部品が `InResponseTo` と照合した値）。**IdP から始まる応答（`InResponseTo` の無いもの）は受けない**（`RT-485.2`）ので、受ける応答はどれも開始の要求の ID と照合済みで、その ID を使い切りにすれば足りる。**Assertion の ID は部品の検証の結果に無く**、XML から読み直すと、署名した Assertion とは別の要素の ID を読む（XML Signature Wrapping）危険がある
-- **記録先は、`client_assertion` の使い切りの表**（`ClientAssertionProvider`。#472）を、名前の空間を分けた指紋で使い回す（**DDL は変えていない**）。持つ期限は、Assertion の `NotOnOrAfter` と開始の状態の期限の遅い方の 60 秒後まで。**記録できないとき（表が無いなど）も断る**
+- **記録先は、使い切りの記録の汎用の表 `UsedOnce`**（名前の空間 `saml2-request`。#533 では `client_assertion` の使い切りの表（#472）に名前の空間を分けて相乗りし、#587 で移した）。持つ期限は、Assertion の `NotOnOrAfter` と開始の状態の期限の遅い方の 60 秒後まで。**記録できないとき（表が無いなど）も断る**
 - **同じブラウザでは測れない**（1 回目で Cookie が消え、2 回目は「開始の状態が無い」で断られる）ので、Cookie ごと別のブラウザに写して測る
 - **直す前に落ちることを確かめた**：直したところを一時的に外すと、4 件とも送り直しでサインインした
 - **`mem` は記録がプロセスごと**（複数のサーバで止めるのは DB のストアのとき）。**OIDC の ID 連携には当てていない**（上流が認可コードを 1 回だけ引き換える）

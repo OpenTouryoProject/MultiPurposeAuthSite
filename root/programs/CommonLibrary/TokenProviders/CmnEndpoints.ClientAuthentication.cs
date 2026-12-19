@@ -69,6 +69,7 @@
 //*  2026/12/15  玄人 幸道         client_assertion の iss が文字列でないときに例外にせず、invalid_client で断るようにした（#551）
 //*  2026/12/15  玄人 幸道         1 つの鍵を 1 つの alg でだけ使うようにした（JWK の alg、無ければ登録の alg、それも無ければ既定。IsTheKeyAlg・UnlabeledRsaAlgOf。RFC 8725 §3.1。#552）
 //*  2026/12/17  玄人 幸道         秘密を持たない（身元を確かめられない）クライアントかを返す IsClientWithoutCredentials を足した（#555）
+//*  2026/12/19  玄人 幸道         使った client_assertion と JWT Bearer の assertion の記録を、表 ClientAssertion から汎用の表 UsedOnce（名前の空間 jwt-assertion）へ移した（#587）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1394,13 +1395,17 @@ namespace MultiPurposeAuthSite.TokenProviders
             return CmnEndpoints.ClientAssertionAudiences(endpointUrl).Contains(aud);
         }
 
+        /// <summary>使った `client_assertion` と JWT Bearer の `assertion` を記録する名前の空間（`UsedOnceProvider`。#587）</summary>
+        /// <remarks>**2 つを同じ空間に置く**（互いに流用させない。#550）。</remarks>
+        internal const string JwtAssertionKind = "jwt-assertion";
+
         /// <summary>認証に通った client_assertion を、1 回だけ使わせる（OIDC Core 1.0 §9。#472）</summary>
         /// <param name="assertion">client_assertion（検証に通ったもの）</param>
         /// <param name="iss">iss（認証したクライアント）</param>
         /// <returns>初めて使うなら true。**`jti` が無い・文字列でない、2 回目、記録できない**なら false</returns>
         /// <remarks>
         /// - **`jti` は必須**（OIDC Core 1.0 §9 は REQUIRED。**無ければ 1 回だけを確かめられない**ので断る。#472 で決めた）
-        /// - **`exp` まで記録を持つ**（`ClientAssertionProvider`。`exp` は検証で確かめ済み）
+        /// - **`exp` まで記録を持つ**（`UsedOnceProvider` の名前の空間 `jwt-assertion`。`exp` は検証で確かめ済み。#587 で、表 `ClientAssertion` から移した）
         /// - **日付に変えずに読み直す**（既定の読み方は、日付の形の `jti` を Date にし、文字列として読めない。OpenTouryo#662・#403）
         /// - **断る理由はログに残す**（`jti` の値は出さない）
         /// </remarks>
@@ -1425,9 +1430,10 @@ namespace MultiPurposeAuthSite.TokenProviders
                 return false;
             }
 
-            if (!ClientAssertionProvider.TryRecord(
-                ClientAssertionProvider.CreateId(iss, (string)jti),
-                ClientAssertionProvider.KeepUntil((double)exp)))
+            if (!UsedOnceProvider.TryRecord(
+                CmnEndpoints.JwtAssertionKind,
+                UsedOnceProvider.CreateId(iss, (string)jti),
+                UsedOnceProvider.KeepUntil((double)exp)))
             {
                 Logging.MyOperationTrace(string.Format(
                     "The client authentication of {0} was refused. (The client assertion was already used)", iss));
@@ -1479,9 +1485,10 @@ namespace MultiPurposeAuthSite.TokenProviders
                 return false;
             }
 
-            if (!ClientAssertionProvider.TryRecord(
-                ClientAssertionProvider.CreateId(iss, (string)jti),
-                ClientAssertionProvider.KeepUntil((double)exp)))
+            if (!UsedOnceProvider.TryRecord(
+                CmnEndpoints.JwtAssertionKind,
+                UsedOnceProvider.CreateId(iss, (string)jti),
+                UsedOnceProvider.KeepUntil((double)exp)))
             {
                 Logging.MyOperationTrace(string.Format(
                     "The jwt bearer assertion of {0} was refused. (The assertion was already used)", iss));

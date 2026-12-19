@@ -976,28 +976,12 @@ ALTER TABLE Saml2OAuth2Data ALTER COLUMN PostLogoutRedirectUri TYPE varchar(2000
 | **何を記録するか** | **証明の指紋だけ**（下の表） |
 | **いつ記録するか** | **検証に通った後** — **壊れた証明で `jti` を焼かせない**（下の節） |
 
-##### 台帳（`DPoPProof`）
+##### 台帳（使い切りの記録の表 `UsedOnce`）
 
-| 列 | |
-|---|---|
-| `ProofId` | **PK。** **鍵の指紋（`jkt`）と `jti` を組にして、ハッシュした値**（43 文字） |
-| `CreatedDate` | **掃除の基準**（**`datetime`。** **分で丸めると、丸めた分だけ早く消える**） |
+**使った証明は、使い切りの記録の汎用の表 `UsedOnce` に、名前の空間 `dpop-proof` で記録する**（下の「使い切りの記録の表 — `UsedOnce`」）。
+**指紋は、鍵の指紋（`jkt`）と `jti` を組にして、ハッシュした値**（43 文字）。**持つ期限は、記録した時刻に、証明が通りうる長さ（`iat` の窓の過去 ＋ 未来）を足した時刻**。
 
-**既に配備された DB には、表を足すこと**（`Create_UserStore.sql` には入っている）。
-**足さないと、DPoP が使えなくなる** — **記録できないものは通さない**ためである
-（**DPoP を使っていない配備には、何も起きない**）。
-
-```sql
--- SQL Server
-CREATE TABLE [DPoPProof](
-    [ProofId] [nvarchar](64) NOT NULL,
-    [CreatedDate] [datetime] NOT NULL,
-    CONSTRAINT [PK.DPoPProof] PRIMARY KEY NONCLUSTERED ([ProofId] ASC)
-)
-```
-
-**Oracle / PostgreSQL も同じ形**（`Create_UserStore.sql` の 3 方言を参照。
-**Oracle は `NVARCHAR2` と `DATE`、PostgreSQL は `varchar` と `timestamp`**）。
+> **#311 の段階 3 から #587 までは、専用の表 `DPoPProof`（`ProofId`・`CreatedDate`）に記録していた。** #587 で `UsedOnce` へ移し、表 `DPoPProof` を消した（配備の手順は、下の節）。
 
 > **`mem` では表は要らない**（プロセス内の辞書に持つ）。
 > **ただし `mem` は、インスタンスを増やすと効かない** —
@@ -1136,7 +1120,7 @@ CREATE TABLE [DPoPProof](
 | **`DPoP` ヘッダが無ければ** | **従来どおり `bearer`**（`cnf` も書かない）。**保護されたリソースも、従来どおり通る**（段階 2） |
 | **RP の追随** | **要らない**（**使いたいクライアントだけが対応すればよい**） |
 | **設定キー** | **段階 4 で 2 つ増えた**（`EnableDPoPNonce` / `DPoPNonceSecret`）。**既定は「要求しない」**ので、**挙動は変わらない** |
-| **DDL** | **段階 3 で、表が 1 つ増えた**（`DPoPProof`。上の節）。**DPoP を使う配備だけが足す必要が在る**。**段階 4 では増えない** |
+| **DDL** | **段階 3 で、表が 1 つ増えた**（`DPoPProof`。上の節。**#587 で `UsedOnce` へ移し、消した**）。**DPoP を使う配備だけが足す必要が在った**。**段階 4 では増えない** |
 
 > **FAPI 2.0 は Sender-Constrained を必須**とし、**mTLS か DPoP のいずれか**を求めている。
 > **mTLS が在れば満たせる**ので、**この製品は従来も「mTLS で」なら適合できた。**
@@ -1153,37 +1137,33 @@ CREATE TABLE [DPoPProof](
 | **どこで効くか** | **`client_assertion` を受けるすべての口**（`/token`・`/par`・CIBA・`/revoke`・`/introspect`・デバイスの認可）— **同じ判定（`CmnEndpoints.ClientAuthentication`）を通る**。**口を問わず 1 回**（ある口で使った JWT は、別の口でも通らない） |
 | **断り方** | **`invalid_client`（401）**（ほかのクライアント認証の誤りと同じ） |
 | **`jti` の無い JWT** | **断る**（**1 回だけを確かめられない**。#472 で決めた）。**Open棟梁 の `JwtAssertion` は、作るたびに新しい `jti` を入れる** |
-| **何を記録するか** | **`iss` と `jti` の組の指紋**（43 文字。**`jti` だけにしない** — **ほかのクライアントの `jti` を先に使って、塞げないようにする**。`DPoPProof` と同じ考え方） |
+| **何を記録するか** | **`iss` と `jti` の組の指紋**（43 文字。**`jti` だけにしない** — **ほかのクライアントの `jti` を先に使って、塞げないようにする**。DPoP の証明と同じ考え方） |
 | **いつ記録するか** | **署名・`iss`・`aud`・期限・認証の方法を確かめた後**（**壊れた JWT で `jti` を焼かせない**） |
 | **DPoP の nonce を求める配備**（`EnableDPoPNonce`） | **`use_dpop_nonce` は、`client_assertion` を使い切る前に返す**（`/token` はもともと DPoP が先。**PAR は、クライアント認証の前に証明を記録せずに下見する**（`CmnDPoP.PreVerify`））。**nonce を入れた証明でやり直すとき、同じ `client_assertion` を送ってよい**（RFC 9449 §8。`RT-472.3`）。**そのため PAR は、`DPoP` ヘッダが通らなければ、クライアント認証の誤りより先に `invalid_dpop_proof`・`use_dpop_nonce` を返す**（`/token` と同じ優先順位。以前の PAR は `invalid_client` が先だった） |
 | **どれだけ持つか** | **JWT の `exp` の 60 秒後まで**（**`exp` を過ぎた JWT は、記録が無くても通らない**。**部品の検証は `exp` と同じ秒も通し、DB を共有するサーバの時計は少しずれうる**ので、余裕を持たせた） |
-| **いつ消すか** | **書き込みのついでに、5 分に 1 回**（`DPoPProof` と同じ） |
+| **いつ消すか** | **書き込みのついでに、5 分に 1 回**（`UsedOnce`） |
 | **JWT Bearer のグラント（RFC 7523 §2.1）の `assertion`** | **`jti` が在れば、同じ記録に当てる**（#550。クライアント認証に使った JWT をグラントに流用させない。RFC 8725 §2.8）。**`jti` が無ければ当てない**（RFC 7523 §3 は MAY。#472 で見送りを決めた。`ANALYSIS-IdP.function.md`） |
 
-**既に配備された DB には、表を足すこと**（`Create_UserStore.sql` には入っている）。
-**足さないと、`private_key_jwt` のクライアント認証が通らなくなる** — **記録できないものは通さない**ためである
+**記録は、使い切りの記録の汎用の表 `UsedOnce` に、名前の空間 `jwt-assertion` で持つ**（下の「使い切りの記録の表 — `UsedOnce`」）。
+**表が無いと、`private_key_jwt` のクライアント認証が通らなくなる** — **記録できないものは通さない**ためである
 （**`private_key_jwt` を使うクライアントが居ない配備には、何も起きない**）。
-**SAML2 の ID 連携（上流の SAML2 の IdP でのサインイン）も、同じ表に使った応答を記録する**ので、表が無いと通らなくなる（SAML Profiles §4.1.4.5。#533。`IdFederationSaml2Replay`。**送った要求の ID を、名前の空間を分けた指紋で記録し、Assertion の期限と開始の状態の期限の遅い方の 60 秒後まで持つ**）。
+**SAML2 の ID 連携（上流の SAML2 の IdP でのサインイン）も、使った応答を同じ表に記録する**ので、表が無いと通らなくなる（SAML Profiles §4.1.4.5。#533。`IdFederationSaml2Replay`。名前の空間 `saml2-request`。**送った要求の ID を記録し、Assertion の期限と開始の状態の期限の遅い方の 60 秒後まで持つ**）。
 
-```sql
--- SQL Server
-CREATE TABLE [ClientAssertion](
-    [AssertionId] [nvarchar](64) NOT NULL,
-    [KeepUntil] [datetime] NOT NULL,
-    CONSTRAINT [PK.ClientAssertion] PRIMARY KEY NONCLUSTERED ([AssertionId] ASC)
-)
-```
-
-**Oracle / PostgreSQL も同じ形**（`Create_UserStore.sql` の 3 方言を参照。
-**Oracle は `NVARCHAR2` と `DATE`、PostgreSQL は `varchar` と `timestamp`**）。
-
-> **`mem` では表は要らない**（プロセス内の辞書に持つ）。**インスタンスを増やすと効かない**のは `DPoPProof` と同じ。
+> **#472 から #587 までは、専用の表 `ClientAssertion`（`AssertionId`・`KeepUntil`）に記録し、SAML2 の応答も名前の空間を分けて相乗りしていた。** #587 で `UsedOnce` へ移し、表 `ClientAssertion` を消した（配備の手順は、下の節）。
+> **`mem` では表は要らない**（プロセス内の辞書に持つ）。**インスタンスを増やすと効かない**のは DPoP の証明と同じ。
 > **設定キーは増やしていない**（持つ長さも掃除の間隔も定数）。
 > **RP の追随**：**同じ JWT を使い回していたクライアントは、2 回目から `invalid_client` になる**（要求ごとに作り直す）。
 
 ### 使い切りの記録の表 — `UsedOnce`（#585）
 
-**一度使った値を、期限まで二度と通さないための、汎用の記録の表**（`UsedOnceProvider`）。**名前の空間（`Kind`）で用途を分ける。** 今は、使った 2FA のコード（`2fa-code`）だけが使う。
+**一度使った値を、期限まで二度と通さないための、汎用の記録の表**（`UsedOnceProvider`）。**名前の空間（`Kind`）で用途を分ける。**
+
+| 名前の空間 | 何を記録するか | いつまで持つか |
+|---|---|---|
+| `jwt-assertion` | 使った `client_assertion` と JWT Bearer の `assertion`（`iss` と `jti` の組。上の「`client_assertion` を 1 回だけ使わせる」） | JWT の `exp` の 60 秒後 |
+| `saml2-request` | ID 連携（SAML2）で使った応答の、送った要求の ID | Assertion の期限と開始の状態の期限の遅い方の 60 秒後 |
+| `dpop-proof` | 使った DPoP の証明（`jkt` と `jti` の組） | 記録した時刻 ＋ 証明が通りうる長さ |
+| `2fa-code` | 使った 2FA のコード（利用者・手段・コードの組。上の「OTP の寿命と 1 回だけ」） | Email・SMS・プッシュは 10 分、認証アプリは 3 分 |
 
 | | |
 |---|---|
@@ -1193,7 +1173,7 @@ CREATE TABLE [ClientAssertion](
 | **記録できないとき** | **通さない**（使い回しを止められないため） |
 
 **既に配備された DB には、表を足すこと**（`Create_UserStore.sql` には入っている）。
-**足さないと、2FA でサインインできなくなる**（使ったコードを記録できないものは通さないため。**2FA を使う利用者が居ない配備には、何も起きない**）。
+**足さないと、2FA・`private_key_jwt`（`client_secret_jwt`）のクライアント認証・DPoP・SAML2 の ID 連携が通らなくなる**（使った値を記録できないものは通さないため。**どれも使っていない配備には、何も起きない**）。
 
 ```sql
 -- SQL Server
@@ -1207,8 +1187,28 @@ CREATE TABLE [UsedOnce](
 
 **Oracle / PostgreSQL も同じ形**（`Create_UserStore.sql` の 3 方言を参照。**Oracle は `NVARCHAR2` と `DATE`、PostgreSQL は `varchar` と `timestamp`**）。
 
-> **`mem` では表は要らない**（プロセス内の辞書に持つ）。**インスタンスを増やすと、インスタンスごとに記録する**（`ClientAssertion` と同じ）。
-> **既存の使い切りの記録（`ClientAssertion`・`DPoPProof`・`RequestObject` の CIBA の `jti`）は、まだそれぞれの表に在る。** この表へ移すのは #587。
+> **`mem` では表は要らない**（プロセス内の辞書に持つ）。**インスタンスを増やすと、インスタンスごとに記録する**。
+> **CIBA の署名した要求の `jti` は、まだ `RequestObject` の表に在る**（#587 の区切り 2 で移す）。
+
+#### 古い表 `ClientAssertion`・`DPoPProof` を消す（#587）
+
+**#587 より前の版から上げるときは、`UsedOnce` を足して（上の DDL）、古い 2 つの表を消す。** **古い表の記録は、`UsedOnce` へ写さない**（人の判断。#587）。
+
+```sql
+-- SQL Server
+DROP TABLE [ClientAssertion]
+DROP TABLE [DPoPProof]
+-- Oracle
+DROP TABLE "ClientAssertion";
+DROP TABLE "DPoPProof";
+-- PostgreSQL
+DROP TABLE ClientAssertion;
+DROP TABLE DPoPProof;
+```
+
+- **写さないので、切り替えの直後は、古い表に記録した値をもう一度使える** — 使った `client_assertion` は、その `exp` の 60 秒後まで（**クライアントが決める `exp` しだいで、長くなりうる**）、DPoP の証明は数分、SAML2 の応答は、開始の状態の期限（`IdFederationStateCookie.Lifetime`）か Assertion の期限まで
+- **この間を塞ぎたい配備は、切り替えの前にサイトを止め、受けていた値の期限が過ぎるのを待ってから、新しい版を起動する**（`private_key_jwt` のクライアントが、どれだけ先の `exp` で JWT を作るかを確かめる）
+- **表を消す前に新しい版を起動しても、新しい版は古い表を読まない**（消すのは、使わなくなった表を片付けるため）
 
 ### `sid` — OP のセッションの識別子（#310 の段階 1）
 

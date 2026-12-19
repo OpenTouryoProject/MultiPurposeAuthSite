@@ -175,7 +175,6 @@
     <Compile Include="Extensions\Sts\FrontChannelLogout.cs" />
     <Compile Include="Util\Test\TestFrontChannelLogoutBox.cs" />
     <Compile Include="Util\Test\TestLogoutTokenBox.cs" />
-    <Compile Include="Extensions\Sts\DPoPProofProvider.cs" />
     <Compile Include="Util\Test\TestClients.cs" />
     <Compile Include="Util\Test\TestLegacyPassword.cs" />
     <Compile Include="Util\Test\TestOutbox.cs" />
@@ -188,7 +187,6 @@
     <Compile Include="SamlProviders\IdFederationSaml2Metadata.cs" />
     <Compile Include="SamlProviders\IdFederationSaml2Replay.cs" />
     <Compile Include="SamlProviders\IdFederationSaml2Request.cs" />
-    <Compile Include="TokenProviders\ClientAssertionProvider.cs" />
     <Compile Include="TokenProviders\AuthorizationCodeProvider.cs" />
     <Compile Include="Extensions\Sts\Saml2OAuth2DataProvider.cs" />
     <Compile Include="Util\Sts\Helper.cs" />
