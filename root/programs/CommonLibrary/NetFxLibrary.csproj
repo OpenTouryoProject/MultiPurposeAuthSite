@@ -125,6 +125,8 @@
       <DependentUpon>CmnUserStore.cs</DependentUpon>
     </Compile>
     <Compile Include="Util\Sts\AuthFailureProvider.cs" />
+    <Compile Include="Util\Sts\UsedOnceProvider.cs" />
+    <Compile Include="Util\IdP\TwoFactorCodeLedger.cs" />
     <Compile Include="Util\IdP\AuthTimeCookie.cs" />
     <Compile Include="Util\IdP\SessionLifetime.cs" />
     <Compile Include="Util\IdP\TwoFactorRequirement.cs" />

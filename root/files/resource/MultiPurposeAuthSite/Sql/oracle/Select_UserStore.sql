@@ -19,3 +19,4 @@ SELECT * FROM "OAuth2Revocation";
 SELECT * FROM "RequestObject";
 SELECT * FROM "DPoPProof";
 SELECT * FROM "ClientAssertion";
+SELECT * FROM "UsedOnce";

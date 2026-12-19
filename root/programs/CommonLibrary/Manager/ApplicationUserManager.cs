@@ -23,6 +23,7 @@
 //*  2026/11/04  玄人 幸道         外部ログイン・クレームの追加と外部ログインの解除も、後の更新が競合したらやり直す（#331。RT-294.23 の原因）
 //*  2026/12/18  玄人 幸道         古い形のパスワードのハッシュを、照合に通ったときに今の形へ置き換える（#575）
 //*  2026/12/19  玄人 幸道         利用者が決めるパスワードを、使わせないパスワード（よく使われる・文脈に固有の語）と照らして断る（#567）
+//*  2026/12/19  玄人 幸道         確かめに通った 2FA のコードを使ったものとして記録し、もう一度使わせない（#585）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Entity;
@@ -30,6 +31,7 @@ using MultiPurposeAuthSite.Password;
 using MultiPurposeAuthSite.Data;
 using MultiPurposeAuthSite.Notifications;
 using MultiPurposeAuthSite.Co;
+using MultiPurposeAuthSite.Util.IdP;
 
 using Microsoft.Owin;
 using Microsoft.Owin.Security.DataProtection;
@@ -171,6 +173,27 @@ namespace MultiPurposeAuthSite.Manager
         public override Task<IdentityResult> SetTwoFactorEnabledAsync(string userId, bool enabled)
         {
             return this.RetryOnConflictAsync(() => base.SetTwoFactorEnabledAsync(userId, enabled));
+        }
+
+        /// <summary>VerifyTwoFactorTokenAsync</summary>
+        /// <param name="userId">利用者の Id</param>
+        /// <param name="twoFactorProvider">2FA の手段（プロバイダの名前）</param>
+        /// <param name="token">コード</param>
+        /// <returns>確かめに通り、初めて使うコードなら true</returns>
+        /// <remarks>
+        /// **確かめに通ったコードを、使ったものとして記録し、寿命の間にもう一度使わせない**（OWASP ASVS 5.0.0 6.5.1。#585。`TwoFactorCodeLedger`）。
+        /// **以前は部品の既定のままで、使ったコードを寿命の間は何度でも受けていた。**
+        /// 2FA のサインイン（すべての手段）（プッシュを含む）が、ここを通る。
+        /// **使ったことのあるコードは、誤ったコードと同じに断る**（サインインの部品は、失敗として数える）。
+        /// </remarks>
+        public override async Task<bool> VerifyTwoFactorTokenAsync(string userId, string twoFactorProvider, string token)
+        {
+            if (!await base.VerifyTwoFactorTokenAsync(userId, twoFactorProvider, token))
+            {
+                return false;
+            }
+
+            return TwoFactorCodeLedger.TryUse(userId, twoFactorProvider, token, DateTime.Now);
         }
 
         /// <summary>AddLoginAsync</summary>

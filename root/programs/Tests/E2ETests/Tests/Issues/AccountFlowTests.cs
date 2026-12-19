@@ -38,6 +38,7 @@
 //*  2026/12/17  玄人 幸道         RT-566.2（2FA の途中とプッシュの試みの Cookie の属性と名前）を足した（#566）
 //*  2026/12/18  玄人 幸道         2FA の有効化で、今のパスワードを送るようにした（#568）
 //*  2026/12/19  玄人 幸道         RT-569.6（使った Email の 2FA のコードを、別のサインインの試みでもう一度使えるかを観測する）を足した（#569）
+//*  2026/12/19  玄人 幸道         RT-569.6 を観測から検証に上げ、使ったコードを先頭に 0 を付けた形で送っても断られることを足した（#585）
 //**********************************************************************************
 
 using System;
@@ -415,17 +416,18 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             }
         }
 
-        /// <summary>RT-569.6 使った Email の 2FA のコードを、別のサインインの試みでもう一度使えるか（観測）</summary>
+        /// <summary>RT-569.6 使った Email の 2FA のコードは、別のサインインの試みでもう一度使えない</summary>
         /// <param name="targetKey">core / netfx</param>
         /// <returns>Task</returns>
         /// <remarks>
-        /// **観測だけで、判定しない**（#569 の人の判断：確かめて文書化し、直しは別の Issue）。
+        /// **#569 では観測だけにし、#585 で直して検証に上げた。**
         /// **コードの 2FA は、時刻の刻み（部品の既定で 3 分）と利用者の SecurityStamp で決まる形**なので、
-        /// 同じ刻みのうちに送り直すと同じコードになり、使ったコードを覚えていない（両版の Identity の部品）。
+        /// 同じ刻みのうちに送り直すと同じコードになる（両版の Identity の部品）。**部品は使ったコードを覚えないので、MPAS が記録する**（`TwoFactorCodeLedger`）。
+        /// **部品はコードを数として比べる**ので、**先頭に 0 を付けた形でも断られる**ことを確かめる（記録の鍵を、文字のままにしていないか）。
         /// </remarks>
         [SkippableTheory]
         [MemberData(nameof(AllTargets))]
-        public async Task RT56906_使ったメールのコードをもう一度使えるか(string targetKey)
+        public async Task RT56906_使ったメールのコードはもう一度使えない(string targetKey)
         {
             using (IdPClient admin = this.Client(targetKey))
             {
@@ -435,11 +437,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 string email = userName + "@example.com";
 
                 TestReport r = this.Report("RT-569.6",
-                    "使った Email の 2FA のコードを、別のサインインの試みでもう一度使えるか（観測）",
-                    "**OTP は 1 回だけ使わせ（6.5.1）、寿命を決める（6.5.5）。** "
-                    + "**使ったコードで、別のブラウザのサインインの試みが通るか**と、**同じ窓の中で送り直したコードが同じか**を記録する"
-                    + "（観測。合否に入れない。直すのは別の Issue）。",
-                    "OWASP ASVS 5.0.0 6.5.1・6.5.5 / #569");
+                    "使った Email の 2FA のコードは、別のサインインの試みでもう一度使えない",
+                    "**OTP は 1 回だけ使わせる（6.5.1）。** **以前は、使ったコードで、別のブラウザのサインインの試みが通った**（#569 で観測）。"
+                    + "**先頭に 0 を付けた形（部品は数として比べる）でも断られる。** "
+                    + "**同じ窓の中で送り直したコードが同じか**は、観測として記録する。",
+                    "OWASP ASVS 5.0.0 6.5.1 / #569 / #585");
 
                 r.Target("利用者名 = " + userName + "（2FA を有効にした使い捨ての利用者。手段は Email）");
 
@@ -492,9 +494,18 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                         HttpResponseMessage reused = await AccountFlowTests.PostEmailCodeAsync(second, sent.Headers.Location, code);
 
-                        r.Observe("使ったコードで、別のサインインの試みが通るか",
-                            AccountFlowTests.IsRedirectToPath(reused, returnUrl) ? "通った（再利用を断らない）" : "断られた",
-                            "6.5.1 は 1 回だけを求める");
+                        bool reusedSignedIn = AccountFlowTests.IsRedirectToPath(reused, returnUrl);
+
+                        r.Verify("使ったコードで、別のサインインの試みは断られる",
+                            !reusedSignedIn, "断られる", reusedSignedIn ? "**通った（再利用を断らない）**" : "断られた");
+
+                        r.Step("(3) 同じ試みで、(1) のコードの先頭に 0 を付けて送る");
+
+                        HttpResponseMessage padded = await AccountFlowTests.PostEmailCodeAsync(second, sent.Headers.Location, "0" + code);
+                        bool paddedSignedIn = AccountFlowTests.IsRedirectToPath(padded, returnUrl);
+
+                        r.Verify("先頭に 0 を付けた、使ったコードも断られる",
+                            !paddedSignedIn, "断られる", paddedSignedIn ? "**通った（記録の鍵が文字のまま）**" : "断られた");
 
                         //  **(2) で送られたコードのメール**（2 通目）が届くまで待ち、(1) と違うコードのメールがあるかを見る。
                         Func<MailOutbox.Message, bool> mine = m => string.Equals(m.Destination, email, StringComparison.OrdinalIgnoreCase);

@@ -320,6 +320,16 @@ CREATE TABLE ClientAssertion(
     CONSTRAINT PK_ClientAssertion PRIMARY KEY (AssertionId)
 );
 
+-- 使い切りの記録（一度使った値を、期限まで二度と通さない）の汎用の表（#585）
+--   **名前の空間（Kind）で用途を分ける**（今は 2FA のコード `2fa-code`）。**Id は値の指紋**（BASE64URL(SHA-256)。43文字）。
+--   **一度の書き込みで決める**（主キーの違反なら 2 回目）。**書き込みのついでに、KeepUntil を過ぎた行を消す。**
+CREATE TABLE UsedOnce(
+    Kind varchar(32) NOT NULL,               -- *PK, 名前の空間（用途）
+    Id varchar(64) NOT NULL,                 -- *PK, 値の指紋（43文字）
+    KeepUntil timestamp NOT NULL,            -- 掃除の基準
+    CONSTRAINT PK_UsedOnce PRIMARY KEY (Kind, Id)
+);
+
 -- INDEX
 ---- Users
 CREATE UNIQUE INDEX UserNameIndex ON Users (UserName);

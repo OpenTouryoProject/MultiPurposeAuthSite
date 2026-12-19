@@ -368,6 +368,17 @@ CREATE TABLE [ClientAssertion](
         WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON) ON [PRIMARY]
 ) ON [PRIMARY]
 
+-- 使い切りの記録（一度使った値を、期限まで二度と通さない）の汎用の表（#585）
+--   **名前の空間（Kind）で用途を分ける**（今は 2FA のコード `2fa-code`）。**Id は値の指紋**（BASE64URL(SHA-256)。43文字）。
+--   **一度の書き込みで決める**（主キーの違反なら 2 回目）。**書き込みのついでに、KeepUntil を過ぎた行を消す。**
+CREATE TABLE [UsedOnce](
+    [Kind] [nvarchar](32) NOT NULL,           -- *PK, 名前の空間（用途）
+    [Id] [nvarchar](64) NOT NULL,             -- *PK, 値の指紋（BASE64URL(SHA-256)。43文字）
+    [KeepUntil] [datetime] NOT NULL,          -- 掃除の基準（分で丸めて早く消さないよう datetime）
+    CONSTRAINT [PK.UsedOnce] PRIMARY KEY NONCLUSTERED ([Kind] ASC, [Id] ASC)
+        WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON) ON [PRIMARY]
+) ON [PRIMARY]
+
 -- INDEX
 ---- Users
 CREATE UNIQUE NONCLUSTERED INDEX [UserNameIndex] ON [Users] ([UserName] ASC) WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, SORT_IN_TEMPDB = OFF, IGNORE_DUP_KEY = OFF, DROP_EXISTING = OFF, ONLINE = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON) ON [PRIMARY]

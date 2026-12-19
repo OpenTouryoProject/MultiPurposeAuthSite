@@ -41,6 +41,7 @@
 //*  2026/12/18  玄人 幸道         2FA の有効化で、今のパスワードを送るようにした（#568）
 //*  2026/12/18  玄人 幸道         RT-294.63 の手順 3 の、資格情報を確かめずにサインインし直す操作を、2FA の有効化から非構造化データの削除に替えた（#568 で有効化もパスワードを確かめるため）
 //*  2026/12/19  玄人 幸道         RT-569.7（使った認証アプリの TOTP のコードを、別のサインインの試みでもう一度使えるかを観測する）を足した（#569）
+//*  2026/12/19  玄人 幸道         RT-569.7 を観測から検証に上げ、使ったコードを先頭に 0 を付けた形で送っても断られることを足した（#585）
 //**********************************************************************************
 
 using System;
@@ -192,23 +193,27 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             }
         }
 
-        /// <summary>RT-569.7 使った認証アプリの TOTP のコードを、別のサインインの試みでもう一度使えるか（観測）</summary>
+        /// <summary>RT-569.7 使った認証アプリの TOTP のコードは、別のサインインの試みでもう一度使えない</summary>
         /// <param name="targetKey">core</param>
         /// <returns>Task</returns>
-        /// <remarks>**観測だけで、判定しない**（#569 の人の判断：確かめて文書化し、直しは別の Issue）。</remarks>
+        /// <remarks>
+        /// **#569 では観測だけにし、#585 で直して検証に上げた。**
+        /// **部品はコードを数として比べる**ので、**先頭に 0 を付けた形でも断られる**ことを確かめる（記録の鍵を、文字のままにしていないか）。
+        /// **空白で区切った形では測れない**（画面が空白と `-` を除いてから確かめに渡すので、記録の鍵まで届かない）。
+        /// </remarks>
         [SkippableTheory]
         [MemberData(nameof(CoreOnly))]
-        public async Task RT56907_使ったTOTPのコードをもう一度使えるか(string targetKey)
+        public async Task RT56907_使ったTOTPのコードはもう一度使えない(string targetKey)
         {
             using (IdPClient admin = this.Client(targetKey))
             {
                 string userName = TwoFactorTests.UniqueName();
 
                 TestReport r = this.Report("RT-569.7",
-                    "使った認証アプリの TOTP のコードを、別のサインインの試みでもう一度使えるか（観測）",
-                    "**TOTP は 1 回だけ使わせる（6.5.1）。** **使ったコードで、別のブラウザのサインインの試みが通るか**を記録する"
-                    + "（観測。合否に入れない。直すのは別の Issue）。",
-                    "OWASP ASVS 5.0.0 6.5.1 / #569");
+                    "使った認証アプリの TOTP のコードは、別のサインインの試みでもう一度使えない",
+                    "**TOTP は 1 回だけ使わせる（6.5.1）。** **以前は、使ったコードで、別のブラウザのサインインの試みが通った**（#569 で観測）。"
+                    + "**先頭に 0 を付けた形（部品は数として比べる）でも断られる。**",
+                    "OWASP ASVS 5.0.0 6.5.1 / #569 / #585");
 
                 r.Target("利用者名 = " + userName + "（TOTP を有効にした使い捨ての利用者）");
 
@@ -217,7 +222,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     TotpUser totp = await TwoFactorTests.PrepareTotpUserAsync(admin, targetKey, userName, this);
                     string code = totp.CodeForNextStep();
 
-                    foreach (string step in new[] { "(1) パスワードと TOTP のコードでサインインする", "(2) 別のブラウザで、(1) と同じコードでサインインする" })
+                    string padded = "0" + code;
+
+                    foreach (string step in new[] { "(1) パスワードと TOTP のコードでサインインする", "(2) 別のブラウザで、(1) と同じコードでサインインする",
+                        "(3) 別のブラウザで、(1) のコードの先頭に 0 を付けて（" + padded + "）サインインする" })
                     {
                         using (IdPClient client = this.Client(targetKey))
                         {
@@ -232,7 +240,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                             HttpResponseMessage page = await client.GetAsync(totpUrl);
                             HttpResponseMessage res = await TwoFactorTests.PostTotpAsync(
-                                client, await page.Content.ReadAsStringAsync(), code);
+                                client, await page.Content.ReadAsStringAsync(), step.StartsWith("(3)", StringComparison.Ordinal) ? padded : code);
 
                             bool signedIn = TwoFactorTests.IsRedirectTo(res, returnUrl);
 
@@ -240,11 +248,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                             {
                                 Assert.True(signedIn, "前提: 1 回目のコードでサインインできること（" + TwoFactorTests.Describe(res) + "）");
                             }
+                            else if (step.StartsWith("(2)", StringComparison.Ordinal))
+                            {
+                                r.Verify("使ったコードで、別のサインインの試みは断られる",
+                                    !signedIn, "断られる", signedIn ? "**通った（再利用を断らない）**" : "断られた");
+                            }
                             else
                             {
-                                r.Observe("使ったコードで、別のサインインの試みが通るか",
-                                    signedIn ? "通った（再利用を断らない）" : "断られた",
-                                    "6.5.1 は 1 回だけを求める");
+                                r.Verify("先頭に 0 を付けた、使ったコードも断られる",
+                                    !signedIn, "断られる", signedIn ? "**通った（記録の鍵が文字のまま）**" : "断られた");
                             }
                         }
                     }
