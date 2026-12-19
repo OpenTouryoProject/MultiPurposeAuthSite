@@ -19721,7 +19721,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 1. パスワードと TOTP のコードでサインインする
 1. 別のブラウザで、(1) と同じコードでサインインする
-1. 別のブラウザで、(1) のコードの先頭に 0 を付けて（0456209）サインインする
+1. 別のブラウザで、(1) のコードの先頭に 0 を付けて（0931205）サインインする
 
 **検証（合否を判定する）**
 
@@ -20072,6 +20072,61 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - サインインする（テストの署名を検証できる）
 - ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
 - サインインしない（RSA-SHA1 の署名は受けない。OpenTouryo#822）
+
+## RT-584.1 アクセス トークン（認可コード・更新・client_credentials・Implicit）に、client_id（要求したクライアント）と scope（空白区切りの文字列）が入る。scopes も残り、id_token には client_id・scope が入らない
+
+| | |
+|---|---|
+| 観点 | **RFC 9068 §2.2 は client_id を REQUIRED、§2.2.3 は要求に scope があれば scope（空白区切り。RFC 8693 §4.2）を SHOULD とする。****以前は client_id が無く、範囲は独自の scopes（配列）だけだった**ので、RFC 9068 に沿った資源サーバはクライアントを特定できなかった。**トークンを作る経路は 2 つ**（クレームから作る：Implicit・client_credentials、預けた payload から作る：認可コード・更新）なので、両方で測る。 |
+| 根拠 | RFC 9068 §2.2 / RFC 9068 §2.2.3 / #584 |
+| テスト | `RT58401_アクセストークンにclient_idとscopeが入る` |
+
+**手順**
+
+1. 認可コード フローでトークンを取る（scope=openid email）
+1. refresh_token で更新する
+1. client_credentials でトークンを取る（scope=profile）
+1. Implicit（response_type=id_token token、scope=openid email）でトークンを取る
+
+**検証（合否を判定する）**
+
+- [認可コード] **client_id は、要求したクライアント**（RFC 9068 §2.2）
+- [認可コード] **scope は文字列**（RFC 9068 §2.2.3）
+- [認可コード] scope の値は、scopes を空白でつないだもの
+- [認可コード] scopes（配列）も残る
+- [更新] **client_id は、要求したクライアント**（RFC 9068 §2.2）
+- [更新] **scope は文字列**（RFC 9068 §2.2.3）
+- [更新] scope の値は、scopes を空白でつないだもの
+- [更新] scopes（配列）も残る
+- [client_credentials] **client_id は、要求したクライアント**（RFC 9068 §2.2）
+- [client_credentials] **scope は文字列**（RFC 9068 §2.2.3）
+- [client_credentials] scope の値は、scopes を空白でつないだもの
+- [client_credentials] scopes（配列）も残る
+- [Implicit] **client_id は、要求したクライアント**（RFC 9068 §2.2）
+- [Implicit] **scope は文字列**（RFC 9068 §2.2.3）
+- [Implicit] scope の値は、scopes を空白でつないだもの
+- [Implicit] scopes（配列）も残る
+- id_token には client_id・scope・scopes が入らない（id_token は変えない）
+
+## RT-584.2 照会（/introspect）の応答に、scope（空白区切りの文字列）と client_id（トークンを出したクライアント）が返る。scopes も残る
+
+| | |
+|---|---|
+| 観点 | **RFC 7662 §2.2 は、範囲を scope（RFC 6749 §3.3 の空白区切り）、トークンを要求したクライアントを client_id で返すとする（どちらも OPTIONAL）。****以前は範囲を独自の scopes で返し、client_id を返していなかった**ので、RFC 7662 に沿った資源サーバは範囲もクライアントも読めなかった。 |
+| 根拠 | RFC 7662 §2.2 / #584 |
+| テスト | `RT58402_照会の応答にscopeとclient_idが返る` |
+
+**手順**
+
+1. 認可コード フローで access_token を得る（scope=openid email）
+1. 発行先の資格情報で、POST /introspect に token と token_type_hint=access_token を送る
+
+**検証（合否を判定する）**
+
+- **scope が空白区切りの文字列で返る**
+- scope の値は、トークンの scopes を空白でつないだもの
+- **client_id は、トークンを出したクライアント**
+- scopes も残る（今の利用者が読んでいる）
 
 ## RT-585.1 認証アプリのコードは、今の刻みの前後 1 刻みだけで受ける
 
