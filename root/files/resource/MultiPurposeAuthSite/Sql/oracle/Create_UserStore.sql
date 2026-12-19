@@ -306,8 +306,8 @@ CREATE TABLE "RequestObject"(
 );
 
 -- 使い切りの記録（一度使った値を、期限まで二度と通さない）の汎用の表（#585）
---   **名前の空間（Kind）で用途を分ける**（`jwt-assertion`（client_assertion・JWT Bearer）・`saml2-request`（ID 連携の SAML2）・`dpop-proof`・`2fa-code`）。**Id は値の指紋**（BASE64URL(SHA-256)。43文字）。
---   **#587 で、表 ClientAssertion・DPoPProof の記録をこの表へ移し、2 つの表を消した。**
+--   **名前の空間（Kind）で用途を分ける**（`jwt-assertion`（client_assertion・JWT Bearer）・`saml2-request`（ID 連携の SAML2）・`dpop-proof`・`ciba-jti`・`2fa-code`）。**Id は値の指紋**（BASE64URL(SHA-256)。43文字）。
+--   **#587 で、表 ClientAssertion・DPoPProof の記録と、RequestObject の表に相乗りしていた CIBA の jti をこの表へ移し、2 つの表を消した。**
 --   **一度の書き込みで決める**（主キーの違反なら 2 回目）。**書き込みのついでに、KeepUntil を過ぎた行を消す。**
 CREATE TABLE "UsedOnce"(
     "Kind" NVARCHAR2(32) NOT NULL,               -- *PK, 名前の空間（用途）

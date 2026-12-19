@@ -46,6 +46,7 @@
 //*  2026/12/12  玄人 幸道         制御文字を含む binding_message を invalid_binding_message で断る（PostgreSQL のストアだけ NUL 文字で 500 になっていた。#523）
 //*  2026/12/12  玄人 幸道         署名した要求の iss を、署名の検証の前に照合し、検証は期待する client_id を受ける Open棟梁 の版にした（CIBA Core §7.1.1。OpenTouryo#780。#529）
 //*  2026/12/17  玄人 幸道         fapi_ciba の登録の要求は、binding_message が無い・空白だけなら invalid_request で断る（FAPI-CIBA ID1 §5.2.2。#543）
+//*  2026/12/19  玄人 幸道         使った署名した要求の jti の記録を、RequestObject の表の相乗りから汎用の表 UsedOnce（名前の空間 ciba-jti）へ移し、一度の書き込みで決め、鍵を iss と jti の組にし、要求の exp まで持つようにした（#587）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -287,82 +288,60 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
         #region ConsumeCibaJti
 
-        /// <summary>使い切りにした CIBA の jti を記録するキーの接頭辞（#234 の段階 2 / #243）</summary>
-        /// <remarks>
-        /// **短くしてある**（`ciba:jti:` から `ciba:` へ。#243）。
-        /// 記録先の `Urn` は **38 文字**（GUID 用）なので、桁を使い切らないようにする。
-        /// </remarks>
-        private const string CibaJtiKeyPrefix = "ciba:";
+        /// <summary>使った CIBA の署名した要求を記録する名前の空間（`UsedOnceProvider`。#587）</summary>
+        internal const string JtiKind = "ciba-jti";
 
-        /// <summary>CIBA の認証要求を使い切りにする（#234 の段階 2）</summary>
+        /// <summary>CIBA の署名した要求を使い切りにする（#234 の段階 2・#587）</summary>
+        /// <param name="clientId">要求の iss（認証したクライアント）</param>
+        /// <param name="json">要求の中身（`exp` は確かめ済みであること）</param>
         /// <param name="jti">署名した認証要求の一意な識別子</param>
-        /// <returns>まだ使われていなければ true（使ったものとして記録する）</returns>
+        /// <returns>まだ使われていなければ true（使ったものとして記録する）。2 回目・記録できなければ false</returns>
         /// <remarks>
-        /// **記録先は Request Object のストアを使い回す。**
-        /// #188 で入れた有効期限（`RequestObjectExpireTimeSpanFromSeconds`。既定 300 秒）と
-        /// 掃除がそのまま効き、**新しい表を作らずに済む**（DDL を 3 方言とも変えなくてよい）。
-        /// 名前と用途がずれるので、**キーに接頭辞を付けて**、Request Object 本体と混ざらないようにする。
+        /// **使い切りの記録の汎用の表に、名前の空間 `ciba-jti` で記録する**（`UsedOnceProvider`。#587）。
         ///
-        /// **保持は、このストアの有効期限まで。**
-        /// 要求の `exp` がそれより長いと、記録が消えた後は同じ `jti` を受け付ける。
-        /// （既定では、要求の `exp` を 300 秒以内にしておけば隙間は無い）
+        /// | | 以前（#234・#243） | 今（#587） |
+        /// |---|---|---|
+        /// | **記録先** | Request Object のストア（`RequestObject` の表）に、`ciba:` の接頭辞で相乗り | 汎用の表 `UsedOnce` |
+        /// | **判定** | 読んでから、消して、書く（同時に届いた同じ要求が、両方とも通りえた） | **一度の書き込みで決める**（記録できた 1 つだけが通る） |
+        /// | **鍵** | `jti` だけ（ほかのクライアントが同じ `jti` を先に使うと、塞げた） | **`iss` と `jti` の組**（`client_assertion`・DPoP の証明と同じ） |
+        /// | **持つ期限** | Request Object のストアの期限（`RequestObjectExpireTimeSpanFromSeconds`。既定 300 秒）で、**要求の `exp`（最長 60 分。#388）より短かった** | **要求の `exp` の 60 秒後**（`UsedOnceProvider.KeepUntil`） |
         ///
-        /// **厳密な排他はしていない。** 同じ `jti` の要求が同時に届くと、
-        /// 両方が「まだ使われていない」と判定され得る。
-        /// 防ぎたいのは繰り返しの再送で、同時到着はそれに当たらない。
-        ///
-        /// **キーは固定長にする**（#243）。`jti` をそのまま繋ぐと、
-        /// 記録先の `Urn`（**38 文字**。3 方言とも）に入らず、
-        /// **DB ストアでは書き込みが失敗して HTTP 500 になっていた**
-        /// （`mem` は辞書なので桁の制限が無く、気づけなかった）。
-        /// **`jti` はクライアントが決める値で長さの上限が無い**ため、桁を広げるだけでは足りない。
-        ///
-        /// **元の `jti` は値として残す**（`Value` は可変長）。
-        /// キーを見ただけでは分からなくなるが、記録を読めば再送の調査はできる。
+        /// - **鍵は指紋にする**（`jti` はクライアントが決める値で、長さに上限が無い。#243 で、長い `jti` が列に入らず 500 になっていた）
+        /// - **記録できない（表が無い・繋がらない）なら、通さない**（使い回しを止められないため）
         /// </remarks>
-        private static bool ConsumeCibaJti(string jti)
+        private static bool ConsumeCibaJti(string clientId, JObject json, string jti)
         {
-            string key = CmnCibaEndpoint.CibaJtiKey(jti);
-
-            if (!string.IsNullOrEmpty(RequestObjectProvider.Get(key)))
+            if (!CmnCibaEndpoint.TryGetJtiKeepUntil(json, out DateTime keepUntil))
             {
-                // 既に使われている（期限内）。
+                // 確かめに通っていれば、ここには来ない（念のため）。
                 return false;
             }
 
-            // **期限切れで読めなくなった行が、まだ残っていることがある**（掃除は間隔を空けて行う）。
-            //   そのまま Create すると、DBMS では主キーの重複になる。先に消しておく。
-            RequestObjectProvider.Delete(key);
-
-            // **元の jti を値に入れる**（#243）。キーは要約なので、ここが手掛かりになる。
-            RequestObjectProvider.Create(key, jti);
-
-            return true;
+            return UsedOnceProvider.TryRecord(
+                CmnCibaEndpoint.JtiKind,
+                UsedOnceProvider.CreateId(clientId, jti),
+                keepUntil);
         }
 
-        /// <summary>CIBA の jti を記録するキーを作る（固定長。#243）</summary>
-        /// <param name="jti">署名した認証要求の一意な識別子</param>
-        /// <returns>キー（`ciba:` ＋ 22 文字 ＝ 27 文字）</returns>
+        /// <summary>使った要求の記録を持つ期限（要求の `exp` の 60 秒後）</summary>
+        /// <param name="json">要求の中身</param>
+        /// <param name="keepUntil">out : 持つ期限（この機械の時刻）</param>
+        /// <returns>`exp` を読めれば true</returns>
         /// <remarks>
-        /// **SHA-256 の先頭 16 バイトを Base64URL にする**（22 文字）。
-        /// 接頭辞と合わせて 27 文字で、`Urn` の 38 文字に収まる。
-        ///
-        /// **衝突は考えなくてよい。** 128 ビットの要約で、
-        /// 仮に衝突しても「別の `jti` を使用済みと見なす」（**安全側**）にしかならない。
-        /// 暗号学的な強度を要する用途ではない（秘密は含まず、当てても得が無い）。
+        /// **`exp` は、上の確かめと同じ読み方で読む**（文字列の数字も受ける。`IsWithinCibaRequestLifetime` と同じ）。
+        /// **Request Object のストアの期限（既定 300 秒）を使わない**（#587。要求は最長 60 分通るので、記録が先に消えていた）。
         /// </remarks>
-        private static string CibaJtiKey(string jti)
+        public static bool TryGetJtiKeepUntil(JObject json, out DateTime keepUntil)
         {
-            using (SHA256 sha256 = SHA256.Create())
+            keepUntil = DateTime.MinValue;
+
+            if (json == null || !CmnJwtToken.TryReadNumericDate(json[OAuth2AndOIDCConst.exp], true, out decimal exp))
             {
-                byte[] hash = sha256.ComputeHash(
-                    CustomEncode.StringToByte(jti ?? "", CustomEncode.UTF_8));
-
-                byte[] head = new byte[16];
-                Array.Copy(hash, head, head.Length);
-
-                return CmnCibaEndpoint.CibaJtiKeyPrefix + CustomEncode.ToBase64UrlString(head);
+                return false;
             }
+
+            keepUntil = UsedOnceProvider.KeepUntil((double)exp);
+            return true;
         }
 
         #endregion
@@ -554,7 +533,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             }
             else
             {
-                if (!CmnCibaEndpoint.ConsumeCibaJti(jti))
+                if (!CmnCibaEndpoint.ConsumeCibaJti(client_id, json, jti))
                 {
                     // CIBA Core 13 : invalid_request
                     err = OAuth2AndOIDCConst.invalid_request;

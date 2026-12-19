@@ -1163,6 +1163,7 @@ ALTER TABLE Saml2OAuth2Data ALTER COLUMN PostLogoutRedirectUri TYPE varchar(2000
 | `jwt-assertion` | 使った `client_assertion` と JWT Bearer の `assertion`（`iss` と `jti` の組。上の「`client_assertion` を 1 回だけ使わせる」） | JWT の `exp` の 60 秒後 |
 | `saml2-request` | ID 連携（SAML2）で使った応答の、送った要求の ID | Assertion の期限と開始の状態の期限の遅い方の 60 秒後 |
 | `dpop-proof` | 使った DPoP の証明（`jkt` と `jti` の組） | 記録した時刻 ＋ 証明が通りうる長さ |
+| `ciba-jti` | 使った CIBA の署名した要求（`iss` と `jti` の組。`/ciba_authz`） | 要求の `exp` の 60 秒後 |
 | `2fa-code` | 使った 2FA のコード（利用者・手段・コードの組。上の「OTP の寿命と 1 回だけ」） | Email・SMS・プッシュは 10 分、認証アプリは 3 分 |
 
 | | |
@@ -1173,7 +1174,7 @@ ALTER TABLE Saml2OAuth2Data ALTER COLUMN PostLogoutRedirectUri TYPE varchar(2000
 | **記録できないとき** | **通さない**（使い回しを止められないため） |
 
 **既に配備された DB には、表を足すこと**（`Create_UserStore.sql` には入っている）。
-**足さないと、2FA・`private_key_jwt`（`client_secret_jwt`）のクライアント認証・DPoP・SAML2 の ID 連携が通らなくなる**（使った値を記録できないものは通さないため。**どれも使っていない配備には、何も起きない**）。
+**足さないと、2FA・`private_key_jwt`（`client_secret_jwt`）のクライアント認証・DPoP・SAML2 の ID 連携・CIBA が通らなくなる**（使った値を記録できないものは通さないため。**どれも使っていない配備には、何も起きない**）。
 
 ```sql
 -- SQL Server
@@ -1188,7 +1189,7 @@ CREATE TABLE [UsedOnce](
 **Oracle / PostgreSQL も同じ形**（`Create_UserStore.sql` の 3 方言を参照。**Oracle は `NVARCHAR2` と `DATE`、PostgreSQL は `varchar` と `timestamp`**）。
 
 > **`mem` では表は要らない**（プロセス内の辞書に持つ）。**インスタンスを増やすと、インスタンスごとに記録する**。
-> **CIBA の署名した要求の `jti` は、まだ `RequestObject` の表に在る**（#587 の区切り 2 で移す）。
+> **CIBA の署名した要求の `jti` は、#587 まで `RequestObject` の表に `ciba:` の接頭辞で相乗りしていた。** 読んでから書いていたので同時に届いた同じ要求が両方とも通りえ、鍵が `jti` だけだったのでほかのクライアントの要求を塞げ、記録が Request Object のストアの期限（既定 300 秒）で消えていた（要求は最長 60 分通る）。**#587 でこの表へ移し、一度の書き込みで決め、`iss` と組にし、要求の `exp` まで持つようにした。**
 
 #### 古い表 `ClientAssertion`・`DPoPProof` を消す（#587）
 
@@ -1209,6 +1210,7 @@ DROP TABLE DPoPProof;
 - **写さないので、切り替えの直後は、古い表に記録した値をもう一度使える** — 使った `client_assertion` は、その `exp` の 60 秒後まで（**クライアントが決める `exp` しだいで、長くなりうる**）、DPoP の証明は数分、SAML2 の応答は、開始の状態の期限（`IdFederationStateCookie.Lifetime`）か Assertion の期限まで
 - **この間を塞ぎたい配備は、切り替えの前にサイトを止め、受けていた値の期限が過ぎるのを待ってから、新しい版を起動する**（`private_key_jwt` のクライアントが、どれだけ先の `exp` で JWT を作るかを確かめる）
 - **表を消す前に新しい版を起動しても、新しい版は古い表を読まない**（消すのは、使わなくなった表を片付けるため）
+- **`RequestObject` の表に残る CIBA の `jti` の行（`Urn` が `ciba:` で始まる）は、消さなくてよい**（新しい版は読まず、預けた要求の数にも数えず、10 分ごとの掃除で消える）。**この行も `UsedOnce` へは写らない**ので、切り替えの直後は、使った CIBA の要求をその `exp` までもう一度使える（**以前の版でも、記録は 300 秒で消えていた**）
 
 ### `sid` — OP のセッションの識別子（#310 の段階 1）
 

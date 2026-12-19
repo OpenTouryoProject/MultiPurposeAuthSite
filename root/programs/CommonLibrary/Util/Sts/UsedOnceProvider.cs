@@ -69,9 +69,10 @@ namespace MultiPurposeAuthSite.Util.Sts
     /// | `jwt-assertion` | 使った `client_assertion`（OIDC Core 1.0 §9。#472）と JWT Bearer の `assertion`（#550）。**同じ空間に置き、互いに流用させない** | `CmnEndpoints.TryUseClientAssertionOnce`・`TryUseJwtBearerAssertionOnce` |
     /// | `saml2-request` | ID 連携（SAML2）で、使った応答に対する、送った要求の ID（#533） | `IdFederationSaml2Replay` |
     /// | `dpop-proof` | 使った DPoP の証明（RFC 9449 §11.1。#311） | `CmnDPoP` |
+    /// | `ciba-jti` | 使った CIBA の署名した要求（CIBA Core 1.0 §7.1.1。#234・#587） | `CmnCibaEndpoint.ConsumeCibaJti` |
     /// | `2fa-code` | 使った 2FA のコード（#585） | `TwoFactorCodeLedger` |
     ///
-    /// - **以前は、用途ごとに表（`ClientAssertion`・`DPoPProof`）と部品が分かれていた**（#587 でこの表へ移し、古い表を消した）。CIBA の `jti` は、まだ `RequestObject` の表に在る（#587 の区切り 2 で移す）
+    /// - **以前は、用途ごとに表（`ClientAssertion`・`DPoPProof`）と部品が分かれ、CIBA の `jti` は `RequestObject` の表に相乗りしていた**（#587 でこの表へ移し、古い表を消した）
     /// </remarks>
     public static class UsedOnceProvider
     {
