@@ -265,6 +265,7 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                         //  **写すのは、RFC 7662 §2.2 の名前だけ**（`IntrospectionClaimNames`。完全な一致）。
                         //    **以前は `urn:oauth:claim:` のクレームを全部写していた**ので、検証のために積んだ `nonce`（OIDC の認可要求の値）まで返していた（#590）。
+                        //    **RFC 7662 §2.2 は独自の項目を認める（MAY）ので、RFC の違反ではない**が、`nonce` は OIDC の認可要求・ID トークンに結び付く値で、照会の応答の項目ではない（設計の決定）。
                         //    **後からトークンに積むクレームを増やしても、ここに足さない限り応答には出ない。**
                         if (!CmnEndpoints.IntrospectionClaimNames.Contains(name))
                         {
@@ -340,6 +341,9 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// **`active`・`token_type`・`scope`・`client_id`・`cnf`・`scopes`（MPAS の独自）は、`IntrospectToken` が個別に作る**ので、ここには入れない。
         /// **`sub`（RFC 7662 §2.2 の OPTIONAL）は、クレームではなく `ClaimsIdentity.Name` に在るので、今は返していない**（#590 では変えていない）。
         /// **以前は全部を写していた**ので、検証のために積んだ `nonce` を返していた。
+        /// **一覧に限るのは設計の決定である**（RFC 7662 §2.2 は、独自の項目を認める段落で独自の項目を認める（MAY）ので、`nonce` を返すことは RFC の違反ではない。
+        /// **`nonce` は OIDC の認可要求・ID トークンに結び付く値で、照会の応答の項目ではない**。**トークンに積む名前が増えても、ここに足さない限り応答に出ない**）。
+        /// **使えないトークン（`active=false`）には、`active` のほかに何も返さない**（RFC 7662 §2.2・§4。`IntrospectToken`）。
         /// </remarks>
         private static readonly HashSet<string> IntrospectionClaimNames = new HashSet<string>(StringComparer.Ordinal)
         {

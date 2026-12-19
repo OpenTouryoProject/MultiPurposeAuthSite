@@ -19746,7 +19746,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 1. パスワードと TOTP のコードでサインインする
 1. 別のブラウザで、(1) と同じコードでサインインする
-1. 別のブラウザで、(1) のコードの先頭に 0 を付けて（0337146）サインインする
+1. 別のブラウザで、(1) のコードの先頭に 0 を付けて（0115408）サインインする
 
 **検証（合否を判定する）**
 
@@ -20213,6 +20213,36 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (1) 通る（unknown_user_id）
 - (2) 塞がれずに通る（unknown_user_id）
 - (3) 使用済みとして断られる（invalid_request）
+
+## RT-590.1 トークンの照会（`/introspect`）の応答に、OIDC の `nonce` を返さない（access_token・refresh_token）
+
+| | |
+|---|---|
+| 観点 | **`nonce` は OIDC の認可要求・ID トークンに結び付く値で、照会の応答の項目ではない**（RFC 7662 §2.2 は独自の項目を認めるが、`nonce` は照会のために持つ値ではない）。**以前は、検証で積んだクレームを全部写し、`nonce` を返していた。** **写す名前を RFC 7662 §2.2 の一覧に限っても、ほかの項目は残り、一覧の外の項目は出ない。** |
+| 根拠 | 設計：CmnEndpoints.IntrospectionClaimNames の remarks / #590 |
+| テスト | `RT59001_照会の応答にnonceを返さない` |
+
+**手順**
+
+1. nonce を付けた認可コードのフローで、access_token と refresh_token を得る
+1. 発行先の資格情報で、access_token を照会する
+1. 発行先の資格情報で、refresh_token を照会する
+
+**検証（合否を判定する）**
+
+- access_token : active が true
+- access_token : nonce が無い（以前は返った）
+- access_token : 今まで返していた項目が残る（iss・aud・exp・iat・nbf・jti・token_type・scope・scopes・client_id）
+- access_token : 一覧の外の項目が出ない
+- refresh_token : active が true
+- refresh_token : nonce が無い（以前は返った）
+- refresh_token : 今まで返していた項目が残る（iss・aud・scope・scopes・client_id）
+- refresh_token : 一覧の外の項目が出ない
+
+**観測（判定しない）**
+
+- access_token : 返った項目
+- refresh_token : 返った項目
 
 # FA. FAPI（クライアント登録ごとに通る経路）
 

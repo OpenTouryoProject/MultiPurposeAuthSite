@@ -20,7 +20,7 @@
 
 //**********************************************************************************
 //* クラス名        ：IntrospectionShapeTests
-//* クラス日本語名  ：RT-473・RT-590 照会の応答の形（exp・iat・nbf は JSON の数値、RFC 7662 に無い名前を返さない）
+//* クラス日本語名  ：RT-473・RT-590 照会の応答の形（exp・iat・nbf は JSON の数値、OIDC の nonce を返さない）
 //*
 //* 作成日時        ：－
 //* 作成者          ：－
@@ -103,12 +103,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             }
         }
 
-        /// <summary>RT-590.1 照会の応答に、RFC 7662 に無い nonce を返さない（access_token・refresh_token）</summary>
+        /// <summary>RT-590.1 照会の応答に、OIDC の nonce を返さない（access_token・refresh_token）</summary>
         /// <param name="targetKey">core / netfx</param>
         /// <returns>Task</returns>
         /// <remarks>
         /// **以前は、トークンの検証で積んだ `urn:oauth:claim:` のクレームを全部写していた**ので、OIDC の認可要求の `nonce` を、照会の応答でも返していた（#590）。
-        /// **写す名前を RFC 7662 §2.2 の一覧に限った**ので、ほかの項目（`iss`・`aud`・`exp`・`scope`・`client_id` など）は残ることも確かめる。
+        /// **写す名前を RFC 7662 §2.2 の一覧に限った**ので、ほかの項目（`iss`・`aud`・`exp`・`scope`・`client_id` など）は残ることと、一覧の外の項目が出ないことも確かめる。
+        /// **根拠は設計の決定である**（RFC 7662 §2.2 は、独自の項目を認める段落で、実装が独自の項目を足すことを認める（MAY）ので、`nonce` を返すことは RFC の違反ではない。
+        /// **`nonce` は OIDC の認可要求・ID トークンに結び付く値で、照会の応答の項目ではない**ので、返さないと決めた。人の判断。別のモデルのレビューの指摘）。
         /// </remarks>
         [SkippableTheory]
         [MemberData(nameof(AllTargets))]
@@ -119,10 +121,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 ClientRegistration reg = Flows.Registration(client, KnownClients.MvcSample);
 
                 TestReport r = this.Report("RT-590.1",
-                    "トークンの照会（`/introspect`）の応答に、RFC 7662 に無い `nonce` を返さない（access_token・refresh_token）",
-                    "**照会の応答の項目は RFC 7662 §2.2 が決める**（`nonce` は無い。OIDC の認可要求の値で、照会で返すものではない）。"
-                    + "**以前は、検証で積んだクレームを全部写し、`nonce` を返していた。** **写す名前を一覧に限っても、ほかの項目は残る。**",
-                    "RFC 7662 §2.2 / #590");
+                    "トークンの照会（`/introspect`）の応答に、OIDC の `nonce` を返さない（access_token・refresh_token）",
+                    "**`nonce` は OIDC の認可要求・ID トークンに結び付く値で、照会の応答の項目ではない**（RFC 7662 §2.2 は独自の項目を認めるが、`nonce` は照会のために持つ値ではない）。"
+                    + "**以前は、検証で積んだクレームを全部写し、`nonce` を返していた。** **写す名前を RFC 7662 §2.2 の一覧に限っても、ほかの項目は残り、一覧の外の項目は出ない。**",
+                    "設計：CmnEndpoints.IntrospectionClaimNames の remarks / #590");
 
                 r.Target("POST /introspect（client_name=" + KnownClients.MvcSample + "。nonce を付けた認可コードのフローで得たトークン）");
 
@@ -160,6 +162,16 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                     r.Verify(hint + " : 今まで返していた項目が残る（" + string.Join("・", expected) + "）",
                         missing.Count == 0, "すべて在る", missing.Count == 0 ? "すべて在る" : "**無い：" + string.Join("・", missing) + "**");
+
+                    //  **一覧の外の項目が出ない**（`nonce` に限らない。別のモデルのレビューの指摘）。
+                    //    `active` と、refresh_token の絶対の期限の `exp`（#556）は、上の一覧の外でも返す。
+                    HashSet<string> allowed = new HashSet<string>(expected) { "active", "exp" };
+                    List<string> extra = res.Json.ValueKind == JsonValueKind.Object
+                        ? res.Json.EnumerateObject().Select(p => p.Name).Where(n => !allowed.Contains(n)).ToList()
+                        : new List<string>();
+
+                    r.Verify(hint + " : 一覧の外の項目が出ない",
+                        extra.Count == 0, "出ない", extra.Count == 0 ? "出ない" : "**出た：" + string.Join("・", extra) + "**");
 
                     r.Observe(hint + " : 返った項目", res.ToString());
                 }
