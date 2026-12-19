@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/19  玄人 幸道         新規（#584）
+//*  2026/12/20  玄人 幸道         RT-584.1・.2 を、独自の scopes が無いことを確かめる形にした（#589）
 //**********************************************************************************
 
 using System;
@@ -69,11 +70,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-584.1",
-                    "アクセス トークン（認可コード・更新・client_credentials・Implicit）に、client_id（要求したクライアント）と scope（空白区切りの文字列）が入る。scopes も残り、id_token には client_id・scope が入らない",
+                    "アクセス トークン（認可コード・更新・client_credentials・Implicit）に、client_id（要求したクライアント）と scope（空白区切りの文字列）が入り、独自の scopes は入らない。id_token には client_id・scope が入らない",
                     "**RFC 9068 §2.2 は client_id を REQUIRED、§2.2.3 は要求に scope があれば scope（空白区切り。RFC 8693 §4.2）を SHOULD とする。**"
                     + "**以前は client_id が無く、範囲は独自の scopes（配列）だけだった**ので、RFC 9068 に沿った資源サーバはクライアントを特定できなかった。"
+                    + "**#589 で独自の scopes を消し、範囲は scope だけで持つ。**"
                     + "**トークンを作る経路は 2 つ**（クレームから作る：Implicit・client_credentials、預けた payload から作る：認可コード・更新）なので、両方で測る。",
-                    "RFC 9068 §2.2 / RFC 9068 §2.2.3 / #584");
+                    "RFC 9068 §2.2 / RFC 9068 §2.2.3 / #584 / #589");
 
                 ClientRegistration code = Flows.Registration(client, KnownClients.MvcSample);
                 ClientRegistration implicitReg = Flows.Registration(client, KnownClients.TestClient);
@@ -145,10 +147,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = await this.SignedInClientAsync(targetKey))
             {
                 TestReport r = this.Report("RT-584.2",
-                    "照会（/introspect）の応答に、scope（空白区切りの文字列）と client_id（トークンを出したクライアント）が返る。scopes も残る",
+                    "照会（/introspect）の応答に、scope（空白区切りの文字列）と client_id（トークンを出したクライアント）が返り、独自の scopes は返らない",
                     "**RFC 7662 §2.2 は、範囲を scope（RFC 6749 §3.3 の空白区切り）、トークンを要求したクライアントを client_id で返すとする（どちらも OPTIONAL）。**"
-                    + "**以前は範囲を独自の scopes で返し、client_id を返していなかった**ので、RFC 7662 に沿った資源サーバは範囲もクライアントも読めなかった。",
-                    "RFC 7662 §2.2 / #584");
+                    + "**以前は範囲を独自の scopes で返し、client_id を返していなかった**ので、RFC 7662 に沿った資源サーバは範囲もクライアントも読めなかった。"
+                    + "**#589 で独自の scopes を消した。**",
+                    "RFC 7662 §2.2 / #584 / #589");
 
                 ClientRegistration reg = Flows.Registration(client, KnownClients.MvcSample);
 
@@ -161,21 +164,22 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 JsonResponse res = await Flows.IntrospectAsync(client, reg, token.AccessToken, "access_token");
                 Assert.True(res.KindOf("active") == JsonValueKind.True, "前提: active=true であること（" + res.ToString() + "）");
 
-                string expectedScope = string.Join(" ", Jwt.Strings(Jwt.Payload(token.AccessToken), "scopes"));
+                string expectedScope = Jwt.String(Jwt.Payload(token.AccessToken), "scope");
+                Assert.False(string.IsNullOrEmpty(expectedScope), "前提: アクセス トークンに scope が在ること");
 
                 r.Verify("**scope が空白区切りの文字列で返る**",
                     res.KindOf("scope") == JsonValueKind.String,
                     "文字列", res.KindOf("scope") == JsonValueKind.Undefined ? "**項目なし**" : "型 = " + res.KindOf("scope"));
-                r.VerifyEqual("scope の値は、トークンの scopes を空白でつないだもの", expectedScope, res.String("scope") ?? "（返らない）");
+                r.VerifyEqual("scope の値は、トークンの scope と同じ", expectedScope, res.String("scope") ?? "（返らない）");
                 r.VerifyEqual("**client_id は、トークンを出したクライアント**", reg.ClientId, res.String("client_id") ?? "（返らない）");
-                r.Verify("scopes も残る（今の利用者が読んでいる）", res.KindOf("scopes") != JsonValueKind.Undefined,
-                    "項目あり", res.KindOf("scopes") == JsonValueKind.Undefined ? "**項目なし**" : "あり");
+                r.Verify("**独自の scopes は返らない**（#589）", res.KindOf("scopes") == JsonValueKind.Undefined,
+                    "項目なし", res.KindOf("scopes") == JsonValueKind.Undefined ? "項目なし" : "**あり**");
 
                 r.Done();
             }
         }
 
-        /// <summary>アクセス トークンの client_id・scope・scopes を確かめる</summary>
+        /// <summary>アクセス トークンの client_id・scope を確かめ、独自の scopes が無いことを確かめる</summary>
         /// <param name="r">TestReport</param>
         /// <param name="label">経路の名前</param>
         /// <param name="accessToken">アクセス トークン</param>
@@ -183,18 +187,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         private static void VerifyClaims(TestReport r, string label, string accessToken, string clientId)
         {
             JsonElement payload = Jwt.Payload(accessToken);
-            List<string> scopes = Jwt.Strings(payload, "scopes");
+            List<string> scopes = Jwt.Scopes(payload);
 
             r.VerifyEqual("[" + label + "] **client_id は、要求したクライアント**（RFC 9068 §2.2）",
                 clientId, Jwt.String(payload, "client_id") ?? "（項目なし）");
             r.Verify("[" + label + "] **scope は文字列**（RFC 9068 §2.2.3）",
                 Jwt.KindOf(payload, "scope") == JsonValueKind.String,
                 "文字列", Jwt.KindOf(payload, "scope") == JsonValueKind.Undefined ? "**項目なし**" : "型 = " + Jwt.KindOf(payload, "scope"));
-            r.VerifyEqual("[" + label + "] scope の値は、scopes を空白でつないだもの",
-                string.Join(" ", scopes), Jwt.String(payload, "scope") ?? "（項目なし）");
-            r.Verify("[" + label + "] scopes（配列）も残る",
-                Jwt.KindOf(payload, "scopes") == JsonValueKind.Array && scopes.Count > 0,
-                "空でない配列", "型 = " + Jwt.KindOf(payload, "scopes") + " / 数 = " + scopes.Count);
+            r.Verify("[" + label + "] scope は空でない",
+                scopes.Count > 0, "1 つ以上", "数 = " + scopes.Count);
+            r.Verify("[" + label + "] **独自の scopes は入らない**（#589）",
+                !Jwt.Has(payload, "scopes"), "項目なし", Jwt.Has(payload, "scopes") ? "**あり**（型 = " + Jwt.KindOf(payload, "scopes") + "）" : "項目なし");
         }
     }
 }

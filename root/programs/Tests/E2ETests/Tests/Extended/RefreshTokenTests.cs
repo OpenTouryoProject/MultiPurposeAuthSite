@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/09/10  玄人 幸道         新規（拡張仕様のテストケースの追加）
 //*  2026/09/24  玄人 幸道         EX-1.2 を一族ごとの失効の検証に変え、EX-1.4（失効も一族ごと）を追加（#188 の段階 3）
+//*  2026/12/20  玄人 幸道         アクセス トークンの範囲を、独自の scopes ではなく scope から読むようにした（#589）
 //**********************************************************************************
 
 using System;
@@ -108,8 +109,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Extended
                         Jwt.String(Jwt.Payload(first.AccessToken), "sub"),
                         Jwt.String(Jwt.Payload(second.AccessToken), "sub"));
 
-                    List<string> before = Jwt.Strings(Jwt.Payload(first.AccessToken), "scopes");
-                    List<string> after = Jwt.Strings(Jwt.Payload(second.AccessToken), "scopes");
+                    List<string> before = Jwt.Scopes(Jwt.Payload(first.AccessToken));
+                    List<string> after = Jwt.Scopes(Jwt.Payload(second.AccessToken));
                     before.Sort(StringComparer.Ordinal);
                     after.Sort(StringComparer.Ordinal);
 

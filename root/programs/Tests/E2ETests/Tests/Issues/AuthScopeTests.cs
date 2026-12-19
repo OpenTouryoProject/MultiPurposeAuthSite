@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/25  玄人 幸道         新規（#294）
+//*  2026/12/20  玄人 幸道         アクセス トークンの範囲を、独自の scopes ではなく scope から読むようにした（#589）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -170,7 +171,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 Assert.False(string.IsNullOrEmpty(token.AccessToken),
                     "前提: トークンが発行されること（" + token.ToString() + "）");
 
-                List<string> granted = Jwt.Strings(Jwt.Payload(token.AccessToken), "scopes");
+                List<string> granted = Jwt.Scopes(Jwt.Payload(token.AccessToken));
 
                 r.Verify("auth が発行される", granted.Contains("auth"),
                     "auth を含む", "発行 = [" + string.Join(", ", granted) + "]");

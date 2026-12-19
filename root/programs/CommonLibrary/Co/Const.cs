@@ -72,6 +72,7 @@
 //*  2026/12/15  玄人 幸道         ID 連携で、上流へ再認証を求めた元の時刻を控える IdFederationReAuthAskedAt を足した（#563）
 //*  2026/12/15  玄人 幸道         利用者の関わらないトークンの印のクレーム ClientTokenClaim を足した（RFC 9700 §4.15.1。#544）
 //*  2026/12/17  玄人 幸道         refresh_token の一族の最初の発行の時刻のクレーム RefreshFamilyIssuedAtClaim を足した（ASVS 5.0.0 10.4.8。#556）
+//*  2026/12/20  玄人 幸道         SelfTestScopes の remarks の scopes を scope に直した（#589）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
@@ -908,7 +909,7 @@ namespace MultiPurposeAuthSite.Co
         /// - ID 連携は標準だけの `IdFederationScopes` を使う。
         ///
         /// **`roles` は、自前のResource Server（Web API）で使う可能性を考えて残している**
-        /// - access_token の `scopes` には scope 名が載る。
+        /// - access_token の `scope`（空白区切り）には scope 名が載る（#589 で独自の `scopes` から変えた）。
         /// - ロールそのものは載らないので、/userinfo から取る。
         ///
         /// **使うのは自己テストだけ**。**自分自身に対して要求する**ので、独自の scope も通る。

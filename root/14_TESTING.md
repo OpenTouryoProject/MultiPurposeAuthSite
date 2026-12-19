@@ -1466,7 +1466,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
   **生の UTF-8 で書く `RequestObjectBuilder.CreateRawUtf8Async`（`JwsSigner.SignRS256` の `rawUtf8`）を足した。** ASCII でない値でサーバの文字コードの扱いを測るときは、こちらを使う
 - **直す前に、両版で `RT-404.1` が落ちることを確かめた**（テストを先に書いた）
 - **生の UTF-8 で書けるのは RS256 だけ**（PS256・ES256 の登録の PAR は測っていない）。直した読み方は alg に依存しない
-- **自分で出したアクセス トークンを us-ascii で読む箇所**（`CmnEndpoints.AuthorizeResponse.cs`・`CmnEndpoints.TokenIssuance.cs`）は直していない。読んだ値は `scopes`・`alg` にしか使わず（ASCII）、id_token はトークンの文字列から作る
+- **自分で出したアクセス トークンを us-ascii で読む箇所**（`CmnEndpoints.AuthorizeResponse.cs`・`CmnEndpoints.TokenIssuance.cs`）は直していない。読んだ値は範囲（#589 の前は `scopes`、今は `scope`）・`alg` にしか使わず（ASCII）、id_token はトークンの文字列から作る
 
 ##### 預けた Request Object の中の日付の形の文字列が、応答で書き換わらない（`RT-403.*`。#403）
 
@@ -2775,12 +2775,14 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 
 | | 測ること |
 |---|---|
-| **`RT-584.1`** | **両版で、アクセス トークン（認可コード・更新・client_credentials・Implicit）に、`client_id`（要求したクライアント）と `scope`（`scopes` を空白でつないだ文字列）が入り、`scopes` も残ること**（RFC 9068 §2.2・§2.2.3）。**同じ要求の id_token には `client_id`・`scope`・`scopes` が入らないこと** |
-| **`RT-584.2`** | **両版で、照会（`/introspect`）の応答に、`scope`（空白区切りの文字列）と `client_id`（トークンを出したクライアント）が返り、`scopes` も残ること**（RFC 7662 §2.2） |
+| **`RT-584.1`** | **両版で、アクセス トークン（認可コード・更新・client_credentials・Implicit）に、`client_id`（要求したクライアント）と `scope`（空白区切りの空でない文字列）が入り、独自の `scopes` が入らないこと**（RFC 9068 §2.2・§2.2.3。#589）。**同じ要求の id_token には `client_id`・`scope`・`scopes` が入らないこと** |
+| **`RT-584.2`** | **両版で、照会（`/introspect`）の応答に、`scope`（空白区切りの文字列。トークンの `scope` と同じ）と `client_id`（トークンを出したクライアント）が返り、独自の `scopes` が返らないこと**（RFC 7662 §2.2。#589） |
 
 - **トークンを作る経路は 2 つ**（クレームから作る `CreateFromClaims`：Implicit・client_credentials・JWT Bearer・ROPC、預けた payload から作る `ProtectFromPayload`：認可コード・更新・CIBA・Device）なので、両方の経路を測る
 - **直す前に落ちることを確かめた**：直す前の実装で `RT-584.1`・`.2` は両版で落ちた。**id_token の側だけを直す前（残す名前に `client_id` が在る）に戻すと、`RT-584.1` の id_token の確かめが両版で落ちた**
 - **JWT Bearer・ROPC・CIBA・Device のトークンは測っていない**（同じ 2 つの経路を通る）
+- **#589 で独自の `scopes` を消し、「`scopes` も残る」を「`scopes` が無い」に変えた**（期待値の変更）。**消す前の書く側に一時的に戻すと、`RT-584.1`・`.2` と `RT-590.1`（一覧の外の項目）が両版で落ちた**
+- **範囲を読む E2E は、`Jwt.Scopes`（`scope` を空白で分ける）で読む**（#589 の前は `scopes` の配列を読んでいた）
 
 ##### CIBA の署名した要求の使い切り（`RT-587.*`。#587）
 

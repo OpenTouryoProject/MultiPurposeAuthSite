@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/09/09  玄人 幸道         新規（基本テストケースの追加）
 //*  2026/09/10  玄人 幸道         TC-1.4の実測結果を#198として起票し、Skipに変更
+//*  2026/12/20  玄人 幸道         アクセス トークンの範囲を、独自の scopes ではなく scope から読むようにした（#589）
 //**********************************************************************************
 
 using System;
@@ -264,17 +265,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Basic
 
                 JsonElement payload = Jwt.Payload(token.AccessToken);
 
-                List<string> granted = new List<string>();
-                JsonElement scopesClaim;
+                //  **範囲は `scope`（空白区切り）から読む**（独自の `scopes` は #589 で消した）。
+                List<string> granted = Jwt.Scopes(payload);
 
-                if (payload.TryGetProperty("scopes", out scopesClaim)
-                    && scopesClaim.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (JsonElement s in scopesClaim.EnumerateArray())
-                    {
-                        granted.Add(s.GetString());
-                    }
-                }
+                //  **範囲が空なら、下の確かめは何も測らない**（`scope` を書き損ねても通る。#589 の別モデルのレビュー）。
+                Assert.True(granted.Count > 0, "前提: アクセス トークンの scope が空でないこと（#589）");
 
                 List<string> outside = new List<string>();
 

@@ -43,6 +43,7 @@
 //*  2026/12/09  玄人 幸道         コメントの RFC 7662 §2.1 の引き方を直した（「何らかの認可」を求めるだけ。#505）
 //*  2026/12/09  玄人 幸道         revocation_endpoint_auth_methods_supported に none を足した（公開クライアントの失効を受ける。#508）
 //*  2026/12/16  玄人 幸道         id_token・JARM の署名の alg を、鍵を設定したものだけ広告するようにした（#571）
+//*  2026/12/20  玄人 幸道         claims_supported から独自の scopes を外した（#589）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -199,7 +200,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 OAuth2AndOIDCConst.phone_number,
                 OAuth2AndOIDCConst.phone_number_verified,
                 // 拡張
-                OAuth2AndOIDCConst.scopes,
+                //   **独自の `scopes` は載せない**（#589 でアクセス トークンから消した）。
                 OAuth2AndOIDCConst.Scope_Roles,
                 // OIDC, FAPI1
                 OAuth2AndOIDCConst.nonce,

@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/05  玄人 幸道         新規（#473）
 //*  2026/12/20  玄人 幸道         RT-590.1（照会の応答に nonce を返さない）を足した（#590）
+//*  2026/12/20  玄人 幸道         RT-590.1 の今まで返していた項目から、#589 で消した scopes を外した（#589）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -155,8 +156,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                     //  **一覧に限っても、今まで返していた項目は残る**（refresh_token には exp・iat・nbf・jti・token_type を付けない。#200・#218・#556）。
                     List<string> expected = hint == "access_token"
-                        ? new List<string>() { "iss", "aud", "exp", "iat", "nbf", "jti", "token_type", "scope", "scopes", "client_id" }
-                        : new List<string>() { "iss", "aud", "scope", "scopes", "client_id" };
+                        ? new List<string>() { "iss", "aud", "exp", "iat", "nbf", "jti", "token_type", "scope", "client_id" }
+                        : new List<string>() { "iss", "aud", "scope", "client_id" };
 
                     List<string> missing = expected.Where(n => res.KindOf(n) == JsonValueKind.Undefined).ToList();
 

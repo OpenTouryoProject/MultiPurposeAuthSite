@@ -38,6 +38,7 @@
 //*  2026/12/17  玄人 幸道         refresh_token の照会に、絶対の期限を exp で返す（RFC 7662 §2.2。#556）
 //*  2026/12/19  玄人 幸道         照会の応答に scope・client_id を返すようにした（RFC 7662 §2.2。#584）
 //*  2026/12/20  玄人 幸道         照会の応答に写すクレームを、RFC 7662 §2.2 の名前の一覧に限った（nonce を返していた。#590）
+//*  2026/12/20  玄人 幸道         照会の応答から独自の scopes を消した（#589）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -228,7 +229,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                     ret.Add(OAuth2AndOIDCConst.exp, refreshExpiresAt.Value.ToUnixTimeSeconds());
                 }
 
-                string scopes = "";
+                string scope = "";
 
                 //  **`cnf` は 1 つのオブジェクトにまとめる**（RFC 7800 §3.1 / RFC 8705 §3.2 / RFC 9449 §6.2）。
                 //    **mTLS（`x5t#S256`）と DPoP（`jkt`）は両方在ることが在る**（#311 の段階 2）。
@@ -252,7 +253,7 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                     if (claim.Type == OAuth2AndOIDCConst.UrnScopesClaim)
                     {
-                        scopes += claim.Value + " ";
+                        scope += claim.Value + " ";
                     }
                     else if (claim.Type.StartsWith(OAuth2AndOIDCConst.UrnCnfX5tClaim))
                     {
@@ -300,15 +301,12 @@ namespace MultiPurposeAuthSite.TokenProviders
                     ret.Add(OAuth2AndOIDCConst.cnf, cnf);
                 }
 
-                ret.Add(OAuth2AndOIDCConst.UrnScopesClaim.Substring(
-                    OAuth2AndOIDCConst.UrnClaimBase.Length), scopes.Trim());
-
                 //  **`scope`・`client_id`**（RFC 7662 §2.2 の OPTIONAL。#584）。
                 //    **以前は範囲を独自の `scopes` だけで返し、`client_id` を返していなかった**ので、RFC 7662 に沿った資源サーバは範囲もクライアントも読めなかった。
-                //    **`scopes` は残す**（今の利用者が読んでいる）。**`client_id` は `aud`**（#288。トークンを出したクライアント）。
-                if (!string.IsNullOrEmpty(scopes.Trim()))
+                //    **範囲は `scope` だけで返す**（#589 で独自の `scopes` を消した）。**`client_id` は `aud`**（#288。トークンを出したクライアント）。
+                if (!string.IsNullOrEmpty(scope.Trim()))
                 {
-                    ret.Add(OAuth2AndOIDCConst.scope, scopes.Trim());
+                    ret.Add(OAuth2AndOIDCConst.scope, scope.Trim());
                 }
 
                 string clientIdOfToken = identity.Claims
@@ -338,7 +336,7 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <summary>照会の応答に写す、トークンのクレームの名前（RFC 7662 §2.2。#590）</summary>
         /// <remarks>
         /// **`urn:oauth:claim:` のクレームのうち、この名前だけを写す**（完全な一致。`StringComparer.Ordinal`）。
-        /// **`active`・`token_type`・`scope`・`client_id`・`cnf`・`scopes`（MPAS の独自）は、`IntrospectToken` が個別に作る**ので、ここには入れない。
+        /// **`active`・`token_type`・`scope`・`client_id`・`cnf` は、`IntrospectToken` が個別に作る**ので、ここには入れない。
         /// **`sub`（RFC 7662 §2.2 の OPTIONAL）は、クレームではなく `ClaimsIdentity.Name` に在るので、今は返していない**（#590 では変えていない）。
         /// **以前は全部を写していた**ので、検証のために積んだ `nonce` を返していた。
         /// **一覧に限るのは設計の決定である**（RFC 7662 §2.2 は、独自の項目を認める段落で独自の項目を認める（MAY）ので、`nonce` を返すことは RFC の違反ではない。

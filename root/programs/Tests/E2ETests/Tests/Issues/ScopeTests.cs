@@ -34,6 +34,7 @@
 //*  2026/10/24  玄人 幸道         独自 scope の userid を廃止した（pairwise の sub を打ち消すため。#294）
 //*  2026/10/25  玄人 幸道         auth は登録に明記したクライアントにしか出さない（RT-198.1 の期待値。#294）
 //*  2026/11/04  玄人 幸道         クライアント名を改めた（TestClient1〜4・6。TestClient5 は種データの TestClient_36 へ移した）
+//*  2026/12/20  玄人 幸道         アクセス トークンの範囲を、独自の scopes ではなく scope から読むようにした（#589）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -100,7 +101,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         private static void VerifyIssuedScopes(
             TestReport r, JsonResponse token, List<string> supported, string[] mustKeep)
         {
-            List<string> granted = Jwt.Strings(Jwt.Payload(token.AccessToken), "scopes");
+            List<string> granted = Jwt.Scopes(Jwt.Payload(token.AccessToken));
             List<string> outside = granted.Where(g => !supported.Contains(g)).ToList();
 
             r.Verify("発行されたスコープが scopes_supported の範囲に収まる", outside.Count == 0,
@@ -151,7 +152,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="permitted">登録の scope</param>
         private static void VerifyWithinRegistration(TestReport r, JsonResponse token, List<string> permitted)
         {
-            List<string> granted = Jwt.Strings(Jwt.Payload(token.AccessToken), "scopes");
+            List<string> granted = Jwt.Scopes(Jwt.Payload(token.AccessToken));
+
+            //  **範囲が空なら、下の確かめは何も測らない**（`scope` を書き損ねても通る。#589 の別モデルのレビュー）。
+            Assert.True(granted.Count > 0, "前提: アクセス トークンの scope が空でないこと（#589）");
+
             List<string> notPermitted = granted.Where(g => !permitted.Contains(g)).ToList();
 
             r.Verify("登録の scope に無いスコープを発行しない", notPermitted.Count == 0,
@@ -201,7 +206,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 // **`auth` は宣言済みだが、登録に明記したクライアントにしか出さない**（#294）。
                 //   **MVC_Sample は登録に scope が無い**ので、落ちるのが正しい。
-                List<string> granted = Jwt.Strings(Jwt.Payload(token.AccessToken), "scopes");
+                List<string> granted = Jwt.Scopes(Jwt.Payload(token.AccessToken));
 
                 r.Verify("auth は発行されない（登録に明記していない）", !granted.Contains("auth"),
                     "auth を含まない", "発行 = [" + string.Join(", ", granted) + "]");

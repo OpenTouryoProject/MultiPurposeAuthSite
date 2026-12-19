@@ -31,6 +31,7 @@
 //*  2026/09/08  玄人 幸道         新規（E2Eテスト基盤）
 //*  2026/09/10  玄人 幸道         c_hash / at_hash の計算を追加（拡張仕様のテスト）
 //*  2026/12/03  玄人 幸道         c_hash / at_hash を、id_token の alg のハッシュで計算する版を追加（#453）
+//*  2026/12/20  玄人 幸道         アクセス トークンの scope（空白区切り）を一覧で返す Scopes を足した（#589）
 //**********************************************************************************
 
 using System;
@@ -104,7 +105,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
         /// <summary>配列のクレームを、文字列の一覧で返す（無い・配列でなければ空）</summary>
         /// <param name="claimSet">クレーム セット</param>
-        /// <param name="name">クレーム名（scopes など）</param>
+        /// <param name="name">クレーム名（roles など）</param>
         /// <returns>値の一覧（クレームの順のまま）</returns>
         public static List<string> Strings(JsonElement claimSet, string name)
         {
@@ -120,6 +121,22 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             }
 
             return list;
+        }
+
+        /// <summary>アクセス トークンの `scope`（空白区切りの文字列）を、範囲の一覧で返す（無い・文字列でなければ空）（#589）</summary>
+        /// <param name="claimSet">クレーム セット</param>
+        /// <returns>範囲の一覧（並びのまま）</returns>
+        /// <remarks>**独自の `scopes`（配列）は #589 で消した。** 範囲は RFC 9068 §2.2.3 の `scope` だけで読む。</remarks>
+        public static List<string> Scopes(JsonElement claimSet)
+        {
+            JsonElement value;
+
+            if (claimSet.TryGetProperty("scope", out value) && value.ValueKind == JsonValueKind.String)
+            {
+                return new List<string>(value.GetString().Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
+            }
+
+            return new List<string>();
         }
 
         /// <summary>

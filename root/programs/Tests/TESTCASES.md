@@ -20098,12 +20098,12 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
 - サインインしない（RSA-SHA1 の署名は受けない。OpenTouryo#822）
 
-## RT-584.1 アクセス トークン（認可コード・更新・client_credentials・Implicit）に、client_id（要求したクライアント）と scope（空白区切りの文字列）が入る。scopes も残り、id_token には client_id・scope が入らない
+## RT-584.1 アクセス トークン（認可コード・更新・client_credentials・Implicit）に、client_id（要求したクライアント）と scope（空白区切りの文字列）が入り、独自の scopes は入らない。id_token には client_id・scope が入らない
 
 | | |
 |---|---|
-| 観点 | **RFC 9068 §2.2 は client_id を REQUIRED、§2.2.3 は要求に scope があれば scope（空白区切り。RFC 8693 §4.2）を SHOULD とする。****以前は client_id が無く、範囲は独自の scopes（配列）だけだった**ので、RFC 9068 に沿った資源サーバはクライアントを特定できなかった。**トークンを作る経路は 2 つ**（クレームから作る：Implicit・client_credentials、預けた payload から作る：認可コード・更新）なので、両方で測る。 |
-| 根拠 | RFC 9068 §2.2 / RFC 9068 §2.2.3 / #584 |
+| 観点 | **RFC 9068 §2.2 は client_id を REQUIRED、§2.2.3 は要求に scope があれば scope（空白区切り。RFC 8693 §4.2）を SHOULD とする。****以前は client_id が無く、範囲は独自の scopes（配列）だけだった**ので、RFC 9068 に沿った資源サーバはクライアントを特定できなかった。**#589 で独自の scopes を消し、範囲は scope だけで持つ。****トークンを作る経路は 2 つ**（クレームから作る：Implicit・client_credentials、預けた payload から作る：認可コード・更新）なので、両方で測る。 |
+| 根拠 | RFC 9068 §2.2 / RFC 9068 §2.2.3 / #584 / #589 |
 | テスト | `RT58401_アクセストークンにclient_idとscopeが入る` |
 
 **手順**
@@ -20117,28 +20117,28 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - [認可コード] **client_id は、要求したクライアント**（RFC 9068 §2.2）
 - [認可コード] **scope は文字列**（RFC 9068 §2.2.3）
-- [認可コード] scope の値は、scopes を空白でつないだもの
-- [認可コード] scopes（配列）も残る
+- [認可コード] scope は空でない
+- [認可コード] **独自の scopes は入らない**（#589）
 - [更新] **client_id は、要求したクライアント**（RFC 9068 §2.2）
 - [更新] **scope は文字列**（RFC 9068 §2.2.3）
-- [更新] scope の値は、scopes を空白でつないだもの
-- [更新] scopes（配列）も残る
+- [更新] scope は空でない
+- [更新] **独自の scopes は入らない**（#589）
 - [client_credentials] **client_id は、要求したクライアント**（RFC 9068 §2.2）
 - [client_credentials] **scope は文字列**（RFC 9068 §2.2.3）
-- [client_credentials] scope の値は、scopes を空白でつないだもの
-- [client_credentials] scopes（配列）も残る
+- [client_credentials] scope は空でない
+- [client_credentials] **独自の scopes は入らない**（#589）
 - [Implicit] **client_id は、要求したクライアント**（RFC 9068 §2.2）
 - [Implicit] **scope は文字列**（RFC 9068 §2.2.3）
-- [Implicit] scope の値は、scopes を空白でつないだもの
-- [Implicit] scopes（配列）も残る
+- [Implicit] scope は空でない
+- [Implicit] **独自の scopes は入らない**（#589）
 - id_token には client_id・scope・scopes が入らない（id_token は変えない）
 
-## RT-584.2 照会（/introspect）の応答に、scope（空白区切りの文字列）と client_id（トークンを出したクライアント）が返る。scopes も残る
+## RT-584.2 照会（/introspect）の応答に、scope（空白区切りの文字列）と client_id（トークンを出したクライアント）が返り、独自の scopes は返らない
 
 | | |
 |---|---|
-| 観点 | **RFC 7662 §2.2 は、範囲を scope（RFC 6749 §3.3 の空白区切り）、トークンを要求したクライアントを client_id で返すとする（どちらも OPTIONAL）。****以前は範囲を独自の scopes で返し、client_id を返していなかった**ので、RFC 7662 に沿った資源サーバは範囲もクライアントも読めなかった。 |
-| 根拠 | RFC 7662 §2.2 / #584 |
+| 観点 | **RFC 7662 §2.2 は、範囲を scope（RFC 6749 §3.3 の空白区切り）、トークンを要求したクライアントを client_id で返すとする（どちらも OPTIONAL）。****以前は範囲を独自の scopes で返し、client_id を返していなかった**ので、RFC 7662 に沿った資源サーバは範囲もクライアントも読めなかった。**#589 で独自の scopes を消した。** |
+| 根拠 | RFC 7662 §2.2 / #584 / #589 |
 | テスト | `RT58402_照会の応答にscopeとclient_idが返る` |
 
 **手順**
@@ -20149,9 +20149,9 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **検証（合否を判定する）**
 
 - **scope が空白区切りの文字列で返る**
-- scope の値は、トークンの scopes を空白でつないだもの
+- scope の値は、トークンの scope と同じ
 - **client_id は、トークンを出したクライアント**
-- scopes も残る（今の利用者が読んでいる）
+- **独自の scopes は返らない**（#589）
 
 ## RT-585.1 認証アプリのコードは、今の刻みの前後 1 刻みだけで受ける
 
@@ -20232,11 +20232,11 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - access_token : active が true
 - access_token : nonce が無い（以前は返った）
-- access_token : 今まで返していた項目が残る（iss・aud・exp・iat・nbf・jti・token_type・scope・scopes・client_id）
+- access_token : 今まで返していた項目が残る（iss・aud・exp・iat・nbf・jti・token_type・scope・client_id）
 - access_token : 一覧の外の項目が出ない
 - refresh_token : active が true
 - refresh_token : nonce が無い（以前は返った）
-- refresh_token : 今まで返していた項目が残る（iss・aud・scope・scopes・client_id）
+- refresh_token : 今まで返していた項目が残る（iss・aud・scope・client_id）
 - refresh_token : 一覧の外の項目が出ない
 
 **観測（判定しない）**

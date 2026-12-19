@@ -34,6 +34,7 @@
 //*  2026/12/13  玄人 幸道         RT-487.1（PAR は、登録に無い redirect_uri を、認証したクライアントからも受けない）を足した（#487）
 //*  2026/12/13  玄人 幸道         RT-487.2（JARM の response_mode とトークンを含む応答：query.jwt を断る・jwt は fragment・expires_in は数値）を足した（#487）
 //*  2026/12/14  玄人 幸道         RT-487.5（PKCE のダウングレード：code_challenge の無い code に code_verifier を送ると断る）・RT-487.6（refresh_token の更新で scope を広げない）を足した（#487）
+//*  2026/12/20  玄人 幸道         アクセス トークンの範囲を、独自の scopes ではなく scope から読むようにした（#589）
 //**********************************************************************************
 
 using System;
@@ -770,7 +771,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 Assert.False(string.IsNullOrEmpty(first.RefreshToken),
                     "前提: refresh_token が発行されること");
 
-                List<string> before = Jwt.Strings(Jwt.Payload(first.AccessToken), "scopes");
+                List<string> before = Jwt.Scopes(Jwt.Payload(first.AccessToken));
                 before.Sort(StringComparer.Ordinal);
 
                 r.Step("(2) 元の認可に無い scope を足して、refresh_token で更新する");
@@ -790,7 +791,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 if (!string.IsNullOrEmpty(second.AccessToken))
                 {
-                    List<string> after = Jwt.Strings(Jwt.Payload(second.AccessToken), "scopes");
+                    List<string> after = Jwt.Scopes(Jwt.Payload(second.AccessToken));
                     after.Sort(StringComparer.Ordinal);
 
                     r.VerifyEqual("元と同じ範囲である（scopes）",
