@@ -2748,6 +2748,17 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **公開クライアントが証明書を提示した要求・`client_secret` を付けた要求・空の秘密の Basic ヘッダ（net48）** | 証明書は使わない（`x509` を捨てる。`tls_client_auth` の登録なら公開扱いにしない）。秘密を付ければ公開扱いにせず、従来のクライアント認証で `invalid_client`。組み合わせを足していない |
 | **OpenTouryo の `SpRp_CLI2`（Duende.IdentityModel.OidcClient）を相手にすること** | Open棟梁 の側の E2E（`CliLoginE2E.ps1`）で測る。こちらは同じ形の要求を E2E で送った |
 
+##### 照会の応答に、RFC 7662 に無い名前を返さない（`RT-590.1`。#590）
+
+| | 測ること |
+|---|---|
+| **`RT-590.1`** | **両版で、`nonce` を付けた認可コードのフローで得た access_token・refresh_token を照会すると、応答に `nonce` が無いこと**（RFC 7662 §2.2）。**今まで返していた項目（access_token は `iss`・`aud`・`exp`・`iat`・`nbf`・`jti`・`token_type`・`scope`・`scopes`・`client_id`、refresh_token は `iss`・`aud`・`scope`・`scopes`・`client_id`）は残ること** |
+
+- **以前は、トークンの検証で積んだ `urn:oauth:claim:` のクレームを全部写していた**ので、OIDC の認可要求の `nonce` まで返していた。**写す名前を RFC 7662 §2.2 の一覧（`iss`・`aud`・`exp`・`nbf`・`iat`・`jti`）に限った**（`CmnEndpoints.IntrospectionClaimNames`）
+- **トークンに `nonce` が入っていることを前提として確かめる**（入っていなければ、応答に出る元が無く測れない）
+- **直す前に落ちることを確かめた**：直す前の実装で、`RT-590.1` は両版で access_token の `nonce` の確かめで落ちた
+- `EX-3.1`・`EX-3.2` の観測（返った項目）から `nonce` が消えた。ほかの項目は変わっていない
+
 ##### JWT Bearer のトークンを、資源の側で利用者のトークンとして扱わない（`RT-544.3`。#586）
 
 | | 測ること |

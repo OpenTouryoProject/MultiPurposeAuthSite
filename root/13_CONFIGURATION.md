@@ -4243,6 +4243,7 @@ ALTER TABLE CibaData ADD COLUMN ClientID varchar(256) NULL;
 >
 > **以前は `client_id` が無く、範囲は `scopes` だけだった**ので、RFC 9068 に沿った資源サーバ（Open棟梁 の `AccessToken.VerifyForResource` など）は、クライアントを特定できなかった。
 > **照会（`/introspect`）の応答も、`scope`（空白区切り）と `client_id` を返す**（RFC 7662 §2.2。`scopes` も残す）。
+> **照会の応答に写すトークンのクレームは、RFC 7662 §2.2 の名前（`iss`・`aud`・`exp`・`nbf`・`iat`・`jti`）だけ**（#590。以前は OIDC の `nonce` も返していた。`sub` は今も返していない）。
 > **id_token には `client_id`・`scope` を写さない**（id_token は変えていない）。
 > **配備の前に出したトークン**は、認可コード・`refresh_token` から作り直したときに、署名する直前に付く（預けた値には書かない）。
 

@@ -37,6 +37,7 @@
 //*  2026/12/16  玄人 幸道         照会の token_type を、DPoP の鍵に縛ったアクセス トークンでは DPoP にする（RFC 9449 §6.2。#542）
 //*  2026/12/17  玄人 幸道         refresh_token の照会に、絶対の期限を exp で返す（RFC 7662 §2.2。#556）
 //*  2026/12/19  玄人 幸道         照会の応答に scope・client_id を返すようにした（RFC 7662 §2.2。#584）
+//*  2026/12/20  玄人 幸道         照会の応答に写すクレームを、RFC 7662 §2.2 の名前の一覧に限った（nonce を返していた。#590）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -262,6 +263,14 @@ namespace MultiPurposeAuthSite.TokenProviders
                     {
                         string name = claim.Type.Substring(OAuth2AndOIDCConst.UrnClaimBase.Length);
 
+                        //  **写すのは、RFC 7662 §2.2 の名前だけ**（`IntrospectionClaimNames`。完全な一致）。
+                        //    **以前は `urn:oauth:claim:` のクレームを全部写していた**ので、検証のために積んだ `nonce`（OIDC の認可要求の値）まで返していた（#590）。
+                        //    **後からトークンに積むクレームを増やしても、ここに足さない限り応答には出ない。**
+                        if (!CmnEndpoints.IntrospectionClaimNames.Contains(name))
+                        {
+                            continue;
+                        }
+
                         // refresh_token の exp / nbf / iat / jti は、上で作った一時的な access_token の値で、
                         // refresh_token 自身のものではない。誤解を招くので返さない（#200）。
                         if (type == OAuth2AndOIDCConst.RefreshToken
@@ -322,6 +331,27 @@ namespace MultiPurposeAuthSite.TokenProviders
         #endregion
 
         #region Private
+
+        #region 照会の応答に写すクレーム
+
+        /// <summary>照会の応答に写す、トークンのクレームの名前（RFC 7662 §2.2。#590）</summary>
+        /// <remarks>
+        /// **`urn:oauth:claim:` のクレームのうち、この名前だけを写す**（完全な一致。`StringComparer.Ordinal`）。
+        /// **`active`・`token_type`・`scope`・`client_id`・`cnf`・`scopes`（MPAS の独自）は、`IntrospectToken` が個別に作る**ので、ここには入れない。
+        /// **`sub`（RFC 7662 §2.2 の OPTIONAL）は、クレームではなく `ClaimsIdentity.Name` に在るので、今は返していない**（#590 では変えていない）。
+        /// **以前は全部を写していた**ので、検証のために積んだ `nonce` を返していた。
+        /// </remarks>
+        private static readonly HashSet<string> IntrospectionClaimNames = new HashSet<string>(StringComparer.Ordinal)
+        {
+            OAuth2AndOIDCConst.iss,
+            OAuth2AndOIDCConst.aud,
+            OAuth2AndOIDCConst.exp,
+            OAuth2AndOIDCConst.nbf,
+            OAuth2AndOIDCConst.iat,
+            OAuth2AndOIDCConst.jti
+        };
+
+        #endregion
 
         #region Token所有者の確認
 
