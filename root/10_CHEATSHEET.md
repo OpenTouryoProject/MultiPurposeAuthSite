@@ -46,6 +46,8 @@
 | DPoP の nonce（`RT-311.13` / `.14`）を回す | `.\2_RunAllTests.ps1 -Launch -DPoPNonce -Filter "FullyQualifiedName~DPoPNonceTests"` | [`14_TESTING.md`](14_TESTING.md) 5 節 |
 | Implicit を閉じた配備（`RT-314`）を回す | `.\2_RunAllTests.ps1 -Launch -NoImplicit -Filter "FullyQualifiedName~ImplicitDisabledTests"` | [`14_TESTING.md`](14_TESTING.md) 5 節 |
 | テスト用の口を閉じた配備（`RT-431`）を回す | `.\2_RunAllTests.ps1 -Launch -LockedDown -Filter "FullyQualifiedName~LockedDownTests"` | [`14_TESTING.md`](14_TESTING.md) 5 節 |
+| サインインの画面の送信元ごとの上限（`RT-569.1`）を回す | `$env:RateLimitSignInPerIpPermits='5'; .\2_RunAllTests.ps1 -Launch -Filter "FullyQualifiedName~SignInRateLimitTests"; Remove-Item Env:\RateLimitSignInPerIpPermits` | [`Tests/README.md`](programs/Tests/README.md)（#569） |
+| 2FA を求める配備（`RT-569.4`・`.5`）を回す | `$env:RequireTwoFactorFor='all'; .\2_RunAllTests.ps1 -Launch -Filter "FullyQualifiedName~TwoFactorRequirementTests"; Remove-Item Env:\RequireTwoFactorFor` | [`Tests/README.md`](programs/Tests/README.md)（#569） |
 | net48 版でも mTLS（`FA-6`）を回す（証明書の準備・後片付けが要る） | `.\SetupNetFxMtls.ps1 -Action Prepare` → （管理者）`-Action Trust` → `.\2_RunAllTests.ps1 -Launch -NetFxMtls` → （管理者）`-Action Cleanup` | 1 |
 | 証明書の準備ができているかを見る | `.\SetupNetFxMtls.ps1 -Action Check` | 1 |
 | DB のストアで回す（`sql` / `ora` / `npg`。`container\Store\` の DB コンテナを起動・停止する） | `.\2_RunAllTests.ps1 -Launch -UserStoreType sql` | [`14_TESTING.md`](14_TESTING.md) 1 節 |

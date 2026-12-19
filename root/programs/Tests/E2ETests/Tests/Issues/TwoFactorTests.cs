@@ -40,6 +40,7 @@
 //*  2026/12/11  玄人 幸道         RT-488.19（2 要素認証の画面は、読めないコードで落ちない）を足した（#488）
 //*  2026/12/18  玄人 幸道         2FA の有効化で、今のパスワードを送るようにした（#568）
 //*  2026/12/18  玄人 幸道         RT-294.63 の手順 3 の、資格情報を確かめずにサインインし直す操作を、2FA の有効化から非構造化データの削除に替えた（#568 で有効化もパスワードを確かめるため）
+//*  2026/12/19  玄人 幸道         RT-569.7（使った認証アプリの TOTP のコードを、別のサインインの試みでもう一度使えるかを観測する）を足した（#569）
 //**********************************************************************************
 
 using System;
@@ -83,6 +84,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | RT-294.65 同じブラウザで別の利用者が登録画面を開く | **前の利用者が見た鍵を出していた**（2 回目のレビュー） |
     /// | RT-294.66 登録済みのときに登録画面を開く | **保存済みの鍵を何度でも出していた**（3 回目のレビュー） |
     /// | RT-294.67 回復コードの再発行・認証アプリのリセット | **パスワードを確かめていなかった**（3 回目のレビュー） |
+    /// | RT-569.7 使った TOTP のコードの再利用（観測） | **ASVS 5.0.0 6.5.1 の 1 回だけを、確かめて記録する**（直すのは別の Issue。#569） |
     /// </remarks>
     public class TwoFactorTests : TargetTestBase
     {
@@ -179,6 +181,72 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         HttpResponseMessage manage = await client.GetAsync("/Manage/Index");
 
                         r.VerifyEqual("保護された画面が開く", "200", ((int)manage.StatusCode).ToString());
+                    }
+                }
+                finally
+                {
+                    await TwoFactorTests.CleanUpAsync(admin, userName);
+                }
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-569.7 使った認証アプリの TOTP のコードを、別のサインインの試みでもう一度使えるか（観測）</summary>
+        /// <param name="targetKey">core</param>
+        /// <returns>Task</returns>
+        /// <remarks>**観測だけで、判定しない**（#569 の人の判断：確かめて文書化し、直しは別の Issue）。</remarks>
+        [SkippableTheory]
+        [MemberData(nameof(CoreOnly))]
+        public async Task RT56907_使ったTOTPのコードをもう一度使えるか(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                string userName = TwoFactorTests.UniqueName();
+
+                TestReport r = this.Report("RT-569.7",
+                    "使った認証アプリの TOTP のコードを、別のサインインの試みでもう一度使えるか（観測）",
+                    "**TOTP は 1 回だけ使わせる（6.5.1）。** **使ったコードで、別のブラウザのサインインの試みが通るか**を記録する"
+                    + "（観測。合否に入れない。直すのは別の Issue）。",
+                    "OWASP ASVS 5.0.0 6.5.1 / #569");
+
+                r.Target("利用者名 = " + userName + "（TOTP を有効にした使い捨ての利用者）");
+
+                try
+                {
+                    TotpUser totp = await TwoFactorTests.PrepareTotpUserAsync(admin, targetKey, userName, this);
+                    string code = totp.CodeForNextStep();
+
+                    foreach (string step in new[] { "(1) パスワードと TOTP のコードでサインインする", "(2) 別のブラウザで、(1) と同じコードでサインインする" })
+                    {
+                        using (IdPClient client = this.Client(targetKey))
+                        {
+                            string returnUrl = TwoFactorTests.LocalPath(client, "/Manage/Index");
+
+                            r.Step(step);
+
+                            string totpUrl = await TwoFactorTests.StartTwoFactorAsync(client, userName, returnUrl, AuthenticatorProvider);
+
+                            Assert.True((totpUrl ?? "").Contains("/Account/LoginWithTwoFactorAuthenticator"),
+                                "前提: TOTP の入力画面へ送られること");
+
+                            HttpResponseMessage page = await client.GetAsync(totpUrl);
+                            HttpResponseMessage res = await TwoFactorTests.PostTotpAsync(
+                                client, await page.Content.ReadAsStringAsync(), code);
+
+                            bool signedIn = TwoFactorTests.IsRedirectTo(res, returnUrl);
+
+                            if (step.StartsWith("(1)", StringComparison.Ordinal))
+                            {
+                                Assert.True(signedIn, "前提: 1 回目のコードでサインインできること（" + TwoFactorTests.Describe(res) + "）");
+                            }
+                            else
+                            {
+                                r.Observe("使ったコードで、別のサインインの試みが通るか",
+                                    signedIn ? "通った（再利用を断らない）" : "断られた",
+                                    "6.5.1 は 1 回だけを求める");
+                            }
+                        }
                     }
                 }
                 finally

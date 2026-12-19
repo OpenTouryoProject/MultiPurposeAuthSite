@@ -452,6 +452,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 | `Tests/Issues/SignOutMethodTests.cs` | `RT-568` | **サインアウト（`/Account/Logout`）は、偽造防止のトークン付きの POST だけで受ける**（OWASP ASVS 5.0.0 3.5.3。#568）。**GET は確認の画面を出し、トークンの無い POST でもサインアウトしない。** E2E でサインアウトするときは `IdPClient.SignOutAsync` |
 | `Tests/Issues/AuthFactorChangeTests.cs` | `RT-568` | **2FA の有効化とパスキーの削除は今のパスワードを確かめ、パスキーの削除はほかのセッションを終える**（OWASP ASVS 5.0.0 7.5.1・7.4.3。#568）。**`RT-568.3` は種データの WebAuthn の利用者で回し、`WebAuthnUserCollection` に入れる** |
 | `Tests/Issues/AdminEndSessionsTests.cs`・`Tests/Issues/SessionAbsoluteLifetimeTests.cs`・`UnitTests/IdP/SessionLifetimeTests.cs` | `RT-568` | **管理者が利用者のすべてのセッションを終える**（OWASP ASVS 5.0.0 7.4.5）。**サインインのセッションは、使い続けても、管理画面でサインインし直しても、絶対の上限で終わる**（7.3.2。`RT-568.5` は `-ShortLifetimes` の回だけ。#568） |
+| `Tests/Issues/SignInRateLimitTests.cs`・`Tests/WebUI/PasskeyDuringLockoutTests.cs`・`Tests/Issues/TwoFactorRequirementTests.cs`・`Tests/WebUI/PasskeyTwoFactorRequirementTests.cs`・`UnitTests/IdP/TwoFactorRequirementTests.cs`（`RT-569.6` は `AccountFlowTests.cs`、`.7` は `TwoFactorTests.cs`） | `RT-569` | **サインインの画面の送信元ごとの上限（`RT-569.1`）、ロックアウトの間もパスキーで入れること（`.2`）、ROPC は 2FA の利用者を断ること（`.3`）、2FA を求める設定 `RequireTwoFactorFor`（`.4`・`.5`）、OTP の再利用の観測（`.6`・`.7`）**（#569。OWASP ASVS 5.0.0 6.3.1・6.3.3・6.3.4・6.5.1）。**`RT-569.1` は `RateLimitSignInPerIpPermits`、`.4`・`.5` は `RequireTwoFactorFor=all` を入れて単独で回す**（下記。通しでは Skip） |
 | `Tests/Issues/SignOutEndsSessionTests.cs` | `RT-559` | **サインアウト（`/Account/Logout`・`/end_session`）は、サーバの側でもセッションを終える**（#559。OWASP ASVS 5.0.0 7.4.1）。**サインアウトの前に写した認証 Cookie も、同じ利用者の別にサインインしたセッションも、確かめの間隔（`SecurityStampValidateIntervalFromSeconds`）に余裕を足した時間のうちに断られる**（`RT-559.1`・`.2`）。**以前は Cookie を消すだけで、写した Cookie が通ったまま**だった。**使い捨ての利用者（`Infrastructure/ThrowawayUser.cs`）で回す** |
 | `Tests/Issues/SessionIdTests.cs` | `RT-310` | **`sid`（OP のセッションの識別子）を `id_token` に出す**（#310 の段階 1）。**同じセッション・同じ RP なら 2 回目も同じ値で、`refresh_token` で取り直しても同じ**こと（`RT-310.1`。**台帳から引けている**）、**RP ごとに別の値**であること（`RT-310.2`。**`pairwise` の `sub` を分けた意味を消さない**）、**サインアウトして入り直すと変わる**こと（`RT-310.3`）。**値そのものは見ない**（guid。**同じか違うかだけ**） |
 | `Tests/Issues/JwksUriTests.cs` | `RT-309` | **クライアントの鍵を `jwks_uri` から引く**（#309 の段階 1）。**動的登録で `jwks_uri` を登録でき、その URL の鍵で `private_key_jwt` が通る**こと（`RT-309.1`。**`jwks` との併記と、読めない URL は `400`**）、**画面から登録した `jwks_uri` は 1 回目に断られ、背景で補充された後は通る**こと（`RT-309.2`。**要求の経路では取りに行かない**）、**同じ URL の中身を入れ替えると `PUT` で読み直す**こと（`RT-309.3`）、**`software_statement` の中だけで主張された `jwks_uri`** でも登録でき**1 回目から通る**こと（`RT-309.4`。**段階 2**）、**登録を直さずに鍵を入れ替えても、新しい鍵（ヘッダに知らない `kid`）が 1 回目から通る**こと（`RT-363.1`。OIDC Core 1.0 §10.1.1 の準用。#363）。**相手の `jwks_uri` は静的配信のコンテナ**（`container/E2E/` の `jwks`。**44305**）**で用意する** — **上がっていなければ Skip** |
@@ -595,6 +596,19 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 
 ```powershell
 .\2_RunAllTests.ps1 -Launch -ShortLifetimes -Filter "FullyQualifiedName~LifetimeTests"
+```
+
+**サインインの画面の送信元ごとの上限（`RT-569.1`）と、2FA を求める配備（`RT-569.4`・`.5`）は、設定を入れて単独で回す**（#569）。
+`test.ps1` は、通しでは `RateLimitSignInPerIpPermits` を 0、`RequireTwoFactorFor` を `none` にするが、**呼ぶ側が先に入れていたら尊重する。**
+
+```powershell
+$env:RateLimitSignInPerIpPermits = '5'
+.\2_RunAllTests.ps1 -Launch -Filter "FullyQualifiedName~SignInRateLimitTests"
+Remove-Item Env:\RateLimitSignInPerIpPermits
+
+$env:RequireTwoFactorFor = 'all'
+.\2_RunAllTests.ps1 -Launch -Filter "FullyQualifiedName~TwoFactorRequirementTests"
+Remove-Item Env:\RequireTwoFactorFor
 ```
 
 **ブラウザで測るもの（`UI-n.n`。`Tests/WebUI/`）は、既定で回る**（#277 の段階 7）。

@@ -37,6 +37,7 @@
 //*  2026/12/17  玄人 幸道         RT-560.1 を足し、RT-294.40 の承認にサインインの試みの値（attempt）を添えた（#560）
 //*  2026/12/17  玄人 幸道         RT-566.2（2FA の途中とプッシュの試みの Cookie の属性と名前）を足した（#566）
 //*  2026/12/18  玄人 幸道         2FA の有効化で、今のパスワードを送るようにした（#568）
+//*  2026/12/19  玄人 幸道         RT-569.6（使った Email の 2FA のコードを、別のサインインの試みでもう一度使えるかを観測する）を足した（#569）
 //**********************************************************************************
 
 using System;
@@ -67,6 +68,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | RT-294.27 パスワードのリセットの流れ | **リセットのリンクはメールでしか届かない** |
     /// | RT-294.28 確認待ちの利用者のサインイン | **確認待ちの利用者でサインインするテストが無かった**（C-33） |
     /// | RT-294.29 コードの 2FA（Email）の成功 | **コードはメールでしか届かない** |
+    /// | RT-569.6 使った Email のコードの再利用（観測） | **ASVS 5.0.0 6.5.1 の 1 回だけ・6.5.5 の寿命を、確かめて記録する**（直すのは別の Issue） |
     /// | RT-294.30 外部ログインの戻りの失敗 | **外部プロバイダを動かせない**（失敗の口だけは叩ける。出口は版で違う） |
     /// | RT-294.31 ID 連携の受け口の失敗 | **失敗の口を叩いていなかった** |
     /// | RT-294.32 利用者名の重複でサインアップ | **利用者の作成が失敗する経路**（`AddErrors`）を通していなかった |
@@ -402,6 +404,113 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                         r.Verify("`auth_time` の Cookie が書かれている（セッションの初期化）",
                             authTime, "在る", authTime ? "在る" : "**無い**");
+                    }
+                }
+                finally
+                {
+                    await AccountFlowTests.CleanUpAsync(this, targetKey, userName);
+                }
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-569.6 使った Email の 2FA のコードを、別のサインインの試みでもう一度使えるか（観測）</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        /// <remarks>
+        /// **観測だけで、判定しない**（#569 の人の判断：確かめて文書化し、直しは別の Issue）。
+        /// **コードの 2FA は、時刻の刻み（部品の既定で 3 分）と利用者の SecurityStamp で決まる形**なので、
+        /// 同じ刻みのうちに送り直すと同じコードになり、使ったコードを覚えていない（両版の Identity の部品）。
+        /// </remarks>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT56906_使ったメールのコードをもう一度使えるか(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                MailOutbox.SkipIfUnavailable(admin.Target);
+
+                string userName = AccountFlowTests.UniqueName();
+                string email = userName + "@example.com";
+
+                TestReport r = this.Report("RT-569.6",
+                    "使った Email の 2FA のコードを、別のサインインの試みでもう一度使えるか（観測）",
+                    "**OTP は 1 回だけ使わせ（6.5.1）、寿命を決める（6.5.5）。** "
+                    + "**使ったコードで、別のブラウザのサインインの試みが通るか**と、**同じ窓の中で送り直したコードが同じか**を記録する"
+                    + "（観測。合否に入れない。直すのは別の Issue）。",
+                    "OWASP ASVS 5.0.0 6.5.1・6.5.5 / #569");
+
+                r.Target("利用者名 = " + userName + "（2FA を有効にした使い捨ての利用者。手段は Email）");
+
+                try
+                {
+                    await AccountFlowTests.CreateUserAsync(admin, userName, email);
+
+                    using (IdPClient user = this.Client(targetKey))
+                    {
+                        Assert.True(await user.TrySignInAsync(userName, user.Config.Get("TestUserPWD")),
+                            "前提: 作った利用者でサインインできること");
+
+                        await AccountFlowTests.EnableTwoFactorAsync(user);
+                    }
+
+                    string code;
+
+                    using (IdPClient first = this.Client(targetKey))
+                    {
+                        string returnUrl = new Uri(first.Target.Url("/Manage/Index")).AbsolutePath;
+
+                        r.Step("(1) パスワードでサインインし、Email のコードでサインインする");
+
+                        HttpResponseMessage sent = await AccountFlowTests.SelectEmailProviderAsync(first, userName, returnUrl);
+
+                        Assert.True(sent.Headers.Location != null && sent.Headers.Location.ToString().Contains("/Account/VerifyCode"),
+                            "前提: コードの入力画面へ送られること");
+
+                        MailOutbox.Message mail = await MailOutbox.WaitForAsync(first.Target, email, null, MailTimeout);
+                        code = (mail == null) ? null : MailOutbox.FindCode(mail);
+
+                        Assert.False(string.IsNullOrEmpty(code), "前提: コードを読めること");
+
+                        HttpResponseMessage ok = await AccountFlowTests.PostEmailCodeAsync(first, sent.Headers.Location, code);
+
+                        Assert.True(AccountFlowTests.IsRedirectToPath(ok, returnUrl),
+                            "前提: 1 回目のコードでサインインできること");
+                    }
+
+                    using (IdPClient second = this.Client(targetKey))
+                    {
+                        string returnUrl = new Uri(second.Target.Url("/Manage/Index")).AbsolutePath;
+
+                        r.Step("(2) 別のブラウザで、パスワードでサインインし、Email を選び、(1) で使ったコードを送る");
+
+                        HttpResponseMessage sent = await AccountFlowTests.SelectEmailProviderAsync(second, userName, returnUrl);
+
+                        Assert.True(sent.Headers.Location != null && sent.Headers.Location.ToString().Contains("/Account/VerifyCode"),
+                            "前提: コードの入力画面へ送られること");
+
+                        HttpResponseMessage reused = await AccountFlowTests.PostEmailCodeAsync(second, sent.Headers.Location, code);
+
+                        r.Observe("使ったコードで、別のサインインの試みが通るか",
+                            AccountFlowTests.IsRedirectToPath(reused, returnUrl) ? "通った（再利用を断らない）" : "断られた",
+                            "6.5.1 は 1 回だけを求める");
+
+                        //  **(2) で送られたコードのメール**（2 通目）が届くまで待ち、(1) と違うコードのメールがあるかを見る。
+                        Func<MailOutbox.Message, bool> mine = m => string.Equals(m.Destination, email, StringComparison.OrdinalIgnoreCase);
+                        DateTime until = DateTime.UtcNow + MailTimeout;
+
+                        while (MailOutbox.CountWhere(second.Target, mine) < 2 && DateTime.UtcNow < until)
+                        {
+                            await Task.Delay(200);
+                        }
+
+                        int mails = MailOutbox.CountWhere(second.Target, mine);
+                        int different = MailOutbox.CountWhere(second.Target, m => mine(m) && MailOutbox.FindCode(m) != code);
+
+                        r.Observe("同じ窓の中で送り直したコードが、(1) のコードと同じか",
+                            mails < 2 ? "（2 通目が届かなかった）" : (different == 0 ? "同じ" : "違う"),
+                            "部品の既定の刻みは 3 分");
                     }
                 }
                 finally
@@ -1753,6 +1862,32 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 { "ReturnUrl", returnUrl },
                 { "submitButtonName", "normal_signin" }
             });
+        }
+
+        /// <summary>コードの入力画面を開き、Email のコードを送る（#569）</summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="verifyLocation">コードの入力画面（SendCode の応答の Location）</param>
+        /// <param name="code">コード</param>
+        /// <returns>応答</returns>
+        private static async Task<HttpResponseMessage> PostEmailCodeAsync(IdPClient client, Uri verifyLocation, string code)
+        {
+            HttpResponseMessage verify = await client.GetAsync(AccountFlowTests.Resolve(client, verifyLocation));
+            string verifyBody = await verify.Content.ReadAsStringAsync();
+
+            Dictionary<string, string> form = Html.HiddenInputs(verifyBody);
+            form["Code"] = code;
+
+            return await client.PostFormAsync(AccountFlowTests.ActionOf(client, verifyBody, "/Account/VerifyCode"), form);
+        }
+
+        /// <summary>そのパスへリダイレクトするか（#569）</summary>
+        /// <param name="res">応答</param>
+        /// <param name="path">パス</param>
+        /// <returns>リダイレクトするなら true</returns>
+        private static bool IsRedirectToPath(HttpResponseMessage res, string path)
+        {
+            string location = (res.Headers.Location == null) ? null : res.Headers.Location.ToString();
+            return location != null && location.Split('?')[0].EndsWith(path, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>画面の最初のフォームの送り先（無ければ既定の口）</summary>
