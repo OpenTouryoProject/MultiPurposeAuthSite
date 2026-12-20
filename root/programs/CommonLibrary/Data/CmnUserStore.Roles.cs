@@ -32,6 +32,7 @@
 //*  2026/10/30  玄人 幸道         net10.0 の mem でロールを外せなかった（正規化名で突き合わせる）・GetRoles の失敗で null を返さない・使われていない UpdateRoles を削除（#294）
 //*  2026/10/30  玄人 幸道         DB でも、渡された user のロールの一覧を揃える（#294）
 //*  2026/11/03  玄人 幸道         読み取りの失敗を握らず投げ直す。デッドロックの犠牲なら読み直す（#331）
+//*  2026/12/20  玄人 幸道         STS 専用モードでも、影の行のロールを読み書きする（#595）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -123,7 +124,8 @@ namespace MultiPurposeAuthSite.Data
         public static void AddToRole(ApplicationUser user, string roleName)
         {
             // 他テーブルのため、
-            OnlySts.STSOnly_M();
+            //OnlySts.STSOnly_M();
+            //  **STS 専用モードでも使う**（影の行の子の表。#595）。
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " +
@@ -274,11 +276,7 @@ namespace MultiPurposeAuthSite.Data
         {
             // 他テーブルのため、
             //OnlySts.STSOnly_M();
-            if (OnlySts.STSOnly_P)
-            {
-                // 空の一覧を返す。
-                return new List<string>();
-            }
+            //  **STS 専用モードでも使う**（影の行の子の表。#595）。
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " +
@@ -386,7 +384,8 @@ namespace MultiPurposeAuthSite.Data
         public static void RemoveFromRole(ApplicationUser user, string roleName)
         {
             // 他テーブルのため、
-            OnlySts.STSOnly_M();
+            //OnlySts.STSOnly_M();
+            //  **STS 専用モードでも使う**（影の行の子の表。#595）。
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " +

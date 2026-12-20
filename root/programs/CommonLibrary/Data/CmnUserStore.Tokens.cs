@@ -34,6 +34,7 @@
 //*  2026/11/02  玄人 幸道         回復コードの書き戻しを、読んだ値が一致するときだけにした（同時に使うと 2 回使えた。#316）
 //*  2026/11/03  玄人 幸道         読み取りの失敗を握らず投げ直す。デッドロックの犠牲なら読み直す（#331）
 //*  2026/12/18  玄人 幸道         回復コードを、PBKDF2（SecretHasher）のハッシュにして保管し、ハッシュで照合する。平文で保管したコードは照合に使わない（ASVS 5.0.0 6.5.2。#564）
+//*  2026/12/20  玄人 幸道         STS 専用モードでも、影の行の 2FA のトークンを読み書きする（#595）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -101,7 +102,8 @@ namespace MultiPurposeAuthSite.Data
         private static void AddTotpToken(ApplicationUser user, IdentityUserToken<string> token)
         {
             // 他テーブルのため、
-            OnlySts.STSOnly_M();
+            //OnlySts.STSOnly_M();
+            //  **STS 専用モードでも使う**（影の行の子の表。#595）。
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " +
@@ -193,7 +195,8 @@ namespace MultiPurposeAuthSite.Data
         private static IdentityUserToken<string> FindTotpTokenOnce(ApplicationUser user, string loginProvider, string name)
         {
             // 他テーブルのため、
-            OnlySts.STSOnly_M();
+            //OnlySts.STSOnly_M();
+            //  **STS 専用モードでも使う**（影の行の子の表。#595）。
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " +
@@ -307,7 +310,8 @@ namespace MultiPurposeAuthSite.Data
         private static void UpdateTotpToken(IdentityUserToken<string> token)
         {
             // 他テーブルのため、
-            OnlySts.STSOnly_M();
+            //OnlySts.STSOnly_M();
+            //  **STS 専用モードでも使う**（影の行の子の表。#595）。
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " +
@@ -405,7 +409,8 @@ namespace MultiPurposeAuthSite.Data
         private static void RemoveTotpToken(ApplicationUser user, IdentityUserToken<string> token)
         {
             // 他テーブルのため、
-            OnlySts.STSOnly_M();
+            //OnlySts.STSOnly_M();
+            //  **STS 専用モードでも使う**（影の行の子の表。#595）。
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " +
@@ -722,7 +727,8 @@ namespace MultiPurposeAuthSite.Data
         private static bool TryReplaceRecoveryCodes(ApplicationUser user, string oldCodes, string newCodes)
         {
             // 他テーブルのため、
-            OnlySts.STSOnly_M();
+            //OnlySts.STSOnly_M();
+            //  **STS 専用モードでも使う**（影の行の子の表。#595）。
 
             try
             {

@@ -45,6 +45,7 @@
 //*  2026/12/16  玄人 幸道         登録の署名の alg は、鍵を設定したものだけ受けるようにした（#571）
 //*  2026/12/18  玄人 幸道         ROPC で照合に通った古い形のパスワードのハッシュを、今の形に置き換える ReplaceUserPasswordHash を足した（#575）
 //*  2026/12/20  玄人 幸道         出したアクセス トークンの範囲を、scope から読むようにした（#589）
+//*  2026/12/20  玄人 幸道         STS 専用モードでも、refresh_token を利用者の SecurityStamp に結び付ける（#595）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -626,15 +627,10 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <remarks>
         /// **更新のときに `CheckUserOfRefreshToken` が照合する。**
         /// **利用者を引けなければ書かない**（書いていなければ、照合は利用者が居るかだけになる）。
-        /// **STS 専用モードでは書かない**（`FindById` が毎回作り直す試験用の利用者で、SecurityStamp が定まらない）。
+        /// **STS 専用モードでも書く**（影の行が SecurityStamp を持つ。#595。以前は、引くたびに作り直す試験用の利用者で定まらず、書かなかった）。
         /// </remarks>
         private static string BindUserOfRefreshToken(string client_id, string sub, string payload)
         {
-            if (OnlySts.STSOnly_P)
-            {
-                return payload;
-            }
-
             ApplicationUser user = PPIDExtension.GetUserFromSub(client_id, sub);
 
             return CmnAccessToken.BindSecurityStamp(payload, user?.SecurityStamp);
@@ -655,13 +651,13 @@ namespace MultiPurposeAuthSite.TokenProviders
         ///
         /// **ハッシュが書かれていない refresh_token**（この確認を入れる前に発行したもの）は、
         /// **利用者が居るかだけを見る**（次の更新で、ハッシュの書かれたものに入れ替わる）。
-        /// **STS 専用モードでは見ない**（`BindUserOfRefreshToken` と同じ理由）。
+        /// **STS 専用モードでも見る**（`BindUserOfRefreshToken` と同じ。**外のストアに居なくなった利用者は、居ない利用者として断る**。#595）。
         /// </remarks>
         private static bool CheckUserOfRefreshToken(string client_id, ref string payload)
         {
             payload = CmnAccessToken.TakeSecurityStamp(payload, out string securityStampHash);
 
-            if (OnlySts.STSOnly_P || string.IsNullOrEmpty(payload))
+            if (string.IsNullOrEmpty(payload))
             {
                 return true;
             }

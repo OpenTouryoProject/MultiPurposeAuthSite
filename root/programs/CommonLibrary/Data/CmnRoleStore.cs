@@ -32,6 +32,7 @@
 //*  2020/07/22  西野 大介         クリーンアーキテクチャ維持or放棄 → 放棄
 //*  2026/10/15  玄人 幸道         書き込みの失敗を握らずに投げ直す（#300）
 //*  2026/11/03  玄人 幸道         読み取りの失敗を握らず投げ直す。デッドロックの犠牲なら読み直す（#331）
+//*  2026/12/20  玄人 幸道         STS 専用モードでも、ロールを引く（#595）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -156,7 +157,8 @@ namespace MultiPurposeAuthSite.Data
         private static ApplicationRole FindByIdOnce(string roleId)
         {
             // 他テーブルのため、
-            OnlySts.STSOnly_M();
+            //OnlySts.STSOnly_M();
+            //  **STS 専用モードでも引く**（影の行のロールの付け外しで引く。ロールの作成・更新・削除と一覧は、管理の機能なので止めたまま。#595）。
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " + 
@@ -253,7 +255,8 @@ namespace MultiPurposeAuthSite.Data
         private static ApplicationRole FindByNameOnce(string roleName)
         {
             // 他テーブルのため、
-            OnlySts.STSOnly_M();
+            //OnlySts.STSOnly_M();
+            //  **STS 専用モードでも引く**（影の行のロールの付け外しで引く。ロールの作成・更新・削除と一覧は、管理の機能なので止めたまま。#595）。
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " + 
