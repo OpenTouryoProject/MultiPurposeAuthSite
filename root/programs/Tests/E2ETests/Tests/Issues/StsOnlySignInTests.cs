@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/20  玄人 幸道         新規（#594）
 //*  2026/12/20  玄人 幸道         RT-595.1〜.3（sub が変わらない・ロックアウト・サインアウトでセッションが終わる）を足した（#595）
+//*  2026/12/20  玄人 幸道         RT-582.1〜.4（STS 専用モードの上流との OIDC・SAML2 の連携、閉じた画面、トークンと UserInfo の値）を足した（#582）
 //**********************************************************************************
 
 using System;
@@ -37,6 +38,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Net;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 using MultiPurposeAuthSite.Tests.E2E.Infrastructure;
@@ -48,8 +50,8 @@ using Xunit.Abstractions;
 namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 {
     /// <summary>
-    /// RT-594・RT-595. STS 専用モード（`EnableSignupProcess`・`EnableEditingOfUserAttribute`・`EnableAdministrationOfUsersAndRoles` が
-    /// 3 つとも false）の配備で、サインインでき（#594）、利用者の状態が残ること（#595）。
+    /// RT-594・RT-595・RT-582. STS 専用モード（`EnableSignupProcess`・`EnableEditingOfUserAttribute`・`EnableAdministrationOfUsersAndRoles` が
+    /// 3 つとも false）の配備で、サインインでき（#594）、利用者の状態が残り（#595）、ハイブリッド IdP の上流として使えること（#582）。
     /// </summary>
     /// <remarks>
     /// | ID | 内容 |
@@ -58,12 +60,18 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | **`RT-595.1`** | **サインインし直しても `sub` が変わらず、2 回目の認可では同意を求めない**（同意の記録が残る） |
     /// | **`RT-595.2`** | **誤ったパスワードを `MaxFailedAccessAttemptsBeforeLockout` 回送ると、正しいパスワードでも入れない。ロックアウトの時間が過ぎれば入れる** |
     /// | **`RT-595.3`** | **サインアウトの後、写した認証 Cookie が断られ、サインアウトの前に出した refresh_token も断られる** |
+    /// | **`RT-582.1`** | **ホストの下流（両版）が、STS 専用モードの上流と OIDC で連携し、外のストアの利用者として下流にサインインできる。2 回目も同じ利用者** |
+    /// | **`RT-582.2`** | **同じことを SAML2 で** |
+    /// | **`RT-582.3`** | **管理者でも、利用者の登録・属性の編集・管理の画面が開かない。同意の記録の画面は開く** |
+    /// | **`RT-582.4`** | **id_token・UserInfo の利用者の値は外のストアの値で、ROPC も外のストアのパスワードで確かめる** |
     ///
     /// - **以前は、メアドでは 500**（STS 専用モードの `FindByEmail` が `StopUserStoreException` を投げた）、
     ///   **利用者名ではサインインの失敗**（STS 専用モードの `FindByName` が、入力を `AdministratorUID` のメアドとしか比べなかった）だった。
     ///   **#151 でサインインの画面が `@` を含む入力をメアドとして引くようにしてから、誰もサインインできなかった**
     /// - **利用者の引き方は、雛形の「テスト用のコード」**（`CmnUserStore` が管理者を返す）。**サインインできるのは管理者だけ**
-    /// - **相手は `container/E2E` の `stsonly`（net10.0 版だけ）。** net48 版は E2E では測っていない（#594・#595 で手で確かめた）
+    /// - **相手は `container/E2E` の `stsonly`（net10.0 版だけ）。** net48 版は E2E では測っていない（#594・#595 で手で確かめた）。
+    ///   **`RT-582.1`・`.2` は、ホストの両版を下流にする**（下流の管理画面で stsonly の上流の行を足し、終わったら消す）
+    /// - **stsonly の管理者は、ホストの下流の管理者と分けてある**（compose。同じメアドだと、連携で下流の管理者に結び付く。#582）
     /// - **#595 までは、STS 専用モードの利用者は引くたびに新しい Id で作り直され、何も保管しなかった**ので、
     ///   **サインインのたびに `sub` が変わり、ロックアウトが効かず、サインアウトでサーバの側のセッションが終わらなかった。**
     ///   **今は、外のストア（`IExternalUserDirectory`。既定は設定の管理者だけを返す）で引いた利用者の、MPAS の `Users` の行（影の行）に状態を持つ**
@@ -159,6 +167,29 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         /// <summary>同じクライアントの redirect_uri</summary>
         private const string RedirectUri = "https://localhost:44300/Account/IDFederationRedirectEndPoint";
+
+        /// <summary>RT-582.1 で下流に足す上流の行の鍵</summary>
+        private const string OidcUpstreamKey = "e2e_rt582_oidc";
+
+        /// <summary>RT-582.2 で下流に足す上流の行の鍵</summary>
+        private const string Saml2UpstreamKey = "e2e_rt582_saml2";
+
+        /// <summary>RT-582.3 で開かないことを確かめる画面（GET）</summary>
+        private static readonly string[] ClosedScreens = new string[]
+        {
+            "/Account/Register",
+            "/Manage/Index",
+            "/Manage/ChangeUserName",
+            "/Manage/ChangeEmail",
+            "/Manage/ChangePassword",
+            "/Manage/SetPassword",
+            "/Manage/AddPhoneNumber",
+            "/Manage/ManageLogins",
+            "/UsersAdmin",
+            "/RolesAdmin",
+            "/IdFederationAdmin",
+            "/SoftwareStatementAdmin"
+        };
 
         /// <summary>待つ上限に足す秒数</summary>
         private const int MarginSeconds = 20;
@@ -372,6 +403,269 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         #endregion
 
+        #region RT-582.1・RT-582.2
+
+        /// <summary>RT-582.1 ホストの下流が、STS 専用モードの上流と OIDC で連携できる</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT58201_STS専用モードの上流とOIDCで連携できる(string targetKey)
+        {
+            await this.FederateWithStsOnlyAsync(targetKey, "oidc");
+        }
+
+        /// <summary>RT-582.2 ホストの下流が、STS 専用モードの上流と SAML2 で連携できる</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT58202_STS専用モードの上流とSAML2で連携できる(string targetKey)
+        {
+            await this.FederateWithStsOnlyAsync(targetKey, "saml2");
+        }
+
+        /// <summary>RT-582.1・.2 の本体</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <param name="protocol">oidc / saml2</param>
+        /// <returns>Task</returns>
+        private async Task FederateWithStsOnlyAsync(string targetKey, string protocol)
+        {
+            bool oidc = protocol == "oidc";
+
+            using (IdPClient sts = ContainerTargets.Client(ContainerTargets.StsOnlyKey))
+            using (IdPClient admin = this.Client(targetKey))
+            using (IdPClient first = this.Client(targetKey))
+            using (IdPClient second = this.Client(targetKey))
+            {
+                StsOnlySignInTests.AssertStsOnly(sts);
+
+                await admin.SignInAsAdministratorAsync();
+                string index = await IdFederationAdmin.SkipIfLockedDownAsync(admin);
+
+                TestReport r = oidc
+                    ? this.Report("RT-582.1",
+                        "**ホストの下流が、STS 専用モードの上流と OIDC で連携し、外のストアの利用者として下流にサインインできる。2 回目の連携でも、下流の同じ利用者になる**",
+                        "**STS 専用モードは、既存の利用者のストアを連携するだけの上流**（ハイブリッド IdP の上流）として使う。"
+                        + "**上流の利用者は外のストア（`IExternalUserDirectory`）で引き、`sub` は変わらない**（#595）ので、"
+                        + "**下流は 2 回目の連携でも、同じ上流の利用者（iss と sub）を同じ下流の利用者に結び付ける**",
+                        "OIDC Core 1.0 §3.1 / #582 / #595")
+                    : this.Report("RT-582.2",
+                        "**ホストの下流が、STS 専用モードの上流と SAML2 で連携し、外のストアの利用者として下流にサインインできる。2 回目の連携でも、下流の同じ利用者になる**",
+                        "**SAML2 の ID 連携も、STS 専用モードの上流で成り立つ**（上流は IdP の役で Assertion を返し、下流は SP の役で受ける）。"
+                        + "**NameID と属性は、外のストアの利用者の値**",
+                        "SAML Profiles §4.1 / #582 / #595");
+
+                r.Target(admin.Target.DisplayName + " ← 上流 " + sts.Target.BaseUrl + "（STS 専用モード。管理画面で足した " + protocol + " の行）");
+
+                string clientId = Environment.GetEnvironmentVariable("E2E_IdFederationClientId_" + targetKey);
+                string clientSecret = Environment.GetEnvironmentVariable("E2E_IdFederationClientSecret_" + targetKey);
+
+                //  **上流（stsonly）には、1 つ目の上流と同じクライアントを登録してある**（compose の stsonly）。
+                Skip.If(string.IsNullOrEmpty(clientId) || (oidc && string.IsNullOrEmpty(clientSecret)),
+                    "上流のクライアントが分かりません（test.ps1 が E2E_IdFederationClientId_" + targetKey + " を渡す）。");
+
+                string origin = sts.Target.BaseUrl.TrimEnd('/');
+                string key = oidc ? StsOnlySignInTests.OidcUpstreamKey : StsOnlySignInTests.Saml2UpstreamKey;
+                string email = sts.Config.Get("AdministratorUID");
+                Dictionary<string, string> discovered = new Dictionary<string, string>();
+
+                using (JsonDocument discovery = JsonDocument.Parse(
+                    await (await sts.GetAsync(origin + "/.well-known/openid-configuration")).Content.ReadAsStringAsync()))
+                {
+                    foreach (string name in new string[] {
+                        "issuer", "authorization_endpoint", "token_endpoint", "userinfo_endpoint", "jwks_uri" })
+                    {
+                        discovered[name] = discovery.RootElement.GetProperty(name).GetString();
+                    }
+                }
+
+                string issuer = discovered["issuer"];
+
+                if (IdFederationAdmin.Contains(index, key))
+                {
+                    await IdFederationAdmin.DeleteAsync(admin, key);
+                }
+
+                try
+                {
+                    r.Step("(1) 下流の管理画面で、STS 専用モードの上流（" + origin + "）の " + protocol + " の行を足す");
+
+                    Dictionary<string, string> extra = oidc
+                        ? new Dictionary<string, string>()
+                        {
+                            { "ClientID", clientId },
+                            { "ClientSecret", clientSecret },
+                            //  **口と鍵は、上流の Discovery の値**（行には口を書く。Discovery の URL だけでは使える行にならない）
+                            { "AuthorizeEndpoint", discovered["authorization_endpoint"] },
+                            { "TokenEndpoint", discovered["token_endpoint"] },
+                            { "UserInfoEndpoint", discovered["userinfo_endpoint"] },
+                            { "JwkSetUri", discovered["jwks_uri"] }
+                        }
+                        : new Dictionary<string, string>()
+                        {
+                            { "ClientID", clientId },
+                            { "MetadataUrl", origin + "/samlmetadata" },
+                            { "SsoEndpoint", origin + "/saml2request" },
+                            //  **stsonly は 1 つ目の上流と同じ鍵で署名する**（compose の stsonly の「署名鍵」）
+                            { "CerFilePath", admin.Config.X509Path("SHA256RSA_Upstream.cer") }
+                        };
+
+                    HttpResponseMessage create = await IdFederationAdmin.CreateAsync(
+                        admin, key, protocol, "E2E RT-582 STS only (" + protocol + ")", issuer, extra);
+
+                    Assert.True(
+                        create.StatusCode == HttpStatusCode.Found
+                        || create.StatusCode == HttpStatusCode.Redirect
+                        || create.StatusCode == HttpStatusCode.SeeOther,
+                        "前提: 上流の行を足せること（HTTP " + (int)create.StatusCode + "）");
+
+                    r.Step("(2) 上流で、外のストアの利用者（stsonly の管理者。値は出さない）でサインインしておき、下流でその上流を選んで連携する");
+
+                    string firstEmail = await StsOnlySignInTests.FederateOnceAsync(r, first, sts, origin, key, oidc, targetKey);
+
+                    r.Verify("下流にサインインした利用者は、上流の外のストアの利用者（メアドが同じ）", firstEmail == email,
+                        "stsonly の管理者のメアド", firstEmail == email ? "同じ（値は出さない）" : "**違う（" + (string.IsNullOrEmpty(firstEmail) ? "空" : "別のメアド") + "）**");
+
+                    r.Step("(3) 別のブラウザで、もう一度サインインして連携する");
+
+                    string secondEmail = await StsOnlySignInTests.FederateOnceAsync(r, second, sts, origin, key, oidc, targetKey);
+
+                    r.Verify("2 回目の連携でも、下流の同じ利用者になる", !string.IsNullOrEmpty(secondEmail) && secondEmail == firstEmail,
+                        "1 回目と同じ利用者", secondEmail == firstEmail ? "同じ" : "**違う**");
+                }
+                finally
+                {
+                    await IdFederationAdmin.DeleteAsync(admin, key);
+                }
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-582.3
+
+        /// <summary>RT-582.3 STS 専用モードでは、管理者でも、利用者の登録・属性の編集・管理の画面が開かない</summary>
+        /// <returns>Task</returns>
+        [SkippableFact]
+        public async Task RT58203_STS専用モードでは登録と属性の編集と管理の画面が開かない()
+        {
+            using (IdPClient client = ContainerTargets.Client(ContainerTargets.StsOnlyKey))
+            {
+                TestReport r = this.Report("RT-582.3",
+                    "**STS 専用モードの配備では、管理者でサインインしても、利用者の登録・属性の編集・利用者とロールと上流の管理の画面が開かない。同意の記録の画面は開く**",
+                    "**利用者の属性は外のストアが持つ**ので、**MPAS の画面から利用者を作る・属性を変える・管理する口を閉じる**"
+                    + "（`EnableSignupProcess`・`EnableEditingOfUserAttribute`・`EnableAdministrationOfUsersAndRoles` が 3 つとも false）。"
+                    + "**同意の記録は MPAS が持つ状態**（#595 の影の行の子の表）なので、利用者が見て取り消せる",
+                    "設計：13_CONFIGURATION.md の STS 専用モード / #582");
+
+                r.Target(client.Target.DisplayName + "（" + client.Target.BaseUrl + "）");
+
+                StsOnlySignInTests.AssertStsOnly(client);
+                await StsOnlySignInTests.SignInAsAdministratorAsync(client);
+
+                r.Step("(1) 管理者でサインインし、閉じた画面を開く");
+
+                foreach (string path in StsOnlySignInTests.ClosedScreens)
+                {
+                    HttpResponseMessage res = await client.GetAsync(path);
+                    string html = await res.Content.ReadAsStringAsync();
+                    bool closed = res.StatusCode != HttpStatusCode.OK || StsOnlySignInTests.IsErrorScreen(html);
+
+                    r.Verify(path + " は開かない", closed,
+                        "画面を出さない（エラーの画面・エラーの応答）", closed ? "出さない" : "**画面を出した**");
+
+                    //  **閉じ方は画面で違う**（登録・属性の編集はエラーの画面を 200 で、管理の画面は例外で 500）。判定はしない
+                    r.Observe(path + " の応答", "HTTP " + (int)res.StatusCode);
+                }
+
+                r.Step("(2) 同意の記録の画面は開く");
+
+                HttpResponseMessage consent = await client.GetAsync("/Manage/ConsentGrants");
+                bool opened = consent.StatusCode == HttpStatusCode.OK
+                    && !StsOnlySignInTests.IsErrorScreen(await consent.Content.ReadAsStringAsync());
+
+                r.Verify("/Manage/ConsentGrants は開く", opened,
+                    "HTTP 200（エラーの画面でない）", "HTTP " + (int)consent.StatusCode + (opened ? "" : "（**開かない**）"));
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-582.4
+
+        /// <summary>RT-582.4 STS 専用モードの上流が出す id_token・UserInfo・ROPC は、外のストアの利用者の値</summary>
+        /// <returns>Task</returns>
+        [SkippableFact]
+        public async Task RT58204_STS専用モードのトークンとUserInfoは外のストアの利用者の値()
+        {
+            using (IdPClient client = ContainerTargets.Client(ContainerTargets.StsOnlyKey))
+            {
+                TestReport r = this.Report("RT-582.4",
+                    "**STS 専用モードの上流が出す id_token と UserInfo の利用者の値（メアド・`preferred_username`）は、外のストアの利用者の値。ROPC も外のストアのパスワードで確かめる**",
+                    "**利用者の属性とパスワードは外のストアが持つ**（`IExternalUserDirectory`。既定の実装は設定の管理者を返す）。"
+                    + "**影の行（MPAS の `Users` の行）はパスワードのハッシュを持たない**ので、**ROPC も外のストアで確かめる**",
+                    "OIDC Core 1.0 §5.3.2 / RFC 6749 §4.3.2 / #582 / #595");
+
+                r.Target(client.Target.DisplayName + "（" + client.Target.BaseUrl + "）");
+
+                StsOnlySignInTests.AssertStsOnly(client);
+
+                string email = client.Config.Get("AdministratorUID") ?? "";
+                string userName = email.Substring(0, Math.Max(0, email.IndexOf('@')));
+
+                Assert.False(string.IsNullOrEmpty(userName), "前提: AdministratorUID がメアドの形であること");
+
+                r.Step("(1) 管理者でサインインし、認可コードの経路で id_token と access_token を取る");
+
+                await StsOnlySignInTests.SignInAsAdministratorAsync(client);
+                Dictionary<string, string> parameters = StsOnlySignInTests.AuthorizeParameters();
+                parameters["scope"] = "openid profile email";
+
+                AuthZResponse authz = await client.AuthorizeAndGrantAsync(parameters);
+                JsonResponse token = await StsOnlySignInTests.ExchangeAsync(client, authz);
+                string idToken = token.String("id_token");
+                string accessToken = token.String("access_token");
+
+                Assert.False(string.IsNullOrEmpty(accessToken), "前提: access_token が出ること（HTTP " + (int)token.StatusCode + "）");
+
+                r.Step("(2) UserInfo の利用者の値を、外のストアの値と比べる（値は出さない）");
+
+                JsonResponse userInfo = await client.UserInfoAsync(accessToken);
+                string sub = Jwt.String(Jwt.Payload(idToken), "sub");
+
+                r.Verify("UserInfo の sub は、id_token の sub と同じ", !string.IsNullOrEmpty(sub) && userInfo.String("sub") == sub,
+                    "同じ", userInfo.String("sub") == sub ? "同じ" : "**違う（HTTP " + (int)userInfo.StatusCode + "）**");
+                r.Verify("UserInfo の email は、外のストアのメアド", userInfo.String("email") == email,
+                    "外のストアのメアド", userInfo.String("email") == email ? "同じ" : "**違う**");
+                r.Verify("UserInfo の preferred_username は、外のストアの利用者名", userInfo.String("preferred_username") == userName,
+                    "外のストアの利用者名", userInfo.String("preferred_username") == userName ? "同じ" : "**違う**");
+                r.Observe("UserInfo の email_verified", userInfo.String("email_verified") ?? "(無し)");
+
+                r.Step("(3) ROPC で、外のストアのパスワードを確かめる");
+
+                JsonResponse wrong = await StsOnlySignInTests.PasswordGrantAsync(client, email, client.Config.Get("AdministratorPWD") + "x");
+
+                r.Verify("誤ったパスワードの ROPC は断られる（invalid_grant）",
+                    wrong.StatusCode == HttpStatusCode.BadRequest && wrong.String("error") == "invalid_grant",
+                    "400 invalid_grant", "HTTP " + (int)wrong.StatusCode + " " + (wrong.String("error") ?? ""));
+
+                JsonResponse right = await StsOnlySignInTests.PasswordGrantAsync(client, email, client.Config.Get("AdministratorPWD"));
+
+                r.Verify("正しいパスワードの ROPC は access_token を出す",
+                    right.StatusCode == HttpStatusCode.OK && !string.IsNullOrEmpty(right.String("access_token")),
+                    "200 access_token", "HTTP " + (int)right.StatusCode + " " + (right.String("error") ?? ""));
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
         #region 部品
 
         /// <summary>STS 専用モードのコンテナであることを確かめる</summary>
@@ -497,6 +791,90 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             }
 
             return true;
+        }
+
+        /// <summary>上流（stsonly）でサインインし、下流で連携して、下流でサインインした利用者のメアドを返す</summary>
+        /// <param name="r">TestReport</param>
+        /// <param name="client">IdPClient（下流。上流の Cookie も持つ）</param>
+        /// <param name="sts">IdPClient（stsonly。設定を読むだけ）</param>
+        /// <param name="origin">上流の URL</param>
+        /// <param name="key">下流に足した上流の行の鍵</param>
+        /// <param name="oidc">OIDC か（でなければ SAML2）</param>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>下流でサインインした利用者のメアド（できなければ空）</returns>
+        private static async Task<string> FederateOnceAsync(
+            TestReport r, IdPClient client, IdPClient sts, string origin, string key, bool oidc, string targetKey)
+        {
+            //  **部品（`IdFederation.SignInUpstreamAsync`）は上流の種データの利用者で入る**ので、stsonly の管理者で入る分はここに持つ
+            HttpResponseMessage get = await client.GetAsync(origin + "/Account/Login");
+            HttpResponseMessage post = await client.PostFormAsync(origin + "/Account/Login", new Dictionary<string, string>()
+            {
+                { "__RequestVerificationToken", Html.Antiforgery(await get.Content.ReadAsStringAsync()) },
+                { "Email", sts.Config.Get("AdministratorUID") },
+                { "Password", sts.Config.Get("AdministratorPWD") },
+                { "RememberMe", "false" },
+                { "submitButtonName", "normal_signin" }
+            });
+
+            Assert.True(post.StatusCode == HttpStatusCode.Found || post.StatusCode == HttpStatusCode.Redirect
+                || post.StatusCode == HttpStatusCode.SeeOther, "前提: 上流（stsonly）にサインインできること");
+
+            if (oidc)
+            {
+                FederationResult fed = await IdFederation.FederateAsync(client, TestEnv.TestUserName(targetKey), key);
+
+                if (!fed.Authorized && fed.AuthorizeResponse != null)
+                {
+                    //  **出なかったときの手掛かり**（判定しない。クエリの値は出さない）
+                    Uri location = fed.AuthorizeResponse.Headers.Location;
+                    string html = await fed.AuthorizeResponse.Content.ReadAsStringAsync();
+                    System.Text.RegularExpressions.Match title = System.Text.RegularExpressions.Regex.Match(html ?? "", "<title>([^<]*)</title>");
+
+                    r.Observe("上流の認可エンドポイントの応答",
+                        "HTTP " + (int)fed.AuthorizeResponse.StatusCode
+                        + (location == null ? "" : " → " + (location.IsAbsoluteUri ? location.GetLeftPart(UriPartial.Path) : location.OriginalString.Split('?')[0]))
+                        + (title.Success ? "（" + title.Groups[1].Value.Trim() + "）" : ""));
+                }
+
+                r.Verify("上流は認可コードを返す", fed.Authorized, "code あり", fed.Authorized ? "あり（値は伏せる）" : "**無し**");
+            }
+            else
+            {
+                Saml2FederationResult fed = await Saml2Federation.FederateAsync(client, key);
+
+                r.Verify("上流の SSO へ送られる", !string.IsNullOrEmpty(fed.SsoUrl),
+                    "上流へリダイレクト", string.IsNullOrEmpty(fed.SsoUrl) ? "**リダイレクトしない**" : "した");
+            }
+
+            bool signedIn = await IdFederation.IsSignedInAsync(client);
+
+            r.Verify("下流にサインインできている", signedIn, "保護された画面が開く", signedIn ? "開いた" : "**ログイン画面へ戻された**");
+
+            return signedIn ? await Saml2Federation.SignedInEmailAsync(client) : "";
+        }
+
+        /// <summary>閉じた画面か（エラーの画面）</summary>
+        /// <param name="html">応答の本文</param>
+        /// <returns>エラーの画面なら true</returns>
+        private static bool IsErrorScreen(string html)
+        {
+            return (html ?? "").IndexOf("<title>Error", StringComparison.Ordinal) >= 0;
+        }
+
+        /// <summary>ROPC</summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="userName">利用者名</param>
+        /// <param name="password">パスワード</param>
+        /// <returns>応答</returns>
+        private static Task<JsonResponse> PasswordGrantAsync(IdPClient client, string userName, string password)
+        {
+            return client.TokenWithBasicAuthAsync(new Dictionary<string, string>()
+            {
+                { "grant_type", "password" },
+                { "username", userName },
+                { "password", password },
+                { "scope", "openid profile email" }
+            }, StsOnlySignInTests.ClientId, StsOnlySignInTests.ClientSecret);
         }
 
         #endregion

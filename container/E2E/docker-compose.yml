@@ -363,8 +363,9 @@ services:
   #   **下流はホストの両版**（test.ps1 が起動する。上流 1 と同じクライアント `*c1`・`*f2` を、こちらにも登録する）。
   #   **下流には、テストが管理画面で上流の行を足す**（設定の既定の上流は 1 つ目の上流のまま。`RT-582.*`）。
   #
-  #   **利用者の引き方は、雛形の「テスト用のコード」のまま**（`CmnUserStore.Find`。どの Id でも管理者を返す）なので、
-  #   **サインインできるのは管理者（`AdministratorUID`）だけ**である。**配備では、既存のストアを引く実装に置き換える。**
+  #   **利用者は、外のストアの差し込み口（`ExternalUserDirectoryType`）の既定の実装で引く**（#595。設定の管理者だけを返す）ので、
+  #   **サインインできるのは管理者（`AdministratorUID`）だけ**である。**配備では、既存のストア（LDAP など）を引く実装に差し替える。**
+  #   **状態（ロックアウト・SecurityStamp・同意・外部ログインなど）は、MPAS の `Users` の行（影の行）に持つ。**
   #   **ほかの上流と同じく mem**（DB は要らない）。
   stsonly:
     build: ./app
@@ -381,6 +382,11 @@ services:
       # **ロックアウトの時間を短くする**（#595。RT-595.2 は管理者をロックアウトさせ、解けるまで待ってから終える。
       #   **利用者は管理者 1 人だけ**なので、雛形の 300 秒では、同じコンテナのほかのテストが待たされる）。
       - appSettings__DefaultAccountLockoutTimeSpanFromSeconds=15
+      # **管理者を、ホストの下流（土台の appsettings.json の管理者）と分ける**（#582）。
+      #   **同じメアドだと、ID 連携で下流の管理者に結び付く**（下流は、上流が確かめたメアドで既存の利用者に結び付ける）。
+      #   **ここで決めるテスト用の値**（配備の値ではない。RT-594・RT-595 は、この値をコンテナの設定から読む）。
+      - appSettings__AdministratorUID=stsonly-admin@stsonly.e2e.example
+      - appSettings__AdministratorPWD=E2E_Sts0nly_q8Vw3Lp6Zr
       - ASPNETCORE_HTTPS_PORTS=8081
       - Kestrel__Certificates__Default__Path=/https/aspnetapp.pfx
       - Kestrel__Certificates__Default__Password=${CERT_PASSWORD}
