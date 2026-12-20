@@ -32,6 +32,8 @@
 //**********************************************************************************
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Util.IdP;
@@ -73,6 +75,49 @@ namespace MultiPurposeAuthSite.Tests.Unit.IdP
             Assert.NotEqual(UserSessionProvider.HandleOf(id), UserSessionProvider.HandleOf(other));
             Assert.DoesNotContain(id, UserSessionProvider.HandleOf(id));
             Assert.NotEqual(UserSessionProvider.HashOf(id), UserSessionProvider.HandleOf(id));
+        }
+
+        /// <summary>記録を作る</summary>
+        private static UserSessionProvider.UserSession Session(string id, string stampHash, int minutesAgo)
+        {
+            return new UserSessionProvider.UserSession()
+            {
+                Id = id, UserId = "u", StampHash = stampHash,
+                CreatedDate = DateTime.UtcNow.AddMinutes(-minutesAgo), LastUsedDate = DateTime.UtcNow.AddMinutes(-minutesAgo)
+            };
+        }
+
+        [Theory]
+        [Basis("OWASP ASVS 5.0.0 7.1.2 / #579（設計：UserSessionProvider.SessionsToEnd の remarks。いま作った 1 つを含めて max 個にし、最後に使った時刻の古いものから終える）")]
+        [InlineData(0, "")]
+        [InlineData(-1, "")]
+        [InlineData(1, "a,b,c")]
+        [InlineData(2, "a,b")]
+        [InlineData(3, "a")]
+        [InlineData(4, "")]
+        [InlineData(10, "")]
+        public void 同時に持てる数を超えたら最後に使った時刻の古いものから終える(int max, string expected)
+        {
+            //  いまの SecurityStamp の記録は、新しい順に c・b・a（a が最も古い）と、いま作った new。
+            List<UserSessionProvider.UserSession> sessions = new List<UserSessionProvider.UserSession>()
+            {
+                Session("b", "now", 20), Session("new", "now", 0), Session("a", "now", 30), Session("c", "now", 10)
+            };
+
+            Assert.Equal(expected, string.Join(",", UserSessionProvider.SessionsToEnd(sessions, "now", "new", max)));
+        }
+
+        [Fact]
+        [Basis("OWASP ASVS 5.0.0 7.1.2 / #579（設計：UserSessionProvider.SessionsToEnd の remarks。数えるのは、いまの SecurityStamp の記録だけ）")]
+        public void 前のSecurityStampの記録は数えず終えない()
+        {
+            List<UserSessionProvider.UserSession> sessions = new List<UserSessionProvider.UserSession>()
+            {
+                Session("old1", "before", 90), Session("old2", "before", 80), Session("a", "now", 30), Session("new", "now", 0)
+            };
+
+            Assert.Empty(UserSessionProvider.SessionsToEnd(sessions, "now", "new", 2));
+            Assert.Equal(new[] { "a" }, UserSessionProvider.SessionsToEnd(sessions, "now", "new", 1).ToArray());
         }
     }
 }

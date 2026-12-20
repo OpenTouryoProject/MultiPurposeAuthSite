@@ -225,6 +225,7 @@ namespace MultiPurposeAuthSite
                             context.Identity?.GetUserId(),
                             context.Identity?.FindFirst(UserSessionProvider.SecurityStampClaimType)?.Value,
                             context.OwinContext.Get<string>(UserSessionProvider.CarryOverKey),
+                            context.OwinContext.Get<string>(UserSessionProvider.CurrentKey),
                             context.Request.Headers["User-Agent"],
                             context.Request.RemoteIpAddress);
                     },

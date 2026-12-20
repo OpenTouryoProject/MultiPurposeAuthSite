@@ -41,6 +41,9 @@
     @Html.AntiForgeryToken()
     @Html.ValidationSummary("", new { @class = "text-danger" })
 
+    @* **パスワードの欄で Enter を押しても、どのセッションも終えない**（暗黙の送信は form の最初の送信ボタンを押すので、押せない送信ボタンを先頭に置く。HTML Living Standard の Implicit submission。別のモデルのレビューで見つかった） *@
+    <button type="submit" id="implicit-submission" disabled hidden aria-hidden="true"></button>
+
     if (Model.Sessions.Count == 0)
     {
         <p>@ManageViews.SessionsNone</p>

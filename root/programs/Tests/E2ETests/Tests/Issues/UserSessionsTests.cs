@@ -105,6 +105,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Verify("うち 1 件が「このセッション」", rows.Count(x => x.Value) == 1,
                     "1 件", rows.Count(x => x.Value) + " 件");
 
+                //  **パスワードの欄で Enter を押すと、form の最初の送信ボタンが押される**（暗黙の送信）。先頭の行の「終了する」が押されないよう、最初の送信ボタンは押せないものにしてある。
+                //  レイアウトにもサインアウトの form が在るので、一覧の form の中で見る。
+                int table = list.IndexOf("id=\"sessions\"", StringComparison.Ordinal);
+                int form = (table < 0) ? -1 : list.LastIndexOf("<form", table, StringComparison.Ordinal);
+                Match firstButton = (form < 0) ? Match.Empty : Regex.Match(list.Substring(form), "<button[^>]*type=\"submit\"[^>]*>");
+                r.Verify("form の最初の送信ボタンは押せない（パスワードの欄で Enter を押しても、どのセッションも終えない）",
+                    firstButton.Success && firstButton.Value.Contains("disabled"),
+                    "disabled の送信ボタン", firstButton.Success ? firstButton.Value : "（送信ボタンが無い）");
+
                 string other = rows.Where(x => !x.Value).Select(x => x.Key).FirstOrDefault();
                 Assert.False(string.IsNullOrEmpty(other), "前提: いまのセッションでない行が在ること");
 
@@ -401,6 +410,48 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Verify("2 つ目のブラウザのセッションは、サインインしたまま", await second.IsSessionAliveAsync(),
                     "サインインしたまま", "**断られた**");
+            }
+
+            r.Done();
+        }
+
+        #endregion
+
+        #region RT-579.7
+
+        /// <summary>RT-579.7 サインアウトせずにサインインし直すと、そのブラウザの前の記録は消える</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT579_7_サインインし直すと前の記録は消える(string targetKey)
+        {
+            await using ThrowawayUser user = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_rt579_");
+
+            TestReport r = this.Report("RT-579.7",
+                "1 つ目のブラウザでサインアウトせずにサインインし直しても、/Manage/Sessions には、2 つのブラウザの 2 件だけが出る",
+                "**Cookie は上書きされ、前の記録はもう使われない**ので、一覧に残さず、同時に持てる数にも数えない。"
+                + "**以前は、使えない記録が掃除の期限（サインインから絶対の上限 + 1 日）まで一覧に残った**（別のモデルのレビューで見つかった）。",
+                "OWASP ASVS 5.0.0 7.5.2 / #579");
+
+            r.Target("POST /Account/Login（サインインしたまま）→ GET /Manage/Sessions（利用者 = 使い捨て）");
+
+            using (IdPClient first = user.Client())
+            using (IdPClient second = user.Client())
+            {
+                r.Step("(1) 2 つのブラウザでサインインし、1 つ目のブラウザでサインアウトせずにサインインし直す");
+
+                await first.SignInAsync();
+                await second.SignInAsync();
+                await first.SignInAsync(force: true);
+
+                Assert.True(await first.IsSessionAliveAsync(), "前提: サインインし直したブラウザで /Manage/Index が開けること");
+
+                r.Step("(2) 2 つ目のブラウザで一覧を開く");
+
+                List<KeyValuePair<string, bool>> rows = UserSessionsTests.Rows(await second.GetStringAsync("/Manage/Sessions"));
+
+                r.Verify("一覧は 2 件（サインインし直す前の記録は出ない）", rows.Count == 2, "2 件", rows.Count + " 件");
             }
 
             r.Done();

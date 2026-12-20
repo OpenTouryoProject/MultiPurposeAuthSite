@@ -56,7 +56,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     ///
     /// - **写した Cookie**（同じチケット）が断られ、**別にサインインしたセッション**（ほかの端末）は**サインインしたまま**であることを測る。
     ///   **その端末のセッションだけを終えるのは人の判断**（#579）。**#559 から #579 までは、サインアウトで SecurityStamp を変え、ほかのセッションも終えていた**
-    /// - **記録は要求のたびに確かめるので、写した Cookie はすぐに断られる。** 上限は、SecurityStamp の確かめの間隔に余裕（`MarginSeconds`）を足した長さのまま（#559 の作りに戻ったときに、待たずに落ちないため）
+    /// - **記録は要求のたびに確かめるので、写した Cookie はすぐに断られる。** 上限は、SecurityStamp の確かめの間隔に余裕（`MarginSeconds`）を足した長さのまま
+    /// - **別のセッションは、上限まで 1 秒ごとに見続ける**（#559 の作りなら、その間に断られる。1 回だけ見ると、net48 版では確かめの前に見て通ることがあった）
     /// - **使い捨ての利用者で回す**（`ThrowawayUser`）
     /// - **#559 の前は、写した Cookie が、上限まで待っても通ったまま。**
     /// </remarks>
@@ -178,13 +179,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     if (copiedAlive) await Task.Delay(1000);
                 }
 
-                r.Step("(4) 別にサインインしたセッションが、SecurityStamp の確かめの間隔を過ぎてもサインインしたままかを見る");
+                r.Step("(4) 別にサインインしたセッションが、上限（間隔 + " + MarginSeconds + " 秒）までサインインしたままかを、1 秒ごとに見る");
 
-                //  **#559 の作り（SecurityStamp を変える）なら、間隔のうちに断られる**ので、間隔を過ぎてから見る。
-                DateTime settled = start.AddSeconds(interval + 2);
-                if (DateTime.UtcNow < settled) await Task.Delay(settled - DateTime.UtcNow);
+                //  **#559 の作り（SecurityStamp を変える）なら、確かめの間隔のうちに断られる。**
+                //  **間隔を過ぎた後に 1 回だけ見ると、#579 の直す前の版でも net48 版では通った**（理由は確かめていない）。上限まで見続ける。
+                bool otherAlive = true;
 
-                bool otherAlive = await other.IsSessionAliveAsync();
+                while (otherAlive && DateTime.UtcNow < deadline)
+                {
+                    otherAlive = await other.IsSessionAliveAsync();
+                    if (otherAlive) await Task.Delay(1000);
+                }
 
                 r.Observe("断られるまでの秒数（上限まで待ったなら上限）",
                     ((int)(DateTime.UtcNow - start).TotalSeconds).ToString(CultureInfo.InvariantCulture));

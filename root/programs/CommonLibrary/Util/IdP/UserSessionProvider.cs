@@ -138,6 +138,7 @@ namespace MultiPurposeAuthSite.Util.IdP
         /// <param name="userId">サインインする利用者（Users.Id）</param>
         /// <param name="securityStamp">チケットに入る SecurityStamp</param>
         /// <param name="carriedOver">管理画面の再サインインが引き継ぐ識別子（無ければ null）</param>
+        /// <param name="replaced">この要求の確かめで通った記録の識別子（このブラウザが持っていたセッション。無ければ null）</param>
         /// <param name="userAgent">User-Agent</param>
         /// <param name="ipAddress">送信元のアドレス</param>
         /// <remarks>
@@ -145,9 +146,11 @@ namespace MultiPurposeAuthSite.Util.IdP
         /// **引き継ぐ識別子・既にある識別子の記録は、同じ利用者のものでなければ使わない**（新しく作る）。
         /// 使い続けるときは、SecurityStamp の指紋を、いまのものに書き直す（2FA の有効化などで変わった後の再サインイン）。
         /// **記録を作れなければ、識別子を書かない**（次の要求の確かめで断られる。記録の無いセッションを通さない）。
+        /// **新しく作ったら、このブラウザが持っていた記録（<paramref name="replaced"/>）を消す**（Cookie は上書きされ、もう使われない。
+        /// サインアウトせずにサインインし直すと、一覧に使えない記録が残り、同時に持てる数にも数えられていた。別のモデルのレビューで見つかった）。
         /// </remarks>
         public static void OnSigningIn(IDictionary<string, string> items, string userId, string securityStamp,
-            string carriedOver, string userAgent, string ipAddress)
+            string carriedOver, string replaced, string userAgent, string ipAddress)
         {
             if (items == null || string.IsNullOrEmpty(userId))
             {
@@ -193,14 +196,30 @@ namespace MultiPurposeAuthSite.Util.IdP
 
                 UserSessionProvider.Insert(session);
                 items[SessionIdKey] = session.Id;
-
-                UserSessionProvider.EnforceLimit(userId, session.StampHash, session.Id);
             }
             catch (Exception ex)
             {
                 //  **記録できなければ、識別子を書かない**（次の要求で断られる）。理由はログに残す。
                 Logging.MyOperationTrace("The sign-in session could not be recorded: " + ex.ToString());
+                UserSessionProvider.SweepIfNeeded();
+                return;
             }
+
+            //  **このブラウザが持っていた記録を消す**（Cookie は上書きされる。ほかの利用者の記録でも同じ）。
+            if (!string.IsNullOrEmpty(replaced) && replaced != carriedOver && replaced != items[SessionIdKey])
+            {
+                try
+                {
+                    UserSessionProvider.Delete(replaced);
+                }
+                catch (Exception ex)
+                {
+                    //  残っても、Cookie は上書きされるので使われない（掃除で消える）。
+                    Logging.MyOperationTrace("The replaced sign-in session could not be deleted: " + ex.GetType().Name);
+                }
+            }
+
+            UserSessionProvider.EnforceLimit(userId, UserSessionProvider.HashOf(securityStamp), items[SessionIdKey]);
 
             UserSessionProvider.SweepIfNeeded();
         }
@@ -438,14 +457,9 @@ namespace MultiPurposeAuthSite.Util.IdP
 
             try
             {
-                List<UserSession> alive = UserSessionProvider.GetByUser(userId)
-                    .Where(x => x.StampHash == stampHash && x.Id != newId)
-                    .OrderBy(x => x.LastUsedDate).ToList();
-
-                //  いま作った 1 つを含めて max 個にする。
-                for (int i = 0; i < alive.Count - (max - 1); i++)
+                foreach (string id in UserSessionProvider.SessionsToEnd(UserSessionProvider.GetByUser(userId), stampHash, newId, max))
                 {
-                    UserSessionProvider.Delete(alive[i].Id);
+                    UserSessionProvider.Delete(id);
                     Logging.MyOperationTrace(string.Format(
                         "The sign-in session of {0} was ended because the user has more than {1} sessions.", userId, max));
                 }
@@ -454,6 +468,32 @@ namespace MultiPurposeAuthSite.Util.IdP
             {
                 Logging.MyOperationTrace("The number of the sign-in sessions could not be limited: " + ex.ToString());
             }
+        }
+
+        /// <summary>
+        /// 同時に持てる数を超えたときに、終える記録を選ぶ（#579）。
+        /// </summary>
+        /// <param name="sessions">その利用者の記録</param>
+        /// <param name="stampHash">いまの SecurityStamp の指紋</param>
+        /// <param name="newId">いま作った記録の識別子（終えない）</param>
+        /// <param name="max">同時に持てる数（0 以下は上限なし）</param>
+        /// <returns>終える記録の識別子（最後に使った時刻の古い順）</returns>
+        /// <remarks>
+        /// **いま作った 1 つを含めて <paramref name="max"/> 個にする。** 数えるのは、いまの SecurityStamp の記録だけ。
+        /// **同時のサインインでは、互いを数えずに通り、一時的に上限を超えうる**（上限は、できる限りで守る。`13_CONFIGURATION.md`）。
+        /// </remarks>
+        public static List<string> SessionsToEnd(IEnumerable<UserSession> sessions, string stampHash, string newId, int max)
+        {
+            if (max <= 0 || sessions == null)
+            {
+                return new List<string>();
+            }
+
+            List<UserSession> alive = sessions
+                .Where(x => x.StampHash == stampHash && x.Id != newId)
+                .OrderBy(x => x.LastUsedDate).ToList();
+
+            return alive.Take(Math.Max(0, alive.Count - (max - 1))).Select(x => x.Id).ToList();
         }
 
         /// <summary>1 行を足す</summary>

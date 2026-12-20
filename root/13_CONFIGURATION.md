@@ -603,6 +603,52 @@ CreateJwkSetJson.exe
 - **上限を過ぎたら、サインインの画面へ送る**（OPERATION のログに 1 行）。**発行済みのトークン（access_token・refresh_token）は、それぞれの期限のまま**（セッションとは別）
 - **管理者は、利用者の詳細の画面（`/UsersAdmin/Details`）から、その利用者のすべてのセッションを終えられる**（SecurityStamp を変える。#568。OWASP ASVS 5.0.0 7.4.5）。確かめ（`SecurityStampValidateIntervalFromSeconds`。雛形 10 秒）の間隔のうちに終わる
 
+### サインインしたセッションの記録 — `UserSessions`（#579）— DDL が増える
+
+**サインインのたびに、サーバの側に記録を作り、要求のたびに記録が在るかを確かめる**（`UserSessionProvider`）。**記録の識別子は、認証のチケットの中に置く。**
+
+| 断るチケット | 理由 |
+|---|---|
+| **記録の識別子を持たない**（#579 の前の版が出したもの） | **版を上げると、すべての利用者が一度サインインし直す**（人の判断。#579） |
+| **記録が無い**（サインアウト・一覧で終えた・掃除した） | 終えたセッション |
+| **記録と利用者か SecurityStamp が合わない** | SecurityStamp を変えた（パスワードの変更・ほかのすべてを終える）セッション |
+| **記録を読めない**（DB の障害） | **記録の無いセッションを通さない**（DB に繋がらない間は、誰も使えない） |
+
+- **サインアウトは、その端末のセッションだけを終える**（記録を消す。人の判断。#579）。**#559 から #579 までは、サインアウトで SecurityStamp を変え、同じ利用者のすべての端末のセッションを終えていた**
+- **そのため、サインアウトの前に RP へ出した refresh_token は、サインアウトの後も使える**（人の判断。refresh_token はブラウザのセッションと切り離す。**#559 から #579 までは、サインアウトで失効していた**）。**失効させるのは `/revoke`（RFC 7009）と、SecurityStamp を変える操作**（パスワードの変更・下の「ほかのすべてを終える」・管理者の「すべてを終える」）。RP へのサインアウトの伝達は、Back-Channel・Front-Channel Logout（下の節）
+- **利用者は `/Manage/Sessions` で、サインインしているセッション**（サインインした時刻・最後に使った時刻・ブラウザ・IP アドレス）**を見て、1 つを終える・ほかのすべてを終える**（OWASP ASVS 5.0.0 7.5.2）。**終える前に今のパスワードを確かめる**（7.5.2 は、終える前に少なくとも 1 つの要素で認証し直すことを求める）。**ほかのすべてを終えるのは SecurityStamp を変えるので、refresh_token も失効する。** **STS 専用モードでも開く**（パスワードは外のストアで確かめる）
+- **管理者は、利用者の詳細の画面で、その利用者のセッションを 1 つずつ終えられる**（7.4.5。すべてを終えるのは上の `EndSessions`）
+- **最後に使った時刻は 1 分ごとに書き直す。** **IP アドレスは接続の送信元**（前段のプロキシの後ろでは、`ForwardedHeaders` などで送信元を直さない限り、プロキシのアドレスになる）
+- **サインアウトせずにサインインし直すと**（別の利用者でも）、**そのブラウザの前の記録を消す**（Cookie は上書きされる）
+- **サインインから `AuthCookieAbsoluteExpiresFromHours` ＋ 1 日を過ぎた記録は、書き込みのついでに 10 分に 1 回消す**
+
+| 設定 | 雛形 | 意味 |
+|---|---|---|
+| **`MaxConcurrentSessionsPerUser`**（#579） | **0（上限なし）** | **1 人の利用者が同時に持てるセッションの数**（OWASP ASVS 5.0.0 7.1.2）。**超えたサインインでは、最後に使った時刻が最も古いセッションを終える**（新しいサインインは断らない。断ると、乗っ取った側が上限まで埋めて、正規の利用者を締め出せる）。**数えるのは、いまの SecurityStamp の記録だけ。** 無い・読めない・0 以下は上限なし。**同時のサインインでは、互いを数えずに通るので、一時的に上限を超えうる**（上限は、できる限りで守る。次のサインインで数え直す） |
+
+**既に配備された DB には、表を足すこと**（`Create_UserStore.sql` には入っている）。**足さないと、誰もサインインできない**（記録を作れず、次の要求で断られる）。
+
+```sql
+-- SQL Server
+CREATE TABLE [UserSessions](
+    [Id] [nvarchar](38) NOT NULL,
+    [UserId] [nvarchar](38) NOT NULL,
+    [StampHash] [nvarchar](64) NOT NULL,
+    [CreatedDate] [datetime] NOT NULL,
+    [LastUsedDate] [datetime] NOT NULL,
+    [UserAgent] [nvarchar](256) NULL,
+    [IpAddress] [nvarchar](45) NULL,
+    CONSTRAINT [PK.UserSessions] PRIMARY KEY NONCLUSTERED ([Id] ASC)
+)
+CREATE NONCLUSTERED INDEX [IX_UserSessions.UserId] ON [UserSessions] ([UserId] ASC)
+ALTER TABLE [UserSessions] WITH CHECK ADD CONSTRAINT [FK.UserSessions.Users_UserId] FOREIGN KEY([UserId]) REFERENCES [Users] ([Id]) ON DELETE CASCADE
+```
+
+**Oracle / PostgreSQL も同じ形**（`Create_UserStore.sql` の 3 方言を参照。**Oracle は `NVARCHAR2` と `DATE`、PostgreSQL は `varchar` と `timestamp`、索引の名前は PostgreSQL だけ `IX_UserSessions_UserId`**）。**`UserAgent`・`IpAddress` は 3 方言とも NULL を許す**（Oracle は空の文字列を NULL として持つ）。
+
+> **`mem` では表は要らない**（プロセス内の辞書に持つ）。**インスタンスを増やすなら、DB のストアにする**（`mem` の記録はインスタンスごとなので、別のインスタンスへ振られた要求は断られる）。
+> **セッションの記録は、GDPR の個人データの書き出し（`/Manage/ManageGDPRData`）には入れていない**（削除では、外部キーと `mem` の削除で消える）。
+
 ### 認証の経路と強さ（#569）
 
 **サインインの経路と、経路ごとの要素・備えは、次のとおり**（OWASP ASVS 5.0.0 6.1.3・6.3.4。**この表に無い経路は持たない**）。

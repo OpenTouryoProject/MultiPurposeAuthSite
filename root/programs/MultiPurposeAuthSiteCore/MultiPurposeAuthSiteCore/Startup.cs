@@ -1299,6 +1299,7 @@ namespace MultiPurposeAuthSite
                 context.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value,
                 context.Principal?.FindFirst(UserSessionProvider.SecurityStampClaimType)?.Value,
                 context.HttpContext.Items[UserSessionProvider.CarryOverKey] as string,
+                context.HttpContext.Items[UserSessionProvider.CurrentKey] as string,
                 context.HttpContext.Request.Headers["User-Agent"].ToString(),
                 context.HttpContext.Connection.RemoteIpAddress?.ToString());
 
