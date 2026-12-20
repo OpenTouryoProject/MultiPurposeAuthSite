@@ -363,6 +363,7 @@
     <Compile Include="ViewModels\ManageConfigureTwoFactorViewModel.cs" />
     <Compile Include="ViewModels\ManageEmailViewModel.cs" />
     <Compile Include="ViewModels\ManageConsentGrantsViewModel.cs" />
+    <Compile Include="ViewModels\ManageSessionsViewModel.cs" />
     <Compile Include="ViewModels\ManageSaml2OAuth2DataListViewModel.cs" />
     <Compile Include="ViewModels\SoftwareStatementIssuerViewModel.cs" />
     <Compile Include="ViewModels\ManageIndexViewModel.cs" />

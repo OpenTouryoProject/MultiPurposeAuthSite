@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/21  玄人 幸道         新規（#579。サインインしたセッションをサーバの側で記録し、その端末のセッションだけを終えられるようにする）
+//*  2026/12/21  玄人 幸道         一覧の画面の読み方・手がかり・1 つを終える・ほかを消す、同時に持てる数の上限を足した（#579 の区切り 2）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -192,6 +193,8 @@ namespace MultiPurposeAuthSite.Util.IdP
 
                 UserSessionProvider.Insert(session);
                 items[SessionIdKey] = session.Id;
+
+                UserSessionProvider.EnforceLimit(userId, session.StampHash, session.Id);
             }
             catch (Exception ex)
             {
@@ -344,6 +347,112 @@ namespace MultiPurposeAuthSite.Util.IdP
                 return cnn.Query<UserSession>(
                     UserSessionProvider.SelectColumns() + " WHERE " + Column("UserId") + " = " + Prefix() + "UserId",
                     new { UserId = userId }).OrderByDescending(x => x.CreatedDate).ToList();
+            }
+        }
+
+        /// <summary>利用者の、いまも使えるセッションの記録を読む（一覧の画面）</summary>
+        /// <param name="userId">Users.Id</param>
+        /// <param name="securityStamp">利用者のいまの SecurityStamp</param>
+        /// <returns>記録（最後に使った時刻の新しいものから）</returns>
+        /// <remarks>
+        /// **いまの SecurityStamp で作ったもので、サインインから絶対の上限（`AuthCookieAbsoluteExpiresFromHours`）を過ぎていないものだけ**を返す
+        /// （SecurityStamp が変わった記録は、要求の確かめで断られるので、終わったセッションである）。
+        /// </remarks>
+        public static List<UserSession> GetAliveByUser(string userId, string securityStamp)
+        {
+            string hash = UserSessionProvider.HashOf(securityStamp);
+            DateTime from = DateTime.UtcNow - Config.AuthCookieAbsoluteExpiresFromHours;
+
+            return UserSessionProvider.GetByUser(userId)
+                .Where(x => x.StampHash == hash && from < x.CreatedDate)
+                .OrderByDescending(x => x.LastUsedDate).ToList();
+        }
+
+        /// <summary>画面に出す、記録の手がかり（記録の識別子そのものは出さない）</summary>
+        /// <param name="id">記録の識別子</param>
+        /// <returns>手がかり</returns>
+        /// <remarks>
+        /// **記録の識別子は、チケットに書く値**なので、画面（管理者が見る画面を含む）には出さず、その指紋を出す。
+        /// 終える操作は、利用者の記録の中から指紋で引く。
+        /// </remarks>
+        public static string HandleOf(string id)
+        {
+            return UserSessionProvider.HashOf("session:" + id);
+        }
+
+        /// <summary>利用者のセッションを 1 つ終える（一覧の画面の操作）</summary>
+        /// <param name="userId">Users.Id</param>
+        /// <param name="handle">記録の手がかり（<see cref="HandleOf"/>）</param>
+        /// <returns>終えたなら true（その利用者の記録に無ければ false）</returns>
+        /// <remarks>**ほかの利用者の記録は終えない**（手がかりは、その利用者の記録の中だけで引く）。</remarks>
+        public static bool EndOfUser(string userId, string handle)
+        {
+            if (string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(handle))
+            {
+                return false;
+            }
+
+            UserSession found = UserSessionProvider.GetByUser(userId)
+                .FirstOrDefault(x => UserSessionProvider.HandleOf(x.Id) == handle);
+
+            if (found == null)
+            {
+                return false;
+            }
+
+            UserSessionProvider.Delete(found.Id);
+            return true;
+        }
+
+        /// <summary>利用者の、ほかのセッションの記録を消す（「ほかのすべてのセッションを終える」の後始末）</summary>
+        /// <param name="userId">Users.Id</param>
+        /// <param name="keepId">残す記録の識別子（いまのセッション。無ければすべて消す）</param>
+        public static void DeleteOthersOfUser(string userId, string keepId)
+        {
+            foreach (UserSession s in UserSessionProvider.GetByUser(userId))
+            {
+                if (s.Id != keepId)
+                {
+                    UserSessionProvider.Delete(s.Id);
+                }
+            }
+        }
+
+        /// <summary>同時に持てる数（`MaxConcurrentSessionsPerUser`）を超えた分を終える</summary>
+        /// <param name="userId">Users.Id</param>
+        /// <param name="stampHash">いまの SecurityStamp の指紋</param>
+        /// <param name="newId">いま作った記録の識別子（終えない）</param>
+        /// <remarks>
+        /// **最後に使った時刻が最も古いものから終える**（新しいサインインは断らない。断ると、乗っ取った側が上限まで埋めて、正規の利用者を締め出せる）。
+        /// **数えるのは、いまの SecurityStamp の記録だけ**（ほかは、すでに断られる）。
+        /// 終えられなくても、サインインは続ける（理由はログに残す）。
+        /// </remarks>
+        private static void EnforceLimit(string userId, string stampHash, string newId)
+        {
+            int max = Config.MaxConcurrentSessionsPerUser;
+
+            if (max <= 0)
+            {
+                return;
+            }
+
+            try
+            {
+                List<UserSession> alive = UserSessionProvider.GetByUser(userId)
+                    .Where(x => x.StampHash == stampHash && x.Id != newId)
+                    .OrderBy(x => x.LastUsedDate).ToList();
+
+                //  いま作った 1 つを含めて max 個にする。
+                for (int i = 0; i < alive.Count - (max - 1); i++)
+                {
+                    UserSessionProvider.Delete(alive[i].Id);
+                    Logging.MyOperationTrace(string.Format(
+                        "The sign-in session of {0} was ended because the user has more than {1} sessions.", userId, max));
+                }
+            }
+            catch (Exception ex)
+            {
+                Logging.MyOperationTrace("The number of the sign-in sessions could not be limited: " + ex.ToString());
             }
         }
 

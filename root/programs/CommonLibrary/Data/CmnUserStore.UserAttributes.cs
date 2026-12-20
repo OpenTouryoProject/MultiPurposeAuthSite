@@ -34,6 +34,7 @@
 //*  2026/11/03  玄人 幸道         読み取りの失敗を握らず投げ直す。デッドロックの犠牲なら読み直す（#331）
 //*  2026/12/20  玄人 幸道         STS 専用モードでは、メアドでもテスト用の利用者を引く（#594）
 //*  2026/12/20  玄人 幸道         STS 専用モードでは、外のストアで引いてから影の行を返す（#595）
+//*  2026/12/21  玄人 幸道         STS 専用モードでは、パスワードを持つ（外のストアが持つ）と答えるようにした（#579）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -65,7 +66,7 @@ namespace MultiPurposeAuthSite.Data
 
         /// <summary>ユーザがパスワードを持っているか</summary>
         /// <param name="user">ApplicationUser</param>
-        /// <returns>真・偽：ユーザがパスワードを持っているか</returns>
+        /// <returns>真・偽：ユーザがパスワードを持っているか（STS 専用モードでは真。#579）</returns>
         public static bool HasPassword(ApplicationUser user)
         {
             // ストレージを直接、触らない。
@@ -76,6 +77,13 @@ namespace MultiPurposeAuthSite.Data
                 MethodBase.GetCurrentMethod().DeclaringType.FullName +
                 "." + MethodBase.GetCurrentMethod().Name +
                 Logging.GetParametersString(MethodBase.GetCurrentMethod().GetParameters()));
+
+            // **STS 専用モードでは、パスワードは外のストアが持つ**（影の行はハッシュを持たない。#595）。
+            //   **持たないと答えると、今のパスワードを確かめる操作（セッションを終える。#579）を、パスワードを設定していないとして断る。**
+            if (OnlySts.STSOnly_P)
+            {
+                return true;
+            }
 
             // ユーザがパスワードを持っているか
             return !string.IsNullOrEmpty(user.PasswordHash);

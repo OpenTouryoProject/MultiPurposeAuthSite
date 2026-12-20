@@ -186,6 +186,8 @@
     "AuthCookieSlidingExpiration": "true",
     // サインインのセッションの絶対の上限（時間。スライドしても、これを過ぎたらサインインし直す。30 日 = 720 時間。#568）
     "AuthCookieAbsoluteExpiresFromHours": "720",
+    // 1 人の利用者が同時に持てるサインインのセッションの数（超えたら、最後に使った時刻が最も古いセッションを終える。0 は上限なし。#579）
+    "MaxConcurrentSessionsPerUser": "0",
     // SecurityStamp（検証間隔は10秒、本番は長めに設定
     "SecurityStampValidateIntervalFromSeconds": "10",
 

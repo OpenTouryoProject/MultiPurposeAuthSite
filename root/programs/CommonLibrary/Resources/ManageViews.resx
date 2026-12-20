@@ -492,4 +492,34 @@
   <data name="CurrentPasswordPlaceholder" xml:space="preserve">
     <value>Current password</value>
   </data>
+  <data name="SessionsTitle" xml:space="preserve">
+    <value>Signed-in sessions</value>
+  </data>
+  <data name="IndexSessionsActionLink" xml:space="preserve">
+    <value>Manage</value>
+  </data>
+  <data name="SessionsNone" xml:space="preserve">
+    <value>There are no signed-in sessions.</value>
+  </data>
+  <data name="SessionsSignedInAt" xml:space="preserve">
+    <value>Signed in (UTC)</value>
+  </data>
+  <data name="SessionsLastUsedAt" xml:space="preserve">
+    <value>Last used (UTC)</value>
+  </data>
+  <data name="SessionsUserAgent" xml:space="preserve">
+    <value>Browser</value>
+  </data>
+  <data name="SessionsIpAddress" xml:space="preserve">
+    <value>IP address</value>
+  </data>
+  <data name="SessionsCurrent" xml:space="preserve">
+    <value>This session</value>
+  </data>
+  <data name="SessionsEndButton" xml:space="preserve">
+    <value>End</value>
+  </data>
+  <data name="SessionsEndOthersButton" xml:space="preserve">
+    <value>End all other sessions</value>
+  </data>
 </root>

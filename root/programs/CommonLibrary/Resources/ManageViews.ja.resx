@@ -495,4 +495,34 @@
   <data name="CurrentPasswordPlaceholder" xml:space="preserve">
     <value>現在のパスワード</value>
   </data>
+  <data name="SessionsTitle" xml:space="preserve">
+    <value>サインインしているセッション</value>
+  </data>
+  <data name="IndexSessionsActionLink" xml:space="preserve">
+    <value>管理</value>
+  </data>
+  <data name="SessionsNone" xml:space="preserve">
+    <value>サインインしているセッションはありません。</value>
+  </data>
+  <data name="SessionsSignedInAt" xml:space="preserve">
+    <value>サインインした時刻（UTC）</value>
+  </data>
+  <data name="SessionsLastUsedAt" xml:space="preserve">
+    <value>最後に使った時刻（UTC）</value>
+  </data>
+  <data name="SessionsUserAgent" xml:space="preserve">
+    <value>ブラウザ</value>
+  </data>
+  <data name="SessionsIpAddress" xml:space="preserve">
+    <value>IP アドレス</value>
+  </data>
+  <data name="SessionsCurrent" xml:space="preserve">
+    <value>このセッション</value>
+  </data>
+  <data name="SessionsEndButton" xml:space="preserve">
+    <value>終了する</value>
+  </data>
+  <data name="SessionsEndOthersButton" xml:space="preserve">
+    <value>ほかのすべてのセッションを終了する</value>
+  </data>
 </root>

@@ -33,6 +33,7 @@
 //*  2026/12/20  玄人 幸道         RT-582.1〜.4（STS 専用モードの上流との OIDC・SAML2 の連携、閉じた画面、トークンと UserInfo の値）を足した（#582）
 //*  2026/12/20  玄人 幸道         RT-596.1（STS 専用モードの GDPR の個人データの削除）を足した（#596）
 //*  2026/12/21  玄人 幸道         RT-595.3 を、サインアウトの前の refresh_token が使えるままであることを確かめる形に直した（#579）
+//*  2026/12/21  玄人 幸道         STS 専用モードで、セッションを一覧して 1 つ終える RT-579.6 を足した（#579）
 //**********************************************************************************
 
 using System;
@@ -66,6 +67,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | **`RT-582.2`** | **同じことを SAML2 で** |
     /// | **`RT-582.3`** | **管理者でも、利用者の登録・属性の編集・管理の画面が開かない。同意の記録の画面は開く** |
     /// | **`RT-582.4`** | **id_token・UserInfo の利用者の値は外のストアの値で、ROPC も外のストアのパスワードで確かめる** |
+    /// | **`RT-579.6`** | **サインインしているセッションの一覧が開き、外のストアのパスワードで、ほかのセッションを 1 つ終えられる** |
     /// | **`RT-596.1`** | **GDPR の個人データの削除は 500 にならず、MPAS が持つ分を消す。以前のセッションと refresh_token は通らず、サインインし直せ、同意は求め直し、`sub` は変わらない** |
     ///
     /// - **以前は、メアドでは 500**（STS 専用モードの `FindByEmail` が `StopUserStoreException` を投げた）、
@@ -771,6 +773,60 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Verify("sub は変わらない（外のストアの識別子が同じ）", !string.IsNullOrEmpty(sub) && sub == subAgain,
                     "削除の前と同じ", sub == subAgain ? "同じ" : "**違う**");
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-579.6
+
+        /// <summary>RT-579.6 STS 専用モードで、サインインしているセッションを一覧し、1 つ終える</summary>
+        /// <returns>Task</returns>
+        [SkippableFact]
+        public async Task RT57906_STS専用モードでセッションを一覧して終える()
+        {
+            using (IdPClient first = ContainerTargets.Client(ContainerTargets.StsOnlyKey))
+            using (IdPClient second = ContainerTargets.Client(ContainerTargets.StsOnlyKey))
+            {
+                TestReport r = this.Report("RT-579.6",
+                    "**STS 専用モードの配備で、/Manage/Sessions が開き、外のストアのパスワードを確かめて、ほかのブラウザのセッションを 1 つ終えられる**",
+                    "**セッションは MPAS の状態**なので、STS 専用モードでも一覧して終えられる（同意の一覧と同じ）。"
+                    + "**影の行はパスワードのハッシュを持たない**ので、パスワードを持たない利用者として断らず、外のストアで確かめる（#595）。",
+                    "OWASP ASVS 5.0.0 7.5.2 / #579 / #595");
+
+                r.Target(first.Target.DisplayName + "（" + first.Target.BaseUrl + "）");
+                StsOnlySignInTests.AssertStsOnly(first);
+
+                r.Step("(1) 2 つのブラウザでサインインする");
+
+                await StsOnlySignInTests.SignInAsAdministratorAsync(first);
+                await StsOnlySignInTests.SignInAsAdministratorAsync(second);
+
+                r.Step("(2) 1 つ目のブラウザで一覧を開き、もう 1 件を、外のストアのパスワードで終える");
+
+                string list = await first.GetStringAsync("/Manage/Sessions");
+                System.Text.RegularExpressions.Match other = System.Text.RegularExpressions.Regex.Match(
+                    list ?? "", "<tr data-session=\"([^\"]+)\" data-current=\"false\"");
+
+                r.Verify("一覧に、いまのセッションでない行が在る", other.Success, "在る", other.Success ? "在る" : "**無い**");
+
+                HttpResponseMessage ended = await first.PostFormAsync("/Manage/EndSession",
+                    new Dictionary<string, string>()
+                    {
+                        { "__RequestVerificationToken", Html.Antiforgery(list) },
+                        { "handle", other.Groups[1].Value },
+                        { "password", first.Config.Get("AdministratorPWD") }
+                    });
+
+                string location = ended.Headers.Location?.ToString() ?? "";
+                r.Verify("一覧へ戻り、終えたことを知らせる", location.Contains("EndSessionSuccess"),
+                    "Message=EndSessionSuccess へのリダイレクト",
+                    "HTTP " + (int)ended.StatusCode + " → " + (string.IsNullOrEmpty(location) ? "（無し）" : location));
+
+                r.Verify("2 つ目のブラウザのセッションは断られる", !await second.IsSessionAliveAsync(), "断られる", "断られる");
+                r.Verify("1 つ目のブラウザは、サインインしたまま", await first.IsSessionAliveAsync(), "サインインしたまま", "サインインしたまま");
 
                 r.Done();
             }

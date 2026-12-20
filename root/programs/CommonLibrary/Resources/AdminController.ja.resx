@@ -147,4 +147,7 @@
   <data name="UnAuthorized" xml:space="preserve">
     <value>付与された権限で、この操作は認可されません。</value>
   </data>
+  <data name="EndSessionSuccess" xml:space="preserve">
+    <value>ユーザーのセッションを終了しました。</value>
+  </data>
 </root>

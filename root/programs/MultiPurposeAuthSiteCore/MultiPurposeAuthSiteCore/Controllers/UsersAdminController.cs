@@ -21,6 +21,7 @@
 //*  2026/12/10  玄人 幸道         編集で入力の検証に失敗したら、リダイレクトせずに、入力した値と項目ごとのエラーを付けて出し直す（#517）
 //*  2026/12/18  玄人 幸道         管理者が、利用者のすべてのセッションを終える操作（POST /UsersAdmin/EndSessions）を足した（OWASP ASVS 5.0.0 7.4.5。#568）
 //*  2026/12/18  玄人 幸道         EndSessions のログの利用者名を LogSanitizer に通した（#568 の別モデルのレビュー）
+//*  2026/12/21  玄人 幸道         利用者の詳細に、サインインしているセッションの一覧と、1 つを終える操作（POST /UsersAdmin/EndSession）を足し、すべてを終える操作で記録も消すようにした（OWASP ASVS 5.0.0 7.4.5。#579）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -75,6 +76,8 @@ namespace MultiPurposeAuthSite.Controllers
             DeleteSuccess,
             /// <summary>EndSessionsSuccess（#568）</summary>
             EndSessionsSuccess,
+            /// <summary>EndSessionSuccess（#579）</summary>
+            EndSessionSuccess,
             /// <summary>Error</summary>
             Error
         }
@@ -200,6 +203,7 @@ namespace MultiPurposeAuthSite.Controllers
                 : message == EnumAdminMessageId.EditSuccess ? Resources.AdminController.EditSuccess
                 : message == EnumAdminMessageId.DeleteSuccess ? Resources.AdminController.DeleteSuccess
                 : message == EnumAdminMessageId.EndSessionsSuccess ? Resources.AdminController.EndSessionsSuccess
+                : message == EnumAdminMessageId.EndSessionSuccess ? Resources.AdminController.EndSessionSuccess
                 : "";
 
             // ユーザ一覧表示
@@ -253,6 +257,18 @@ namespace MultiPurposeAuthSite.Controllers
             // ユーザ詳細表示
             //   **配列で渡す**（ビューが Length で件数を見るため）。
             ViewBag.RoleNames = (await UserManager.GetRolesAsync(user)).ToArray();
+
+            // **サインインしているセッション**（#579。OWASP ASVS 5.0.0 7.4.5。記録の識別子そのものは出さない）
+            ViewBag.Sessions = UserSessionProvider.GetAliveByUser(user.Id, user.SecurityStamp)
+                .Select(x => new UserSessionViewModel()
+                {
+                    Handle = UserSessionProvider.HandleOf(x.Id),
+                    CreatedDate = x.CreatedDate,
+                    LastUsedDate = x.LastUsedDate,
+                    UserAgent = x.UserAgent,
+                    IpAddress = x.IpAddress
+                }).ToList();
+
             return View(user);
         }
 
@@ -653,7 +669,41 @@ namespace MultiPurposeAuthSite.Controllers
                 "The administrator ended all sessions of {0}({1}).", user.Id,
                 LogSanitizer.Sanitize(user.UserName ?? "", Const.LogDetailMaxLength)));
 
+            // **記録も消す**（#579。残しても、SecurityStamp が合わないので断られる）
+            UserSessionProvider.DeleteOthersOfUser(user.Id, null);
+
             return RedirectToAction("Index", new { Message = EnumAdminMessageId.EndSessionsSuccess });
+        }
+
+        /// <summary>
+        /// 利用者のセッションを 1 つ終える（#579）
+        /// POST: /UsersAdmin/EndSession/5
+        /// </summary>
+        /// <param name="id">string</param>
+        /// <param name="handle">記録の手がかり（`UserSessionProvider.HandleOf`）</param>
+        /// <returns>ActionResultを非同期に返す</returns>
+        /// <remarks>
+        /// **その端末のセッションの記録を消す**（OWASP ASVS 5.0.0 7.4.5）。**SecurityStamp は変えない**ので、ほかの端末のセッションと refresh_token は残る（すべてを終えるのは `EndSessions`）。
+        /// **手がかりは、その利用者の記録の中だけで引く**（ほかの利用者の記録は終えない）。
+        /// </remarks>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<ActionResult> EndSession(string id, string handle)
+        {
+            await this.AuthorizeAsync();
+
+            ApplicationUser user = string.IsNullOrEmpty(id) ? null : await UserManager.FindByIdAsync(id);
+
+            if (user == null || !UserSessionProvider.EndOfUser(user.Id, handle))
+            {
+                return RedirectToAction("Index", new { Message = EnumAdminMessageId.Error });
+            }
+
+            Logging.MyOperationTrace(string.Format(
+                "The administrator ended a session of {0}({1}).", user.Id,
+                LogSanitizer.Sanitize(user.UserName ?? "", Const.LogDetailMaxLength)));
+
+            return RedirectToAction("Index", new { Message = EnumAdminMessageId.EndSessionSuccess });
         }
 
         #endregion

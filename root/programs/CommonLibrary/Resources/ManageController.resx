@@ -201,4 +201,10 @@
   <data name="InvalidPhoneNumberFormat" xml:space="preserve">
     <value>Enter the phone number in the international format, starting with + and the country code (e.g. +81 90 1234 5678).</value>
   </data>
+  <data name="EndSessionSuccess" xml:space="preserve">
+    <value>The session was ended.</value>
+  </data>
+  <data name="EndOtherSessionsSuccess" xml:space="preserve">
+    <value>All other sessions were ended.</value>
+  </data>
 </root>
