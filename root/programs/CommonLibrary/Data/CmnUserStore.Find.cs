@@ -32,6 +32,7 @@
 //*  2026/10/30  玄人 幸道         利用者の一覧で、失敗しても 500 にせず、mem でも検索条件と件数を効かせる・ToUpperInvariant に揃える（#294）
 //*  2026/10/30  玄人 幸道         net48 の mem で、利用者名を大文字小文字を区別せずに引く（#294）
 //*  2026/11/03  玄人 幸道         読み取りの失敗を握らず投げ直す。デッドロックの犠牲なら読み直す（#331）
+//*  2026/12/20  玄人 幸道         STS 専用モードのテスト用の利用者を 1 か所で作り、利用者名でも引く（#594）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -107,16 +108,8 @@ namespace MultiPurposeAuthSite.Data
                     // テスト：管理者ユーザを返す。
                     //   **どの Id でも管理者を返す**（テスト用のコード）。
                     //   **STS 専用の配備で使うなら、既存のユーザストアを引く実装に置き換える。**
-                    user = ApplicationUser.CreateUser(
-                        UserIdentifier.UserNameFromEmail(Config.AdministratorUID),
-                        Config.AdministratorUID, true);
+                    user = CmnUserStore.CreateStsOnlyTestUser();
                     user.Id = userId;
-
-#if NETFX
-                    user.PasswordHash = (new CustomPasswordHasher()).HashPassword(Config.AdministratorPWD);
-#else
-                    user.PasswordHash = (new CustomPasswordHasher<ApplicationUser>()).HashPassword(user, Config.AdministratorPWD);
-#endif
 
                     return user;
 
@@ -195,6 +188,61 @@ namespace MultiPurposeAuthSite.Data
             return user;
         }
 
+        #region STS 専用モードのテスト用の利用者（#594）
+
+        /// <summary>STS 専用モードのテスト用の利用者（管理者）を作る</summary>
+        /// <returns>ApplicationUser（Id は新しく作られる）</returns>
+        /// <remarks>
+        /// **雛形の「テスト用のコード」**（既存の利用者のストアの代わり）。**`FindById`・`FindByName`・`FindByEmail` が同じ利用者を作る**（#594）。
+        /// **以前は `FindByEmail` だけがこの分岐を持たずに例外を投げ、メアドのサインインが 500 になっていた。**
+        /// **STS 専用の配備で使うなら、既存のユーザストアを引く実装に置き換える。**
+        /// </remarks>
+        private static ApplicationUser CreateStsOnlyTestUser()
+        {
+            ApplicationUser user = ApplicationUser.CreateUser(
+                UserIdentifier.UserNameFromEmail(Config.AdministratorUID),
+                Config.AdministratorUID, true);
+
+#if NETFX
+            user.PasswordHash = (new CustomPasswordHasher()).HashPassword(Config.AdministratorPWD);
+#else
+            user.PasswordHash = (new CustomPasswordHasher<ApplicationUser>()).HashPassword(user, Config.AdministratorPWD);
+#endif
+
+            return user;
+        }
+
+        /// <summary>入力が、STS 専用モードのテスト用の利用者（管理者）を指すか</summary>
+        /// <param name="value">利用者名かメアド（net10.0 は正規化した値が来る）</param>
+        /// <param name="byEmail">メアドで引くなら true（メアドだけと比べる）。利用者名で引くなら false（利用者名とメアドの両方と比べる）</param>
+        /// <returns>指すなら true</returns>
+        /// <remarks>
+        /// **比べ方は、以前の `FindByName` のまま**（net48 は大文字小文字を区別し、net10.0 は区別しない。net10.0 は正規化した値が来る）。
+        /// </remarks>
+        private static bool IsStsOnlyTestUser(string value, bool byEmail)
+        {
+            if (string.IsNullOrEmpty(value) || string.IsNullOrEmpty(Config.AdministratorUID))
+            {
+                return false;
+            }
+
+#if NETFX
+            StringComparison comparison = StringComparison.Ordinal;
+#else
+            StringComparison comparison = StringComparison.OrdinalIgnoreCase;
+#endif
+
+            if (string.Equals(value, Config.AdministratorUID, comparison))
+            {
+                return true;
+            }
+
+            return !byEmail && string.Equals(
+                value, UserIdentifier.UserNameFromEmail(Config.AdministratorUID), comparison);
+        }
+
+        #endregion
+
         /// <summary>FindByName（**デッドロックの犠牲になったら、読み直す**。#331）</summary>
         /// <remarks>本体は `FindByNameOnce`。</remarks>
         public static ApplicationUser FindByName(string userName)
@@ -231,20 +279,11 @@ namespace MultiPurposeAuthSite.Data
                     // 既存のユーザストアに接続して、ユーザを返す。
 
                     // テスト：管理者ユーザを返す。
-#if NETFX
-                    if (userName == Config.AdministratorUID)
-#else
-                    if (userName.ToUpperInvariant() == Config.AdministratorUID.ToUpperInvariant())
-#endif
+                    //   **利用者名（`AdministratorUID` の `@` の前）でも引く**（#594。サインインの画面は、`@` の無い入力を利用者名として引く。#151）。
+                    //   **メアド（`AdministratorUID`）でも引く**のは、#151 より前の互換である。
+                    if (CmnUserStore.IsStsOnlyTestUser(userName, byEmail: false))
                     {
-                        user = ApplicationUser.CreateUser(
-                        UserIdentifier.UserNameFromEmail(Config.AdministratorUID),
-                        Config.AdministratorUID, true);
-#if NETFX
-                        user.PasswordHash = (new CustomPasswordHasher()).HashPassword(Config.AdministratorPWD);
-#else
-                        user.PasswordHash = (new CustomPasswordHasher<ApplicationUser>()).HashPassword(user, Config.AdministratorPWD);
-#endif
+                        user = CmnUserStore.CreateStsOnlyTestUser();
                     }
 
                     #endregion

@@ -2784,6 +2784,18 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **#589 で独自の `scopes` を消し、「`scopes` も残る」を「`scopes` が無い」に変えた**（期待値の変更）。**消す前の書く側に一時的に戻すと、`RT-584.1`・`.2` と `RT-590.1`（一覧の外の項目）が両版で落ちた**
 - **範囲を読む E2E は、`Jwt.Scopes`（`scope` を空白で分ける）で読む**（#589 の前は `scopes` の配列を読んでいた）
 
+##### STS 専用モードのサインイン（`RT-594.*`。#594）
+
+| | 測ること |
+|---|---|
+| **`RT-594.1`** | **STS 専用モードの上流コンテナ（`stsonly`）で、管理者（`AdministratorUID`）のメアドでも利用者名でもサインインでき、保護された画面でサインインの画面へ戻されない。誤ったパスワードでは入れない** |
+
+- **STS 専用モード**は、`EnableSignupProcess`・`EnableEditingOfUserAttribute`・`EnableAdministrationOfUsersAndRoles` を 3 つとも false にした配備（`Util/Sts/OnlySts`）。**利用者の引き方は雛形の「テスト用のコード」**（`CmnUserStore` が管理者を返す）なので、**サインインできるのは管理者だけ**
+- **以前は誰もサインインできなかった**：メアドでは 500（STS 専用モードの `FindByEmail` が `StopUserStoreException` を投げた）、利用者名ではサインインの失敗（`FindByName` が、入力を `AdministratorUID` のメアドとしか比べなかった）。**#151 でサインインの画面が `@` を含む入力をメアドとして引くようにしてから**である
+- **直す前に落ちることを確かめた**：直す前の版に戻すと、メアドのサインインで落ちた。**利用者名の一致だけを外しても、メアドのサインインで落ちた**（サインインの画面は、メアドで引いた利用者の利用者名で `PasswordSignInAsync` を呼ぶので、メアドのサインインも利用者名で引けることに頼る）
+- **相手はコンテナなので、net10.0 版だけ。** **net48 版は E2E では測っていない**（#594 で、net48 版を STS 専用モードの環境変数で起動し、メアドと利用者名でサインインできることを手で確かめた）
+- **コンテナが起動していなければ Skip になる**（ほかの上流のコンテナと同じ）
+
 ##### JWT のアクセス トークンの形と、資源の側の確かめ（`RT-588.*`。#588）
 
 | | 測ること |
@@ -4495,6 +4507,23 @@ Remove-Item Env:ForwardedHeadersKnownProxies
 > **ビルドせずに `test.ps1` を回すと、古い実装のまま通ってしまう**
 > （実測 : `Co.IdFederationUpstreams` から DB の読み出しを外したとき、
 > **core だけ落ち、netfx は通った**。`dotnet run` は起動時に作り直す）。
+
+##### STS 専用モードの上流コンテナ（`stsonly`。#594・#582）
+
+**STS 専用モードの配備（利用者のストアを連携するだけの上流）を測るために在る**（`RT-594.1`）。
+
+| | 値 | なぜ |
+|---|---|---|
+| URL | **`https://localhost:44309`** | 口はポートで分ける |
+| STS 専用モード | **`EnableSignupProcess`・`EnableEditingOfUserAttribute`・`EnableAdministrationOfUsersAndRoles` を 3 つとも `false`** | 3 つとも false で STS 専用モードになる（`Util/Sts/OnlySts`） |
+| `IssuerId` | **`https://stsonly.ssoauth.opentouryo.com`** | ほかの IdP と同じ `iss` を名乗らない |
+| 署名鍵 | **`SHA256RSA_Upstream.*` ＋ `JwkSet_Upstream.json`**（上流 1 と同じ） | 鍵を分ける理由が無い（下流は上流の行の証明書で確かめる） |
+| `CookieNamePrefix` | **`stsonly_`** | Cookie はポートで分かれない（RFC 6265 §8.5） |
+| 鍵・ログの置き場 | `container/E2E/keys-stsonly` / `container/E2E/logs-stsonly` | 他と分ける（#279） |
+| クライアント | **ホストの両版の下流と同じ `*c1`・`*f2`**（上流 1 と同じ秘密・折り返し口） | 下流の折り返し口は、上流によらず 1 つ |
+
+- **サインインできるのは管理者（`AdministratorUID`）だけ**（雛形の「テスト用のコード」。種データの利用者は居ない）。**`ContainerTargets.BothContainers` には入れない**
+- **起動は、ほかのコンテナと同じ**（`2_DockerComposeUp.bat`）。**止まっていると `RT-594.1` が Skip になる**
 
 ##### 2 つ目の上流コンテナ（`upstream2`。#292 の段階 1）
 

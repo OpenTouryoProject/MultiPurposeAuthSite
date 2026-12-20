@@ -2,7 +2,7 @@
 rem NOTE: keep this file pure ASCII. cmd.exe reads a batch file by byte offset, so non-ASCII text
 rem       can break lines depending on the console code page (root/11_CODING.md section 4. #342).
 rem
-rem Rebuild and start the IdPs (upstream, upstream2, downstream), jwks and Keycloak (#250 / #281 / #284 / #292 / #470).
+rem Rebuild and start the IdPs (upstream, upstream2, stsonly, downstream), jwks and Keycloak (#250 / #281 / #284 / #292 / #470 / #594).
 rem
 rem   Preparation (publish and certificate) is 1_PublishIdP.ps1 (#340). Run it first after changing MPAS.
 rem   If the published output is older than the sources, a warning is shown (..\Common\CheckPublishFreshness.ps1).
@@ -20,6 +20,7 @@ echo.
 echo  The IdP containers have been started (UserStoreType=mem).
 echo    upstream     : https://localhost:44301
 echo    upstream2    : https://localhost:44304
+echo    stsonly      : https://localhost:44309   (an upstream in STS-only mode. RT-594.*)
 echo    downstream   : https://localhost:44303
 echo    jwks (nginx) : http://localhost:44305   (stands in for a client's jwks_uri. RT-309.*)
 echo    keycloak     : https://localhost:44308   (another implementation of IdP for interop. RT-470.*; takes about 30 seconds to import the realm)

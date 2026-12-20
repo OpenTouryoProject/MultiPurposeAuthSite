@@ -253,6 +253,10 @@ Config.EnableSignupProcess / EnableEditingOfUserAttribute / EnableAdministration
 - `CmnStore.SelectChildTablesOfUser` などが `STSOnly_P` を見て**子テーブルを読まない**。
 - **呼び出しの多くはコメント アウトされている**（`//OnlySts.STSOnly_M();`）。
   「効いているつもり」で読まないこと。実際に効いている箇所を grep で確かめてから触る。
+- **利用者の引き方（`FindById`・`FindByName`・`FindByEmail`）は、雛形の「テスト用のコード」で管理者を返す**（`CmnUserStore.CreateStsOnlyTestUser`。#594）。
+  **サインインできるのは管理者だけ。** 配備では、既存の利用者のストアを引く実装に置き換える。
+  **以前は `FindByEmail` だけがこの分岐を持たずに例外を投げ、`FindByName` は利用者名と比べなかったので、#151 の後は誰もサインインできなかった**（#594）。
+  **引き方を足すときは、STS 専用モードの分岐もそろえる。** 測るのは `RT-594.1`（`container/E2E` の `stsonly`）
 
 ---
 

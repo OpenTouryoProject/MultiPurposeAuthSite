@@ -335,6 +335,10 @@ __pycache__/
 /container/E2E/keys-upstream2/
 /container/E2E/logs-upstream2/
 
+# STS 専用モードの上流 IdP コンテナの生成物（#582）
+/container/E2E/keys-stsonly/
+/container/E2E/logs-stsonly/
+
 # 相手（RP）の JWK Set を配るコンテナに置くもの（#309 の段階 1）
 #   E2E が書いて、同じテストの中で消す（Infrastructure/JwksUri）
 /container/E2E/jwks/*.json
