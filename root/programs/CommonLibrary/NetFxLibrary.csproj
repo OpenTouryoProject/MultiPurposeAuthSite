@@ -102,6 +102,9 @@
     <Compile Include="Data\MemoryStoreList.cs" />
     <Compile Include="Data\CmnRoleStore.cs" />
     <Compile Include="Data\StopUserStoreException.cs" />
+    <Compile Include="Data\IExternalUserDirectory.cs" />
+    <Compile Include="Data\ExternalUserDirectory.cs" />
+    <Compile Include="Data\AdministratorUserDirectory.cs" />
     <Compile Include="Data\CmnUserStore.cs" />
     <Compile Include="Data\CmnUserStore.Find.cs">
       <DependentUpon>CmnUserStore.cs</DependentUpon>

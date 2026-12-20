@@ -37,6 +37,7 @@
 //*  2026/12/18  玄人 幸道         サインインのセッションの絶対の上限 AuthCookieAbsoluteExpiresFromHours を足した（OWASP ASVS 5.0.0 7.3.2。#568）
 //*  2026/12/19  玄人 幸道         使わせないパスワードの設定 PasswordDenyListFilePath・PasswordContextWords を足した（OWASP ASVS 5.0.0 6.2.4・6.2.11・6.2.12。#567）
 //*  2026/12/19  玄人 幸道         2FA を求める利用者の設定 RequireTwoFactorFor を足した（OWASP ASVS 5.0.0 6.3.3。#569）
+//*  2026/12/20  玄人 幸道         STS 専用モードの外のストアの実装の設定 ExternalUserDirectoryType を足した（#595）
 //**********************************************************************************
 
 #if NETCORE
@@ -785,6 +786,22 @@ namespace MultiPurposeAuthSite.Co
             get
             {
                 return Convert.ToBoolean(GetConfigParameter.GetConfigValue("EnableAdministrationOfUsersAndRoles"));
+            }
+        }
+
+        /// <summary>
+        /// STS 専用モードで、利用者を引く外のストアの実装（型のアセンブリ修飾名。#595）
+        /// </summary>
+        /// <remarks>
+        /// **空（既定）なら、設定の管理者だけを返す既定の実装 `AdministratorUserDirectory`**（雛形のテスト用）。
+        /// **LDAP などを引く実装を、`IExternalUserDirectory` を実装して作り、DLL をサイトの bin に置いて、ここに型の名前を書く**（レイトバインド。`ExternalUserDirectory`）。
+        /// **読めない型なら、起動で止める。** **STS 専用モードでなければ使わない。**
+        /// </remarks>
+        public static string ExternalUserDirectoryType
+        {
+            get
+            {
+                return (GetConfigParameter.GetConfigValue("ExternalUserDirectoryType") ?? "").Trim();
             }
         }
 

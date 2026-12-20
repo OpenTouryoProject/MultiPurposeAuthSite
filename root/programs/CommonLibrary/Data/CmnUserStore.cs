@@ -46,6 +46,7 @@
 //*  2026/10/30  玄人 幸道         消した UpdateRoles などを指すコメントを直した（#294）
 //*  2026/11/02  玄人 幸道         利用者名の変更で、WebAuthn の資格情報を同じトランザクションで移す（外部キーで 500。#327）
 //*  2026/11/02  玄人 幸道         Users の更新を楽観排他にした（読んだ時点から行が変わっていたら断る。#316）
+//*  2026/12/20  玄人 幸道         STS 専用モードでも Users を更新し、影の行を作る口 CreateCore を分けた（#595）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -106,11 +107,24 @@ namespace MultiPurposeAuthSite.Data
 
         /// <summary>新規ユーザーの追加</summary>
         /// <param name="user">ApplicationUser</param>
+        /// <remarks>**STS 専用モードでは止める**（利用者は外のストアに居る。影の行は `CreateShadow` が作る。#595）。</remarks>
         public static void Create(ApplicationUser user)
         {
             // 更新系の機能のため、
             OnlySts.STSOnly_M();
 
+            CmnUserStore.CreateCore(user, ifAbsent: false);
+        }
+
+        /// <summary>新規ユーザーの追加（本体）</summary>
+        /// <param name="user">ApplicationUser</param>
+        /// <param name="ifAbsent">
+        /// **同じ Id の行が在れば足さない**（影の行。#595）。
+        /// mem は確かめと足すのを 1 つのロックで行い、DB は主キーの制約で断られる（呼び出し元が読み直す）。
+        /// </param>
+        /// <returns>足したら true</returns>
+        private static bool CreateCore(ApplicationUser user, bool ifAbsent)
+        {
             // Debug
             Logging.MyDebugSQLTrace("★ : " +
                 MethodBase.GetCurrentMethod().DeclaringType.FullName +
@@ -127,7 +141,17 @@ namespace MultiPurposeAuthSite.Data
                 {
                     case EnumUserStoreType.Memory:
 
-                        CmnStore._users.Add(user);
+                        if (ifAbsent)
+                        {
+                            if (!CmnStore._users.AddIfAbsent(user, u => u.Id == user.Id))
+                            {
+                                return false;
+                            }
+                        }
+                        else
+                        {
+                            CmnStore._users.Add(user);
+                        }
 
                         break;
 
@@ -230,7 +254,7 @@ namespace MultiPurposeAuthSite.Data
                 throw;
             }
 
-            return;
+            return true;
         }
 
         #endregion
@@ -277,12 +301,9 @@ namespace MultiPurposeAuthSite.Data
         {
             // 更新系の機能のため、
             //OnlySts.STSOnly_M();
-            if (OnlySts.STSOnly_P)
-            {
-                // 何も更新しない。
-                // IUserLockoutStore機能などで使用するため。
-                return;
-            }
+            //  **STS 専用モードでも更新する**（影の行に、失敗の数え・ロックアウト・SecurityStamp・2FA を書く。#595）。
+            //    以前は何も更新せず、ロックアウトが効かず、サインアウトでセッションが終わらなかった。
+            //    **属性（利用者名・メアド）は、引くたびに外のストアの値で上書きする**（`CmnUserStore.Shadow`）。
             // Debug
             Logging.MyDebugSQLTrace("★ : " +
                 MethodBase.GetCurrentMethod().DeclaringType.FullName +

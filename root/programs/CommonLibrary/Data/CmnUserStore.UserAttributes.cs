@@ -33,6 +33,7 @@
 //*  2026/10/30  玄人 幸道         net48 の mem で、メアドを大文字小文字を区別せずに引く（#294）
 //*  2026/11/03  玄人 幸道         読み取りの失敗を握らず投げ直す。デッドロックの犠牲なら読み直す（#331）
 //*  2026/12/20  玄人 幸道         STS 専用モードでは、メアドでもテスト用の利用者を引く（#594）
+//*  2026/12/20  玄人 幸道         STS 専用モードでは、外のストアで引いてから影の行を返す（#595）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -134,6 +135,12 @@ namespace MultiPurposeAuthSite.Data
         /// <remarks>本体は `FindByEmailOnce`。</remarks>
         public static ApplicationUser FindByEmail(string email)
         {
+            //  **STS 専用モードでは、外のストアで引いてから、影の行を返す**（`FindShadowByEmail`。#595）
+            if (OnlySts.STSOnly_P)
+            {
+                return CmnUserStore.FindShadowByEmail(email);
+            }
+
             return DataAccess.RetryOnDeadlock(() => CmnUserStore.FindByEmailOnce(email));
         }
 
@@ -157,23 +164,7 @@ namespace MultiPurposeAuthSite.Data
             {
                 // ユーザを（email指定で）検索して取得
 
-                // todo: 必要に応じて、ここに、STS専用モードでの実装を行う。
-                if (OnlySts.STSOnly_P)
-                {
-                    #region STS専用モードのテストコード
-
-                    // テスト：管理者ユーザを返す（`FindById`・`FindByName` と同じ利用者。#594）。
-                    //   **以前は、ここで `StopUserStoreException` を投げていた**ので、メアドのサインインが 500 になっていた（#151 からメアドで引く）。
-                    if (CmnUserStore.IsStsOnlyTestUser(email, byEmail: true))
-                    {
-                        user = CmnUserStore.CreateStsOnlyTestUser();
-                    }
-
-                    return user;
-
-                    #endregion
-                }
-
+                //  **STS 専用モードでも、ここは MPAS の行（影の行）を引く**（外のストアは `FindShadowByEmail` が引く。#595）。
                 //  **DB が受け付けない値は、引くまでもなく「無い」**（#331）。
                 if (!CmnStore.IsSearchable(email))
                 {

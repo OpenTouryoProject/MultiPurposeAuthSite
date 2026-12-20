@@ -32,6 +32,7 @@
 //*  2026/12/17  玄人 幸道         Secure を強制する配備では、AntiForgery の Cookie の名前にも __Host- を付ける（#566）
 //*  2026/12/17  玄人 幸道         X-Frame-Options を付ける箇所のコメントを、SecurityHeadersModule に直した（#565）
 //*  2026/12/19  玄人 幸道         サインインの画面の POST を、送信元ごとの別の上限で数える（RateLimitSignInPerIpPermits。#569）
+//*  2026/12/20  玄人 幸道         STS 専用モードの外のストアの実装を、起動の時に作って確かめる（#595）
 //**********************************************************************************
 
 // System
@@ -124,6 +125,10 @@ namespace MultiPurposeAuthSite
             // **開発向けの設定が残っていないかを確かめる**（#219。13_CONFIGURATION.md 11 節）。
             //   起動は止めない。警告を OPERATION ログに出すだけ。
             ProductionCheck.WarnIfRisky();
+
+            // **STS 専用モードの外のストアの実装（ExternalUserDirectoryType）を、ここで作る**（#595）。
+            //   **読めない型なら、起動を止める**（最初のサインインまで誤りに気付かない、を避ける）。
+            MultiPurposeAuthSite.Data.ExternalUserDirectory.Validate();
 
             // **登録済みの jwks_uri を、背景で温める**（#309 の段階 2）。
             //   **クライアント認証はキャッシュを読むだけ**（段階 1）なので、

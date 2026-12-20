@@ -24,6 +24,7 @@
 //*  2026/12/18  玄人 幸道         古い形のパスワードのハッシュを、照合に通ったときに今の形へ置き換える（#575）
 //*  2026/12/19  玄人 幸道         利用者が決めるパスワードを、使わせないパスワード（よく使われる・文脈に固有の語）と照らして断る（#567）
 //*  2026/12/19  玄人 幸道         確かめに通った 2FA のコードを使ったものとして記録し、もう一度使わせない（#585）
+//*  2026/12/20  玄人 幸道         STS 専用モードでは、パスワードを外のストアで確かめる（#595）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Entity;
@@ -32,6 +33,7 @@ using MultiPurposeAuthSite.Data;
 using MultiPurposeAuthSite.Notifications;
 using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Util.IdP;
+using MultiPurposeAuthSite.Util.Sts;
 
 using Microsoft.Owin;
 using Microsoft.Owin.Security.DataProtection;
@@ -92,10 +94,16 @@ namespace MultiPurposeAuthSite.Manager
         /// **パスワードは変わっていない**ので、ハッシュだけを置き換え（`ReplacePasswordHash`。変更日も SecurityStamp も変えない）、
         /// **渡された物に当てて 1 回だけ書く**（呼ぶ側（`ChangePasswordAsync` など）が、同じ物で続けて書くため。読み直した別の物に書くと、呼ぶ側が競合で失敗する）。
         /// **書けなくても照合は通す**（次の照合で置き換える）。
+        /// **STS 専用モードでは、外のストアで確かめる**（影の行はハッシュを持たない。`ExternalUserDirectory.CheckPassword`。#595）。
         /// </remarks>
         protected override async Task<bool> VerifyPasswordAsync(
             IUserPasswordStore<ApplicationUser, string> store, ApplicationUser user, string password)
         {
+            if (OnlySts.STSOnly_P)
+            {
+                return ExternalUserDirectory.CheckPassword(user, password);
+            }
+
             string hashed = await store.GetPasswordHashAsync(user);
             PasswordVerificationResult result = this.PasswordHasher.VerifyHashedPassword(hashed, password);
 

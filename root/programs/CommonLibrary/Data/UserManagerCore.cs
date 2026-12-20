@@ -14,9 +14,11 @@
 //*  2026/11/04  玄人 幸道         外部ログイン・クレームの追加と外部ログインの解除も、後の更新が競合したらやり直す（#331。RT-294.23 の原因）
 //*  2026/12/18  玄人 幸道         古い形のパスワードのハッシュを、照合に通ったときに今の形へ置き換える（#575）
 //*  2026/12/19  玄人 幸道         確かめに通った 2FA のコードを使ったものとして記録し、もう一度使わせない（#585）
+//*  2026/12/20  玄人 幸道         STS 専用モードでは、パスワードを外のストアで確かめる（#595）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.IdP;
+using MultiPurposeAuthSite.Util.Sts;
 
 using System;
 using System.Collections.Generic;
@@ -122,10 +124,17 @@ namespace MultiPurposeAuthSite.Data
         /// **パスワードは変わっていない**ので、ここでハッシュだけを置き換え（`ReplacePasswordHash`。変更日も進めない）、`Success` を返して基底に置き換えさせない。
         /// **競合したら読み直して当て直す**（#331）。**書けなくても照合は通す**（次の照合で置き換える）。
         /// **当て直すのは、読み直したハッシュが照合したハッシュのままのときだけ**（その間にパスワードを変えていたら、古いパスワードで書き戻さない。#575 の別モデルのレビュー）。
+        /// **STS 専用モードでは、外のストアで確かめる**（影の行はハッシュを持たない。`ExternalUserDirectory.CheckPassword`。#595）。
         /// </remarks>
         protected override async Task<PasswordVerificationResult> VerifyPasswordAsync(
             IUserPasswordStore<ApplicationUser> store, ApplicationUser user, string password)
         {
+            if (OnlySts.STSOnly_P)
+            {
+                return ExternalUserDirectory.CheckPassword(user, password)
+                    ? PasswordVerificationResult.Success : PasswordVerificationResult.Failed;
+            }
+
             string verified = user.PasswordHash;
             PasswordVerificationResult result = await base.VerifyPasswordAsync(store, user, password);
 

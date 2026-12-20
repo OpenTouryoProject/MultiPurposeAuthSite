@@ -57,6 +57,7 @@
 //*  2026/12/17  玄人 幸道         入れ替えで、一族の最初の発行の時刻を引き継ぐ（絶対の期限。ASVS 5.0.0 10.4.8。#556）
 //*  2026/12/18  玄人 幸道         ROPC で、古い形のパスワードのハッシュ（SuccessRehashNeeded）も成功として扱い、今の形に置き換える。E2E 専用の利用者のハッシュを戻すフックを足した（#575）
 //*  2026/12/19  玄人 幸道         ROPC は、2FA を有効にした利用者と、2FA を求める利用者（RequireTwoFactorFor）を断るようにした（OWASP ASVS 5.0.0 6.3.3。#569）
+//*  2026/12/20  玄人 幸道         STS 専用モードの ROPC は、パスワードを外のストアで確かめる（#595）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -762,11 +763,22 @@ namespace MultiPurposeAuthSite.TokenProviders
                         }
 
                         // ユーザーが見つかった場合。
+                        //  **STS 専用モードでは、外のストアで確かめる**（影の行はハッシュを持たない。#595）。
+                        PasswordVerificationResult pvRet;
+
+                        if (OnlySts.STSOnly_P)
+                        {
+                            pvRet = ExternalUserDirectory.CheckPassword(user, password)
+                                ? PasswordVerificationResult.Success : PasswordVerificationResult.Failed;
+                        }
+                        else
+                        {
 #if NETFX
-                        PasswordVerificationResult pvRet = (new CustomPasswordHasher()).VerifyHashedPassword(user.PasswordHash, password);
+                            pvRet = (new CustomPasswordHasher()).VerifyHashedPassword(user.PasswordHash, password);
 #else
-                        PasswordVerificationResult pvRet = (new CustomPasswordHasher<ApplicationUser>()).VerifyHashedPassword(user, user.PasswordHash, password);
+                            pvRet = (new CustomPasswordHasher<ApplicationUser>()).VerifyHashedPassword(user, user.PasswordHash, password);
 #endif
+                        }
                         //  **古い形のハッシュ（`SuccessRehashNeeded`）も成功**（#575）。
                         //    **`HasFlag(Success)` は `SuccessRehashNeeded`（= 2）を含まない**ので、比べ方を変えた。
                         if (pvRet == PasswordVerificationResult.Success
