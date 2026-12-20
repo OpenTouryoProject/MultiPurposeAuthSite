@@ -223,6 +223,11 @@
     "EnableEditingOfUserAttribute": "true",
     // ユーザ・ロール管理
     "EnableAdministrationOfUsersAndRoles": "true",
+    // STS 専用モード（上の 3 つを false）で、利用者を引く外のストア（LDAP など）の実装（#595）。
+    //   IExternalUserDirectory を実装した型のアセンブリ修飾名（例：Contoso.MpasLdap.LdapUserDirectory, Contoso.MpasLdap）。
+    //   空なら、設定の管理者（AdministratorUID・AdministratorPWD）だけを返す既定の実装（雛形のテスト用）。
+    //   読めない型なら、起動で止める。
+    "ExternalUserDirectoryType": "",
 
     // UserListCount
     "UserListCount": "50",

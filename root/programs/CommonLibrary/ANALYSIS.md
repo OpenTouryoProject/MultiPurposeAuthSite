@@ -250,13 +250,20 @@ Config.EnableSignupProcess / EnableEditingOfUserAttribute / EnableAdministration
 ```
 
 - `OnlySts.STSOnly_P`（bool）と `OnlySts.STSOnly_M()`（`StopUserStoreException` を投げる）の 2 形態。
-- `CmnStore.SelectChildTablesOfUser` などが `STSOnly_P` を見て**子テーブルを読まない**。
 - **呼び出しの多くはコメント アウトされている**（`//OnlySts.STSOnly_M();`）。
   「効いているつもり」で読まないこと。実際に効いている箇所を grep で確かめてから触る。
-- **利用者の引き方（`FindById`・`FindByName`・`FindByEmail`）は、雛形の「テスト用のコード」で管理者を返す**（`CmnUserStore.CreateStsOnlyTestUser`。#594）。
-  **サインインできるのは管理者だけ。** 配備では、既存の利用者のストアを引く実装に置き換える。
-  **以前は `FindByEmail` だけがこの分岐を持たずに例外を投げ、`FindByName` は利用者名と比べなかったので、#151 の後は誰もサインインできなかった**（#594）。
-  **引き方を足すときは、STS 専用モードの分岐もそろえる。** 測るのは `RT-594.1`（`container/E2E` の `stsonly`）
+- **STS 専用モードは、利用者の情報のストアを、LDAP などの外のストアに切り替えて運用するためのモード**である（#595）。
+  - **外のストアが受け持つのは、利用者が居るか・属性（利用者名・メアド）・パスワードの確かめだけ**（読むだけ）。差し込み口は `Data/IExternalUserDirectory`、
+    **実装は設定 `ExternalUserDirectoryType` に型のアセンブリ修飾名を書いて差し替える**（レイトバインド。`Data/ExternalUserDirectory`。読めない型なら、両版の起動で止める）。
+    **空なら、既定の実装 `Data/AdministratorUserDirectory`**（設定の管理者だけを返す。識別子は `AdministratorUID` から決める固定の値。雛形のテスト用）
+  - **MPAS の状態**（失敗の数え・ロックアウト・SecurityStamp・2FA・外部ログイン・ロール・クレーム・同意）は、**外のストアの識別子を Id にした MPAS の `Users` の行（影の行）と子の表に持つ**。
+    **`FindById`・`FindByName`・`FindByEmail`・外部ログインの `Find` は、外のストアで引いてから影の行を返す**（`CmnUserStore.Shadow`。無ければその場で作り、属性は引くたびに外のストアの値で上書きする）。
+    **外のストアに居なくなった利用者は引けない**（残った影の行を消すのは扱っていない）
+  - **パスワードは外のストアで確かめる**（影の行はハッシュを持たない）。**照合する口は、両版の `UserManager` の `VerifyPasswordAsync` と ROPC**（`ExternalUserDirectory.CheckPassword`）。**照合する口を足したら、STS 専用モードの分岐も足す**
+  - **止めたままのもの**：利用者の作成（公開の `Create`）・削除・一覧と、ロールの作成・更新・削除・一覧（管理の機能）
+  - **#595 までは、引くたびに新しい Id の利用者を作り、何も保管しなかった**ので、`sub` が毎回変わり、ロックアウトが効かず、サインアウトでセッションが終わらなかった。
+    **#594 までは、`FindByEmail` だけがこの分岐を持たずに例外を投げ、`FindByName` は利用者名と比べなかったので、#151 の後は誰もサインインできなかった。**
+    **引き方を足すときは、STS 専用モードの分岐もそろえる。** 測るのは `RT-594.1`・`RT-595.*`（`container/E2E` の `stsonly`）
 
 ---
 

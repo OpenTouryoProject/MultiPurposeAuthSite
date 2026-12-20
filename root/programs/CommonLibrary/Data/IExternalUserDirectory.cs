@@ -48,6 +48,9 @@ namespace MultiPurposeAuthSite.Data
     /// - **実装は、設定 `ExternalUserDirectoryType` に型のアセンブリ修飾名を書いて差し替える**（レイトバインド。`ExternalUserDirectory`）。
     ///   **空なら、既定の実装 `AdministratorUserDirectory`**（設定の管理者だけを返す。雛形のテスト用）
     /// - **実装は、スレッドセーフであること**（プロセスに 1 つを作り、要求をまたいで使う）
+    /// - **引数（Id・利用者名・メアド・パスワード）は、外から来た値である**（サインインの画面の入力、トークンの `sub` など）。
+    ///   **LDAP のフィルタ・DN などに埋め込むなら、エスケープする**（RFC 4515 §3・RFC 4514 §2.4）。**パラメタにできる問い合わせなら、パラメタにする。**
+    ///   MPAS は、呼ぶ前に、空の値と長すぎる値（Id は 38 文字、利用者名・メアドは 256 文字を超えるもの）を「居ない」として落とす（`CmnUserStore`）
     /// </remarks>
     public interface IExternalUserDirectory
     {
@@ -80,13 +83,16 @@ namespace MultiPurposeAuthSite.Data
     /// <summary>外のストアの利用者（#595）</summary>
     /// <remarks>
     /// **`Id` は MPAS の `Users.Id` にそのまま使う**（`sub` のもとになる）。**変わらない値**（LDAP の `entryUUID`・AD の `objectGUID` など）にする。
-    /// **空・38 文字を超える `Id`、空の `UserName`・`Email` は受けない**（`IsUsable`。サインインさせない）。
+    /// **空・38 文字を超える `Id`、空・256 文字を超える `UserName`・`Email` は受けない**（`IsUsable`。サインインさせない）。
     /// **`UserName`・`Email` は、MPAS の `Users` でも一意**（影の行の制約）なので、外のストアでも一意であること。
     /// </remarks>
     public sealed class ExternalUser
     {
         /// <summary>`Users.Id` の幅（3 方言とも 38 文字）</summary>
         public const int MaxLengthOfId = 38;
+
+        /// <summary>`Users.UserName`・`Users.Email` の幅（3 方言とも 256 文字）</summary>
+        public const int MaxLengthOfName = 256;
 
         /// <summary>識別子（変わらない値。`Users.Id` になる）</summary>
         public string Id { get; set; }
@@ -109,7 +115,9 @@ namespace MultiPurposeAuthSite.Data
                 && !string.IsNullOrEmpty(user.Id)
                 && user.Id.Length <= ExternalUser.MaxLengthOfId
                 && !string.IsNullOrEmpty(user.UserName)
-                && !string.IsNullOrEmpty(user.Email);
+                && !string.IsNullOrEmpty(user.Email)
+                && user.UserName.Length <= ExternalUser.MaxLengthOfName
+                && user.Email.Length <= ExternalUser.MaxLengthOfName;
         }
     }
 }

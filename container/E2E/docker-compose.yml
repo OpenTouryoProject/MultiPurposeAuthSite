@@ -378,6 +378,9 @@ services:
       - ASPNETCORE_ENVIRONMENT=Development
       # **サインインの画面の送信元ごとの上限は外す**（#569。ほかの上流と同じ理由）。
       - appSettings__RateLimitSignInPerIpPermits=0
+      # **ロックアウトの時間を短くする**（#595。RT-595.2 は管理者をロックアウトさせ、解けるまで待ってから終える。
+      #   **利用者は管理者 1 人だけ**なので、雛形の 300 秒では、同じコンテナのほかのテストが待たされる）。
+      - appSettings__DefaultAccountLockoutTimeSpanFromSeconds=15
       - ASPNETCORE_HTTPS_PORTS=8081
       - Kestrel__Certificates__Default__Path=/https/aspnetapp.pfx
       - Kestrel__Certificates__Default__Password=${CERT_PASSWORD}

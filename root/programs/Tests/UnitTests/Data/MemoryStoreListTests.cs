@@ -28,6 +28,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/02  玄人 幸道         新規作成（#325）
+//*  2026/12/20  玄人 幸道         同じものが無ければ足す AddIfAbsent を、同時に呼んでも 1 つだけ足すことを足した（#595）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -94,6 +95,28 @@ namespace MultiPurposeAuthSite.Tests.Unit.Data
             await Task.WhenAll(readers);
 
             Assert.Equal(new[] { -1 }, list.ToArray());
+        }
+
+        /// <summary>AddIfAbsent を同時に呼んでも、同じものは 1 つだけ足す（影の行を 2 つ作らない。#595）</summary>
+        [Fact]
+        [Basis("#595")]
+        public void 無ければ足すを同時に呼んでも1つだけ足す()
+        {
+            MemoryStoreList<string> list = new MemoryStoreList<string>();
+            int added = 0;
+
+            Parallel.For(0, 64, i =>
+            {
+                if (list.AddIfAbsent("shadow", x => x == "shadow"))
+                {
+                    System.Threading.Interlocked.Increment(ref added);
+                }
+            });
+
+            Assert.Equal(1, added);
+            Assert.Single(list);
+            Assert.True(list.AddIfAbsent("other", x => x == "other"));
+            Assert.Equal(2, list.Count());
         }
     }
 }

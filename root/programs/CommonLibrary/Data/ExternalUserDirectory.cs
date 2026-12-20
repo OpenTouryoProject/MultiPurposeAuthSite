@@ -106,7 +106,8 @@ namespace MultiPurposeAuthSite.Data
         /// <summary>型の名前から、実装を作る</summary>
         /// <param name="typeName">アセンブリ修飾名（空なら既定の実装）</param>
         /// <returns>IExternalUserDirectory</returns>
-        internal static IExternalUserDirectory Create(string typeName)
+        /// <remarks>**配備の確かめ（単体テスト）にも使う。** 作れなければ例外（`InvalidOperationException`）。</remarks>
+        public static IExternalUserDirectory Create(string typeName)
         {
             if (string.IsNullOrWhiteSpace(typeName))
             {

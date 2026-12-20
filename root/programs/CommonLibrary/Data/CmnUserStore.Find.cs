@@ -77,7 +77,8 @@ namespace MultiPurposeAuthSite.Data
         /// <returns>ApplicationUser（外のストアに居なければ null）</returns>
         private static ApplicationUser FindShadowById(string userId)
         {
-            return string.IsNullOrEmpty(userId) ? null
+            //  **外から来た値なので、`Users.Id` に入らない値は、外のストアに渡さない**（「居ない」）
+            return (string.IsNullOrEmpty(userId) || ExternalUser.MaxLengthOfId < userId.Length) ? null
                 : CmnUserStore.Shadow(ExternalUserDirectory.Current.FindById(userId));
         }
 
@@ -86,7 +87,7 @@ namespace MultiPurposeAuthSite.Data
         /// <returns>ApplicationUser（外のストアに居なければ null）</returns>
         private static ApplicationUser FindShadowByName(string userName)
         {
-            return string.IsNullOrEmpty(userName) ? null
+            return (string.IsNullOrEmpty(userName) || ExternalUser.MaxLengthOfName < userName.Length) ? null
                 : CmnUserStore.Shadow(ExternalUserDirectory.Current.FindByName(userName));
         }
 
@@ -95,7 +96,7 @@ namespace MultiPurposeAuthSite.Data
         /// <returns>ApplicationUser（外のストアに居なければ null）</returns>
         internal static ApplicationUser FindShadowByEmail(string email)
         {
-            return string.IsNullOrEmpty(email) ? null
+            return (string.IsNullOrEmpty(email) || ExternalUser.MaxLengthOfName < email.Length) ? null
                 : CmnUserStore.Shadow(ExternalUserDirectory.Current.FindByEmail(email));
         }
 
@@ -123,6 +124,8 @@ namespace MultiPurposeAuthSite.Data
             }
 
             //  **作る・写すのが競合で負けたら、読み直す**（3 回まで）
+            Exception last = null;
+
             for (int i = 0; i < 3; i++)
             {
                 ApplicationUser user = DataAccess.RetryOnDeadlock(() => CmnUserStore.FindByIdOnce(external.Id));
@@ -141,9 +144,11 @@ namespace MultiPurposeAuthSite.Data
                     {
                         created = CmnUserStore.CreateCore(user, ifAbsent: true);
                     }
-                    catch (Exception) when (Config.UserStoreType != EnumUserStoreType.Memory)
+                    catch (Exception ex) when (Config.UserStoreType != EnumUserStoreType.Memory)
                     {
-                        //  **同時に作った要求に、主キー・一意の制約で負けた**（ログは CreateCore が書いた）。読み直す
+                        //  **同時に作った要求に、主キーの制約で負けたなら、読み直せば在る**（ログは CreateCore が書いた）。
+                        //    **読み直しても無ければ、ほかの原因**（利用者名・メアドの一意の制約、接続の失敗など）なので、最後に投げる例外に残す
+                        last = ex;
                         created = false;
                     }
 
@@ -172,8 +177,11 @@ namespace MultiPurposeAuthSite.Data
                 return user;
             }
 
+            //  **原因を隠さない**（最後の例外を内側に残す。外のストアで利用者名・メアドが変わり、
+            //    ほかの影の行と一意の制約で衝突したときも、ここに来る。残った影の行の掃除は扱っていない）
             throw new InvalidOperationException(
-                "The shadow user of the external user directory could not be stored: " + external.Id);
+                "The shadow user of the external user directory could not be stored: " + external.Id
+                + " (the user name or the email may conflict with another shadow user)", last);
         }
 
         /// <summary>外のストアの属性を、影の行に写す</summary>

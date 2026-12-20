@@ -4683,6 +4683,7 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | `ForwardedHeadersKnownProxies` | `""`（空） | **プロキシの IP を列挙する** | **転送ヘッダを信じるプロキシの IP**（#279。カンマ区切り）。**`UseForwardedHeaders` が `on` のときだけ読む。** 空なら、**送った相手を問わない**（`KnownProxies` / `KnownIPNetworks` を空にしてあるため）。**プロキシを経由せずアプリに直接届く経路があるなら、必ず列挙する。** **net10.0 版だけ** |
 | `HstsMaxAge` | `""`（空＝31536000 秒・1 年） | **空のまま**（配備の側（IIS・リバース プロキシ）で付けるなら `0`） | **HSTS（`Strict-Transport-Security`）の max-age**（#565。両版。OWASP ASVS 5.0.0 3.4.1 は 1 年以上を求める）。**https の応答だけに付け、ループバックのホスト（`localhost`・`127.0.0.0/8`・`::1`）には付けない**（開発機のほかの http のアプリを壊さないため）。**ブラウザは max-age の間、そのホスト名を https だけで開く**（設定を戻しても、ブラウザに残る）。**以前は net10.0 が開発環境でないときだけ 30 日（`UseHsts()`）、net48 は付けなかった**。**前段（IIS ARR・ロード バランサ）で TLS を終端する配備では、net48 はサイトへの要求が http に見えるので付かない**（net10.0 は `UseForwardedHeaders` を `on` にすれば付く）。そのときは前段で付ける。**IIS の `customHeaders` など、サイトの後で足すヘッダはサイトから見えないので、そこでも付けると 2 つになる**（そのときは `0` にする）。**ほかのヘッダ（CSP の `object-src 'none'; base-uri 'none'; script-src 'self'; frame-ancestors 'self'`（`script-src` は #576）・`X-Content-Type-Options: nosniff`・`Referrer-Policy: strict-origin-when-cross-origin`・`X-Frame-Options: SAMEORIGIN`）は、設定なしで、すべての応答に付ける。既に在る値は残す**（CSP は無い指令だけを足す。`SecurityHeaders`） |
 | `RequireTwoFactorFor` | `none` | **`admin` 以上を推奨**（2FA を有効にする画面を使う配備） | **2FA を求める利用者**（#569。OWASP ASVS 5.0.0 6.3.3）。求められた利用者は、2FA を有効にするまで先へ進めない（「認証の経路と強さ（#569）」）。**`none` のままなら、管理者もパスワードだけで入れる**。**`none` のまま 2FA を求めないなら、`RequiredLength` を 15 にする**（「パスワードの規則（#567）」） |
+| `ExternalUserDirectoryType` | `""`（空＝設定の管理者だけを返す既定の実装） | **STS 専用モードで LDAP などを引くなら、その実装の型**（通常のモードでは使わない） | **STS 専用モードで利用者を引く外のストアの実装**（#595。上の「STS 専用モード」）。**空のままの STS 専用モードでは、管理者しかサインインできない** |
 | `RateLimitSignInPerIpPermits` | `30` | **配備の利用者の数と、前段のアドレスの扱いで決める** | **サインインの画面の、送信元ごとの上限**（#569。OWASP ASVS 5.0.0 6.3.1）。**多くの利用者が同じアドレス（社内のプロキシ・NAT）から入る配備では、上げる**か、前段で送信元のアドレスを渡す。0 で外れる |
 | `HstsIncludeSubDomains` | `""`（空＝付ける） | **http でしか動かないサブドメインが在るなら `off`** | **HSTS に `includeSubDomains` を付ける**（#565。両版。ASVS 5.0.0 3.4.1 の L2）。**付けると、配備したホスト名のすべてのサブドメインも https だけで開かれる** |
 | `ContentSecurityPolicyScriptSrc` | `""`（空＝`'self'` だけ） | **空のまま**（画面にほかのオリジンのスクリプトを足したときだけ、その元を書く） | **CSP の `script-src 'self'` の後ろに足す元**（#576。両版。空白で区切る。例：`https://cdn.example.com`）。**画面はインラインのスクリプト・`on*` 属性を使わない**（外のファイルに出した）ので、**画面を変えた配備で、独自のインラインのスクリプト・`onclick` などを足していれば、それは動かない**（外のファイルに出すか、ハッシュ `'sha256-…'` を書く。`on*` 属性はハッシュでも動かない）。**`script-src` を外す設定は無い**（OWASP ASVS 5.0.0 3.4.3）。**書けるのは https のホストの元（`https://cdn.example.com`・`https://*.example.com/js/`）とハッシュの元（`'sha256-…'` など）だけで、`'unsafe-inline'`・`'unsafe-eval'`・`'strict-dynamic'`・`'nonce-…'`・`*`・`data:`・http のホストなどは捨てる**（足すことで弱めさせない）。**前段（IIS の customHeaders・リバース プロキシ）で既に `script-src` を付けた応答には足さない**（前段の値が使われる。ほかの指令と同じ） |
@@ -4794,9 +4795,17 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
    **既定の経路（`{controller}/{action}`）から来ても、動作の中で閉じる**（#431。`RT-431`）。
 4. **STS 専用モード**（`EnableSignupProcess` / `EnableEditingOfUserAttribute` /
    `EnableAdministrationOfUsersAndRoles` を**全部 false**）にすると、サインアップ・属性の編集・
-   ユーザ管理が無効になる。**利用者ストアへの書き込みも止まる**ので、切替の影響が大きい。
-   **利用者の引き方は、雛形では「テスト用のコード」**（`CmnUserStore` が管理者（`AdministratorUID`）を返す）なので、
-   **サインインできるのは管理者だけ**である（メアドでも利用者名でも。#594）。**配備では、既存の利用者のストアを引く実装に置き換える。**
+   ユーザ管理が無効になる。**利用者は、外のストア（LDAP など）で引く**（#595）。
+   - **外のストアの実装は、`ExternalUserDirectoryType`** に、`MultiPurposeAuthSite.Data.IExternalUserDirectory` を実装した型の
+     アセンブリ修飾名を書く（例：`Contoso.MpasLdap.LdapUserDirectory, Contoso.MpasLdap`。DLL はサイトの bin に置く）。**読めない型なら、起動で止める。**
+     **空（雛形）なら、設定の管理者（`AdministratorUID`）だけを返す既定の実装**なので、**サインインできるのは管理者だけ**である（メアドでも利用者名でも。#594）
+   - **外のストアの利用者は、変わらない識別子（LDAP の `entryUUID` など。38 文字以内）・利用者名・メアドを持つこと**（識別子が `Users.Id` になり、`sub` のもとになる。利用者名とメアドは `Users` で一意）
+   - **MPAS の状態（失敗の数え・ロックアウト・SecurityStamp・2FA・同意など）は、MPAS の `Users` の行（影の行）と子の表に書く**（初めてのサインインで行を作る。**利用者ストアの DB は、通常のモードと同じく要る**）。
+     **パスワードは MPAS に保管しない**（外のストアで確かめる）
+   - **#595 より前の版の STS 専用モードは、利用者の状態を保管しなかった**（サインインのたびに `sub` が変わり、ロックアウトが効かず、サインアウトでセッションが終わらなかった）。
+     **#595 の版にすると、RP から見た管理者の `sub` が一度だけ変わる**（以後は変わらない）
+   - **既定の実装の識別子は、`AdministratorUID` から決まる**ので、**`AdministratorUID` を変えると、別の利用者になる**
+     （`sub` が変わり、前の影の行と、その同意・2FA・外部ログインは使われなくなる。残った行の掃除は扱っていない）
 5. **PKCE の 2 つのキーは、別のものを締める**（#220。どちらも既定 `false`）。
 
    | キー | 何を求めるか | どこで弾くか | 有効にすると通らなくなるもの |
