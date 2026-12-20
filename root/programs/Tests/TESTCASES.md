@@ -20214,6 +20214,94 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - (2) 塞がれずに通る（unknown_user_id）
 - (3) 使用済みとして断られる（invalid_request）
 
+## RT-588.1 アクセス トークン（認可コード・更新・client_credentials・Implicit）は、ヘッダの alg が none でない署名で typ が at+jwt、ペイロードに iss（この認可サーバの issuer）・exp・aud・sub・iat・jti が入る
+
+| | |
+|---|---|
+| 観点 | **RFC 9068 §2.1 は署名を MUST・alg=none を MUST NOT、typ に at+jwt を MUST、§2.2 は iss・exp・aud・sub・client_id・iat・jti を REQUIRED とする。**client_id は RT-584.1 が測るので、ここでは残りを測る。**トークンを作る経路は 2 つ**（クレームから作る：Implicit・client_credentials、預けた payload から作る：認可コード・更新）なので、両方で測る。**aud は client_id を入れる設計**（#288）なので、在ることだけを確かめ、値は観測にする。 |
+| 根拠 | RFC 9068 §2.1 / RFC 9068 §2.2 / REQ-RFC9068-2.1-1 / REQ-RFC9068-2.2-1 / #588 |
+| テスト | `RT58801_アクセストークンにRFC9068の必須のクレームが入る` |
+
+**手順**
+
+1. 認可コード フローでトークンを取る（scope=openid email）
+1. refresh_token で更新する
+1. client_credentials でトークンを取る（scope=profile）
+1. Implicit（response_type=id_token token、scope=openid email）でトークンを取る
+
+**検証（合否を判定する）**
+
+- [認可コード] **ヘッダの alg は none でない**（RFC 9068 §2.1）
+- [認可コード] **署名が在る**（3 つ目の区切りが空でない）
+- [認可コード] **typ は at+jwt**（RFC 9068 §2.1）
+- [認可コード] **iss は、この認可サーバの issuer**
+- [認可コード] **exp と iat が数で在り、exp は iat より後**
+- [認可コード] **aud が在る**
+- [認可コード] **sub が在る**
+- [認可コード] **jti が在る**
+- [更新] **ヘッダの alg は none でない**（RFC 9068 §2.1）
+- [更新] **署名が在る**（3 つ目の区切りが空でない）
+- [更新] **typ は at+jwt**（RFC 9068 §2.1）
+- [更新] **iss は、この認可サーバの issuer**
+- [更新] **exp と iat が数で在り、exp は iat より後**
+- [更新] **aud が在る**
+- [更新] **sub が在る**
+- [更新] **jti が在る**
+- [client_credentials] **ヘッダの alg は none でない**（RFC 9068 §2.1）
+- [client_credentials] **署名が在る**（3 つ目の区切りが空でない）
+- [client_credentials] **typ は at+jwt**（RFC 9068 §2.1）
+- [client_credentials] **iss は、この認可サーバの issuer**
+- [client_credentials] **exp と iat が数で在り、exp は iat より後**
+- [client_credentials] **aud が在る**
+- [client_credentials] **sub が在る**
+- [client_credentials] **jti が在る**
+- [Implicit] **ヘッダの alg は none でない**（RFC 9068 §2.1）
+- [Implicit] **署名が在る**（3 つ目の区切りが空でない）
+- [Implicit] **typ は at+jwt**（RFC 9068 §2.1）
+- [Implicit] **iss は、この認可サーバの issuer**
+- [Implicit] **exp と iat が数で在り、exp は iat より後**
+- [Implicit] **aud が在る**
+- [Implicit] **sub が在る**
+- [Implicit] **jti が在る**
+- **jti は、4 つのトークンですべて違う**（RFC 7519 §4.1.7 の一意な識別子）
+
+**観測（判定しない）**
+
+- [認可コード] aud の値（client_id を入れる設計。#288）
+- [更新] aud の値（client_id を入れる設計。#288）
+- [client_credentials] aud の値（client_id を入れる設計。#288）
+- [Implicit] aud の値（client_id を入れる設計。#288）
+
+## RT-588.2 資源の口（/userinfo）は、この認可サーバの RS256 の鍵で署名し直した access_token のうち、中身がそのままのものは通し、iss を変えたものと、exp を過去にしたものは 401 と error="invalid_token" で断る。ほかの鍵で署名したもの（ヘッダの kid はこの認可サーバの鍵のまま）も断る
+
+| | |
+|---|---|
+| 観点 | **RFC 9068 §4 は、資源サーバに、認可サーバの鍵で署名を確かめ、issuer と iss の完全な一致、今が exp より前であることを確かめ、どれかに失敗したら invalid_token で断ることを求める**（MUST）。**署名が正しくても、中身で断ることを測る**ので、この認可サーバの鍵（同梱のテスト用の鍵）で署名し直す。**中身を変えずに署名し直したものが通ることを対照にする**（断る理由が、署名ではなく中身であることを確かめる）。 |
+| 根拠 | RFC 9068 §4 / RFC 6750 §3.1 / REQ-RFC9068-4-3 / REQ-RFC9068-4-7 / REQ-RFC9068-4-8 / #588 |
+| テスト | `RT58802_資源の口はissの違うトークンと期限の過ぎたトークンを断る` |
+
+**手順**
+
+1. 認可コード フローで access_token を取る（scope=openid email）
+1. 中身を変えずに署名し直したものを送る（対照）
+1. iss を別の値にして署名し直したものを送る
+1. exp を過去（2 分前。iat は 10 分前）にして署名し直したものを送る
+1. 中身を変えずに、ほかの鍵（テスト用の RP の RS256 の鍵）で署名したものを送る（ヘッダの kid はこの認可サーバの鍵のまま）
+
+**検証（合否を判定する）**
+
+- **中身がそのままなら通る**（署名し直した鍵を、資源の口が受ける）
+- **iss の違うトークンは 401**
+- **iss の違うトークンは、WWW-Authenticate に error="invalid_token"**
+- **期限の過ぎたトークンは 401**
+- **期限の過ぎたトークンは、WWW-Authenticate に error="invalid_token"**
+- **ほかの鍵で署名したトークンは 401**
+- **ほかの鍵で署名したトークンは、WWW-Authenticate に error="invalid_token"**
+
+**補足**
+
+- **署名し直す鍵は、この認可サーバの RS256 の鍵そのもの**（構成ファイルの `RsaPfxFilePath`。RT-571.2 と同じ）。**署名は正しい**ので、(3)・(4) を断る理由は、`iss` と `exp` の確かめだけである。(5) は、署名の形は正しいが、この認可サーバの鍵ではない（RFC 9068 §4：資源サーバは認可サーバの鍵を使う）。
+
 ## RT-590.1 トークンの照会（`/introspect`）の応答に、OIDC の `nonce` を返さない（access_token・refresh_token）
 
 | | |

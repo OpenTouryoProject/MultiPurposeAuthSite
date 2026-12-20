@@ -12,7 +12,7 @@
 | [`ANALYSIS-IdP.function.md`](ANALYSIS-IdP/ANALYSIS-IdP.function.md) | 機能（OAuth2・OIDC・FAPI・SAML2 など）ごとの、**標準の仕様からのズレ**（未対応・既定の違い・意図的な違い・独自拡張・残っている不適合）。**#399 の後に見つけたズレは、ここに書く** | #399 で作成 |
 | [`ANALYSIS-IdP.configuration.md`](ANALYSIS-IdP/ANALYSIS-IdP.configuration.md) | 登録（metadata）・サーバ全体の設定（option）の独自仕様、UserStore と STS のデータ構造、クライアントの設定の在りか（構成と DB）、管理画面と動的登録で変えられる項目の差、スキーマの無い JSON | #399 で作成 |
 | [`ANALYSIS-IdP.testcase.md`](ANALYSIS-IdP/ANALYSIS-IdP.testcase.md) | テストの群（Issues・Basic・Extended・Fapi・OAuth21・Conformance）の役割、不具合の種類ごとの技法と判定の基準、適合性テストとの棲み分け、要求の一覧・function.md・configuration.md の各行を測るテストと、足りないテスト | #399 で作成。#469 で不具合の種類の軸に組み直した |
-| [`ANALYSIS-IdP.requirement.md`](ANALYSIS-IdP/ANALYSIS-IdP.requirement.md) | 仕様（FAPI 2.0・CIBA・OIDC Core）の MUST・SHALL を 1 行 1 要求で抜き出した一覧（ID `REQ-…`）と、それぞれを測るテスト（適合性テストのモジュール・E2E・単体テスト・測らない理由） | #469 で作成 |
+| [`ANALYSIS-IdP.requirement.md`](ANALYSIS-IdP/ANALYSIS-IdP.requirement.md) | 仕様（FAPI 2.0・CIBA・OIDC Core・SAML 2.0・PAR・DPoP・JARM・FAPI-CIBA・RFC 9700・RFC 9068）の MUST・SHALL を 1 行 1 要求で抜き出した一覧（ID `REQ-…`）と、それぞれを測るテスト（適合性テストのモジュール・E2E・単体テスト・測らない理由） | #469 で作成 |
 | [`ANALYSIS-IdP.profile.md`](ANALYSIS-IdP/ANALYSIS-IdP.profile.md) | プロファイル（FAPI 1.0・FAPI 2.0・FAPI-CIBA）の要件が、**どの登録種別（`client_mode`）× どの口に掛かるか**の表と、それぞれを実装する場所・守るテスト。掛かっていないものは Issue の番号 | #496 で作成 |
 | [`ANALYSIS-IdP.threat.md`](ANALYSIS-IdP/ANALYSIS-IdP.threat.md) | 仕様（RFC 9700 §4 など）が挙げる攻撃を 1 行 1 脅威で抜き出した一覧（ID `THR-…`）と、期待する対策（MUST・SHOULD・MAY の別）、それぞれを測るテスト・測らない理由。requirement.md に載らない SHOULD・MAY の対策と、ID 連携のクライアントの役も見る | #486 で作成 |
 | [`ANALYSIS-IdP.implementation.md`](ANALYSIS-IdP/ANALYSIS-IdP.implementation.md) | 実装の「こうあるべき」（ファイルの配置・分割、コメント、net48 と net10.0 の非対称性、リテラル、ログとテスト）、今の形の計測、見つけた点、レビューの範囲（直すのは #294） | #399 で作成 |
