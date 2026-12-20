@@ -31,6 +31,7 @@
 //*  2026/12/20  玄人 幸道         新規（#594）
 //*  2026/12/20  玄人 幸道         RT-595.1〜.3（sub が変わらない・ロックアウト・サインアウトでセッションが終わる）を足した（#595）
 //*  2026/12/20  玄人 幸道         RT-582.1〜.4（STS 専用モードの上流との OIDC・SAML2 の連携、閉じた画面、トークンと UserInfo の値）を足した（#582）
+//*  2026/12/20  玄人 幸道         RT-596.1（STS 専用モードの GDPR の個人データの削除）を足した（#596）
 //**********************************************************************************
 
 using System;
@@ -64,6 +65,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | **`RT-582.2`** | **同じことを SAML2 で** |
     /// | **`RT-582.3`** | **管理者でも、利用者の登録・属性の編集・管理の画面が開かない。同意の記録の画面は開く** |
     /// | **`RT-582.4`** | **id_token・UserInfo の利用者の値は外のストアの値で、ROPC も外のストアのパスワードで確かめる** |
+    /// | **`RT-596.1`** | **GDPR の個人データの削除は 500 にならず、MPAS が持つ分を消す。以前のセッションと refresh_token は通らず、サインインし直せ、同意は求め直し、`sub` は変わらない** |
     ///
     /// - **以前は、メアドでは 500**（STS 専用モードの `FindByEmail` が `StopUserStoreException` を投げた）、
     ///   **利用者名ではサインインの失敗**（STS 専用モードの `FindByName` が、入力を `AdministratorUID` のメアドとしか比べなかった）だった。
@@ -659,6 +661,114 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Verify("正しいパスワードの ROPC は access_token を出す",
                     right.StatusCode == HttpStatusCode.OK && !string.IsNullOrEmpty(right.String("access_token")),
                     "200 access_token", "HTTP " + (int)right.StatusCode + " " + (right.String("error") ?? ""));
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-596.1
+
+        /// <summary>RT-596.1 STS 専用モードで、GDPR の個人データの削除は MPAS が持つ分を消し、外のストアの利用者は残る</summary>
+        /// <returns>Task</returns>
+        [SkippableFact]
+        public async Task RT59601_STS専用モードでGDPRの個人データを削除できる()
+        {
+            using (IdPClient signedIn = ContainerTargets.Client(ContainerTargets.StsOnlyKey))
+            using (IdPClient copied = ContainerTargets.Client(ContainerTargets.StsOnlyKey))
+            using (IdPClient again = ContainerTargets.Client(ContainerTargets.StsOnlyKey))
+            {
+                TestReport r = this.Report("RT-596.1",
+                    "**STS 専用モードの配備で、GDPR の個人データの削除は 500 にならず、MPAS が持つ分（影の行と、同意などの子の表）を消す。外のストアの利用者は残り、サインインし直せる**",
+                    "**MPAS は、外のストアの利用者の状態を、影の行と子の表に持つ**（#595）ので、**その個人データを利用者が消せる**。"
+                    + "**外のストアの利用者は、外のストアの管理者が扱う**ので消さない。**消した後は SecurityStamp が新しくなる**ので、以前のセッションと refresh_token は通らない。"
+                    + "**以前は、STS 専用モードで利用者の削除を止めていたので、500 になった**",
+                    "#596 / #595");
+
+                r.Target(signedIn.Target.DisplayName + "（" + signedIn.Target.BaseUrl + "）");
+
+                StsOnlySignInTests.AssertStsOnly(signedIn);
+
+                int interval = StsOnlySignInTests.IntOf(signedIn, "SecurityStampValidateIntervalFromSeconds", 10);
+
+                r.Step("(1) サインインして同意し、id_token と refresh_token を取り、認証 Cookie を別のクライアントへ写す");
+
+                await StsOnlySignInTests.SignInAsAdministratorAsync(signedIn);
+                AuthZResponse authz = await signedIn.AuthorizeAndGrantAsync(StsOnlySignInTests.AuthorizeParameters());
+                JsonResponse token = await StsOnlySignInTests.ExchangeAsync(signedIn, authz);
+                string refreshToken = token.String("refresh_token");
+                string sub = Jwt.String(Jwt.Payload(token.String("id_token")), "sub");
+
+                Assert.False(string.IsNullOrEmpty(refreshToken), "前提: refresh_token が出ること（HTTP " + (int)token.StatusCode + "）");
+
+                copied.CopyCookiesFrom(signedIn);
+
+                Assert.True(await StsOnlySignInTests.IsNotSentToSignInAsync(copied), "前提: 写した Cookie でサインインした状態であること");
+
+                r.Step("(2) GDPR の画面で、個人データの削除を押す");
+
+                HttpResponseMessage page = await signedIn.GetAsync("/Manage/ManageGdprData");
+                string html = await page.Content.ReadAsStringAsync();
+
+                Assert.True(page.StatusCode == HttpStatusCode.OK && html.Contains("/Manage/DeleteGdprPersonalData"),
+                    "前提: GDPR の画面が開き、削除のフォームが在ること（CanUseGdprFunction。HTTP " + (int)page.StatusCode + "）");
+
+                HttpResponseMessage deleted = await signedIn.PostFormAsync("/Manage/DeleteGdprPersonalData", new Dictionary<string, string>()
+                {
+                    { "__RequestVerificationToken", Html.Antiforgery(html) }
+                });
+                string location = deleted.Headers.Location == null ? "" : deleted.Headers.Location.ToString();
+                bool done = (deleted.StatusCode == HttpStatusCode.Found || deleted.StatusCode == HttpStatusCode.Redirect
+                    || deleted.StatusCode == HttpStatusCode.SeeOther) && location.IndexOf("Error", StringComparison.OrdinalIgnoreCase) < 0;
+
+                r.Verify("削除は 500 にならず、ホームへ戻る（削除できた）", done,
+                    "リダイレクト（エラーの画面でない）", "HTTP " + (int)deleted.StatusCode + (string.IsNullOrEmpty(location) ? "" : " → " + location));
+
+                r.Verify("削除の後は、サインアウトしている", !await StsOnlySignInTests.IsNotSentToSignInAsync(signedIn),
+                    "サインインの画面へ戻される", "（同上）");
+
+                r.Step("(3) 写した Cookie が断られるまで待つ（上限 = 間隔 + " + StsOnlySignInTests.MarginSeconds + " 秒）");
+
+                DateTime deadline = DateTime.UtcNow.AddSeconds(interval + StsOnlySignInTests.MarginSeconds);
+                bool alive = true;
+
+                while (alive && DateTime.UtcNow < deadline)
+                {
+                    alive = await StsOnlySignInTests.IsNotSentToSignInAsync(copied);
+
+                    if (alive)
+                    {
+                        await Task.Delay(1000);
+                    }
+                }
+
+                r.Verify("削除の前に写した認証 Cookie は、サインインした状態として通らない", !alive,
+                    "断られる", alive ? "**通ったまま**" : "断られる");
+
+                JsonResponse refreshed = await StsOnlySignInTests.RefreshAsync(signedIn, refreshToken);
+
+                r.Verify("削除の前の refresh_token は断られる（invalid_grant）",
+                    refreshed.StatusCode == HttpStatusCode.BadRequest && refreshed.String("error") == "invalid_grant",
+                    "400 invalid_grant", "HTTP " + (int)refreshed.StatusCode + " " + (refreshed.String("error") ?? ""));
+
+                r.Step("(4) 外のストアの利用者は残るので、サインインし直せる。同意の記録は消えたので、同意を求め直す。sub は変わらない");
+
+                await StsOnlySignInTests.SignInAsAdministratorAsync(again);
+                AuthZResponse second = await again.AuthorizeAsync(StsOnlySignInTests.AuthorizeParameters());
+
+                r.Verify("サインインし直した後の認可では、同意を求め直す（同意の記録が消えた）", second.NeedsConsent,
+                    "同意の画面を出す", second.NeedsConsent ? "出した" : "**出さない（同意の記録が残っている）**");
+
+                if (second.NeedsConsent)
+                {
+                    second = await again.GrantConsentAsync(second);
+                }
+
+                string subAgain = await StsOnlySignInTests.SubOfCodeAsync(again, second);
+
+                r.Verify("sub は変わらない（外のストアの識別子が同じ）", !string.IsNullOrEmpty(sub) && sub == subAgain,
+                    "削除の前と同じ", sub == subAgain ? "同じ" : "**違う**");
 
                 r.Done();
             }

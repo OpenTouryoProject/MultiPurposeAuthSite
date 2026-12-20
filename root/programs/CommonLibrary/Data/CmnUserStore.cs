@@ -47,6 +47,7 @@
 //*  2026/11/02  玄人 幸道         利用者名の変更で、WebAuthn の資格情報を同じトランザクションで移す（外部キーで 500。#327）
 //*  2026/11/02  玄人 幸道         Users の更新を楽観排他にした（読んだ時点から行が変わっていたら断る。#316）
 //*  2026/12/20  玄人 幸道         STS 専用モードでも Users を更新し、影の行を作る口 CreateCore を分けた（#595）
+//*  2026/12/20  玄人 幸道         STS 専用モードでも利用者（影の行）を消すようにした（GDPR の個人データの削除が 500 になっていた。外のストアは消さない。#596）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -623,11 +624,15 @@ namespace MultiPurposeAuthSite.Data
         /// <param name="user">ApplicationUser</param>
         /// <remarks>
         /// 削除するエンティティにマークを付けます
+        ///
+        /// **STS 専用モードでも消す**（#596）。**消えるのは MPAS が持つ分**（影の行と、その子の表・状態。同意・2FA・外部ログイン・
+        /// `sub` の対応表など）で、**外のストア（`IExternalUserDirectory`）の利用者は消さない**（外のストアの管理者が扱う）。
+        /// **次に引けば、同じ Id で影の行が作り直される**（`sub` は変わらない。SecurityStamp は新しくなるので、以前のセッションと refresh_token は通らない）。
+        /// **以前は STS 専用モードで止め、GDPR の個人データの削除が 500 になっていた。**
+        /// STS 専用モードで削除に届くのは GDPR の画面だけ（利用者の管理の画面は閉じている）
         /// </remarks>
         public static void Delete(ApplicationUser user)
         {
-            // 更新系の機能のため、
-            OnlySts.STSOnly_M();
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " +
