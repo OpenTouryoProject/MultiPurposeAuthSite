@@ -2784,7 +2784,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **#589 で独自の `scopes` を消し、「`scopes` も残る」を「`scopes` が無い」に変えた**（期待値の変更）。**消す前の書く側に一時的に戻すと、`RT-584.1`・`.2` と `RT-590.1`（一覧の外の項目）が両版で落ちた**
 - **範囲を読む E2E は、`Jwt.Scopes`（`scope` を空白で分ける）で読む**（#589 の前は `scopes` の配列を読んでいた）
 
-##### STS 専用モードのサインインと利用者の状態（`RT-594.*`・`RT-595.*`。#594・#595）
+##### STS 専用モードのサインインと利用者の状態、ハイブリッド IdP の上流（`RT-594.*`・`RT-595.*`・`RT-582.*`。#594・#595・#582）
 
 | | 測ること |
 |---|---|
@@ -2792,6 +2792,10 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`RT-595.1`** | **サインインし直しても id_token の `sub` が変わらず、2 回目の認可では同意を求めない**（OIDC Core 1.0 §5.7） |
 | **`RT-595.2`** | **誤ったパスワードを `MaxFailedAccessAttemptsBeforeLockout` 回送ると、正しいパスワードでも入れない。ロックアウトの時間が過ぎれば入れる**（OWASP ASVS 5.0.0 6.3.1） |
 | **`RT-595.3`** | **サインアウトの後、写した認証 Cookie が断られ、サインアウトの前に出した refresh_token も `invalid_grant` で断られる**（OWASP ASVS 5.0.0 7.4.1。#559） |
+| **`RT-582.1`**（両版の下流） | **ホストの下流の管理画面で `stsonly` の OIDC の上流の行を足して連携すると、外のストアの利用者のメアドで下流にサインインする。別のブラウザで 2 回目に連携しても、下流の同じ利用者になる**（OIDC Core 1.0 §3.1） |
+| **`RT-582.2`**（両版の下流） | **同じことを SAML2 で**（SAML Profiles §4.1） |
+| **`RT-582.3`** | **`stsonly` の管理者でも、利用者の登録・属性の編集（`Manage` の 7 つ）・管理の画面（`UsersAdmin`・`RolesAdmin`・`IdFederationAdmin`・`SoftwareStatementAdmin`）が開かない。同意の記録の画面（`/Manage/ConsentGrants`）は開く**（閉じ方は画面で違うので、状態コードは観測） |
+| **`RT-582.4`** | **id_token・UserInfo の `sub`・`email`・`preferred_username` は外のストアの利用者の値。ROPC は外のストアのパスワードで確かめる** |
 | **`ExternalUserDirectoryTests`**（単体テスト） | **実装は型の名前から作り、空なら既定の実装、読めない型・実装していない型なら例外**（黙って既定に倒さない）。**既定の実装の識別子は変わらず、利用者名・メアド・Id のどれで引いても同じ利用者で、設定のパスワードだけを通す。`Users` の列に入らない利用者は使わない** |
 | **`MemoryStoreListTests`**（単体テスト。`AddIfAbsent`） | **同時に呼んでも、同じものは 1 つだけ足す**（mem で影の行を 2 つ作らない） |
 
@@ -2804,6 +2808,9 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **相手はコンテナなので、net10.0 版だけ。** **net48 版は E2E では測っていない**（#594 で、net48 版を STS 専用モードの環境変数で起動し、メアドと利用者名でサインインできることを手で確かめた。#595 で、サインアウトの後に写した Cookie が断られることと、ロックアウトが効くことを手で確かめた）
 - **`stsonly` のストアは `mem`。** **DB のストアの STS 専用モードは通しで測っていない**（#595 で、net10.0 版を SQL Server のストアで起動し、影の行が 1 行だけ作られ、サインアウト・ロックアウトが効くことを手で確かめた）
 - **測っていないもの**：**外のストアから居なくなった利用者が引けなくなること**（既定の実装は設定の管理者を返すだけなので、居なくならない）、**DB のストアで初めて引く要求が同時に来たときに、影の行が 1 行だけになること**（主キーの制約で負けたら読み直す）、**起動で止まること**（`ExternalUserDirectory.Validate`。型の名前の判定は単体テストで測る）
+- **`RT-582.1`・`.2` は、ホストの両版を下流にする**（下流の管理画面で `stsonly` の上流の行を足し、終わったら消す。OIDC の行には、`stsonly` の Discovery の口と `jwks_uri` を書く。**Discovery の URL だけでは、下流は使える上流と見なさない**）。**`stsonly` の管理者は、ホストの下流の管理者と分けてある**（compose。同じメアドだと、連携で下流の管理者に結び付く）
+- **製品のコードは変えていない**（#582 はテストケースの追加）ので、直す前の版に戻す確かめは無い
+- **見つけたもの**：**STS 専用モードで、GDPR の個人データの削除を押すと 500 になる**（#596）。**閉じた管理の画面は、エラーの画面ではなく例外で 500 を返す**（STS 専用モードに限らず、`EnableAdministrationOfUsersAndRoles=false` の配備で同じ。閉じていることは守られる）
 - **コンテナが起動していなければ Skip になる**（ほかの上流のコンテナと同じ）
 
 ##### JWT のアクセス トークンの形と、資源の側の確かめ（`RT-588.*`。#588）
@@ -4520,7 +4527,7 @@ Remove-Item Env:ForwardedHeadersKnownProxies
 
 ##### STS 専用モードの上流コンテナ（`stsonly`。#594・#582）
 
-**STS 専用モードの配備（利用者のストアを連携するだけの上流）を測るために在る**（`RT-594.1`・`RT-595.*`）。
+**STS 専用モードの配備（利用者のストアを連携するだけの上流）を測るために在る**（`RT-594.1`・`RT-595.*`・`RT-582.*`）。
 
 | | 値 | なぜ |
 |---|---|---|
@@ -4531,10 +4538,11 @@ Remove-Item Env:ForwardedHeadersKnownProxies
 | `CookieNamePrefix` | **`stsonly_`** | Cookie はポートで分かれない（RFC 6265 §8.5） |
 | 鍵・ログの置き場 | `container/E2E/keys-stsonly` / `container/E2E/logs-stsonly` | 他と分ける（#279） |
 | クライアント | **ホストの両版の下流と同じ `*c1`・`*f2`**（上流 1 と同じ秘密・折り返し口） | 下流の折り返し口は、上流によらず 1 つ |
+| `AdministratorUID`・`AdministratorPWD` | **テスト用の値**（compose に書く。ホストの下流の管理者と違うメアド） | **同じメアドだと、連携（`RT-582.1`・`.2`）で下流の管理者に結び付く**（#582） |
 | `DefaultAccountLockoutTimeSpanFromSeconds` | **`15`**（雛形は 300） | **`RT-595.2` が管理者をロックアウトさせ、解けるまで待つ**（利用者は管理者 1 人だけ。#595） |
 
 - **サインインできるのは管理者（`AdministratorUID`）だけ**（外のストアの既定の実装 `AdministratorUserDirectory`。種データの利用者は居ない）。**`ContainerTargets.BothContainers` には入れない**
-- **起動は、ほかのコンテナと同じ**（`2_DockerComposeUp.bat`）。**止まっていると `RT-594.1`・`RT-595.*` が Skip になる**
+- **起動は、ほかのコンテナと同じ**（`2_DockerComposeUp.bat`）。**止まっていると `RT-594.1`・`RT-595.*`・`RT-582.*` が Skip になる**
 
 ##### 2 つ目の上流コンテナ（`upstream2`。#292 の段階 1）
 

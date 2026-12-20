@@ -139,6 +139,24 @@
 - **`Users` は ASP.NET Identity の形に、MPAS の列（`UnstructuredData`・`DeviceToken`・`ConcurrencyStamp` など）を足したもの**。**クライアントの所有者は `Users` ではなく `Saml2OAuth2Data.OwnerUserId` が持つ**（#307 の段階 5-a で `Users.ClientID` を落とした）
 - **DDL を変えたら、配備済みの DB への手順を `13_CONFIGURATION.md` に書く**（`QUALITY.md` 4 節「DB」）
 
+### 4.1 STS 専用モード（利用者の属性を外のストアに置く配備。#594・#595・#582）
+
+**`EnableSignupProcess`・`EnableEditingOfUserAttribute`・`EnableAdministrationOfUsersAndRoles` を 3 つとも false にすると、STS 専用モードになる**（`Util/Sts/OnlySts`）。
+**既存の利用者のストア（LDAP など）を連携するだけの上流**（ハイブリッド IdP の上流）として使う配備で、**利用者の属性とパスワードは外のストアが持ち、MPAS の状態は MPAS の表に持つ。**
+
+| 区分 | どこで持つか | STS 専用モードでの扱い |
+|---|---|---|
+| 利用者の属性（利用者名・メアド・確かめ済み）・パスワード | **外のストア**（差し込み口 `IExternalUserDirectory`。設定 `ExternalUserDirectoryType` に型のアセンブリ修飾名を書く。空なら設定の管理者だけを返す既定の実装 `AdministratorUserDirectory`） | **MPAS からは書かない。** 引くたびに、影の行へ写す（外のストアの値が正）。パスワードは外のストアで確かめる（画面・ROPC） |
+| 利用者の状態（失敗の数え・ロックアウト・SecurityStamp・2FA の設定） | **`Users` の行（影の行）**。Id は外のストアの識別子（38 文字まで） | **書く**（無ければ、引いたときに作る）。**利用者の作成（公開の口）・削除・一覧は止める**（削除の止めで、GDPR の削除は 500 になる：#596） |
+| 同意・外部ログイン・クレーム・ロール・2FA のトークン | `ConsentGrant`・`UserLogins`・`UserClaims`・`UserRoles`・`TotpTokens` | **読み書きする**（影の行の子の表）。**ロールの作成・更新・削除と一覧は止める**（管理の機能） |
+| STS の状態（認可コード・refresh_token・`sub` の対応表など） | 4 節の表 | 通常のモードと同じ。**refresh_token は利用者の SecurityStamp に結び付ける**（#595） |
+| 閉じる画面 | — | **利用者の登録・属性の編集（`Manage`）・管理の画面（利用者・ロール・ID 連携の上流・`software_statement` の発行者）**。同意の記録・GDPR の画面は開く（`RT-582.3`） |
+
+- **#595 までは、利用者を引くたびに新しい Id で作り直し、何も保管しなかった**（`sub` が変わる・ロックアウトが効かない・サインアウトでセッションが終わらない）
+- **外のストアの実装（LDAP など）は持たない**（配備で書く）。**引数は外から来た値**なので、実装はフィルタ・DN に入れるならエスケープする（`IExternalUserDirectory` の XML コメント）
+- **既定の実装の識別子は `AdministratorUID` から決まる**ので、`AdministratorUID` を変えると別の利用者になる（`13_CONFIGURATION.md`）
+- 測るテスト：`RT-594.1`・`RT-595.*`・`RT-582.*`（`container/E2E` の `stsonly`。`14_TESTING.md`）
+
 ---
 
 ## 5. サーバ全体の設定（option）と、登録（metadata）の重なり

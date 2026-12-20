@@ -20098,6 +20098,122 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - ACS が例外にしない（500・例外のエラー画面へのリダイレクトにしない）
 - サインインしない（RSA-SHA1 の署名は受けない。OpenTouryo#822）
 
+## RT-582.1 **ホストの下流が、STS 専用モードの上流と OIDC で連携し、外のストアの利用者として下流にサインインできる。2 回目の連携でも、下流の同じ利用者になる**
+
+| | |
+|---|---|
+| 観点 | **STS 専用モードは、既存の利用者のストアを連携するだけの上流**（ハイブリッド IdP の上流）として使う。**上流の利用者は外のストア（`IExternalUserDirectory`）で引き、`sub` は変わらない**（#595）ので、**下流は 2 回目の連携でも、同じ上流の利用者（iss と sub）を同じ下流の利用者に結び付ける** |
+| 根拠 | OIDC Core 1.0 §3.1 / #582 / #595 |
+| テスト | `RT58201_STS専用モードの上流とOIDCで連携できる` |
+
+**手順**
+
+1. 下流の管理画面で、STS 専用モードの上流（https://localhost:44309）の oidc の行を足す
+1. 上流で、外のストアの利用者（stsonly の管理者。値は出さない）でサインインしておき、下流でその上流を選んで連携する
+1. 別のブラウザで、もう一度サインインして連携する
+
+**検証（合否を判定する）**
+
+- 上流は認可コードを返す
+- 下流にサインインできている
+- 下流にサインインした利用者は、上流の外のストアの利用者（メアドが同じ）
+- 上流は認可コードを返す
+- 下流にサインインできている
+- 2 回目の連携でも、下流の同じ利用者になる
+
+## RT-582.2 **ホストの下流が、STS 専用モードの上流と SAML2 で連携し、外のストアの利用者として下流にサインインできる。2 回目の連携でも、下流の同じ利用者になる**
+
+| | |
+|---|---|
+| 観点 | **SAML2 の ID 連携も、STS 専用モードの上流で成り立つ**（上流は IdP の役で Assertion を返し、下流は SP の役で受ける）。**NameID と属性は、外のストアの利用者の値** |
+| 根拠 | SAML Profiles §4.1 / #582 / #595 |
+| テスト | `RT58202_STS専用モードの上流とSAML2で連携できる` |
+
+**手順**
+
+1. 下流の管理画面で、STS 専用モードの上流（https://localhost:44309）の saml2 の行を足す
+1. 上流で、外のストアの利用者（stsonly の管理者。値は出さない）でサインインしておき、下流でその上流を選んで連携する
+1. 別のブラウザで、もう一度サインインして連携する
+
+**検証（合否を判定する）**
+
+- 上流の SSO へ送られる
+- 下流にサインインできている
+- 下流にサインインした利用者は、上流の外のストアの利用者（メアドが同じ）
+- 上流の SSO へ送られる
+- 下流にサインインできている
+- 2 回目の連携でも、下流の同じ利用者になる
+
+## RT-582.3 **STS 専用モードの配備では、管理者でサインインしても、利用者の登録・属性の編集・利用者とロールと上流の管理の画面が開かない。同意の記録の画面は開く**
+
+| | |
+|---|---|
+| 観点 | **利用者の属性は外のストアが持つ**ので、**MPAS の画面から利用者を作る・属性を変える・管理する口を閉じる**（`EnableSignupProcess`・`EnableEditingOfUserAttribute`・`EnableAdministrationOfUsersAndRoles` が 3 つとも false）。**同意の記録は MPAS が持つ状態**（#595 の影の行の子の表）なので、利用者が見て取り消せる |
+| 根拠 | 設計：13_CONFIGURATION.md の STS 専用モード / #582 |
+| テスト | `RT58203_STS専用モードでは登録と属性の編集と管理の画面が開かない` |
+
+**手順**
+
+1. 管理者でサインインし、閉じた画面を開く
+1. 同意の記録の画面は開く
+
+**検証（合否を判定する）**
+
+- /Account/Register は開かない
+- /Manage/Index は開かない
+- /Manage/ChangeUserName は開かない
+- /Manage/ChangeEmail は開かない
+- /Manage/ChangePassword は開かない
+- /Manage/SetPassword は開かない
+- /Manage/AddPhoneNumber は開かない
+- /Manage/ManageLogins は開かない
+- /UsersAdmin は開かない
+- /RolesAdmin は開かない
+- /IdFederationAdmin は開かない
+- /SoftwareStatementAdmin は開かない
+- /Manage/ConsentGrants は開く
+
+**観測（判定しない）**
+
+- /Account/Register の応答
+- /Manage/Index の応答
+- /Manage/ChangeUserName の応答
+- /Manage/ChangeEmail の応答
+- /Manage/ChangePassword の応答
+- /Manage/SetPassword の応答
+- /Manage/AddPhoneNumber の応答
+- /Manage/ManageLogins の応答
+- /UsersAdmin の応答
+- /RolesAdmin の応答
+- /IdFederationAdmin の応答
+- /SoftwareStatementAdmin の応答
+
+## RT-582.4 **STS 専用モードの上流が出す id_token と UserInfo の利用者の値（メアド・`preferred_username`）は、外のストアの利用者の値。ROPC も外のストアのパスワードで確かめる**
+
+| | |
+|---|---|
+| 観点 | **利用者の属性とパスワードは外のストアが持つ**（`IExternalUserDirectory`。既定の実装は設定の管理者を返す）。**影の行（MPAS の `Users` の行）はパスワードのハッシュを持たない**ので、**ROPC も外のストアで確かめる** |
+| 根拠 | OIDC Core 1.0 §5.3.2 / RFC 6749 §4.3.2 / #582 / #595 |
+| テスト | `RT58204_STS専用モードのトークンとUserInfoは外のストアの利用者の値` |
+
+**手順**
+
+1. 管理者でサインインし、認可コードの経路で id_token と access_token を取る
+1. UserInfo の利用者の値を、外のストアの値と比べる（値は出さない）
+1. ROPC で、外のストアのパスワードを確かめる
+
+**検証（合否を判定する）**
+
+- UserInfo の sub は、id_token の sub と同じ
+- UserInfo の email は、外のストアのメアド
+- UserInfo の preferred_username は、外のストアの利用者名
+- 誤ったパスワードの ROPC は断られる（invalid_grant）
+- 正しいパスワードの ROPC は access_token を出す
+
+**観測（判定しない）**
+
+- UserInfo の email_verified
+
 ## RT-584.1 アクセス トークン（認可コード・更新・client_credentials・Implicit）に、client_id（要求したクライアント）と scope（空白区切りの文字列）が入り、独自の scopes は入らない。id_token には client_id・scope が入らない
 
 | | |
