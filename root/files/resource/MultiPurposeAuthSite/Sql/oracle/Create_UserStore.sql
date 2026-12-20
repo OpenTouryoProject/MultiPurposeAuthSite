@@ -129,6 +129,17 @@ CREATE TABLE "SessionClient"(
     CONSTRAINT "PK.SessionClient" PRIMARY KEY ("SessionId", "ClientID")
 );
 
+CREATE TABLE "UserSessions"(   -- サインインしたセッションの記録（#579。認証のチケットが Id を持つ。記録の無いチケットは断る）
+    "Id" NVARCHAR2(38) NOT NULL,             -- PK, guid（認証のチケットが持つ値）
+    "UserId" NVARCHAR2(38) NOT NULL,         -- Users.Id
+    "StampHash" NVARCHAR2(64) NOT NULL,      -- サインインした時の SecurityStamp の指紋（BASE64URL(SHA-256)。43文字）
+    "CreatedDate" DATE NOT NULL,             -- サインインした時刻（UTC）
+    "LastUsedDate" DATE NOT NULL,            -- 最後に使った時刻（UTC。1 分ごとに書き直す）
+    "UserAgent" NVARCHAR2(256) NULL,         -- サインインした時の User-Agent（Oracle は空文字列を NULL にするので NULL を許す）
+    "IpAddress" NVARCHAR2(45) NULL,          -- サインインした時の送信元のアドレス（同上）
+    CONSTRAINT "PK.UserSessions" PRIMARY KEY ("Id")
+);
+
 CREATE TABLE "CustomizedConfirmation"(
     "UserId" NVARCHAR2(38) NOT NULL,         -- PK, guid
     "Value" NCLOB NOT NULL,                  -- Value（新しいメアドが入る。SQL Server の nvarchar(max) とそろえる。#514）
@@ -354,6 +365,7 @@ CREATE INDEX "IX_SessionClient.UserId" ON "SessionClient" ("UserId" ASC);
 CREATE INDEX "IX_Saml2OAuth2Data.OwnerUserId" ON "Saml2OAuth2Data" ("OwnerUserId" ASC);
 CREATE INDEX "IX_FIDO2Data.UserName" ON "FIDO2Data" ("UserName" ASC);
 CREATE INDEX "IX_SubjectIdentifier.UserId" ON "SubjectIdentifier" ("UserId" ASC);
+CREATE INDEX "IX_UserSessions.UserId" ON "UserSessions" ("UserId" ASC);
 
 -- CONSTRAINT
 ---- UserRoles
@@ -378,3 +390,5 @@ ALTER TABLE "ConsentGrant" ADD CONSTRAINT "FK.ConsentGrant.Users_UserId" FOREIGN
 ALTER TABLE "SubjectIdentifier" ADD CONSTRAINT "FK.SubjectIdentifier.Users_UserId" FOREIGN KEY("UserId") REFERENCES "Users" ("Id") ON DELETE CASCADE;
 ---- SessionClient
 ALTER TABLE "SessionClient" ADD CONSTRAINT "FK.SessionClient.Users_UserId" FOREIGN KEY("UserId") REFERENCES "Users" ("Id") ON DELETE CASCADE;
+---- UserSessions（#579）
+ALTER TABLE "UserSessions" ADD CONSTRAINT "FK.UserSessions.Users_UserId" FOREIGN KEY("UserId") REFERENCES "Users" ("Id") ON DELETE CASCADE;

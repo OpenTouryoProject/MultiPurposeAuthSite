@@ -32,6 +32,7 @@
 //*  2026/12/20  玄人 幸道         RT-595.1〜.3（sub が変わらない・ロックアウト・サインアウトでセッションが終わる）を足した（#595）
 //*  2026/12/20  玄人 幸道         RT-582.1〜.4（STS 専用モードの上流との OIDC・SAML2 の連携、閉じた画面、トークンと UserInfo の値）を足した（#582）
 //*  2026/12/20  玄人 幸道         RT-596.1（STS 専用モードの GDPR の個人データの削除）を足した（#596）
+//*  2026/12/21  玄人 幸道         RT-595.3 を、サインアウトの前の refresh_token が使えるままであることを確かめる形に直した（#579）
 //**********************************************************************************
 
 using System;
@@ -60,7 +61,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | **`RT-594.1`** | **STS 専用モードの上流コンテナで、管理者（`AdministratorUID`）のメアドでも利用者名でもサインインでき、サインインの画面へ戻されない。誤ったパスワードでは入れない** |
     /// | **`RT-595.1`** | **サインインし直しても `sub` が変わらず、2 回目の認可では同意を求めない**（同意の記録が残る） |
     /// | **`RT-595.2`** | **誤ったパスワードを `MaxFailedAccessAttemptsBeforeLockout` 回送ると、正しいパスワードでも入れない。ロックアウトの時間が過ぎれば入れる** |
-    /// | **`RT-595.3`** | **サインアウトの後、写した認証 Cookie が断られ、サインアウトの前に出した refresh_token も断られる** |
+    /// | **`RT-595.3`** | **サインアウトの後、写した認証 Cookie が断られる。サインアウトの前に出した refresh_token は使えるまま**（その端末のセッションだけを終える。#579） |
     /// | **`RT-582.1`** | **ホストの下流（両版）が、STS 専用モードの上流と OIDC で連携し、外のストアの利用者として下流にサインインできる。2 回目も同じ利用者** |
     /// | **`RT-582.2`** | **同じことを SAML2 で** |
     /// | **`RT-582.3`** | **管理者でも、利用者の登録・属性の編集・管理の画面が開かない。同意の記録の画面は開く** |
@@ -338,10 +339,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient copied = ContainerTargets.Client(ContainerTargets.StsOnlyKey))
             {
                 TestReport r = this.Report("RT-595.3",
-                    "**STS 専用モードの配備で、サインアウトの後、写した認証 Cookie と、サインアウトの前の refresh_token が断られる**",
-                    "**サインアウトで、サーバの側でもセッションを終える**（SecurityStamp を変える。#559）。"
-                    + "**以前は、STS 専用モードの利用者の SecurityStamp を保管しなかったので、写した Cookie がサインアウトの後も通った**",
-                    "OWASP ASVS 5.0.0 7.4.1 / #595 / #559");
+                    "**STS 専用モードの配備で、サインアウトの後、写した認証 Cookie が断られる。サインアウトの前の refresh_token は使えるまま**",
+                    "**サインアウトで、サーバの側でもその端末のセッションを終える**（セッションの記録を消す。#579。#559 から #579 までは SecurityStamp を変えていた）。"
+                    + "**refresh_token は、ブラウザのセッションと切り離して扱う**（人の判断。#579。SecurityStamp を変える操作で失効する）。"
+                    + "**以前は、STS 専用モードの利用者の状態を保管しなかったので、写した Cookie がサインアウトの後も通った**",
+                    "OWASP ASVS 5.0.0 7.4.1 / #595 / #559 / #579");
 
                 r.Target(signedIn.Target.DisplayName + "（" + signedIn.Target.BaseUrl + "）");
                 StsOnlySignInTests.AssertStsOnly(signedIn);
@@ -394,10 +396,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Step("(4) サインアウトの前に出した refresh_token で更新する");
 
                 JsonResponse after = await StsOnlySignInTests.RefreshAsync(signedIn, refreshToken);
-                bool refused = after.StatusCode == HttpStatusCode.BadRequest && after.String("error") == "invalid_grant";
 
-                r.Verify("サインアウトの前の refresh_token は断られる（invalid_grant）", refused,
-                    "400 invalid_grant", "HTTP " + (int)after.StatusCode + " " + (after.String("error") ?? ""));
+                r.Verify("サインアウトの前の refresh_token は使えるまま（その端末のセッションだけを終える。#579）",
+                    after.StatusCode == HttpStatusCode.OK,
+                    "200", "HTTP " + (int)after.StatusCode + " " + (after.String("error") ?? ""));
 
                 r.Done();
             }

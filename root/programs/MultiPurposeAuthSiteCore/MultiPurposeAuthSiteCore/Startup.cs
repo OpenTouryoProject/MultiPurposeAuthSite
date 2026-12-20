@@ -58,6 +58,7 @@
 //*  2026/12/19  玄人 幸道         2FA を求める利用者を、2FA を有効にするまで 2FA の設定へ送るフィルタを足した（TwoFactorEnrollmentFilter。#569）
 //*  2026/12/19  玄人 幸道         認証アプリのコードを前後 1 刻みだけで受けるプロバイダに差し替えた（#585）
 //*  2026/12/20  玄人 幸道         STS 専用モードの外のストアの実装を、起動の時に作って確かめる（#595）
+//*  2026/12/21  玄人 幸道         サインインしたセッションを記録し、記録の無いチケットを断り、サインアウトでその端末の記録だけを消すようにした（#579）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -71,6 +72,7 @@ using MultiPurposeAuthSite.Util.Sts;
 using Sts = MultiPurposeAuthSite.Extensions.Sts;   // RateLimitProvider（#305 の段階 3）
 
 using System;
+using System.Security.Claims;
 using System.IO;
 using System.Threading.Tasks;
 using System.Net;   // IPAddress（#279）
@@ -1076,6 +1078,8 @@ namespace MultiPurposeAuthSite
                     Func<CookieValidatePrincipalContext, Task> validateSecurityStamp = options.Events.OnValidatePrincipal;
                     options.Events.OnValidatePrincipal = context => Startup.ValidateSessionLifetimeAsync(context, validateSecurityStamp);
                     options.Events.OnSigningIn = Startup.WriteSessionSignedInAt;
+                    //    **サインアウトで、その端末のセッションの記録だけを消す**（#579。人の判断。`UserSessionProvider`）。
+                    options.Events.OnSigningOut = Startup.EndRecordedSession;
                 });
 
             #endregion
@@ -1253,6 +1257,26 @@ namespace MultiPurposeAuthSite
                 context.ShouldRenew = true;
             }
 
+            //  **セッションの記録を確かめる**（#579。`UserSessionProvider`）。
+            //    **記録の無いチケット**（サインアウト・終える操作で消した後に写した Cookie、#579 の前に出したもの）**を断る。**
+            string sessionId;
+            string reason;
+            if (!UserSessionProvider.Validate(context.Properties.Items,
+                context.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value,
+                context.Principal?.FindFirst(UserSessionProvider.SecurityStampClaimType)?.Value,
+                out sessionId, out reason))
+            {
+                Logging.MyOperationTrace(string.Format(
+                    "The sign-in session of {0} was refused: {1}.",
+                    LogSanitizer.Sanitize(context.Principal?.Identity?.Name ?? "", Const.LogDetailMaxLength), reason));
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync(context.Scheme.Name);
+                return;
+            }
+
+            //  **サインアウトで消すために控える**（`EndRecordedSession`）。
+            context.HttpContext.Items[UserSessionProvider.CurrentKey] = sessionId;
+
             if (validateSecurityStamp != null)
             {
                 await validateSecurityStamp(context);
@@ -1269,6 +1293,44 @@ namespace MultiPurposeAuthSite
         {
             SessionLifetime.OnSigningIn(context.Properties.Items,
                 context.HttpContext.Items[SessionLifetime.CarryOverKey] as string, DateTimeOffset.UtcNow);
+
+            //  **セッションの記録を作り、識別子をチケットに書く**（#579。管理画面の再サインインは、いまの記録を引き継ぐ）。
+            UserSessionProvider.OnSigningIn(context.Properties.Items,
+                context.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value,
+                context.Principal?.FindFirst(UserSessionProvider.SecurityStampClaimType)?.Value,
+                context.HttpContext.Items[UserSessionProvider.CarryOverKey] as string,
+                context.HttpContext.Request.Headers["User-Agent"].ToString(),
+                context.HttpContext.Connection.RemoteIpAddress?.ToString());
+
+            return Task.CompletedTask;
+        }
+
+        /// <summary>
+        /// サインアウトするときに、その端末のセッションの記録を消す（#579）。
+        /// </summary>
+        /// <param name="context">CookieSigningOutContext</param>
+        /// <returns>Task</returns>
+        /// <remarks>
+        /// **消すのは、この要求の確かめで通った記録だけ**（`UserSessionProvider.CurrentKey`）。**ほかの端末のセッションは終えない**（人の判断）。
+        /// **#559 から #579 までは、サインアウトで SecurityStamp を変え、すべての端末のセッションを終えていた。**
+        /// **消せなくても（例外でも）、サインアウトは続ける**（Cookie は消す。記録は掃除で消える）。
+        /// </remarks>
+        private static Task EndRecordedSession(CookieSigningOutContext context)
+        {
+            string sessionId = context.HttpContext.Items[UserSessionProvider.CurrentKey] as string;
+
+            if (!string.IsNullOrEmpty(sessionId))
+            {
+                try
+                {
+                    UserSessionProvider.Delete(sessionId);
+                    context.HttpContext.Items.Remove(UserSessionProvider.CurrentKey);
+                }
+                catch (Exception ex)
+                {
+                    Logging.MyOperationTrace("The sign-in session could not be ended on sign-out: " + ex.ToString());
+                }
+            }
 
             return Task.CompletedTask;
         }

@@ -48,6 +48,7 @@
 //*  2026/11/02  玄人 幸道         Users の更新を楽観排他にした（読んだ時点から行が変わっていたら断る。#316）
 //*  2026/12/20  玄人 幸道         STS 専用モードでも Users を更新し、影の行を作る口 CreateCore を分けた（#595）
 //*  2026/12/20  玄人 幸道         STS 専用モードでも利用者（影の行）を消すようにした（GDPR の個人データの削除が 500 になっていた。外のストアは消さない。#596）
+//*  2026/12/21  玄人 幸道         mem の利用者の削除で、サインインしたセッションの記録も消すようにした（#579）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -679,6 +680,9 @@ namespace MultiPurposeAuthSite.Data
                         //   **DB では外部キー（UserId → Users.Id の ON DELETE CASCADE）が消す**
                         //   ので、**ここも mem だけ**である（上の 2 つと同じ事情）。
                         SessionClientProvider.DeleteByUser(user.Id);
+                        // **サインインしたセッションの記録も消す**（#579）。
+                        //   **DB では外部キー（UserId → Users.Id の ON DELETE CASCADE）が消す**ので、ここも mem だけ。
+                        UserSessionProvider.DeleteByUser(user.Id);
 
                         // **その人の同意も消す**（#294）。
                         //   **DB では外部キー（UserId → Users.Id の ON DELETE CASCADE）が消す**

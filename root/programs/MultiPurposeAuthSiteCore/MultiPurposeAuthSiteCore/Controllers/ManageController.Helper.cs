@@ -25,6 +25,7 @@
 //*  2026/12/18  玄人 幸道         再サインインで、サインインした時刻を引き継ぐようにした（セッションの絶対の上限を延ばさない。#568）
 //*  2026/12/18  玄人 幸道         時刻を持たないチケットで管理画面の再サインインをしても、チケットを出した時刻を引き継ぐ（CarryOver）ようにした（#568 の別モデルのレビュー）
 //*  2026/12/19  玄人 幸道         再サインインで、パスキーでサインインした印（TwoFactorRequirement.SignedInWithKey）を引き継ぐようにした（#569）
+//*  2026/12/21  玄人 幸道         管理画面の再サインインで、いまのセッションの記録を引き継ぐようにした（#579）
 //**********************************************************************************
 
 /*
@@ -94,6 +95,15 @@ namespace MultiPurposeAuthSite.Controllers
                 if (signedInAt != null)
                 {
                     HttpContext.Items[SessionLifetime.CarryOverKey] = signedInAt;
+                }
+
+                // **いまのセッションの記録を引き継ぐ**（#579。`UserSessionProvider`）。
+                //   引き継がないと、操作のたびに記録が増え、終えた記録（一覧で終えた端末）の識別子で作り直すことになる。
+                string sessionId;
+                if (current?.Properties?.Items != null
+                    && current.Properties.Items.TryGetValue(UserSessionProvider.SessionIdKey, out sessionId))
+                {
+                    HttpContext.Items[UserSessionProvider.CarryOverKey] = sessionId;
                 }
 
                 // 再度サインイン
