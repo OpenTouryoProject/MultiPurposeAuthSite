@@ -31,7 +31,7 @@
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
 | PRC-OIDF-CTS | 仕様の適合のテスト：外部の正として、OP を Conformance Suite のテストのプランに通す | OpenID Foundation Conformance Suite（<https://gitlab.com/openid/conformance-suite>。OIDC・FAPI 1.0・FAPI 2.0・FAPI-CIBA） | `container/CTS`（25 プラン＋動的登録の組）、基準 `ResultBaseline.csv`・`ReviewBaseline.csv`、CI `conformance.yml`（master 宛ての PR と週 1 回）。`QUALITY.md` 2 節。相手は net10.0 版だけ（両版の差は E2E が測る） | 当てた | #350・#417・#426・#439 |
-| PRC-OIDF-CERT | 認証（OpenID Certification）を受けて公表する | OpenID Foundation（<https://openid.net/certification/>。Self-Certification） | —（適合性テストは回しているが、認証は申し込んでいない） | 人が決める（費用と公開の方針） | — |
+| PRC-OIDF-CERT | 認証（OpenID Certification）を受けて公表する | OpenID Foundation（<https://openid.net/certification/>。Self-Certification） | —（適合性テストは回しているが、認証は申し込んでいない） | 人が決める（費用と公開の方針。2026-12-21 に人に示し、作業が具体化する中で決めることにした。リリースの前の全プランの結果がそろってから決める） | — |
 | PRC-SPEC-MUST | 仕様の MUST・SHALL を 1 行 1 要求で抜き出し、要求ごとに測るテストを持つ | requirement.md の 1〜11 節の仕様：FAPI 2.0 Security Profile・Message Signing、CIBA Core 1.0、OIDC Core 1.0、SAML 2.0（Core・Bindings・Profiles と Errata 05）、RFC 9126、RFC 9449、JARM、FAPI-CIBA、RFC 9700、RFC 9068（版と URL は requirement.md の各節の冒頭で確かめた） | [`ANALYSIS-IdP.requirement.md`](ANALYSIS-IdP.requirement.md)（`REQ-…`。12 節の集計）、否定のテスト `RT-469.*` | 当てた（判定が不適合の行は、requirement.md が Issue を持つ） | #469・#484・#485・#487・#588 |
 | PRC-SPEC-PROFILE | プロファイルの要件が、どの登録種別 × どの口に掛かるかを表にする | FAPI 1.0・FAPI 2.0・FAPI-CIBA | [`ANALYSIS-IdP.profile.md`](ANALYSIS-IdP.profile.md) | 当てた | #496〜#504 |
 | PRC-SPEC-MUST-OTHER | 要求の一覧に節の無い仕様の MUST を抜き出す | 実装しているが requirement.md に節の無い仕様：RFC 7009（失効）・RFC 7662（照会）・RFC 7636（PKCE）・RFC 8705（mTLS）・RFC 7523（JWT Bearer）・RFC 8628（Device）・RFC 8252（ネイティブ アプリ）・RFC 9207（`iss`）・RFC 9101（JAR）・RFC 7591（動的登録）・OIDC の Logout の 3 つの仕様（版は 2 節） | 個々の行は、ほかの仕様の行の中や回帰テストで測る（例 `REQ-RFC9700-2.1.1-1` が RFC 7636、`RT-545.1` が RFC 8252 §7.3） | 未（#557 の別のモデルのレビューで足した） | #607 |
@@ -71,7 +71,7 @@ STRIDE（Microsoft Threat Modeling Tool）<https://learn.microsoft.com/en-us/azu
 
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
-| PRC-ASVS-LEVEL | 目標とする水準（L1・L2・L3）を決める | ASVS 5.0.0 の水準 | threat.md は L1・L2 だけを当てている | 人が決める（L3 まで当てるか） | — |
+| PRC-ASVS-LEVEL | 目標とする水準（L1・L2・L3）を決める | ASVS 5.0.0 の水準 | threat.md は L1・L2 だけを当てている | 人が決める（L3 まで当てるか。2026-12-21 に人に示し、作業が具体化する中で決めることにした。#599・#600 で L3 の要件に当たったときに決める） | — |
 | PRC-ASVS-V1 | 符号化と無害化 | ASVS 5.0.0 V1 Encoding and Sanitization | 個々の Issue：`RT-558.1`（画面のスクリプトの `innerHTML`）、`RT-390.*`（SAML の文字列の置換） | 一部 | #600 |
 | PRC-ASVS-V2 | 入力の検証と業務のロジック | ASVS 5.0.0 V2 Validation and Business Logic | testcase.md 2.4 節（読めない入力の表。#488）、`RT-523.1` | 一部 | #600 |
 | PRC-ASVS-V3 | Web のフロントエンドのセキュリティ | ASVS 5.0.0 V3 Web Frontend Security | threat.md 6 節（`THR-ASVS-3.*`） | 当てた（L1・L2） | #486・#565・#566・#576 |
@@ -120,7 +120,7 @@ STRIDE（Microsoft Threat Modeling Tool）<https://learn.microsoft.com/en-us/azu
 
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
-| PRC-NIST63B-2 | 目標とする認証の保証の水準（AAL1〜AAL3）を決める | SP 800-63B-4 §2 Authentication Assurance Levels | — | 人が決める（どの AAL を目標にするか） | — |
+| PRC-NIST63B-2 | 目標とする認証の保証の水準（AAL1〜AAL3）を決める | SP 800-63B-4 §2 Authentication Assurance Levels | — | 人が決める（どの AAL を目標にするか。2026-12-21 に人に示し、作業が具体化する中で決めることにした。目標の FAL と一緒に、#609 の着手の前に決める） | — |
 | PRC-NIST63B-3 | 認証器の種類ごとの要件（パスワード・ルックアップ シークレット・帯域外・OTP・暗号の認証器）と一般の要件（レート制限・フィッシング耐性・リプレイ耐性・乱数） | SP 800-63B-4 §3（§3.1.1〜§3.1.7・§3.2.2・§3.2.5・§3.2.7・§3.2.12） | ASVS V6 の行（`PRC-ASVS-V6`）と重なる分 | 一部（NIST の節ごとの行が無い） | #609 |
 | PRC-NIST63B-4 | 認証器の結び付け・アカウントの回復・紛失・失効と、その通知 | SP 800-63B-4 §4 Authenticator Event Management | 個々の Issue：`RT-568.2`・`.3`（要素の追加・削除の再認証） | 一部 | #609 |
 | PRC-NIST63B-5 | セッションの管理（Cookie・アクセス トークン・再認証・監視） | SP 800-63B-4 §5 Session Management | ASVS V7 の行（`PRC-ASVS-V7`）と重なる分 | 一部 | #609 |
@@ -198,8 +198,8 @@ XML Signature Best Practices（W3C Working Group Note。2013-04-11）<https://ww
 
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
-| PRC-3RD-PENTEST | ペネトレーション テスト | NIST SP 800-115 Technical Guide to Information Security Testing and Assessment（2008-09）<https://csrc.nist.gov/pubs/sp/800/115/final> | — | 人が決める（費用・外部との契約） | — |
-| PRC-3RD-BOUNTY | 脆弱性の報奨金 | —（ISO/IEC 29147 は、2026-12-21 に原典のページを読めず、版を確かめていない） | `SECURITY.md`・`Security.ja.md`（Private vulnerability reporting で受ける） | 人が決める（費用・公開の方針） | — |
+| PRC-3RD-PENTEST | ペネトレーション テスト | NIST SP 800-115 Technical Guide to Information Security Testing and Assessment（2008-09）<https://csrc.nist.gov/pubs/sp/800/115/final> | — | 人が決める（費用・外部との契約。2026-12-21 に人に示し、作業が具体化する中で決めることにした。確かめ方の一覧が閉じてから決める） | — |
+| PRC-3RD-BOUNTY | 脆弱性の報奨金 | —（ISO/IEC 29147 は、2026-12-21 に原典のページを読めず、版を確かめていない） | `SECURITY.md`・`Security.ja.md`（Private vulnerability reporting で受ける） | 人が決める（費用・公開の方針。2026-12-21 に人に示し、作業が具体化する中で決めることにした。確かめ方の一覧が閉じてから決める） | — |
 
 ---
 
@@ -222,6 +222,8 @@ XML Signature Best Practices（W3C Working Group Note。2013-04-11）<https://ww
 
 - **出典の候補の拾い漏れは、別のモデル（claude-sonnet-5-5）でレビューした**（#557 の完了の条件）。採った候補で 18 行を足し（作成の時点は 71 行）、`PRC-SAMLSEC-3` の状態を直した。WSTG は、指摘（ASVS への参照だけの「一部」は閉じない）を受けて、ASVS と重なる 9 行を「当てない」にし、抜けていた 3 章（4.1・4.2・4.12）を足した（人の判断。4 節の冒頭）。行を足したら、ここを数え直す
 - 「一部」「未」の 58 行は、#557 で、当てる作業のまとまりごとに 15 件（#597〜#611）を起票した（人の判断）。組み合わせのテストの行は #489 を使う。WSTG の「当てない」の 9 行も、差分の洗い出しの #603 を指す
+- 「人が決める」の 5 行は、2026-12-21 に人に示した（#557 の完了の条件）。今は決めず、作業が具体化する中で決める（人の判断。決める時機は各行に書いた）
+- 部品（Open棟梁 の `Public.Security`・`Framework.Authentication`）の側の一覧は、OpenTouryoProject/OpenTouryo#852 で作る
 
 ## 13. 本書の直し方
 
