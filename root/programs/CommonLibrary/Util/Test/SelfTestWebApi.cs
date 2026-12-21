@@ -40,9 +40,11 @@
 //*  2026/12/08  玄人 幸道         CIBA の開始・トークン要求を、登録の方法（private_key_jwt）で認証する（fapi_ciba は MTLS か private_key_jwt に限る。#501）
 //*  2026/12/13  玄人 幸道         使われていない、request_uri を渡す独自の形の CibaAuthZRequestAsync を消した（Open棟梁 の部品から消えた。OpenTouryo#788）
 //*  2026/12/20  玄人 幸道         DPoP の署名器（JWS）を、要求ごとに作るようにした（鍵は同じ。OpenTouryo#839。#592）
+//*  2026/12/21  玄人 幸道         access_token を、Open棟梁 の結果を返す AccessToken.Verify で確かめる VerifyAccessToken を足した（bool を返す版は Obsolete。OpenTouryo#851。#612）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
+using MultiPurposeAuthSite.TokenProviders;
 using MultiPurposeAuthSite.Util.Sts;
 
 using System;
@@ -274,6 +276,50 @@ namespace MultiPurposeAuthSite.Util.Test
                 //  **自己テストの表示のための判定**（読めなければ、従来どおり Bearer で送る）。
                 return false;
             }
+        }
+
+        #endregion
+
+        #region access_token の検証（#612）
+
+        /// <summary>結果の画面に出す access_token を、RP として確かめる</summary>
+        /// <param name="accessToken">トークン エンドポイントから受けた access_token</param>
+        /// <param name="clientId">自己テストのクライアントの client_id（期待する aud）</param>
+        /// <returns>使ってよいなら true</returns>
+        /// <remarks>
+        /// **Open棟梁 の結果を返す `AccessToken.Verify`**（引数で受ける版）で確かめる。
+        /// **以前は bool を返す版**（期待する iss・aud を渡す版。OpenTouryo#655。#336）だったが、
+        /// **利用者のトークンとクライアントだけのトークンを見分けない**ので、OpenTouryo#851 で Obsolete になった（#612）。
+        ///
+        /// | 引数 | 渡す値 |
+        /// |---|---|
+        /// | 検証鍵 | **資源の側と同じ選び方**（`CmnAccessToken.SelectJws`。kid で JWK Set の鍵、無ければ alg に対応する証明書。JWK の alg とヘッダの alg が違えば選ばない）。**新しい版は鍵の null を受けない**（bool を返す版は、null なら部品が設定から選んだ） |
+        /// | `iss` | **`CmnServerParams.IssuerId`（自分）** |
+        /// | `aud` | **自己テストのクライアントの client_id**（設定を読む版は、設定の client_id と照合するので通らない） |
+        /// | 種類 | **`urn:mpas:client_token` の真偽**（`Const.ClientTokenClaim`。MPAS はクライアントだけのトークンに必ず書く。#544）。**見分けるが、表示の判定には使わない**（返すのは `IsValid` だけ。部品の呼び方を資源の側とそろえるため） |
+        /// | 失効 | 確かめない（受け取った直後のトークン） |
+        /// | `typ` | **`at+jwt` を求める**（MPAS は付ける。#302。RFC 9068 §4） |
+        ///
+        /// **自己テストの表示のための確かめ**であり、資源の側の判定（`CmnAccessToken.VerifyAccessToken`）には使わない。
+        /// </remarks>
+        public static bool VerifyAccessToken(string accessToken, string clientId)
+        {
+            if (string.IsNullOrEmpty(accessToken) || string.IsNullOrEmpty(clientId))
+            {
+                return false;
+            }
+
+            JWS jws = CmnAccessToken.SelectJws(accessToken);
+            if (jws == null)
+            {
+                return false;
+            }
+
+            AccessTokenVerifyResult result = AccessToken.Verify(accessToken,
+                jws, CmnServerParams.IssuerId, new string[] { clientId },
+                AccessToken.KindByBooleanClaim(Const.ClientTokenClaim), null, true);
+
+            return result.IsValid;
         }
 
         #endregion

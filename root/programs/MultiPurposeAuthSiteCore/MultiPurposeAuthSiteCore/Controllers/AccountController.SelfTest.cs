@@ -28,6 +28,7 @@
 //*  2026/11/17  玄人 幸道         自己テストの SP 役は、応答の Audience を自分の entityID と照合する（#389）
 //*  2026/12/03  玄人 幸道         IdToken.Verify を、必須のハッシュ・クレームを受ける版にし、None を明示した（トークン エンドポイントの ID トークンでは任意。OpenTouryo#734。#459）
 //*  2026/12/17  玄人 幸道         自己テストの途中の値の Cookie の名前に、配備の接頭辞と __Host- を掛けた（#566）
+//*  2026/12/21  玄人 幸道         access_token を、Open棟梁 の結果を返す AccessToken.Verify（SelfTestWebApi.VerifyAccessToken）で確かめる（bool を返す版は Obsolete。OpenTouryo#851。#612）
 //**********************************************************************************
 
 /*
@@ -460,9 +461,8 @@ namespace MultiPurposeAuthSite.Controllers
                                 // **期待する iss・aud を渡す**（OpenTouryo#655。#336）。
                                 //   設定を読む版は、設定の client_id（IdFederation の上流向けの OAuth2AndOidcClientID）と aud を照合するので、
                                 //   **自己テストのクライアントのトークンは通らない。** aud は自己テストのクライアントの client_id である。
-                                if (!AccessToken.Verify(model.AccessToken,
-                                null, CmnServerParams.IssuerId, new string[] { clientId_InSessionOrCookie },
-                                out out_sub, out List<string> out_roles, out List<string> out_scopes, out out_jobj))
+                                //   **結果を返す版（OpenTouryo#851）で確かめる**（bool を返す版は Obsolete。鍵の選び方と種類の見分け方は SelfTestWebApi.VerifyAccessToken。#612）。
+                                if (!SelfTestWebApi.VerifyAccessToken(model.AccessToken, clientId_InSessionOrCookie))
                                 {
                                     throw new Exception(Resources.AccountController.AccessTokenVerificationError);
                                 }
