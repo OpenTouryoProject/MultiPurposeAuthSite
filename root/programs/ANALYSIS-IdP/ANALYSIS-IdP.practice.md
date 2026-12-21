@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.practice.md — 品質確保のプラクティスの一覧（確かめ方の一覧）
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その確かめ方（テスト・CI・文書） / 最終更新: 2026-12-21（#557 で作成）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その確かめ方（テスト・CI・文書） / 最終更新: 2026-12-21（#557 で作成し、出典の拾い漏れを別のモデルでレビューして 21 行を足した）
 
 **セキュリティ・認証・認可・ゲートのプロダクトの品質を確かめるプラクティスを、外の出典（規格・RFC・論文・ツールの文書）から 1 行ずつ起こし、それぞれを「当てた」か「当てないと決めた（理由つき）」かで閉じる。**
 本書を**確かめ方の一覧（リリースの関門）**とし、全部の行が「当てた」「当てない」「人が決める」になった時点を、収束の判定の起点とする（#557）。
@@ -32,14 +32,20 @@
 |---|---|---|---|---|---|
 | PRC-OIDF-CTS | 仕様の適合のテスト：外部の正として、OP を Conformance Suite のテストのプランに通す | OpenID Foundation Conformance Suite（<https://gitlab.com/openid/conformance-suite>。OIDC・FAPI 1.0・FAPI 2.0・FAPI-CIBA） | `container/CTS`（25 プラン＋動的登録の組）、基準 `ResultBaseline.csv`・`ReviewBaseline.csv`、CI `conformance.yml`（master 宛ての PR と週 1 回）。`QUALITY.md` 2 節。相手は net10.0 版だけ（両版の差は E2E が測る） | 当てた | #350・#417・#426・#439 |
 | PRC-OIDF-CERT | 認証（OpenID Certification）を受けて公表する | OpenID Foundation（<https://openid.net/certification/>。Self-Certification） | —（適合性テストは回しているが、認証は申し込んでいない） | 人が決める（費用と公開の方針） | — |
-| PRC-SPEC-MUST | 仕様の MUST・SHALL を 1 行 1 要求で抜き出し、要求ごとに測るテストを持つ | FAPI 2.0 Security Profile・Message Signing、CIBA Core 1.0、OIDC Core 1.0、SAML 2.0、RFC 9126、RFC 9449、JARM、FAPI-CIBA、RFC 9700、RFC 9068（版は requirement.md の各節） | [`ANALYSIS-IdP.requirement.md`](ANALYSIS-IdP.requirement.md)（`REQ-…`。12 節の集計）、否定のテスト `RT-469.*` | 当てた（判定が不適合の行は、requirement.md が Issue を持つ） | #469・#484・#485・#487・#588 |
+| PRC-SPEC-MUST | 仕様の MUST・SHALL を 1 行 1 要求で抜き出し、要求ごとに測るテストを持つ | requirement.md の 1〜11 節の仕様：FAPI 2.0 Security Profile・Message Signing、CIBA Core 1.0、OIDC Core 1.0、SAML 2.0（Core・Bindings・Profiles と Errata 05）、RFC 9126、RFC 9449、JARM、FAPI-CIBA、RFC 9700、RFC 9068（版と URL は requirement.md の各節の冒頭で確かめた） | [`ANALYSIS-IdP.requirement.md`](ANALYSIS-IdP.requirement.md)（`REQ-…`。12 節の集計）、否定のテスト `RT-469.*` | 当てた（判定が不適合の行は、requirement.md が Issue を持つ） | #469・#484・#485・#487・#588 |
 | PRC-SPEC-PROFILE | プロファイルの要件が、どの登録種別 × どの口に掛かるかを表にする | FAPI 1.0・FAPI 2.0・FAPI-CIBA | [`ANALYSIS-IdP.profile.md`](ANALYSIS-IdP.profile.md) | 当てた | #496〜#504 |
+| PRC-SPEC-MUST-OTHER | 要求の一覧に節の無い仕様の MUST を抜き出す | 実装しているが requirement.md に節の無い仕様：RFC 7009（失効）・RFC 7662（照会）・RFC 7636（PKCE）・RFC 8705（mTLS）・RFC 7523（JWT Bearer）・RFC 8628（Device）・RFC 8252（ネイティブ アプリ）・RFC 9207（`iss`）・RFC 9101（JAR）・RFC 7591（動的登録）・OIDC の Logout の 3 つの仕様（版は 2 節） | 個々の行は、ほかの仕様の行の中や回帰テストで測る（例 `REQ-RFC9700-2.1.1-1` が RFC 7636、`RT-545.1` が RFC 8252 §7.3） | 未（#557 の別のモデルのレビューで足した） | （未起票） |
+| PRC-SAML-CONF | SAML の適合の要件（実装の型ごとの機能の表・識別子・暗号化した要素・署名と暗号の alg）に照らす | Conformance Requirements for the OASIS SAML V2.0（`saml-conformance-2.0-os`。OASIS Standard。2005-03-15）<https://docs.oasis-open.org/security/saml/v2.0/saml-conformance-2.0-os.pdf> §3・§4 | —（SAML には Conformance Suite に当たる外部の正が無い。requirement.md 5 節は Core・Bindings・Profiles の MUST から書いた） | 未（#557 の別のモデルのレビューで足した） | （未起票） |
+| PRC-FIDO-CONF | WebAuthn・FIDO2 のサーバ（RP の側）の適合を、外部の道具で測る | FIDO Alliance の Conformance Self-Validation Testing（FIDO2 の Conformance Test Tool。<https://fidoalliance.org/certification/functional-certification/conformance/>） | —（WebAuthn の判定は、部品と `RT-561.*`・単体 `WebAuthnAssertionTests` が自前で測る） | 未（#557 の別のモデルのレビューで足した） | （未起票） |
 
 ## 2. 脅威モデル
 
 原典：RFC 9700 <https://www.rfc-editor.org/rfc/rfc9700>（BCP 240。2025-01。Updated by は無い）、RFC 6819 <https://www.rfc-editor.org/rfc/rfc6819>（Informational。2013-01。RFC 9700 が更新した）、
 OIDC Core 1.0 §16 <https://openid.net/specs/openid-connect-core-1_0.html>、FAPI 2.0 Attacker Model <https://openid.net/specs/fapi-attacker-model-2_0-final.html>、
-Security and Privacy Considerations for the OASIS SAML V2.0（`saml-sec-consider-2.0-os`。OASIS Standard。2005-03-15）<https://docs.oasis-open.org/security/saml/v2.0/saml-sec-consider-2.0-os.pdf>。
+Security and Privacy Considerations for the OASIS SAML V2.0（`saml-sec-consider-2.0-os`。OASIS Standard。2005-03-15）<https://docs.oasis-open.org/security/saml/v2.0/saml-sec-consider-2.0-os.pdf>、
+OpenID Connect RP-Initiated Logout 1.0（Final。2022-09-12）<https://openid.net/specs/openid-connect-rpinitiated-1_0.html>・Front-Channel Logout 1.0（Final。2022-09-12）<https://openid.net/specs/openid-connect-frontchannel-1_0.html>・Back-Channel Logout 1.0（Final。errata set 1。2023-12-15）<https://openid.net/specs/openid-connect-backchannel-1_0.html>、
+RFC 7591 OAuth 2.0 Dynamic Client Registration Protocol（2015-07）<https://www.rfc-editor.org/rfc/rfc7591>、W3C Web Authentication Level 3（Recommendation。2026-08-25）<https://www.w3.org/TR/webauthn-3/>、
+STRIDE（Microsoft Threat Modeling Tool）<https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats>、LINDDUN <https://linddun.org/>。
 
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
@@ -48,10 +54,15 @@ Security and Privacy Considerations for the OASIS SAML V2.0（`saml-sec-consider
 | PRC-RFC6819-5 | OAuth 2.0 のセキュリティの考慮（対策の側の一覧）に照らす | RFC 6819 §5 | —（同上） | 未 | （未起票） |
 | PRC-OIDC-16 | OIDC の攻撃ごとに、対策と測るテストを持つ | OIDC Core 1.0 §16 | threat.md 3 節（`THR-OIDC-16.*`） | 当てた | #486 |
 | PRC-FAPI2-AM | FAPI 2.0 の攻撃者モデルの攻撃者ごとに、守れているかを持つ | FAPI 2.0 Attacker Model | threat.md 4 節（`THR-FAPI2AM-*`） | 当てた | #486 |
-| PRC-SAMLSEC-3 | SAML の脅威モデル（攻撃者の前提）に照らす | saml-sec-consider-2.0-os §3.3 | —（SAML は requirement.md 5 節の MUST と、XSW などの個々の Issue で当てた） | 未 | （未起票） |
+| PRC-SAMLSEC-3 | SAML の脅威モデル（攻撃者の前提）に照らす | saml-sec-consider-2.0-os §3.3 | 脅威モデルと照らした行は無い。SAML は requirement.md 5 節の MUST と、XSW などの個々の Issue で当てた | 一部 | （未起票） |
 | PRC-SAMLSEC-5 | SAML の Assertion とプロトコルの一般の考慮（サービス拒否・署名した要求）に照らす | saml-sec-consider-2.0-os §5 | `RT-400.1`（署名した要求の必須）、`RT-511.1`（保管の上限。OIDC の側。小さい上限で単独で回す） | 一部 | （未起票） |
 | PRC-SAMLSEC-6.3 | HTTP Redirect・POST Binding の脅威（盗まれた Assertion・中間者・偽造・ブラウザの状態の露出・リプレイ・状態の改ざん）ごとに、対策と測るテストを持つ | saml-sec-consider-2.0-os §6.3・§6.4 | `RT-533.1`（リプレイ）・`RT-390.*`（応答の構造の改ざん）・`RT-484.*`・`RT-485.*`・`RT-529.*`（署名の付け替え）・`RT-449.*`（状態） | 一部（脅威ごとの行が無い） | （未起票） |
 | PRC-SAMLSEC-6.1 | SOAP・PAOS・Artifact Binding の脅威に照らす | saml-sec-consider-2.0-os §6.1・§6.2・§6.5 | — | 当てない（MPAS は SOAP・PAOS・Artifact の Binding を実装しない。2026-12-21 に `CommonLibrary` を grep して確かめた。実装するなら当てる） | — |
+| PRC-OIDC-LOGOUT | ログアウトの仕様の攻撃（オープン リダイレクト・ほかの RP のセッションを終えさせる・Logout Token の取り違え）ごとに、対策と測るテストを持つ | RP-Initiated Logout 1.0 §6、Front-Channel Logout 1.0 §5、Back-Channel Logout 1.0 §4 | testcase.md 2.3 節（OP のセッション。`RT-483.*`）、`RT-426.3`・`RT-455.1`・`RT-568.1` | 一部（攻撃ごとの行が無い）（#557 の別のモデルのレビューで足した） | （未起票） |
+| PRC-RFC7591-5 | 動的登録の攻撃（登録の値の偽り・ほかのクライアントの装い・登録の口の乱用）ごとに、対策と測るテストを持つ | RFC 7591 §5 Security Considerations | `RT-364.*`（`sector_identifier_uri`）、`RT-430.4`・`RT-488.7`（読めない値）、`RT-526.1`（`software_statement`） | 一部（攻撃ごとの行が無い）（#557 の別のモデルのレビューで足した） | （未起票） |
+| PRC-WEBAUTHN-13 | WebAuthn の RP の側の考慮（チャレンジ・オリジン・利用者の確認・資格情報の列挙）ごとに、対策と測るテストを持つ | WebAuthn Level 3 §13 Security Considerations・§14 Privacy Considerations | `RT-561.*`・単体 `WebAuthnAssertionTests`（利用者の確認）、`RT-570.*`（列挙） | 一部（#557 の別のモデルのレビューで足した） | （未起票） |
+| PRC-TM-STRIDE | 手法で脅威を引き出す（なりすまし・改ざん・否認・情報の漏えい・サービス拒否・権限の昇格）：データの流れの図の要素ごとに、外の出典の一覧で拾えない脅威を探す | STRIDE | —（threat.md は仕様が挙げる脅威から書き、手法で引き出していない） | 未（#557 の別のモデルのレビューで足した） | （未起票） |
+| PRC-TM-LINDDUN | プライバシーの脅威を手法で引き出す（Linking・Identifying・Non-repudiation・Detecting・Data Disclosure・Unawareness・Non-compliance） | LINDDUN | —（pairwise の `sub`・同意・個人データの削除は、個々の Issue で当てた） | 未（#557 の別のモデルのレビューで足した） | （未起票） |
 
 ## 3. 検証基準（OWASP ASVS 5.0.0）
 
@@ -82,21 +93,28 @@ Security and Privacy Considerations for the OASIS SAML V2.0（`saml-sec-consider
 ## 4. 検査の手順（OWASP WSTG）
 
 原典：OWASP Web Security Testing Guide v4.2（最新の安定版。5.0 は開発中）<https://wstg.owasp.org/v4.2/>。
-**v4.2 には OAuth の検査の節が無い**（OAuth・OIDC は 1〜3 節の出典で当てる）。
+**v4.2 には OAuth の検査の節が無い**（OAuth・OIDC は 1〜3 節の出典で当てる）。章は 4.1〜4.12。
+**WSTG は手順書で、確かめる要件は ASVS 5.0.0（3 節）が持つ。** そのため、ASVS と重なる章（4.3〜4.11）は「当てない（ASVS で当てる）」とし、**WSTG でしか見ない観点は、次の 2 つで拾う**（#557 で人が決めた）
+
+- **差分の洗い出し**：WSTG v4.2 の検査 ID を 1 回だけ見て、ASVS 5.0.0 の要件・threat.md の行に当たる先の無いものだけを拾い、threat.md か本書の行にする（対応の全表は作らない）。ASVS と重ならない 4.1・4.2 の章の当て方も、同じ作業で決める
+- **見直しの契機**：WSTG 5.0 が安定版になったら、本節を見直す（13 節）
 
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
-| PRC-WSTG-4.3 | ID の管理の検査（登録・アカウントの列挙・利用者名の規則） | WSTG v4.2 §4.3 Identity Management Testing | 個々の Issue：`RT-570.*`（列挙） | 一部 | （未起票） |
-| PRC-WSTG-4.4 | 認証の検査 | WSTG v4.2 §4.4 Authentication Testing | ASVS V6 の行（`PRC-ASVS-V6`）と重なる分 | 一部 | （未起票） |
-| PRC-WSTG-4.5 | 認可の検査（認可の迂回・権限の昇格・IDOR） | WSTG v4.2 §4.5 Authorization Testing | ASVS V8 の行（`PRC-ASVS-V8`）と重なる分 | 一部 | （未起票） |
-| PRC-WSTG-4.6 | セッションの管理の検査 | WSTG v4.2 §4.6 Session Management Testing | ASVS V7 の行（`PRC-ASVS-V7`）と重なる分 | 一部 | （未起票） |
-| PRC-WSTG-4.7 | 入力の検証の検査 | WSTG v4.2 §4.7 Input Validation Testing | testcase.md 2.4 節（#488） | 一部 | （未起票） |
-| PRC-WSTG-4.8 | エラーの扱いの検査 | WSTG v4.2 §4.8 Testing for Error Handling | — | 未 | （未起票） |
-| PRC-WSTG-4.9 | 弱い暗号の検査 | WSTG v4.2 §4.9 Testing for Weak Cryptography | ASVS V11 の行（`PRC-ASVS-V11`）と重なる分 | 一部 | （未起票） |
-| PRC-WSTG-4.10 | 業務のロジックの検査 | WSTG v4.2 §4.10 Business Logic Testing | testcase.md 2.3 節（状態遷移の表。#483） | 一部 | （未起票） |
-| PRC-WSTG-4.11 | クライアント側の検査 | WSTG v4.2 §4.11 Client-side Testing | ASVS V3 の行（`PRC-ASVS-V3`）と重なる分 | 一部 | （未起票） |
+| PRC-WSTG-4.1 | 情報の収集の検査（サーバ・枠組みの識別、メタファイル・ページの中身からの漏えい、入口と経路の洗い出し） | WSTG v4.2 §4.1 Information Gathering | —（ASVS と重ならない章） | 未（#557 で足した） | （未起票。差分の洗い出しの Issue） |
+| PRC-WSTG-4.2 | 構成と配備の管理の検査（HTTP メソッド、HSTS、管理の口の洗い出し、拡張子・バックアップ・参照されないファイル、ファイルの権限、サブドメインの乗っ取り、クラウドのストレージ） | WSTG v4.2 §4.2 Configuration and Deployment Management Testing | `RT-565.*`（HSTS などのヘッダ）。ほかは配備と重なる | 未（#557 で足した） | （未起票。差分の洗い出しの Issue） |
+| PRC-WSTG-4.3 | ID の管理の検査（登録・アカウントの列挙・利用者名の規則） | WSTG v4.2 §4.3 Identity Management Testing | 個々の Issue：`RT-570.*`（列挙） | 当てない（ASVS の同じ章で当てる。ASVS に当たる先の無い検査 ID は、差分の洗い出しで拾う） | （未起票。差分の洗い出しの Issue） |
+| PRC-WSTG-4.4 | 認証の検査 | WSTG v4.2 §4.4 Authentication Testing | ASVS V6 の行（`PRC-ASVS-V6`）と重なる分 | 当てない（ASVS の同じ章で当てる。ASVS に当たる先の無い検査 ID は、差分の洗い出しで拾う） | （未起票。差分の洗い出しの Issue） |
+| PRC-WSTG-4.5 | 認可の検査（認可の迂回・権限の昇格・IDOR） | WSTG v4.2 §4.5 Authorization Testing | ASVS V8 の行（`PRC-ASVS-V8`）と重なる分 | 当てない（ASVS の同じ章で当てる。ASVS に当たる先の無い検査 ID は、差分の洗い出しで拾う） | （未起票。差分の洗い出しの Issue） |
+| PRC-WSTG-4.6 | セッションの管理の検査 | WSTG v4.2 §4.6 Session Management Testing | ASVS V7 の行（`PRC-ASVS-V7`）と重なる分 | 当てない（ASVS の同じ章で当てる。ASVS に当たる先の無い検査 ID は、差分の洗い出しで拾う） | （未起票。差分の洗い出しの Issue） |
+| PRC-WSTG-4.7 | 入力の検証の検査 | WSTG v4.2 §4.7 Input Validation Testing | testcase.md 2.4 節（#488） | 当てない（ASVS の同じ章で当てる。ASVS に当たる先の無い検査 ID は、差分の洗い出しで拾う） | （未起票。差分の洗い出しの Issue） |
+| PRC-WSTG-4.8 | エラーの扱いの検査 | WSTG v4.2 §4.8 Testing for Error Handling | ASVS V16 の行（`PRC-ASVS-V16`）と重なる分 | 当てない（ASVS の同じ章で当てる。ASVS に当たる先の無い検査 ID は、差分の洗い出しで拾う） | （未起票。差分の洗い出しの Issue） |
+| PRC-WSTG-4.9 | 弱い暗号の検査 | WSTG v4.2 §4.9 Testing for Weak Cryptography | ASVS V11 の行（`PRC-ASVS-V11`）と重なる分 | 当てない（ASVS の同じ章で当てる。ASVS に当たる先の無い検査 ID は、差分の洗い出しで拾う） | （未起票。差分の洗い出しの Issue） |
+| PRC-WSTG-4.10 | 業務のロジックの検査 | WSTG v4.2 §4.10 Business Logic Testing | testcase.md 2.3 節（状態遷移の表。#483） | 当てない（ASVS の同じ章で当てる。ASVS に当たる先の無い検査 ID は、差分の洗い出しで拾う） | （未起票。差分の洗い出しの Issue） |
+| PRC-WSTG-4.11 | クライアント側の検査 | WSTG v4.2 §4.11 Client-side Testing | ASVS V3 の行（`PRC-ASVS-V3`）と重なる分 | 当てない（ASVS の同じ章で当てる。ASVS に当たる先の無い検査 ID は、差分の洗い出しで拾う） | （未起票。差分の洗い出しの Issue） |
+| PRC-WSTG-4.12 | API の検査（GraphQL） | WSTG v4.2 §4.12 API Testing（§4.12.1 Testing GraphQL だけ） | — | 当てない（GraphQL を実装しない。2026-12-21 に grep で確かめた。API の一般の検査は `PRC-OWASP-API`） | — |
 
-## 5. 認証の指針（NIST SP 800-63B-4）
+## 5. 認証と連携の指針（NIST SP 800-63B-4・800-63C-4）
 
 原典：NIST SP 800-63B-4 Digital Identity Guidelines: Authentication and Authenticator Management（Final。2025-07。SP 800-63B を置き換えた）<https://csrc.nist.gov/pubs/sp/800/63/b/4/final>。節は PDF の目次で確かめた。
 
@@ -107,16 +125,22 @@ Security and Privacy Considerations for the OASIS SAML V2.0（`saml-sec-consider
 | PRC-NIST63B-4 | 認証器の結び付け・アカウントの回復・紛失・失効と、その通知 | SP 800-63B-4 §4 Authenticator Event Management | 個々の Issue：`RT-568.2`・`.3`（要素の追加・削除の再認証） | 一部 | （未起票） |
 | PRC-NIST63B-5 | セッションの管理（Cookie・アクセス トークン・再認証・監視） | SP 800-63B-4 §5 Session Management | ASVS V7 の行（`PRC-ASVS-V7`）と重なる分 | 一部 | （未起票） |
 | PRC-NIST63B-6 | 認証器への脅威と、その緩和策 | SP 800-63B-4 §6 Threats and Security Considerations | — | 未 | （未起票） |
+| PRC-NIST63C | 連携とアサーション（連携の保証の水準 FAL・アサーションの保護・RP と IdP の信頼の結び方）に照らす。MPAS は IdP と、ID 連携の RP・SP の両方の役を持つ | NIST SP 800-63C-4 Digital Identity Guidelines: Federation and Assertions（Final。2025-07）<https://csrc.nist.gov/pubs/sp/800/63/c/4/final> | — | 未（目標とする FAL は、`PRC-NIST63B-2` の AAL と一緒に人が決める）（#557 の別のモデルのレビューで足した） | （未起票） |
 
-## 6. JWT と API
+## 6. JWT・OAuth の改訂・XML 署名・API
 
 原典：RFC 8725 <https://www.rfc-editor.org/rfc/rfc8725>（BCP 225。2020-02。Updated by は無い）、draft-ietf-oauth-rfc8725bis-10（2026-08-21。RFC Editor の待ち行列。承認されると RFC 8725 を置き換える）<https://datatracker.ietf.org/doc/draft-ietf-oauth-rfc8725bis/>、
-OWASP API Security Top 10 2023 <https://owasp.org/API-Security/editions/2023/en/0x11-t10/>。
+OWASP API Security Top 10 2023 <https://owasp.org/API-Security/editions/2023/en/0x11-t10/>、
+draft-ietf-oauth-v2-1-18（2026-12-11。Internet-Draft）<https://datatracker.ietf.org/doc/draft-ietf-oauth-v2-1/>、RFC 10017 OAuth 2.0 for Browser-Based Applications（BCP 212。2026-08）<https://datatracker.ietf.org/doc/draft-ietf-oauth-browser-based-apps/>、
+XML Signature Best Practices（W3C Working Group Note。2013-04-11）<https://www.w3.org/TR/xmldsig-bestpractices/>。
 
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
 | PRC-RFC8725 | JWT の攻撃ごとに、対策と測るテストを持つ | RFC 8725 §2・§3 | threat.md 2 節（`THR-RFC8725-*`）。部品の側は OpenTouryo#756 | 当てた | #486 |
 | PRC-RFC8725BIS | JWT BCP の改訂の草案で足された攻撃・対策に照らす | draft-ietf-oauth-rfc8725bis-10 | — | 未（RFC として出たら、PRC-RFC8725 の行を置き換える） | （未起票） |
+| PRC-OAUTH21 | OAuth 2.1 の草案で、MUST に変わったものと廃止したもの（Implicit・ROPC）に照らす | draft-ietf-oauth-v2-1-18 | 21 群（`Tests/E2ETests/Tests/OAuth21/`。残るものと廃止したものの既定）、`RT-506.*`・`RT-508.*`（公開クライアント） | 一部（草案の節ごとの行が無い。RFC として出たら版を直す）（#557 の別のモデルのレビューで足した） | （未起票） |
+| PRC-RFC10017 | ブラウザで動くアプリ（SPA）を相手にする認可サーバの側の要件に照らす | RFC 10017 | `RT-506.*`・`RT-507.*`・`RT-508.*`（秘密を持たないクライアントの更新・PAR・失効）、`RT-555.1`（同意を飛ばさない） | 一部（節ごとの行が無い）（#557 の別のモデルのレビューで足した） | （未起票） |
+| PRC-XMLDSIG-BP | XML 署名の実装の落とし穴（署名した要素だけを使う・変換の制限・外部の参照・DTD）に照らす | XML Signature Best Practices | 部品の側は OpenTouryo#753・OpenTouryo#770。MPAS の側は `RT-484.*`・`RT-485.1`・`RT-529.*` | 一部（節ごとの行が無い）（#557 の別のモデルのレビューで足した） | （未起票） |
 | PRC-OWASP-API | API の上位 10 の弱点（オブジェクトの単位の認可・認証・資源の消費・機能の単位の認可・SSRF・構成・外の API の消費など）に照らす | OWASP API Security Top 10 2023（API1〜API10） | 個々の Issue：`RT-579.4`（API1）、`RT-375.1`・`RT-511.1`（API4）、`RT-376.*`・`RT-405.1`（API7）、`RT-549.1`（API10） | 一部 | （未起票） |
 
 ## 7. 既知の攻撃の型（研究）
@@ -126,6 +150,8 @@ OWASP API Security Top 10 2023 <https://owasp.org/API-Security/editions/2023/en/
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
 | PRC-RES-XSW | SAML の署名の付け替え（XML Signature Wrapping）の型ごとに、SP・IdP の役で断るかを測る | Somorovsky ほか "On Breaking SAML: Be Whoever You Want to Be"（USENIX Security 2012）<https://www.usenix.org/conference/usenixsecurity12/technical-sessions/presentation/somorovsky> | `RT-484.*`・`RT-485.1`・`RT-529.*`、部品の側は OpenTouryo#753 | 一部（論文の攻撃の型ごとの行が無い） | （未起票） |
+| PRC-RES-SAMLPARSE | SAML の解析の差（署名を確かめる XML の読み手と、値を取り出す読み手が別）で、任意の利用者としてサインインする型 | GitHub Security Lab "Sign in as anyone: Bypassing SAML SSO authentication with parser differentials"（2025-03-12。ruby-saml の CVE-2025-25291・CVE-2025-25292）<https://github.blog/security/sign-in-as-anyone-bypassing-saml-sso-authentication-with-parser-differentials/> | `RT-485.1`（NameID の中のコメント）、部品の側は OpenTouryo#753・OpenTouryo#770 | 一部（MPAS と部品が同じ XML の読み手で署名と値を扱うかを、型として確かめた行が無い）（#557 の別のモデルのレビューで足した） | （未起票） |
+| PRC-RES-NOAUTH | ID 連携で、上流の変えられるクレーム（メアド）を主体の識別子にし、ほかの利用者に結び付く型 | Descope "nOAuth: How Microsoft OAuth Misconfiguration Can Lead to Full Account Takeover"（2023-06-20）<https://www.descope.com/blog/post/noauth> | —（ID 連携の結び付けは #562 で 2FA の利用者を自動で結び付けないようにした。型として確かめた行は無い） | 未（#557 の別のモデルのレビューで足した） | （未起票） |
 | PRC-RES-OAUTH | OAuth 2.0 の形式的な分析で見つかった攻撃（ミックスアップ・307 のリダイレクト・state の漏えいなど） | Fett・Küsters・Schmitz "A Comprehensive Formal Security Analysis of OAuth 2.0"（ACM CCS 2016）<https://arxiv.org/abs/1601.01229> | RFC 9700 に取り込まれた分は `PRC-RFC9700-4`（`THR-RFC9700-4.4-*`・`4.12-1` など） | 一部 | （未起票） |
 | PRC-RES-OIDC | OIDC の形式的な分析で見つかった攻撃と、示された指針 | Fett・Küsters・Schmitz "The Web SSO Standard OpenID Connect: In-Depth Formal Security Analysis and Security Guidelines"（IEEE CSF 2017）<https://arxiv.org/abs/1704.08539> | OIDC Core §16 の行（`PRC-OIDC-16`）と重なる分 | 一部 | （未起票） |
 | PRC-RES-FAPI1 | FAPI（1.0）の形式的な分析で見つかった攻撃 | Fett・Hosseyni・Küsters "An Extensive Formal Security Analysis of the OpenID Financial-grade API"（S&P 2019）<https://arxiv.org/abs/1901.11520> | FAPI 2.0 Attacker Model の行（`PRC-FAPI2-AM`）と重なる分 | 一部 | （未起票） |
@@ -141,7 +167,8 @@ OWASP API Security Top 10 2023 <https://owasp.org/API-Security/editions/2023/en/
 | PRC-CVE-DUENDE | Duende IdentityServer の advisory を当てる | 同（`Duende.IdentityServer`。2 件） | — | 未 | （未起票） |
 | PRC-CVE-SPRINGAS | Spring Authorization Server の advisory を当てる | 同（`spring-security-oauth2-authorization-server`。5 件） | — | 未 | （未起票） |
 | PRC-CVE-NODEOIDC | node-oidc-provider の advisory を当てる | 同（`node-oidc-provider`。9 件） | — | 未 | （未起票） |
-| PRC-CVE-SAML | .NET の SAML の実装の advisory を当てる | 同（`Sustainsys.Saml2`。3 件。`ITfoxtec` は 0 件） | — | 未 | （未起票） |
+| PRC-CVE-SAML | SAML の実装の advisory を当てる（解析の差の型が多い） | 同（`Sustainsys.Saml2` 3 件・`ITfoxtec` 0 件・`ruby-saml` 13 件・`python3-saml` 4 件・`xmlseclibs` 9 件・`node-saml` 43 件・`samlify` 3 件。.NET 以外は #557 の別のモデルのレビューで足した） | — | 未 | （未起票） |
+| PRC-CVE-IDMODEL | .NET の JWT の検証の部品の advisory を当てる（MPAS と同じ .NET で、Open棟梁 の部品と同じ役） | 同（`Microsoft.IdentityModel`。2 件。`OpenIddict` の検索の 1 件は別のパッケージ） | — | 未（#557 の別のモデルのレビューで足した） | （未起票） |
 
 ## 9. テストの技法
 
@@ -153,48 +180,52 @@ OWASP API Security Top 10 2023 <https://owasp.org/API-Security/editions/2023/en/
 | PRC-TECH-MUTATION | ミューテーション テスト：検証の処理を変えたら、テストが落ちるか | Stryker.NET（5.2.0。<https://stryker-mutator.io/docs/stryker-net/introduction/>） | 直した分岐を直す前の版に戻して、回帰テストが落ちることを確かめる（コミットのたびに手で） | 一部（自動の変異は回していない。E2E はサイトを外から叩くので、Stryker.NET が直に測れるのは単体テストの範囲） | （未起票） |
 | PRC-TECH-FUZZ | ファジング：文法に沿って入力を作り、読めない入力で落ちないか（500・例外）を測る | SharpFuzz <https://github.com/Metalnem/sharpfuzz>（.NET 8 以上） | testcase.md 2.4 節（読めない入力の表。#488）は手で作った近似 | 一部 | （未起票） |
 | PRC-TECH-PBT | 性質ベースのテスト：作る → 読む の往復、不変の性質を、生成した入力で測る | FsCheck <https://fscheck.github.io/FsCheck/>（xUnit の統合あり） | — | 未 | （未起票） |
+| PRC-TECH-VECTORS | 暗号の既知の攻撃のテスト ベクタ（ECDSA・RSA・AES-GCM などの不正な入力）で、署名の検証と復号が断るかを測る | Project Wycheproof（C2SP）<https://github.com/C2SP/wycheproof> | —（署名の検証と復号は Open棟梁 の部品と .NET が持つ。部品の側で当てるのが主） | 未（#557 の別のモデルのレビューで足した） | （未起票） |
 
 ## 10. 静的・動的な検査と、供給網
 
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
 | PRC-TOOL-CODEQL | 静的解析（C#） | CodeQL <https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning-with-codeql> | —（既定のセットアップは `not-configured`、ワークフローも無い。2026-12-21 に `gh api` で確かめた。Open棟梁 は有効） | 未 | （未起票） |
+| PRC-TOOL-NETANALYZERS | .NET のコード分析のセキュリティの規則（CA2xxx・CA3xxx・CA5xxx）をビルドで効かせる | .NET の code analysis の security rules <https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/security-warnings> | —（csproj・props に `AnalysisLevel`・`AnalysisMode` の設定は無く、既定のまま。2026-12-21 に grep で確かめた） | 未（#557 の別のモデルのレビューで足した） | （未起票） |
 | PRC-TOOL-ZAP | 動的な検査：動く IdP に、スキャナを当てる | OWASP ZAP（<https://www.zaproxy.org/docs/>。GitHub Action の `zaproxy/action-baseline`・`zaproxy/action-api-scan`） | — | 未 | （未起票） |
 | PRC-SUP-DEPS | 依存パッケージの脆弱性 | GitHub の Dependabot security updates、`dotnet list package --vulnerable` | CI `vulnerable-packages.yml`、Dependabot security updates は有効（2026-12-21 に `gh api` で確かめた）、`AGENTS.md`「依存パッケージの脆弱性を見つけたら」 | 当てた（net48 の `packages.config` と Open棟梁 の DLL は監査に出ない。`AGENTS.md`） | — |
 | PRC-SUP-SECRET | 秘密のスキャン | GitHub の secret scanning・push protection | `.github/secret_scanning.yml`、secret scanning と push protection は有効（同上） | 当てた | — |
 | PRC-SUP-ACTIONS | ワークフローの権限と、第三者のアクションの固定 | GitHub Actions の security hardening | `AGENTS.md`「GitHub Actions を書き足すとき」（`permissions:` の明記・SHA での固定・`pull_request_target` を使わない） | 当てた | — |
+| PRC-SUP-SCORECARD | リポジトリの開発の過程の健全性（ブランチの保護・依存の更新・署名・アクションの固定など）を、点数で測る | OpenSSF Scorecard <https://github.com/ossf/scorecard>（GitHub Action `ossf/scorecard-action`） | — | 未（#557 の別のモデルのレビューで足した） | （未起票） |
 
 ## 11. 第三者の検査
 
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
-| PRC-3RD-PENTEST | ペネトレーション テスト | — | — | 人が決める（費用・外部との契約） | — |
-| PRC-3RD-BOUNTY | 脆弱性の報奨金 | — | `SECURITY.md`・`Security.ja.md`（Private vulnerability reporting で受ける） | 人が決める（費用・公開の方針） | — |
+| PRC-3RD-PENTEST | ペネトレーション テスト | NIST SP 800-115 Technical Guide to Information Security Testing and Assessment（2008-09）<https://csrc.nist.gov/pubs/sp/800/115/final> | — | 人が決める（費用・外部との契約） | — |
+| PRC-3RD-BOUNTY | 脆弱性の報奨金 | —（ISO/IEC 29147 は、2026-12-21 に原典のページを読めず、版を確かめていない） | `SECURITY.md`・`Security.ja.md`（Private vulnerability reporting で受ける） | 人が決める（費用・公開の方針） | — |
 
 ---
 
-## 12. 集計（2026-12-21）
+## 12. 集計（2026-12-21。別のモデルのレビューの後）
 
 | 節 | 行 | 当てた | 一部 | 未 | 当てない | 人が決める |
 |---|---:|---:|---:|---:|---:|---:|
-| 1. 仕様の適合と MUST | 4 | 3 | 0 | 0 | 0 | 1 |
-| 2. 脅威モデル | 9 | 3 | 2 | 3 | 1 | 0 |
+| 1. 仕様の適合と MUST | 7 | 3 | 0 | 3 | 0 | 1 |
+| 2. 脅威モデル | 14 | 3 | 6 | 4 | 1 | 0 |
 | 3. ASVS 5.0.0 | 18 | 5 | 10 | 0 | 2 | 1 |
-| 4. WSTG v4.2 | 9 | 0 | 8 | 1 | 0 | 0 |
-| 5. NIST SP 800-63B-4 | 5 | 0 | 3 | 1 | 0 | 1 |
-| 6. JWT と API | 3 | 1 | 1 | 1 | 0 | 0 |
-| 7. 既知の攻撃の型 | 5 | 0 | 5 | 0 | 0 | 0 |
-| 8. 似た製品の過去の脆弱性 | 5 | 0 | 0 | 5 | 0 | 0 |
-| 9. テストの技法 | 6 | 1 | 3 | 2 | 0 | 0 |
-| 10. 静的・動的な検査と供給網 | 5 | 3 | 0 | 2 | 0 | 0 |
+| 4. WSTG v4.2 | 12 | 0 | 0 | 2 | 10 | 0 |
+| 5. NIST SP 800-63B-4・800-63C-4 | 6 | 0 | 3 | 2 | 0 | 1 |
+| 6. JWT・OAuth の改訂・XML 署名・API | 6 | 1 | 4 | 1 | 0 | 0 |
+| 7. 既知の攻撃の型 | 7 | 0 | 6 | 1 | 0 | 0 |
+| 8. 似た製品の過去の脆弱性 | 6 | 0 | 0 | 6 | 0 | 0 |
+| 9. テストの技法 | 7 | 1 | 3 | 3 | 0 | 0 |
+| 10. 静的・動的な検査と供給網 | 7 | 3 | 0 | 4 | 0 | 0 |
 | 11. 第三者の検査 | 2 | 0 | 0 | 0 | 0 | 2 |
-| 計 | 71 | 16 | 32 | 15 | 3 | 5 |
+| 計 | 92 | 16 | 32 | 26 | 13 | 5 |
 
-- **#557 の作成の時点で、出典の候補の拾い漏れを、別のモデルでレビューする**（#557 の完了の条件）。結果で行を足したら、ここを数え直す
+- **出典の候補の拾い漏れは、別のモデル（claude-sonnet-5-5）でレビューした**（#557 の完了の条件）。採った候補で 18 行を足し（作成の時点は 71 行）、`PRC-SAMLSEC-3` の状態を直した。WSTG は、指摘（ASVS への参照だけの「一部」は閉じない）を受けて、ASVS と重なる 9 行を「当てない」にし、抜けていた 3 章（4.1・4.2・4.12）を足した（人の判断。4 節の冒頭）。行を足したら、ここを数え直す
 - 「一部」「未」の行は、#557 で行ごとに起票する（「起票」の列が「（未起票）」のもの）
 
 ## 13. 本書の直し方
 
 - **行の状態を変えたら、そのコミットで「起票」の列と 12 節の集計を直す。** 一部・未から当てたにするのは、当て方の列が指す一覧に全項目の判定がそろったとき
 - **出典の版が変わったら**（RFC の改訂・ASVS・WSTG・NIST の新しい版）、版を確かめて行を直し、足された章の行を起こす（例：rfc8725bis が RFC になったら `PRC-RFC8725` を置き換える。WSTG 5.0 が出たら 4 節を直す）
-- **新しい出典を足すときも、一次情報で版と節を確かめる。** 二次情報だけの行は作らない
+- **新しい出典を足すときも、一次情報で版と節を確かめる。** 二次情報だけの行は作らない。RFC は errata（rfc-editor.org の errata のページ）と「Updated by」も見る
+- **別のモデルのレビューで挙がったが、原典を確かめられなかった候補は、行にしていない**（2026-12-21。#557 の完了コメントに書く）
