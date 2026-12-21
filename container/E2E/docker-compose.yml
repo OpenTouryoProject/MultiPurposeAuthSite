@@ -382,6 +382,9 @@ services:
       # **ロックアウトの時間を短くする**（#595。RT-595.2 は管理者をロックアウトさせ、解けるまで待ってから終える。
       #   **利用者は管理者 1 人だけ**なので、雛形の 300 秒では、同じコンテナのほかのテストが待たされる）。
       - appSettings__DefaultAccountLockoutTimeSpanFromSeconds=15
+      # **ROPC を開ける**（RT-582.4 が、外のストアのパスワードを ROPC で確かめる。#595 で直した経路）。
+      #   **雛形の既定は無効**（#220）。土台の appsettings.json は、CI では雛形から作るので、ここで開けないと CI だけ unsupported_grant_type になる。
+      - appSettings__EnableResourceOwnerPasswordCredentialsGrantType=true
       # **管理者を、ホストの下流（土台の appsettings.json の管理者）と分ける**（#582）。
       #   **同じメアドだと、ID 連携で下流の管理者に結び付く**（下流は、上流が確かめたメアドで既存の利用者に結び付ける）。
       #   **ここで決めるテスト用の値**（配備の値ではない。RT-594・RT-595 は、この値をコンテナの設定から読む）。
