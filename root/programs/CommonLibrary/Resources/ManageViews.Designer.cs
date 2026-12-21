@@ -1184,5 +1184,95 @@ namespace MultiPurposeAuthSite.Resources {
             }
         }
         
+        /// <summary>
+        ///   Signed-in sessions に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string SessionsTitle {
+            get {
+                return ResourceManager.GetString("SessionsTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Manage に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string IndexSessionsActionLink {
+            get {
+                return ResourceManager.GetString("IndexSessionsActionLink", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   There are no signed-in sessions. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string SessionsNone {
+            get {
+                return ResourceManager.GetString("SessionsNone", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Signed in (UTC) に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string SessionsSignedInAt {
+            get {
+                return ResourceManager.GetString("SessionsSignedInAt", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Last used (UTC) に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string SessionsLastUsedAt {
+            get {
+                return ResourceManager.GetString("SessionsLastUsedAt", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Browser に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string SessionsUserAgent {
+            get {
+                return ResourceManager.GetString("SessionsUserAgent", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   IP address に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string SessionsIpAddress {
+            get {
+                return ResourceManager.GetString("SessionsIpAddress", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   This session に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string SessionsCurrent {
+            get {
+                return ResourceManager.GetString("SessionsCurrent", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   End に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string SessionsEndButton {
+            get {
+                return ResourceManager.GetString("SessionsEndButton", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   End all other sessions に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string SessionsEndOthersButton {
+            get {
+                return ResourceManager.GetString("SessionsEndOthersButton", resourceCulture);
+            }
+        }
+        
     }
 }

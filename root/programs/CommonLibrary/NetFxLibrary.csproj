@@ -102,6 +102,9 @@
     <Compile Include="Data\MemoryStoreList.cs" />
     <Compile Include="Data\CmnRoleStore.cs" />
     <Compile Include="Data\StopUserStoreException.cs" />
+    <Compile Include="Data\IExternalUserDirectory.cs" />
+    <Compile Include="Data\ExternalUserDirectory.cs" />
+    <Compile Include="Data\AdministratorUserDirectory.cs" />
     <Compile Include="Data\CmnUserStore.cs" />
     <Compile Include="Data\CmnUserStore.Find.cs">
       <DependentUpon>CmnUserStore.cs</DependentUpon>
@@ -129,6 +132,7 @@
     <Compile Include="Util\IdP\TwoFactorCodeLedger.cs" />
     <Compile Include="Util\IdP\AuthTimeCookie.cs" />
     <Compile Include="Util\IdP\SessionLifetime.cs" />
+    <Compile Include="Util\IdP\UserSessionProvider.cs" />
     <Compile Include="Util\IdP\TwoFactorRequirement.cs" />
     <Compile Include="Util\IdP\IdFederationAuthTime.cs" />
     <Compile Include="Util\IdP\FrameOptions.cs" />
@@ -359,6 +363,7 @@
     <Compile Include="ViewModels\ManageConfigureTwoFactorViewModel.cs" />
     <Compile Include="ViewModels\ManageEmailViewModel.cs" />
     <Compile Include="ViewModels\ManageConsentGrantsViewModel.cs" />
+    <Compile Include="ViewModels\ManageSessionsViewModel.cs" />
     <Compile Include="ViewModels\ManageSaml2OAuth2DataListViewModel.cs" />
     <Compile Include="ViewModels\SoftwareStatementIssuerViewModel.cs" />
     <Compile Include="ViewModels\ManageIndexViewModel.cs" />

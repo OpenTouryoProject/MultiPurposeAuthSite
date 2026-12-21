@@ -32,6 +32,7 @@
 //*  2026/10/30  玄人 幸道         外部ログインを大文字小文字まで比べる（SQL Server の照合順序で、違う sub が一致していた）・DB でも渡された user の一覧を揃える・mem の削除で隣り合う組を飛ばさない（#294）
 //*  2026/10/30  玄人 幸道         SQL Server で、外部ログインを外すときも大文字小文字まで比べる（#294）
 //*  2026/11/03  玄人 幸道         読み取りの失敗を握らず投げ直す。デッドロックの犠牲なら読み直す（#331）
+//*  2026/12/20  玄人 幸道         STS 専用モードでも、影の行の外部ログインを読み書きする（#595）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -87,7 +88,8 @@ namespace MultiPurposeAuthSite.Data
         public static void AddLogin(ApplicationUser user, UserLoginInfo login)
         {
             // 他テーブルのため、
-            OnlySts.STSOnly_M();
+            //OnlySts.STSOnly_M();
+            //  **STS 専用モードでも使う**（影の行の子の表。#595）。
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " +
@@ -164,10 +166,20 @@ namespace MultiPurposeAuthSite.Data
         }
 
         /// <summary>Find（**デッドロックの犠牲になったら、読み直す**。#331）</summary>
-        /// <remarks>本体は `FindOnce`。</remarks>
+        /// <remarks>
+        /// 本体は `FindOnce`。
+        /// **STS 専用モードでは、見つけた影の行の Id で外のストアを引き直す**（外のストアに居なくなった利用者を返さない。属性も写す。#595）。
+        /// </remarks>
         public static ApplicationUser Find(UserLoginInfo login)
         {
-            return DataAccess.RetryOnDeadlock(() => CmnUserStore.FindOnce(login));
+            ApplicationUser user = DataAccess.RetryOnDeadlock(() => CmnUserStore.FindOnce(login));
+
+            if (OnlySts.STSOnly_P && user != null)
+            {
+                user = CmnUserStore.FindShadowById(user.Id);
+            }
+
+            return user;
         }
 
         /// <summary>外部ログインでユーザーを検索</summary>
@@ -176,7 +188,8 @@ namespace MultiPurposeAuthSite.Data
         private static ApplicationUser FindOnce(UserLoginInfo login)
         {
             // 他テーブルのため、
-            OnlySts.STSOnly_M();
+            //OnlySts.STSOnly_M();
+            //  **STS 専用モードでも使う**（影の行の子の表。#595）。
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " +
@@ -305,10 +318,7 @@ namespace MultiPurposeAuthSite.Data
         {
             // 他テーブルのため、
             //OnlySts.STSOnly_M();
-            if (OnlySts.STSOnly_P)
-            {
-                return new List<UserLoginInfo>();
-            }
+            //  **STS 専用モードでも使う**（影の行の子の表。#595）。
 
             // ストレージを直接、触らない。
 
@@ -329,7 +339,8 @@ namespace MultiPurposeAuthSite.Data
         public static void RemoveLogin(ApplicationUser user, UserLoginInfo login)
         {
             // 他テーブルのため、
-            OnlySts.STSOnly_M();
+            //OnlySts.STSOnly_M();
+            //  **STS 専用モードでも使う**（影の行の子の表。#595）。
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " +

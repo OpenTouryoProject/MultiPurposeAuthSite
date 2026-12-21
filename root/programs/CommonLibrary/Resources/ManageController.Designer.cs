@@ -311,5 +311,23 @@ namespace MultiPurposeAuthSite.Resources {
             }
         }
         
+        /// <summary>
+        ///   The session was ended. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string EndSessionSuccess {
+            get {
+                return ResourceManager.GetString("EndSessionSuccess", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   All other sessions were ended. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string EndOtherSessionsSuccess {
+            get {
+                return ResourceManager.GetString("EndOtherSessionsSuccess", resourceCulture);
+            }
+        }
+        
     }
 }

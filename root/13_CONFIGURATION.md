@@ -603,6 +603,52 @@ CreateJwkSetJson.exe
 - **上限を過ぎたら、サインインの画面へ送る**（OPERATION のログに 1 行）。**発行済みのトークン（access_token・refresh_token）は、それぞれの期限のまま**（セッションとは別）
 - **管理者は、利用者の詳細の画面（`/UsersAdmin/Details`）から、その利用者のすべてのセッションを終えられる**（SecurityStamp を変える。#568。OWASP ASVS 5.0.0 7.4.5）。確かめ（`SecurityStampValidateIntervalFromSeconds`。雛形 10 秒）の間隔のうちに終わる
 
+### サインインしたセッションの記録 — `UserSessions`（#579）— DDL が増える
+
+**サインインのたびに、サーバの側に記録を作り、要求のたびに記録が在るかを確かめる**（`UserSessionProvider`）。**記録の識別子は、認証のチケットの中に置く。**
+
+| 断るチケット | 理由 |
+|---|---|
+| **記録の識別子を持たない**（#579 の前の版が出したもの） | **版を上げると、すべての利用者が一度サインインし直す**（人の判断。#579） |
+| **記録が無い**（サインアウト・一覧で終えた・掃除した） | 終えたセッション |
+| **記録と利用者か SecurityStamp が合わない** | SecurityStamp を変えた（パスワードの変更・ほかのすべてを終える）セッション |
+| **記録を読めない**（DB の障害） | **記録の無いセッションを通さない**（DB に繋がらない間は、誰も使えない） |
+
+- **サインアウトは、その端末のセッションだけを終える**（記録を消す。人の判断。#579）。**#559 から #579 までは、サインアウトで SecurityStamp を変え、同じ利用者のすべての端末のセッションを終えていた**
+- **そのため、サインアウトの前に RP へ出した refresh_token は、サインアウトの後も使える**（人の判断。refresh_token はブラウザのセッションと切り離す。**#559 から #579 までは、サインアウトで失効していた**）。**失効させるのは `/revoke`（RFC 7009）と、SecurityStamp を変える操作**（パスワードの変更・下の「ほかのすべてを終える」・管理者の「すべてを終える」）。RP へのサインアウトの伝達は、Back-Channel・Front-Channel Logout（下の節）
+- **利用者は `/Manage/Sessions` で、サインインしているセッション**（サインインした時刻・最後に使った時刻・ブラウザ・IP アドレス）**を見て、1 つを終える・ほかのすべてを終える**（OWASP ASVS 5.0.0 7.5.2）。**終える前に今のパスワードを確かめる**（7.5.2 は、終える前に少なくとも 1 つの要素で認証し直すことを求める）。**ほかのすべてを終えるのは SecurityStamp を変えるので、refresh_token も失効する。** **STS 専用モードでも開く**（パスワードは外のストアで確かめる）
+- **管理者は、利用者の詳細の画面で、その利用者のセッションを 1 つずつ終えられる**（7.4.5。すべてを終えるのは上の `EndSessions`）
+- **最後に使った時刻は 1 分ごとに書き直す。** **IP アドレスは接続の送信元**（前段のプロキシの後ろでは、`ForwardedHeaders` などで送信元を直さない限り、プロキシのアドレスになる）
+- **サインアウトせずにサインインし直すと**（別の利用者でも）、**そのブラウザの前の記録を消す**（Cookie は上書きされる）
+- **サインインから `AuthCookieAbsoluteExpiresFromHours` ＋ 1 日を過ぎた記録は、書き込みのついでに 10 分に 1 回消す**
+
+| 設定 | 雛形 | 意味 |
+|---|---|---|
+| **`MaxConcurrentSessionsPerUser`**（#579） | **0（上限なし）** | **1 人の利用者が同時に持てるセッションの数**（OWASP ASVS 5.0.0 7.1.2）。**超えたサインインでは、最後に使った時刻が最も古いセッションを終える**（新しいサインインは断らない。断ると、乗っ取った側が上限まで埋めて、正規の利用者を締め出せる）。**数えるのは、いまの SecurityStamp の記録だけ。** 無い・読めない・0 以下は上限なし。**同時のサインインでは、互いを数えずに通るので、一時的に上限を超えうる**（上限は、できる限りで守る。次のサインインで数え直す） |
+
+**既に配備された DB には、表を足すこと**（`Create_UserStore.sql` には入っている）。**足さないと、誰もサインインできない**（記録を作れず、次の要求で断られる）。
+
+```sql
+-- SQL Server
+CREATE TABLE [UserSessions](
+    [Id] [nvarchar](38) NOT NULL,
+    [UserId] [nvarchar](38) NOT NULL,
+    [StampHash] [nvarchar](64) NOT NULL,
+    [CreatedDate] [datetime] NOT NULL,
+    [LastUsedDate] [datetime] NOT NULL,
+    [UserAgent] [nvarchar](256) NULL,
+    [IpAddress] [nvarchar](45) NULL,
+    CONSTRAINT [PK.UserSessions] PRIMARY KEY NONCLUSTERED ([Id] ASC)
+)
+CREATE NONCLUSTERED INDEX [IX_UserSessions.UserId] ON [UserSessions] ([UserId] ASC)
+ALTER TABLE [UserSessions] WITH CHECK ADD CONSTRAINT [FK.UserSessions.Users_UserId] FOREIGN KEY([UserId]) REFERENCES [Users] ([Id]) ON DELETE CASCADE
+```
+
+**Oracle / PostgreSQL も同じ形**（`Create_UserStore.sql` の 3 方言を参照。**Oracle は `NVARCHAR2` と `DATE`、PostgreSQL は `varchar` と `timestamp`、索引の名前は PostgreSQL だけ `IX_UserSessions_UserId`**）。**`UserAgent`・`IpAddress` は 3 方言とも NULL を許す**（Oracle は空の文字列を NULL として持つ）。
+
+> **`mem` では表は要らない**（プロセス内の辞書に持つ）。**インスタンスを増やすなら、DB のストアにする**（`mem` の記録はインスタンスごとなので、別のインスタンスへ振られた要求は断られる）。
+> **セッションの記録は、GDPR の個人データの書き出し（`/Manage/ManageGDPRData`）には入れていない**（削除では、外部キーと `mem` の削除で消える）。
+
 ### 認証の経路と強さ（#569）
 
 **サインインの経路と、経路ごとの要素・備えは、次のとおり**（OWASP ASVS 5.0.0 6.1.3・6.3.4。**この表に無い経路は持たない**）。
@@ -4683,6 +4729,7 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | `ForwardedHeadersKnownProxies` | `""`（空） | **プロキシの IP を列挙する** | **転送ヘッダを信じるプロキシの IP**（#279。カンマ区切り）。**`UseForwardedHeaders` が `on` のときだけ読む。** 空なら、**送った相手を問わない**（`KnownProxies` / `KnownIPNetworks` を空にしてあるため）。**プロキシを経由せずアプリに直接届く経路があるなら、必ず列挙する。** **net10.0 版だけ** |
 | `HstsMaxAge` | `""`（空＝31536000 秒・1 年） | **空のまま**（配備の側（IIS・リバース プロキシ）で付けるなら `0`） | **HSTS（`Strict-Transport-Security`）の max-age**（#565。両版。OWASP ASVS 5.0.0 3.4.1 は 1 年以上を求める）。**https の応答だけに付け、ループバックのホスト（`localhost`・`127.0.0.0/8`・`::1`）には付けない**（開発機のほかの http のアプリを壊さないため）。**ブラウザは max-age の間、そのホスト名を https だけで開く**（設定を戻しても、ブラウザに残る）。**以前は net10.0 が開発環境でないときだけ 30 日（`UseHsts()`）、net48 は付けなかった**。**前段（IIS ARR・ロード バランサ）で TLS を終端する配備では、net48 はサイトへの要求が http に見えるので付かない**（net10.0 は `UseForwardedHeaders` を `on` にすれば付く）。そのときは前段で付ける。**IIS の `customHeaders` など、サイトの後で足すヘッダはサイトから見えないので、そこでも付けると 2 つになる**（そのときは `0` にする）。**ほかのヘッダ（CSP の `object-src 'none'; base-uri 'none'; script-src 'self'; frame-ancestors 'self'`（`script-src` は #576）・`X-Content-Type-Options: nosniff`・`Referrer-Policy: strict-origin-when-cross-origin`・`X-Frame-Options: SAMEORIGIN`）は、設定なしで、すべての応答に付ける。既に在る値は残す**（CSP は無い指令だけを足す。`SecurityHeaders`） |
 | `RequireTwoFactorFor` | `none` | **`admin` 以上を推奨**（2FA を有効にする画面を使う配備） | **2FA を求める利用者**（#569。OWASP ASVS 5.0.0 6.3.3）。求められた利用者は、2FA を有効にするまで先へ進めない（「認証の経路と強さ（#569）」）。**`none` のままなら、管理者もパスワードだけで入れる**。**`none` のまま 2FA を求めないなら、`RequiredLength` を 15 にする**（「パスワードの規則（#567）」） |
+| `ExternalUserDirectoryType` | `""`（空＝設定の管理者だけを返す既定の実装） | **STS 専用モードで LDAP などを引くなら、その実装の型**（通常のモードでは使わない） | **STS 専用モードで利用者を引く外のストアの実装**（#595。上の「STS 専用モード」）。**空のままの STS 専用モードでは、管理者しかサインインできない** |
 | `RateLimitSignInPerIpPermits` | `30` | **配備の利用者の数と、前段のアドレスの扱いで決める** | **サインインの画面の、送信元ごとの上限**（#569。OWASP ASVS 5.0.0 6.3.1）。**多くの利用者が同じアドレス（社内のプロキシ・NAT）から入る配備では、上げる**か、前段で送信元のアドレスを渡す。0 で外れる |
 | `HstsIncludeSubDomains` | `""`（空＝付ける） | **http でしか動かないサブドメインが在るなら `off`** | **HSTS に `includeSubDomains` を付ける**（#565。両版。ASVS 5.0.0 3.4.1 の L2）。**付けると、配備したホスト名のすべてのサブドメインも https だけで開かれる** |
 | `ContentSecurityPolicyScriptSrc` | `""`（空＝`'self'` だけ） | **空のまま**（画面にほかのオリジンのスクリプトを足したときだけ、その元を書く） | **CSP の `script-src 'self'` の後ろに足す元**（#576。両版。空白で区切る。例：`https://cdn.example.com`）。**画面はインラインのスクリプト・`on*` 属性を使わない**（外のファイルに出した）ので、**画面を変えた配備で、独自のインラインのスクリプト・`onclick` などを足していれば、それは動かない**（外のファイルに出すか、ハッシュ `'sha256-…'` を書く。`on*` 属性はハッシュでも動かない）。**`script-src` を外す設定は無い**（OWASP ASVS 5.0.0 3.4.3）。**書けるのは https のホストの元（`https://cdn.example.com`・`https://*.example.com/js/`）とハッシュの元（`'sha256-…'` など）だけで、`'unsafe-inline'`・`'unsafe-eval'`・`'strict-dynamic'`・`'nonce-…'`・`*`・`data:`・http のホストなどは捨てる**（足すことで弱めさせない）。**前段（IIS の customHeaders・リバース プロキシ）で既に `script-src` を付けた応答には足さない**（前段の値が使われる。ほかの指令と同じ） |
@@ -4794,7 +4841,19 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
    **既定の経路（`{controller}/{action}`）から来ても、動作の中で閉じる**（#431。`RT-431`）。
 4. **STS 専用モード**（`EnableSignupProcess` / `EnableEditingOfUserAttribute` /
    `EnableAdministrationOfUsersAndRoles` を**全部 false**）にすると、サインアップ・属性の編集・
-   ユーザ管理が無効になる。**利用者ストアへの書き込みも止まる**ので、切替の影響が大きい。
+   ユーザ管理が無効になる。**利用者は、外のストア（LDAP など）で引く**（#595）。
+   - **外のストアの実装は、`ExternalUserDirectoryType`** に、`MultiPurposeAuthSite.Data.IExternalUserDirectory` を実装した型の
+     アセンブリ修飾名を書く（例：`Contoso.MpasLdap.LdapUserDirectory, Contoso.MpasLdap`。DLL はサイトの bin に置く）。**読めない型なら、起動で止める。**
+     **空（雛形）なら、設定の管理者（`AdministratorUID`）だけを返す既定の実装**なので、**サインインできるのは管理者だけ**である（メアドでも利用者名でも。#594）
+   - **外のストアの利用者は、変わらない識別子（LDAP の `entryUUID` など。38 文字以内）・利用者名・メアドを持つこと**（識別子が `Users.Id` になり、`sub` のもとになる。利用者名とメアドは `Users` で一意）
+   - **MPAS の状態（失敗の数え・ロックアウト・SecurityStamp・2FA・同意など）は、MPAS の `Users` の行（影の行）と子の表に書く**（初めてのサインインで行を作る。**利用者ストアの DB は、通常のモードと同じく要る**）。
+     **パスワードは MPAS に保管しない**（外のストアで確かめる）
+   - **#595 より前の版の STS 専用モードは、利用者の状態を保管しなかった**（サインインのたびに `sub` が変わり、ロックアウトが効かず、サインアウトでセッションが終わらなかった）。
+     **#595 の版にすると、RP から見た管理者の `sub` が一度だけ変わる**（以後は変わらない）
+   - **既定の実装の識別子は、`AdministratorUID` から決まる**ので、**`AdministratorUID` を変えると、別の利用者になる**
+     （`sub` が変わり、前の影の行と、その同意・2FA・外部ログインは使われなくなる。残った行の掃除は扱っていない）
+   - **GDPR の個人データの削除は、MPAS が持つ分（影の行と子の表）を消し、外のストアの利用者は消さない**（#596。以前は 500 になった）。
+     **外のストアに利用者が居る限り、次に引けば同じ Id で影の行が作り直される**（`sub` は変わらない）。外のストアの利用者を消すのは、外のストアの管理者
 5. **PKCE の 2 つのキーは、別のものを締める**（#220。どちらも既定 `false`）。
 
    | キー | 何を求めるか | どこで弾くか | 有効にすると通らなくなるもの |

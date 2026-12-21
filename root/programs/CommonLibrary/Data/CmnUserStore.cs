@@ -46,6 +46,9 @@
 //*  2026/10/30  玄人 幸道         消した UpdateRoles などを指すコメントを直した（#294）
 //*  2026/11/02  玄人 幸道         利用者名の変更で、WebAuthn の資格情報を同じトランザクションで移す（外部キーで 500。#327）
 //*  2026/11/02  玄人 幸道         Users の更新を楽観排他にした（読んだ時点から行が変わっていたら断る。#316）
+//*  2026/12/20  玄人 幸道         STS 専用モードでも Users を更新し、影の行を作る口 CreateCore を分けた（#595）
+//*  2026/12/20  玄人 幸道         STS 専用モードでも利用者（影の行）を消すようにした（GDPR の個人データの削除が 500 になっていた。外のストアは消さない。#596）
+//*  2026/12/21  玄人 幸道         mem の利用者の削除で、サインインしたセッションの記録も消すようにした（#579）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -106,11 +109,24 @@ namespace MultiPurposeAuthSite.Data
 
         /// <summary>新規ユーザーの追加</summary>
         /// <param name="user">ApplicationUser</param>
+        /// <remarks>**STS 専用モードでは止める**（利用者は外のストアに居る。影の行は `CreateShadow` が作る。#595）。</remarks>
         public static void Create(ApplicationUser user)
         {
             // 更新系の機能のため、
             OnlySts.STSOnly_M();
 
+            CmnUserStore.CreateCore(user, ifAbsent: false);
+        }
+
+        /// <summary>新規ユーザーの追加（本体）</summary>
+        /// <param name="user">ApplicationUser</param>
+        /// <param name="ifAbsent">
+        /// **同じ Id の行が在れば足さない**（影の行。#595）。
+        /// mem は確かめと足すのを 1 つのロックで行い、DB は主キーの制約で断られる（呼び出し元が読み直す）。
+        /// </param>
+        /// <returns>足したら true</returns>
+        private static bool CreateCore(ApplicationUser user, bool ifAbsent)
+        {
             // Debug
             Logging.MyDebugSQLTrace("★ : " +
                 MethodBase.GetCurrentMethod().DeclaringType.FullName +
@@ -127,7 +143,17 @@ namespace MultiPurposeAuthSite.Data
                 {
                     case EnumUserStoreType.Memory:
 
-                        CmnStore._users.Add(user);
+                        if (ifAbsent)
+                        {
+                            if (!CmnStore._users.AddIfAbsent(user, u => u.Id == user.Id))
+                            {
+                                return false;
+                            }
+                        }
+                        else
+                        {
+                            CmnStore._users.Add(user);
+                        }
 
                         break;
 
@@ -230,7 +256,7 @@ namespace MultiPurposeAuthSite.Data
                 throw;
             }
 
-            return;
+            return true;
         }
 
         #endregion
@@ -277,12 +303,9 @@ namespace MultiPurposeAuthSite.Data
         {
             // 更新系の機能のため、
             //OnlySts.STSOnly_M();
-            if (OnlySts.STSOnly_P)
-            {
-                // 何も更新しない。
-                // IUserLockoutStore機能などで使用するため。
-                return;
-            }
+            //  **STS 専用モードでも更新する**（影の行に、失敗の数え・ロックアウト・SecurityStamp・2FA を書く。#595）。
+            //    以前は何も更新せず、ロックアウトが効かず、サインアウトでセッションが終わらなかった。
+            //    **属性（利用者名・メアド）は、引くたびに外のストアの値で上書きする**（`CmnUserStore.Shadow`）。
             // Debug
             Logging.MyDebugSQLTrace("★ : " +
                 MethodBase.GetCurrentMethod().DeclaringType.FullName +
@@ -602,11 +625,15 @@ namespace MultiPurposeAuthSite.Data
         /// <param name="user">ApplicationUser</param>
         /// <remarks>
         /// 削除するエンティティにマークを付けます
+        ///
+        /// **STS 専用モードでも消す**（#596）。**消えるのは MPAS が持つ分**（影の行と、その子の表・状態。同意・2FA・外部ログイン・
+        /// `sub` の対応表など）で、**外のストア（`IExternalUserDirectory`）の利用者は消さない**（外のストアの管理者が扱う）。
+        /// **次に引けば、同じ Id で影の行が作り直される**（`sub` は変わらない。SecurityStamp は新しくなるので、以前のセッションと refresh_token は通らない）。
+        /// **以前は STS 専用モードで止め、GDPR の個人データの削除が 500 になっていた。**
+        /// STS 専用モードで削除に届くのは GDPR の画面だけ（利用者の管理の画面は閉じている）
         /// </remarks>
         public static void Delete(ApplicationUser user)
         {
-            // 更新系の機能のため、
-            OnlySts.STSOnly_M();
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " +
@@ -653,6 +680,9 @@ namespace MultiPurposeAuthSite.Data
                         //   **DB では外部キー（UserId → Users.Id の ON DELETE CASCADE）が消す**
                         //   ので、**ここも mem だけ**である（上の 2 つと同じ事情）。
                         SessionClientProvider.DeleteByUser(user.Id);
+                        // **サインインしたセッションの記録も消す**（#579）。
+                        //   **DB では外部キー（UserId → Users.Id の ON DELETE CASCADE）が消す**ので、ここも mem だけ。
+                        UserSessionProvider.DeleteByUser(user.Id);
 
                         // **その人の同意も消す**（#294）。
                         //   **DB では外部キー（UserId → Users.Id の ON DELETE CASCADE）が消す**

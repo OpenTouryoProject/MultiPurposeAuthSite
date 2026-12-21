@@ -29,6 +29,7 @@
 //*  2026/12/15  玄人 幸道         サインインの後のセッションの初期化（InitSessionAfterlogin）に、auth_time にする認証の時刻を渡せるようにした（ID 連携では上流の認証時刻。#563）
 //*  2026/12/18  玄人 幸道         E2E 専用の、古い形のパスワードのテスト利用者のフックを足した（#575）
 //*  2026/12/18  玄人 幸道         サインアウト（/Account/Logout）を、偽造防止のトークン付きの POST だけで受け、GET は確認の画面にした（ASVS 5.0.0 3.5.3。#568）
+//*  2026/12/21  玄人 幸道         サインアウトで SecurityStamp を変えず、その端末のセッションだけを終えるようにした（#579）
 //**********************************************************************************
 
 /*
@@ -326,35 +327,6 @@ namespace MultiPurposeAuthSite.Controllers
 
         #region サインアウト
 
-        /// <summary>
-        /// **サインインしている利用者の SecurityStamp を変え、サーバの側でもセッションを終える**（#559）。
-        /// </summary>
-        /// <returns>Task</returns>
-        /// <remarks>
-        /// **認証 Cookie は自己完結のチケット**なので、Cookie を消すだけでは、写した Cookie がサインアウトの後も通る（OWASP ASVS 5.0.0 7.4.1）。
-        /// **SecurityStamp を変えると、確かめ（`SecurityStampValidator`。間隔は `SecurityStampValidateIntervalFromSeconds`）で、古いチケットを断る。**
-        /// **同じ利用者のほかのブラウザ・端末のセッションも終わる**（人の判断。1 つだけ終えるのは #568 で決める）。
-        /// **確かめは間隔ごとなので、間隔の間は、写した Cookie もほかのセッションも通る**（間隔を大きくした配備では、その分だけ遅れる）。
-        /// **変えられなくても（失敗・例外）、サインアウトは続ける**（Cookie は消す。`UpdateSecurityStampAsync` は競合をやり直す。#331）。
-        /// </remarks>
-        private async Task EndSessionsOfSignedInUserAsync()
-        {
-            try
-            {
-                ApplicationUser user = await UserManager.FindByIdAsync(User.Identity.GetUserId());
-                if (user == null) return; // Cookie が残ったまま利用者が消されていることがある。
-
-                IdentityResult result = await UserManager.UpdateSecurityStampAsync(user.Id);
-                if (!result.Succeeded)
-                    Logging.MyOperationTrace(string.Format(
-                        "{0}({1}) could not update the security stamp on sign-out.", user.Id, user.UserName));
-            }
-            catch (Exception ex)
-            {
-                // **例外でも、サインアウトは続ける**（ここで投げると、Cookie を消す前に 500 になり、サインアウトしたのに Cookie が残る。#559）。
-                Logging.MyOperationTrace("could not update the security stamp on sign-out: " + ex.ToString());
-            }
-        }
 
         /// <summary>
         /// サインアウトの確認の画面
@@ -399,8 +371,8 @@ namespace MultiPurposeAuthSite.Controllers
                 // **OP のセッションを終わらせる**（#310）
                 iframeUrls = this.ClearOpSession();
 
-                // **サーバの側でもセッションを終える**（#559）
-                await this.EndSessionsOfSignedInUserAsync();
+                // **その端末のセッションだけを終える**（#579。人の判断）。**記録は、サインアウトの事象で消す**（`UserSessionProvider`）。
+                //   **#559 から #579 までは、ここで SecurityStamp を変え、すべての端末のセッションを終えていた。**
 
                 // サインアウト（Cookieの削除）
                 AuthenticationManager.SignOut(DefaultAuthenticationTypes.ApplicationCookie);
@@ -570,8 +542,8 @@ namespace MultiPurposeAuthSite.Controllers
                 // **OP のセッションを終わらせる**（#310）
                 iframeUrls = this.ClearOpSession();
 
-                // **サーバの側でもセッションを終える**（#559）
-                await this.EndSessionsOfSignedInUserAsync();
+                // **その端末のセッションだけを終える**（#579。人の判断）。**記録は、サインアウトの事象で消す**（`UserSessionProvider`）。
+                //   **#559 から #579 までは、ここで SecurityStamp を変え、すべての端末のセッションを終えていた。**
 
                 // サインアウト（Cookieの削除）
                 AuthenticationManager.SignOut(DefaultAuthenticationTypes.ApplicationCookie);

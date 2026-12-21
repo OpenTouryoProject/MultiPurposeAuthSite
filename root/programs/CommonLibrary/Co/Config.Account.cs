@@ -37,6 +37,8 @@
 //*  2026/12/18  玄人 幸道         サインインのセッションの絶対の上限 AuthCookieAbsoluteExpiresFromHours を足した（OWASP ASVS 5.0.0 7.3.2。#568）
 //*  2026/12/19  玄人 幸道         使わせないパスワードの設定 PasswordDenyListFilePath・PasswordContextWords を足した（OWASP ASVS 5.0.0 6.2.4・6.2.11・6.2.12。#567）
 //*  2026/12/19  玄人 幸道         2FA を求める利用者の設定 RequireTwoFactorFor を足した（OWASP ASVS 5.0.0 6.3.3。#569）
+//*  2026/12/20  玄人 幸道         STS 専用モードの外のストアの実装の設定 ExternalUserDirectoryType を足した（#595）
+//*  2026/12/21  玄人 幸道         1 人の利用者が同時に持てるサインインのセッションの数 MaxConcurrentSessionsPerUser を足した（OWASP ASVS 5.0.0 7.1.2。#579）
 //**********************************************************************************
 
 #if NETCORE
@@ -552,6 +554,40 @@ namespace MultiPurposeAuthSite.Co
         }
 
         /// <summary>
+        /// 1 人の利用者が同時に持てるサインインのセッションの数（#579）
+        /// </summary>
+        /// <remarks>
+        /// **超えたサインインでは、最後に使った時刻が最も古いセッションを終える**（新しいサインインは断らない。断ると、乗っ取った側が上限まで埋めて、正規の利用者を締め出せる）。
+        /// **0（雛形）・無い・読めない・負なら、上限なし**（OWASP ASVS 5.0.0 7.1.2 は、数と超えたときの扱いを決めて書くことを求める。`13_CONFIGURATION.md`）。
+        /// 数えるのは、記録（`UserSessionProvider`）のうち、いまの SecurityStamp で作ったものだけ。
+        /// </remarks>
+        public static int MaxConcurrentSessionsPerUser
+        {
+            get
+            {
+                return Config.ParseMaxConcurrentSessionsPerUser(
+                    GetConfigParameter.GetConfigValue("MaxConcurrentSessionsPerUser"));
+            }
+        }
+
+        /// <summary>`MaxConcurrentSessionsPerUser` の値を読む（#579）</summary>
+        /// <param name="value">設定の値</param>
+        /// <returns>上限（無い・読めない・0 以下なら 0 ＝ 上限なし）</returns>
+        public static int ParseMaxConcurrentSessionsPerUser(string value)
+        {
+            int count;
+
+            if (!string.IsNullOrEmpty(value)
+                && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out count)
+                && 0 < count)
+            {
+                return count;
+            }
+
+            return 0;
+        }
+
+        /// <summary>
         /// Cookie認証チケットのSliding（再発行）機能
         /// </summary>
         public static bool AuthCookieSlidingExpiration
@@ -785,6 +821,22 @@ namespace MultiPurposeAuthSite.Co
             get
             {
                 return Convert.ToBoolean(GetConfigParameter.GetConfigValue("EnableAdministrationOfUsersAndRoles"));
+            }
+        }
+
+        /// <summary>
+        /// STS 専用モードで、利用者を引く外のストアの実装（型のアセンブリ修飾名。#595）
+        /// </summary>
+        /// <remarks>
+        /// **空（既定）なら、設定の管理者だけを返す既定の実装 `AdministratorUserDirectory`**（雛形のテスト用）。
+        /// **LDAP などを引く実装を、`IExternalUserDirectory` を実装して作り、DLL をサイトの bin に置いて、ここに型の名前を書く**（レイトバインド。`ExternalUserDirectory`）。
+        /// **読めない型なら、起動で止める。** **STS 専用モードでなければ使わない。**
+        /// </remarks>
+        public static string ExternalUserDirectoryType
+        {
+            get
+            {
+                return (GetConfigParameter.GetConfigValue("ExternalUserDirectoryType") ?? "").Trim();
             }
         }
 

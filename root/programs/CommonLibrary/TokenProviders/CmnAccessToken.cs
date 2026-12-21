@@ -50,6 +50,7 @@
 //*  2026/10/31  玄人 幸道         S256 / S512 を readonly に（#294）
 //*  2026/11/18  玄人 幸道         検証の鍵を、控えた鍵の表（SigningJwkSet）から引くようにした（ファイルの置き換えと重なっても 500 にしない。#407）
 //*  2026/12/16  玄人 幸道         検証で、JWK の alg とヘッダの alg が違えば受けないことを書き、署名の鍵を SigningKeys.ForSigning で引くようにした（RFC 8725 §3.1。#571）
+//*  2026/12/21  玄人 幸道         SelectJws を internal にした（自己テストが、資源の側と同じ鍵の選び方で、Open棟梁 の結果を返す AccessToken.Verify に検証鍵を渡す。OpenTouryo#851。#612）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -157,6 +158,9 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// **サーバが期待する alg を決めていなかった**（アルゴリズム混同の温床）。
         /// **alg の選択肢を増やす前に、受ける範囲を決めておく**（#129 の段階 2 以降）。
         ///
+        /// **自己テスト（`SelfTestWebApi.VerifyAccessToken`）も使う**（Open棟梁 の結果を返す `AccessToken.Verify` は検証鍵の null を受けないので、
+        /// 資源の側と同じ選び方で選んで渡す。OpenTouryo#851。#612）。
+        ///
         /// **鍵は、alg に対応するものを選ぶ。**
         ///
         /// | ヘッダ | 使う鍵 |
@@ -170,7 +174,7 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// **以前は、そこで必ず RSA を選んでいた**ので、
         /// **ES256 で発行したトークンが検証できなかった。**
         /// </remarks>
-        private static JWS SelectJws(string jwt)
+        internal static JWS SelectJws(string jwt)
         {
             JWS jws = null;
 

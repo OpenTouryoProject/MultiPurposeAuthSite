@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/15  玄人 幸道         新規（#559）
 //*  2026/12/18  玄人 幸道         /Account/Logout は POST だけでサインアウトするので、SignOutAsync で POST する（#568）
+//*  2026/12/21  玄人 幸道         サインアウトはその端末のセッションだけを終えるので、別にサインインしたセッションが残ることを確かめるようにした（#579）
 //**********************************************************************************
 
 using System;
@@ -51,13 +52,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// <remarks>
     /// **認証 Cookie は自己完結のチケット**で、**以前はサインアウトで Cookie を消すだけだった**ので、
     /// **サインアウトの前に写した Cookie は、サインアウトの後もサインインした状態として通った**（#559。OWASP ASVS 5.0.0 7.4.1）。
-    /// **いまはサインアウトで SecurityStamp を変え**、確かめ（`SecurityStampValidator`。間隔は `SecurityStampValidateIntervalFromSeconds`。雛形 10 秒）で古いチケットを断る。
+    /// **いまはサインアウトで、その端末のセッションの記録を消し**（#579。`UserSessionProvider`）、要求の確かめで、記録の無いチケットを断る。
     ///
-    /// - **写した Cookie**（同じチケット）と、**別にサインインしたセッション**（ほかの端末）の両方が終わることを測る。
-    ///   **ほかのセッションも終わるのは人の判断**（1 つだけ終えるのは #568 で決める）
-    /// - **確かめは間隔ごとなので、終わるまで待つ。** 上限は、間隔に余裕（`MarginSeconds`）を足した長さ（通しの負荷で遅れることがある）
-    /// - **使い捨ての利用者で回す**（`ThrowawayUser`。共有のテスト利用者の SecurityStamp を変えると、ほかのテストのセッションが切れる）
-    /// - **直す前は、写した Cookie もほかのセッションも、上限まで待っても通ったまま。**
+    /// - **写した Cookie**（同じチケット）が断られ、**別にサインインしたセッション**（ほかの端末）は**サインインしたまま**であることを測る。
+    ///   **その端末のセッションだけを終えるのは人の判断**（#579）。**#559 から #579 までは、サインアウトで SecurityStamp を変え、ほかのセッションも終えていた**
+    /// - **記録は要求のたびに確かめるので、写した Cookie はすぐに断られる。** 上限は、SecurityStamp の確かめの間隔に余裕（`MarginSeconds`）を足した長さのまま
+    /// - **別のセッションは、上限まで 1 秒ごとに見続ける**（#559 の作りなら、その間に断られる。1 回だけ見ると、net48 版では確かめの前に見て通ることがあった）
+    /// - **使い捨ての利用者で回す**（`ThrowawayUser`）
+    /// - **#559 の前は、写した Cookie が、上限まで待っても通ったまま。**
     /// </remarks>
     public class SignOutEndsSessionTests : TargetTestBase
     {
@@ -70,20 +72,20 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         #region RT-559.1
 
-        /// <summary>RT-559.1 /Account/Logout の後、写した Cookie もほかのセッションも断られる</summary>
+        /// <summary>RT-559.1 /Account/Logout の後、写した Cookie は断られ、ほかのセッションは残る</summary>
         /// <param name="targetKey">core / netfx</param>
         /// <returns>Task</returns>
         [SkippableTheory]
         [MemberData(nameof(AllTargets))]
-        public async Task RT559_1_Logoutの後は写したCookieもほかのセッションも断られる(string targetKey)
+        public async Task RT559_1_Logoutの後は写したCookieが断られほかのセッションは残る(string targetKey)
         {
             await using ThrowawayUser user = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_rt559_");
 
             TestReport r = this.Report("RT-559.1",
-                "/Account/Logout の後、サインアウトの前に写した認証 Cookie も、別にサインインしたセッションも、サインインした状態として通らない",
+                "/Account/Logout の後、サインアウトの前に写した認証 Cookie はサインインした状態として通らず、同じ利用者が別にサインインしたセッションはサインインしたまま",
                 "**認証 Cookie は自己完結のチケット**なので、**Cookie を消すだけでは、写した Cookie がサインアウトの後も通る**。"
-                + "**サインアウトで SecurityStamp を変え、確かめの間隔のうちに古いチケットを断る**（同じ利用者のほかのセッションも終わる。人の判断）。",
-                "OWASP ASVS 5.0.0 7.4.1 / #559");
+                + "**サインアウトで、その端末のセッションの記録を消し、記録の無いチケットを断る**（#579）。**ほかの端末のセッションは終えない**（人の判断。#579。#559 から #579 までは SecurityStamp を変え、ほかのセッションも終えていた）。",
+                "OWASP ASVS 5.0.0 7.4.1 / #559 / #579");
 
             r.Target("POST /Account/Logout → 写した Cookie・ほかのセッションで GET /Manage/Index（利用者 = " + user.UserName + "）");
 
@@ -100,19 +102,19 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         #region RT-559.2
 
-        /// <summary>RT-559.2 /end_session の後、写した Cookie もほかのセッションも断られる</summary>
+        /// <summary>RT-559.2 /end_session の後、写した Cookie は断られ、ほかのセッションは残る</summary>
         /// <param name="targetKey">core / netfx</param>
         /// <returns>Task</returns>
         [SkippableTheory]
         [MemberData(nameof(AllTargets))]
-        public async Task RT559_2_end_sessionの後は写したCookieもほかのセッションも断られる(string targetKey)
+        public async Task RT559_2_end_sessionの後は写したCookieが断られほかのセッションは残る(string targetKey)
         {
             await using ThrowawayUser user = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_rt559_");
 
             TestReport r = this.Report("RT-559.2",
-                "/end_session（確認の画面で「はい」）の後、サインアウトの前に写した認証 Cookie も、別にサインインしたセッションも、サインインした状態として通らない",
-                "**RP-Initiated Logout の口も、/Account/Logout と同じくサインアウトする**ので、同じくサーバの側でもセッションを終える（`RT-559.1` と同じ確かめ）。",
-                "OWASP ASVS 5.0.0 7.4.1 / RP-Initiated Logout 1.0 §2 / #559");
+                "/end_session（確認の画面で「はい」）の後、サインアウトの前に写した認証 Cookie はサインインした状態として通らず、同じ利用者が別にサインインしたセッションはサインインしたまま",
+                "**RP-Initiated Logout の口も、/Account/Logout と同じくサインアウトする**ので、同じくサーバの側でもその端末のセッションを終える（`RT-559.1` と同じ確かめ。#579）。",
+                "OWASP ASVS 5.0.0 7.4.1 / RP-Initiated Logout 1.0 §2 / #559 / #579");
 
             r.Target("GET /end_session → 確認の画面で「はい」 → 写した Cookie・ほかのセッションで GET /Manage/Index（利用者 = " + user.UserName + "）");
 
@@ -133,7 +135,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         #region 部品
 
         /// <summary>
-        /// サインインし、Cookie を写したクライアントと、別にサインインしたクライアントを作り、サインアウトの後に両方が断られるまで待つ。
+        /// サインインし、Cookie を写したクライアントと、別にサインインしたクライアントを作り、サインアウトの後に、写した Cookie が断られるまで待ち、別のセッションが残ることを確かめる。
         /// </summary>
         /// <param name="r">TestReport</param>
         /// <param name="user">使い捨ての利用者</param>
@@ -164,19 +166,29 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Verify("サインアウトしたクライアントは、サインインした状態でない", !await signedIn.IsSessionAliveAsync(),
                     "サインインの画面へ", "サインインの画面へ");
 
-                r.Step("(3) 写した Cookie と、別にサインインしたセッションが断られるまで待つ（上限 = 間隔 + " + MarginSeconds + " 秒）");
+                r.Step("(3) 写した Cookie が断られるまで待つ（上限 = 間隔 + " + MarginSeconds + " 秒）");
 
                 DateTime start = DateTime.UtcNow;
                 DateTime deadline = start.AddSeconds(interval + MarginSeconds);
 
                 bool copiedAlive = true;
+
+                while (copiedAlive && DateTime.UtcNow < deadline)
+                {
+                    copiedAlive = await copied.IsSessionAliveAsync();
+                    if (copiedAlive) await Task.Delay(1000);
+                }
+
+                r.Step("(4) 別にサインインしたセッションが、上限（間隔 + " + MarginSeconds + " 秒）までサインインしたままかを、1 秒ごとに見る");
+
+                //  **#559 の作り（SecurityStamp を変える）なら、確かめの間隔のうちに断られる。**
+                //  **間隔を過ぎた後に 1 回だけ見ると、#579 の直す前の版でも net48 版では通った**（理由は確かめていない）。上限まで見続ける。
                 bool otherAlive = true;
 
-                while ((copiedAlive || otherAlive) && DateTime.UtcNow < deadline)
+                while (otherAlive && DateTime.UtcNow < deadline)
                 {
-                    if (copiedAlive) copiedAlive = await copied.IsSessionAliveAsync();
-                    if (otherAlive) otherAlive = await other.IsSessionAliveAsync();
-                    if (copiedAlive || otherAlive) await Task.Delay(1000);
+                    otherAlive = await other.IsSessionAliveAsync();
+                    if (otherAlive) await Task.Delay(1000);
                 }
 
                 r.Observe("断られるまでの秒数（上限まで待ったなら上限）",
@@ -185,8 +197,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.Verify("サインアウトの前に写した認証 Cookie は、サインインした状態として通らない", !copiedAlive,
                     "断られる", copiedAlive ? "**通ったまま（サーバの側でセッションが終わっていない）**" : "断られる");
 
-                r.Verify("同じ利用者の、別にサインインしたセッションも終わる", !otherAlive,
-                    "断られる", otherAlive ? "**通ったまま**" : "断られる");
+                r.Verify("同じ利用者の、別にサインインしたセッションは終わらない（その端末のセッションだけを終える。#579）", otherAlive,
+                    "サインインしたまま", otherAlive ? "サインインしたまま" : "**断られた（ほかの端末のセッションまで終えた）**");
             }
         }
 

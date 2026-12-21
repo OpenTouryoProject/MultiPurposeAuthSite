@@ -141,7 +141,8 @@ MultiPurposeAuthSite/
   管理画面（`UsersAdmin` / `RolesAdmin` / `SoftwareStatementAdmin` / `IdFederationAdmin`）は
   **Open棟梁の `MyBaseMVController` を継承**（`Touryo.Infrastructure.Business.Presentation`）。
 - `OAuth2EndpointController` / `OAuth2ResourceServerController` は
-  `ApiController`（Web API2）。
+  `ApiController`（Web API2）。**Open棟梁 の基盤の Bearer の確かめは使わず、ACCESS ログの利用者の名前と送信元は
+  MPAS の属性 `ResourceAccessLogIdentity` が渡す**（#613。説明は net10.0 版の 3 節）。
 - `ErrorController` / `PingController` は素の `Controller`
   （**`ErrorController` の基底は net10.0 版と違う**。説明は net10.0 版の 3 節）。
 - **`AccountController` の partial の分け方は、net10.0 版と同じ**（説明は net10.0 版の 3 節）。

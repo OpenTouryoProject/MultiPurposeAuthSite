@@ -32,6 +32,9 @@
 //*  2026/10/30  玄人 幸道         STS 専用モードでの FindByEmail の扱いを記した（#294）
 //*  2026/10/30  玄人 幸道         net48 の mem で、メアドを大文字小文字を区別せずに引く（#294）
 //*  2026/11/03  玄人 幸道         読み取りの失敗を握らず投げ直す。デッドロックの犠牲なら読み直す（#331）
+//*  2026/12/20  玄人 幸道         STS 専用モードでは、メアドでもテスト用の利用者を引く（#594）
+//*  2026/12/20  玄人 幸道         STS 専用モードでは、外のストアで引いてから影の行を返す（#595）
+//*  2026/12/21  玄人 幸道         STS 専用モードでは、パスワードを持つ（外のストアが持つ）と答えるようにした（#579）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -63,7 +66,7 @@ namespace MultiPurposeAuthSite.Data
 
         /// <summary>ユーザがパスワードを持っているか</summary>
         /// <param name="user">ApplicationUser</param>
-        /// <returns>真・偽：ユーザがパスワードを持っているか</returns>
+        /// <returns>真・偽：ユーザがパスワードを持っているか（STS 専用モードでは真。#579）</returns>
         public static bool HasPassword(ApplicationUser user)
         {
             // ストレージを直接、触らない。
@@ -74,6 +77,13 @@ namespace MultiPurposeAuthSite.Data
                 MethodBase.GetCurrentMethod().DeclaringType.FullName +
                 "." + MethodBase.GetCurrentMethod().Name +
                 Logging.GetParametersString(MethodBase.GetCurrentMethod().GetParameters()));
+
+            // **STS 専用モードでは、パスワードは外のストアが持つ**（影の行はハッシュを持たない。#595）。
+            //   **持たないと答えると、今のパスワードを確かめる操作（セッションを終える。#579）を、パスワードを設定していないとして断る。**
+            if (OnlySts.STSOnly_P)
+            {
+                return true;
+            }
 
             // ユーザがパスワードを持っているか
             return !string.IsNullOrEmpty(user.PasswordHash);
@@ -133,6 +143,12 @@ namespace MultiPurposeAuthSite.Data
         /// <remarks>本体は `FindByEmailOnce`。</remarks>
         public static ApplicationUser FindByEmail(string email)
         {
+            //  **STS 専用モードでは、外のストアで引いてから、影の行を返す**（`FindShadowByEmail`。#595）
+            if (OnlySts.STSOnly_P)
+            {
+                return CmnUserStore.FindShadowByEmail(email);
+            }
+
             return DataAccess.RetryOnDeadlock(() => CmnUserStore.FindByEmailOnce(email));
         }
 
@@ -142,8 +158,7 @@ namespace MultiPurposeAuthSite.Data
         private static ApplicationUser FindByEmailOnce(string email)
         {
             // 参照系の機能のため、
-            //   **STS 専用モードでは例外を投げる**（`FindById` / `FindByName` と違い、テスト用の分岐を持たない）。
-            OnlySts.STSOnly_M();
+            //OnlySts.STSOnly_M();
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " +
@@ -156,6 +171,8 @@ namespace MultiPurposeAuthSite.Data
             try
             {
                 // ユーザを（email指定で）検索して取得
+
+                //  **STS 専用モードでも、ここは MPAS の行（影の行）を引く**（外のストアは `FindShadowByEmail` が引く。#595）。
                 //  **DB が受け付けない値は、引くまでもなく「無い」**（#331）。
                 if (!CmnStore.IsSearchable(email))
                 {

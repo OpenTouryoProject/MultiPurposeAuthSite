@@ -128,6 +128,17 @@ CREATE TABLE SessionClient(
     CONSTRAINT PK_SessionClient PRIMARY KEY (SessionId, ClientID)
 );
 
+CREATE TABLE UserSessions(   -- サインインしたセッションの記録（#579。認証のチケットが Id を持つ。記録の無いチケットは断る）
+    Id varchar(38) NOT NULL,                 -- PK, guid（認証のチケットが持つ値）
+    UserId varchar(38) NOT NULL,             -- Users.Id
+    StampHash varchar(64) NOT NULL,          -- サインインした時の SecurityStamp の指紋（BASE64URL(SHA-256)。43文字）
+    CreatedDate timestamp NOT NULL,          -- サインインした時刻（UTC）
+    LastUsedDate timestamp NOT NULL,         -- 最後に使った時刻（UTC。1 分ごとに書き直す）
+    UserAgent varchar(256) NULL,             -- サインインした時の User-Agent（列の幅で切る。Oracle とそろえて NULL を許す）
+    IpAddress varchar(45) NULL,              -- サインインした時の送信元のアドレス（同上）
+    CONSTRAINT PK_UserSessions PRIMARY KEY (Id)
+);
+
 CREATE TABLE CustomizedConfirmation(
     UserId varchar(38) NOT NULL,             -- PK, guid
     Value text NOT NULL,                     -- Value（新しいメアドが入る。SQL Server の nvarchar(max) とそろえる。#514）
@@ -351,6 +362,7 @@ CREATE INDEX IX_SessionClient_UserId ON SessionClient (UserId);
 CREATE INDEX IX_Saml2OAuth2Data_OwnerUserId ON Saml2OAuth2Data (OwnerUserId);
 CREATE INDEX IX_FIDO2Data_UserName ON FIDO2Data (UserName);
 CREATE INDEX IX_SubjectIdentifier_UserId ON SubjectIdentifier (UserId);
+CREATE INDEX IX_UserSessions_UserId ON UserSessions (UserId);
 
 -- CONSTRAINT
 ---- UserRoles
@@ -373,3 +385,5 @@ ALTER TABLE ConsentGrant ADD CONSTRAINT FK_ConsentGrant_Users_UserId FOREIGN KEY
 ALTER TABLE SubjectIdentifier ADD CONSTRAINT FK_SubjectIdentifier_Users_UserId FOREIGN KEY(UserId) REFERENCES Users (Id) ON DELETE CASCADE;
 ---- SessionClient
 ALTER TABLE SessionClient ADD CONSTRAINT FK_SessionClient_Users_UserId FOREIGN KEY(UserId) REFERENCES Users (Id) ON DELETE CASCADE;
+---- UserSessions（#579）
+ALTER TABLE UserSessions ADD CONSTRAINT FK_UserSessions_Users_UserId FOREIGN KEY(UserId) REFERENCES Users (Id) ON DELETE CASCADE;

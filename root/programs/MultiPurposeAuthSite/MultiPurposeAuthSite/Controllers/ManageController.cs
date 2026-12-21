@@ -38,6 +38,7 @@
 //*  2026/10/30  玄人 幸道         ManageController.*.cs の 2 回目のレビュー指摘を反映（各ファイルの履歴を参照。#294）
 //*  2026/10/30  玄人 幸道         利用者を引けなければ、管理画面をエラー画面にする（net10.0 版に揃えた。#294）
 //*  2026/12/19  玄人 幸道         2FA を求める利用者を、2FA の設定へ送ったときの知らせ（TwoFactorRequired）を足した（#569）
+//*  2026/12/21  玄人 幸道         サインインしているセッションの一覧の画面のメッセージ EndSessionSuccess・EndOtherSessionsSuccess を足した（#579）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -88,6 +89,10 @@ namespace MultiPurposeAuthSite.Controllers
             RemoveExternalLoginSuccess,
             /// <summary>RevokeConsentSuccess（#272 の段階 2）</summary>
             RevokeConsentSuccess,
+            /// <summary>EndSessionSuccess（#579）</summary>
+            EndSessionSuccess,
+            /// <summary>EndOtherSessionsSuccess（#579）</summary>
+            EndOtherSessionsSuccess,
             /// <summary>AccountConflictInSocialLogin</summary>
             AccountConflictInSocialLogin,
             /// <summary>SetTwoFactorSuccess</summary>

@@ -28,6 +28,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/02  玄人 幸道         新規作成（#325）
+//*  2026/12/20  玄人 幸道         同じものが無ければ足す AddIfAbsent を足した（#595）
 //**********************************************************************************
 
 using System;
@@ -60,6 +61,25 @@ namespace MultiPurposeAuthSite.Data
             lock (this._lock)
             {
                 this._items.Add(item);
+            }
+        }
+
+        /// <summary>同じものが無ければ足す（#595）</summary>
+        /// <param name="item">要素</param>
+        /// <param name="exists">同じものか</param>
+        /// <returns>足したら true</returns>
+        /// <remarks>**確かめと足すのを 1 つのロックで行う**（同時に来た要求が、同じものを 2 つ足さない）。</remarks>
+        public bool AddIfAbsent(T item, Predicate<T> exists)
+        {
+            lock (this._lock)
+            {
+                if (this._items.Exists(exists))
+                {
+                    return false;
+                }
+
+                this._items.Add(item);
+                return true;
             }
         }
 

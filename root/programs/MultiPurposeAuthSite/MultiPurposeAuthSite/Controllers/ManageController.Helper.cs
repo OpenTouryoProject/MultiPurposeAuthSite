@@ -20,6 +20,7 @@
 //*  2026/10/30  玄人 幸道         再サインインで auth_time を書かない・アカウント記憶を引き継ぐ・パスワードの確認を
 //*  2026/12/18  玄人 幸道         再サインインで、サインインした時刻を引き継ぐようにした（セッションの絶対の上限を延ばさない。#568）
 //*  2026/12/18  玄人 幸道         時刻を持たないチケットで管理画面の再サインインをしても、チケットを出した時刻を引き継ぐ（CarryOver）ようにした（#568 の別モデルのレビュー）
+//*  2026/12/21  玄人 幸道         管理画面の再サインインで、いまのセッションの記録を引き継ぐようにした（#579）
 //*                                ほかの操作でも使う・メールの間隔を宛先ごとに数える・メアドの変更を変更前のメアドにも
 //*                                知らせる・クレームの入れ替えを発行元ごとに（#294）
 //**********************************************************************************
@@ -86,6 +87,15 @@ namespace MultiPurposeAuthSite.Controllers
                 if (signedInAt != null)
                 {
                     System.Web.HttpContextBaseExtensions.GetOwinContext(HttpContext).Set(SessionLifetime.CarryOverKey, signedInAt);
+                }
+
+                // **いまのセッションの記録を引き継ぐ**（#579。`UserSessionProvider`）。
+                //   引き継がないと、操作のたびに記録が増える。
+                string sessionId;
+                if (current?.Properties?.Dictionary != null
+                    && current.Properties.Dictionary.TryGetValue(UserSessionProvider.SessionIdKey, out sessionId))
+                {
+                    System.Web.HttpContextBaseExtensions.GetOwinContext(HttpContext).Set(UserSessionProvider.CarryOverKey, sessionId);
                 }
 
                 // 認証されたユーザが無い

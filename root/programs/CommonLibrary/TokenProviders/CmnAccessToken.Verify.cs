@@ -35,6 +35,7 @@
 //*  2026/11/06  玄人 幸道         exp・nbf を Open棟梁 の VerifyExpClaim・VerifyNbfClaim で確かめる。読めない nbf は断る（#337）
 //*  2026/11/23  玄人 幸道         認可の ID がまとめて失効していれば受けない（認可コードの再利用。#421）
 //*  2026/12/15  玄人 幸道         利用者の関わらないトークンの印があれば、利用者を引かずにクライアント アカウントとして受け、IsClientToken・UserOf を足した（RFC 9700 §4.15.1。#544）
+//*  2026/12/22  玄人 幸道         資源サーバの ACCESS ログに出す利用者の名前を引く UserNameForAccessLog を足した（#613）
 //**********************************************************************************
 
 #if NETFX
@@ -263,6 +264,52 @@ namespace MultiPurposeAuthSite.TokenProviders
         {
             return identity == null || string.IsNullOrEmpty(clientId) || CmnAccessToken.IsClientToken(identity)
                 ? null : PPIDExtension.GetUserFromSub(clientId, identity.Name);
+        }
+
+        /// <summary>資源サーバの ACCESS ログに出す、トークンの利用者の名前（#613）</summary>
+        /// <param name="authorization">要求の Authorization ヘッダの値（Bearer・DPoP）</param>
+        /// <returns>利用者の名前（利用者のトークンで、利用者を引けたときだけ。ほかは null）</returns>
+        /// <remarks>
+        /// **ログのためだけに使う。** 資源サーバの口の判定（縛りを含む）は、口の中の `VerifyAccessToken`・`VerifyCertificateBinding`・
+        /// DPoP の確かめと `UserOf` で行う（この結果を口は読まない）。
+        ///
+        /// | 確かめること | |
+        /// |---|---|
+        /// | トークン | `VerifyAccessToken`（署名・`typ`・失効・`iss`・`exp`・`nbf`・`sub` の持ち主） |
+        /// | 利用者 | `UserOf`（**クライアントだけのトークンは null**。RFC 9700 §4.15.1。#544） |
+        /// | 縛り（mTLS・DPoP） | **確かめない**（DPoP の証明を確かめると、口の中の確かめの前に `jti` を使い切るため） |
+        ///
+        /// **Open棟梁 の基盤の Bearer の確かめ（`MyBaseAsyncApiController`）は使わない。** 基盤は期待する `aud` を
+        /// `OAuth2AndOidcClientID`（MPAS では ID 連携で上流に登録した MPAS の client_id）から読むので、
+        /// MPAS が RP に出すトークンは通らず、ログの利用者の名前はいつも「未認証」だった（#612・#613）。
+        ///
+        /// **縛りを確かめない**ので、**縛りで断られた要求の行にも、トークンの利用者の名前が出る**（ログの名前は「確かめに通った」の意味ではない）。
+        ///
+        /// **口の中でも同じ確かめをするので、資源サーバの要求ごとに、署名の検証・失効の照会・利用者の引きが 2 回になる。**
+        /// 口の中の結果を持ち回る形にはしていない（口ごとに確かめ方が違い、ログの属性が先に動く）。重くなるなら、ここを見直す。
+        ///
+        /// **例外にしない**（読めない値・DB の失敗は null。ログのために要求を止めない）。
+        /// </remarks>
+        public static string UserNameForAccessLog(string authorization)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(authorization)
+                    || !AuthenticationHeader.GetAccessToken(authorization, out string token, out string _)
+                    || !CmnAccessToken.VerifyAccessToken(token, out ClaimsIdentity identity))
+                {
+                    return null;
+                }
+
+                Claim aud = identity.FindFirst(OAuth2AndOIDCConst.UrnAudienceClaim);
+                ApplicationUser user = CmnAccessToken.UserOf(identity, aud == null ? null : aud.Value);
+
+                return user == null ? null : user.UserName;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         /// <summary>nbf の時刻のずれを、どこまで許すか（秒。#294）</summary>

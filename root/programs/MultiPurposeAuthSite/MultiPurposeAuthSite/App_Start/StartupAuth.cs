@@ -24,6 +24,7 @@
 //*  2026/11/18  玄人 幸道         外部ログイン（Microsoft アカウント・Google）のプロキシの組を、設定（ProxyForExternalLogin）で選ぶようにした（#406）
 //*  2026/12/17  玄人 幸道         認証・外部ログイン・2FA の Cookie に、Secure の強制と __Host- を掛け、認証 Cookie を SameSite=Lax にした（ASVS 5.0.0 3.3。#566）
 //*  2026/12/18  玄人 幸道         認証 Cookie の確かめで、サインインのセッションの絶対の上限を確かめ、サインインのときに時刻を書くようにした（AuthCookieAbsoluteExpiresFromHours。OWASP ASVS 5.0.0 7.3.2。#568）
+//*  2026/12/21  玄人 幸道         サインインしたセッションを記録し、記録の無いチケットを断り、サインアウトでその端末の記録だけを消すようにした（#579）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -213,8 +214,42 @@ namespace MultiPurposeAuthSite
 
                     //  **サインインするとき（チケットを作るとき）に、サインインした時刻を書く**（#568）。
                     //    SecurityStamp の確かめの作り直しは、いまのプロパティでサインインし直すので、時刻を引き継ぐ。
-                    OnResponseSignIn = context => SessionLifetime.OnSigningIn(context.Properties.Dictionary,
-                        context.OwinContext.Get<string>(SessionLifetime.CarryOverKey), DateTimeOffset.UtcNow),
+                    //  **セッションの記録を作り、識別子をチケットに書く**（#579。`UserSessionProvider`）。
+                    //    管理画面の再サインインは、いまの記録を引き継ぐ。SecurityStamp の確かめの作り直しは、チケットにある識別子を使い続ける。
+                    OnResponseSignIn = context =>
+                    {
+                        SessionLifetime.OnSigningIn(context.Properties.Dictionary,
+                            context.OwinContext.Get<string>(SessionLifetime.CarryOverKey), DateTimeOffset.UtcNow);
+
+                        UserSessionProvider.OnSigningIn(context.Properties.Dictionary,
+                            context.Identity?.GetUserId(),
+                            context.Identity?.FindFirst(UserSessionProvider.SecurityStampClaimType)?.Value,
+                            context.OwinContext.Get<string>(UserSessionProvider.CarryOverKey),
+                            context.OwinContext.Get<string>(UserSessionProvider.CurrentKey),
+                            context.Request.Headers["User-Agent"],
+                            context.Request.RemoteIpAddress);
+                    },
+
+                    //  **サインアウトで、その端末のセッションの記録だけを消す**（#579。人の判断）。
+                    //    **#559 から #579 までは、サインアウトで SecurityStamp を変え、すべての端末のセッションを終えていた。**
+                    OnResponseSignOut = context =>
+                    {
+                        string sessionId = context.OwinContext.Get<string>(UserSessionProvider.CurrentKey);
+
+                        if (!string.IsNullOrEmpty(sessionId))
+                        {
+                            try
+                            {
+                                UserSessionProvider.Delete(sessionId);
+                                context.OwinContext.Set<string>(UserSessionProvider.CurrentKey, null);
+                            }
+                            catch (Exception ex)
+                            {
+                                //  **消せなくても、サインアウトは続ける**（Cookie は消す。記録は掃除で消える）。
+                                Logging.MyOperationTrace("The sign-in session could not be ended on sign-out: " + ex.ToString());
+                            }
+                        }
+                    },
                         
                     #endregion
 
@@ -575,6 +610,27 @@ namespace MultiPurposeAuthSite
                     context.OwinContext.Authentication.SignOut(context.Options.AuthenticationType);
                     return;
                 }
+
+                //  **セッションの記録を確かめる**（#579。`UserSessionProvider`）。
+                //    **記録の無いチケット**（サインアウト・終える操作で消した後に写した Cookie、#579 の前に出したもの）**を断る。**
+                string sessionId;
+                string reason;
+                if (!UserSessionProvider.Validate(context.Properties.Dictionary,
+                    context.Identity?.GetUserId(),
+                    context.Identity?.FindFirst(UserSessionProvider.SecurityStampClaimType)?.Value,
+                    out sessionId, out reason))
+                {
+                    Logging.MyOperationTrace(string.Format(
+                        "The sign-in session of {0} was refused: {1}.",
+                        LogSanitizer.Sanitize(context.Identity?.Name ?? "", Const.LogDetailMaxLength), reason));
+
+                    context.RejectIdentity();
+                    context.OwinContext.Authentication.SignOut(context.Options.AuthenticationType);
+                    return;
+                }
+
+                //  **サインアウトで消すために控える**（`OnResponseSignOut`）。
+                context.OwinContext.Set<string>(UserSessionProvider.CurrentKey, sessionId);
 
                 //  **時刻を持たないチケット**（#568 の前に出したもの）に書き込んだ時刻は、
                 //    次の SecurityStamp の確かめの作り直し（いまのプロパティでサインインし直す）か、スライドの再発行で Cookie に入る。

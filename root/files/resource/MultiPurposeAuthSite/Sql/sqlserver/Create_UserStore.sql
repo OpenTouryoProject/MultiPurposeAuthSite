@@ -157,6 +157,18 @@ CREATE TABLE [SessionClient](
         WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON) ON [PRIMARY]
 ) ON [PRIMARY]
 
+CREATE TABLE [UserSessions](   -- サインインしたセッションの記録（#579。認証のチケットが Id を持つ。記録の無いチケットは断る）
+    [Id] [nvarchar](38) NOT NULL,            -- PK, guid（認証のチケットが持つ値）
+    [UserId] [nvarchar](38) NOT NULL,        -- Users.Id
+    [StampHash] [nvarchar](64) NOT NULL,     -- サインインした時の SecurityStamp の指紋（BASE64URL(SHA-256)。43文字）
+    [CreatedDate] [datetime] NOT NULL,       -- サインインした時刻（UTC）
+    [LastUsedDate] [datetime] NOT NULL,      -- 最後に使った時刻（UTC。1 分ごとに書き直す）
+    [UserAgent] [nvarchar](256) NULL,        -- サインインした時の User-Agent（列の幅で切る。Oracle とそろえて NULL を許す）
+    [IpAddress] [nvarchar](45) NULL,         -- サインインした時の送信元のアドレス（同上）
+    CONSTRAINT [PK.UserSessions] PRIMARY KEY NONCLUSTERED ([Id] ASC)
+        WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON) ON [PRIMARY]
+) ON [PRIMARY]
+
 CREATE TABLE [CustomizedConfirmation](
     [UserId] [nvarchar](38) NOT NULL,        -- PK, guid
     [Value] [nvarchar](max) NOT NULL,        -- Value
@@ -393,6 +405,7 @@ CREATE NONCLUSTERED INDEX [IX_SessionClient.UserId] ON [SessionClient] ([UserId]
 CREATE NONCLUSTERED INDEX [IX_Saml2OAuth2Data.OwnerUserId] ON [Saml2OAuth2Data] ([OwnerUserId] ASC) WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, SORT_IN_TEMPDB = OFF, DROP_EXISTING = OFF, ONLINE = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON) ON [PRIMARY]
 CREATE NONCLUSTERED INDEX [IX_FIDO2Data.UserName] ON [FIDO2Data] ([UserName] ASC) WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, SORT_IN_TEMPDB = OFF, DROP_EXISTING = OFF, ONLINE = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON) ON [PRIMARY]
 CREATE NONCLUSTERED INDEX [IX_SubjectIdentifier.UserId] ON [SubjectIdentifier] ([UserId] ASC) WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, SORT_IN_TEMPDB = OFF, DROP_EXISTING = OFF, ONLINE = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON) ON [PRIMARY]
+CREATE NONCLUSTERED INDEX [IX_UserSessions.UserId] ON [UserSessions] ([UserId] ASC) WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, SORT_IN_TEMPDB = OFF, DROP_EXISTING = OFF, ONLINE = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON) ON [PRIMARY]
 
 -- CONSTRAINT
 ---- UserRoles
@@ -418,3 +431,5 @@ ALTER TABLE [ConsentGrant] WITH CHECK ADD CONSTRAINT [FK.ConsentGrant.Users_User
 ALTER TABLE [SubjectIdentifier] WITH CHECK ADD CONSTRAINT [FK.SubjectIdentifier.Users_UserId] FOREIGN KEY([UserId]) REFERENCES [Users] ([Id]) ON DELETE CASCADE
 ---- SessionClient
 ALTER TABLE [SessionClient] WITH CHECK ADD CONSTRAINT [FK.SessionClient.Users_UserId] FOREIGN KEY([UserId]) REFERENCES [Users] ([Id]) ON DELETE CASCADE
+---- UserSessions（#579）
+ALTER TABLE [UserSessions] WITH CHECK ADD CONSTRAINT [FK.UserSessions.Users_UserId] FOREIGN KEY([UserId]) REFERENCES [Users] ([Id]) ON DELETE CASCADE

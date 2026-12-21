@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/30  玄人 幸道         新規（CmnUserStore.cs から partial に分割。#294）
 //*  2026/10/30  玄人 幸道         クレームの削除を型・値・発行元で揃える（DB は値を見ず、mem は参照で比べていた）・DB でも渡された user の一覧を揃える（#294）
+//*  2026/12/20  玄人 幸道         STS 専用モードでも、影の行のクレームを読み書きする（#595）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -79,7 +80,8 @@ namespace MultiPurposeAuthSite.Data
         public static void AddClaim(ApplicationUser user, Claim claim)
         {
             // 他テーブルのため、
-            OnlySts.STSOnly_M();
+            //OnlySts.STSOnly_M();
+            //  **STS 専用モードでも使う**（影の行の子の表。#595）。
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " +
@@ -167,10 +169,7 @@ namespace MultiPurposeAuthSite.Data
         {
             // 他テーブルのため、
             //OnlySts.STSOnly_M();
-            if (OnlySts.STSOnly_P)
-            {
-                return new List<Claim>();
-            }
+            //  **STS 専用モードでも使う**（影の行の子の表。#595）。
 
             // ストレージを直接、触らない。
 
@@ -190,7 +189,8 @@ namespace MultiPurposeAuthSite.Data
         public static void RemoveClaim(ApplicationUser user, Claim claim)
         {
             // 他テーブルのため、
-            OnlySts.STSOnly_M();
+            //OnlySts.STSOnly_M();
+            //  **STS 専用モードでも使う**（影の行の子の表。#595）。
 
             // Debug
             Logging.MyDebugSQLTrace("★ : " +

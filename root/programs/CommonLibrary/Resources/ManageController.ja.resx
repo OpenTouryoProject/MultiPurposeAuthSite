@@ -201,4 +201,10 @@
   <data name="InvalidPhoneNumberFormat" xml:space="preserve">
     <value>電話番号は、+ と国番号から始まる国際的な形で入力して下さい（例：+81 90 1234 5678）。</value>
   </data>
+  <data name="EndSessionSuccess" xml:space="preserve">
+    <value>セッションを終了しました。</value>
+  </data>
+  <data name="EndOtherSessionsSuccess" xml:space="preserve">
+    <value>ほかのすべてのセッションを終了しました。</value>
+  </data>
 </root>

@@ -30,7 +30,11 @@ jobs:
     timeout-minutes: 30
     env:
       OTR_REPO: OpenTouryoProject/OpenTouryo
-      # OpenTouryo#841 (OpenTouryo#825: AccessToken.VerifyForResource; #826: JWE / JWS byte[] overloads and cty;
+      # OpenTouryo#853 (OpenTouryo#851: the bool-returning AccessToken.Verify is [Obsolete]; the result-returning Verify takes
+      # the verifying JWS, a token-kind classifier and requires typ at+jwt; the base Web API honors OAuth2AndOidcTokenKindRule;
+      # #850 / #764 / #842 to #845: tests, samples and CI only) merged into develop. MPAS #612 needs it
+      # (the self-test verifies access_token with the result-returning Verify). Same tree as b27ebec7.
+      # Earlier: OpenTouryo#841 (OpenTouryo#825: AccessToken.VerifyForResource; #826: JWE / JWS byte[] overloads and cty;
       # #838: the legacy AccessToken.Verify returns the union of scope and scopes; #839: JWS / JWE instances are not thread-safe;
       # #836 / #837 withdrawn by #840) merged into develop. MPAS #592 needs it (the self-test creates a DPoP signer per request).
       # Earlier: OpenTouryo#833 (OpenTouryo#806 / #811: OAuth2 / OIDC requests and key / metadata fetches refuse non-https endpoints
@@ -51,7 +55,7 @@ jobs:
       # Earlier: OpenTouryo#759 (fixed OpenTouryo#758) merged into develop. MPAS #470 (RT-470.*) needs it: the PKCE version of
       # GetAccessTokenByCodeAsync now sends client_secret (basic / post), so the Hybrid-IdP can redeem codes at Keycloak.
       # Earlier: OpenTouryo#757 for #490 / #491 (DPoPProof.Verify, JwsFactory.HasAcceptableKeyLength).
-      OTR_REF: b58ee2005ed8e876ee053627f582998e9c805bf0
+      OTR_REF: 461fe4b13270d45c7085fd8ace8b20af0e14b2bf
 
     steps:
       - name: Checkout
