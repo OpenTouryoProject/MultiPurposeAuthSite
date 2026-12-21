@@ -264,6 +264,7 @@
     <Compile Include="App_Start\BundleConfig.cs" />
     <Compile Include="App_Start\FilterConfig.cs" />
     <Compile Include="App_Start\FrameOptionsFilter.cs" />
+    <Compile Include="App_Start\ResourceAccessLogIdentityAttribute.cs" />
     <Compile Include="App_Start\TwoFactorEnrollmentFilter.cs" />
     <Compile Include="App_Start\SecurityHeadersModule.cs" />
     <Compile Include="App_Start\MpasCorsPolicies.cs" />

@@ -139,6 +139,14 @@ MultiPurposeAuthSiteCore/
   管理画面（`UsersAdmin` / `RolesAdmin` / `SoftwareStatementAdmin` / `IdFederationAdmin`）は
   **Open棟梁の `MyBaseMVControllerCore` を継承**（`Touryo.Infrastructure.Business.Presentation`）。
 - `OAuth2EndpointController` / `OAuth2ResourceServerController` は素の `ControllerBase`（WebAPI）。
+  **どちらも Open棟梁 の `MyBaseAsyncApiController` の属性を `None` で付け、基盤の Bearer の確かめは使わない**（#613）。
+  基盤は期待する `aud` を `OAuth2AndOidcClientID` から読むが、**この設定は、Open棟梁 では RP の立場（IdP での自分の client_id）と
+  RS の立場（受けるトークンの期待する `aud`）を兼ね、MPAS では ID 連携で上流に登録した MPAS の client_id である。**
+  MPAS が RP に出すトークンの `aud` とは食い違うので、基盤の確かめは通らない（#612。#613 の前の ACCESS ログの利用者の名前は、すべて「未認証」だった）。
+  **資源サーバの口ごとの判定は、口の中の `CmnAccessToken`（縛りを含む）と #544 の `UserOf`。**
+  **ACCESS ログの利用者の名前と送信元は、MPAS の属性 `ResourceAccessLogIdentity` が渡す**（ログのためだけで、口は読まない。
+  DPoP の証明は確かめない。net48 版は `App_Start/ResourceAccessLogIdentityAttribute.cs`）。
+  **そのため、Open棟梁 の設定 `OAuth2AndOidcTokenKindRule`（OpenTouryo#851）は置いていない**（基盤の確かめに乗らないので効かない）。
 - `PingController` / `ValuesController` は素の `Controller`。
 - **`ErrorController` の基底は、系統で違う**（**net48 版は素の `Controller`**）。
   **エラー処理を触るときは、両方を見る。** この非対称の説明は、ここに 1 つだけ置く。

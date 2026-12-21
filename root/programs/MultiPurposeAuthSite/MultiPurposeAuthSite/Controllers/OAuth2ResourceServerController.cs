@@ -43,6 +43,7 @@
 //*  2026/11/12  玄人 幸道         jwks_uri・sector_identifier_uri を取りに行くのは、認可を確かめた後だけにした（#364）
 //*  2026/11/24  玄人 幸道         テスト用の資源（/TestResource。openid を求めない）を足した（#425）
 //*  2026/11/24  玄人 幸道         TestHybridFlow を、既定の経路から来ても IsLockedDownTestEndpoints で閉じるようにした（#431）
+//*  2026/12/22  玄人 幸道         基盤の属性から Bearer を外し、ACCESS ログの利用者の名前と送信元は ResourceAccessLogIdentity が渡すようにした（基盤の Bearer の確かめは MPAS のトークンを通さない。#613）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -84,9 +85,13 @@ namespace MultiPurposeAuthSite.Controllers
     //  **CORS はクラスに付けない。** **口ごとに属性で選ぶ**（net10.0 版の #265 と揃える）。
     //  以前はここに origins: "*" ＋ SupportsCredentials = true が付いていた
     //    （**任意のオリジンから、利用者の Cookie を伴った要求が許されていた**）。
-    [MyBaseAsyncApiController(httpAuthHeader:
-        EnumHttpAuthHeader.None // 認証無くても通すので、
-        | EnumHttpAuthHeader.Bearer)] // Bearer認証の結果をGetClaimsで検証。
+    //  **基盤（`MyBaseAsyncApiController`）の Bearer の確かめは使わない**（#613）。
+    //    基盤は期待する aud を `OAuth2AndOidcClientID`（MPAS では ID 連携で上流に登録した MPAS の client_id）から読むので、
+    //    MPAS が RP に出すトークンは通らず、ACCESS ログの利用者の名前はいつも「未認証」だった（#612）。
+    //    **口ごとの判定は、口の中の `CmnAccessToken` と #544 の `UserOf`**（縛りも口の中で確かめる）。
+    //    **ACCESS ログの利用者の名前と送信元は、`ResourceAccessLogIdentity` が渡す**（ログのためだけ。口は読まない）。
+    [MyBaseAsyncApiController(httpAuthHeader: EnumHttpAuthHeader.None)]
+    [ResourceAccessLogIdentity]
     public class OAuth2ResourceServerController : ApiController
     {
         #region DI(CA)対応
