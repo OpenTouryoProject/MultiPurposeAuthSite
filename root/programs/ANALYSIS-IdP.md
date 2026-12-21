@@ -15,6 +15,7 @@
 | [`ANALYSIS-IdP.requirement.md`](ANALYSIS-IdP/ANALYSIS-IdP.requirement.md) | 仕様（FAPI 2.0・CIBA・OIDC Core・SAML 2.0・PAR・DPoP・JARM・FAPI-CIBA・RFC 9700・RFC 9068）の MUST・SHALL を 1 行 1 要求で抜き出した一覧（ID `REQ-…`）と、それぞれを測るテスト（適合性テストのモジュール・E2E・単体テスト・測らない理由） | #469 で作成 |
 | [`ANALYSIS-IdP.profile.md`](ANALYSIS-IdP/ANALYSIS-IdP.profile.md) | プロファイル（FAPI 1.0・FAPI 2.0・FAPI-CIBA）の要件が、**どの登録種別（`client_mode`）× どの口に掛かるか**の表と、それぞれを実装する場所・守るテスト。掛かっていないものは Issue の番号 | #496 で作成 |
 | [`ANALYSIS-IdP.threat.md`](ANALYSIS-IdP/ANALYSIS-IdP.threat.md) | 仕様（RFC 9700 §4 など）が挙げる攻撃を 1 行 1 脅威で抜き出した一覧（ID `THR-…`）と、期待する対策（MUST・SHOULD・MAY の別）、それぞれを測るテスト・測らない理由。requirement.md に載らない SHOULD・MAY の対策と、ID 連携のクライアントの役も見る | #486 で作成 |
+| [`ANALYSIS-IdP.practice.md`](ANALYSIS-IdP/ANALYSIS-IdP.practice.md) | **品質確保のプラクティスの一覧**（確かめ方の一覧。リリースの関門）。外の出典（Conformance Suite・RFC 9700・RFC 6819・OWASP ASVS 5.0.0・WSTG・NIST SP 800-63B-4・RFC 8725・研究・似た製品の advisory・テストの技法・静的と動的な検査・供給網・第三者の検査）を「出典 × 章」で 1 行にし（ID `PRC-…`）、どの一覧・テスト・CI で当てたかと、状態（当てた・一部・未・当てない・人が決める）を書く | #557 で作成 |
 | [`ANALYSIS-IdP.implementation.md`](ANALYSIS-IdP/ANALYSIS-IdP.implementation.md) | 実装の「こうあるべき」（ファイルの配置・分割、コメント、net48 と net10.0 の非対称性、リテラル、ログとテスト）、今の形の計測、見つけた点、レビューの範囲（直すのは #294） | #399 で作成 |
 
 - **コードのコメント・Issue・ほかの文書の「`ANALYSIS-IdP.md` の C-19」のような参照は、[`ANALYSIS-IdP.history.md`](ANALYSIS-IdP/ANALYSIS-IdP.history.md) の同じ ID を指す**（ID と見出しは変えていない）
