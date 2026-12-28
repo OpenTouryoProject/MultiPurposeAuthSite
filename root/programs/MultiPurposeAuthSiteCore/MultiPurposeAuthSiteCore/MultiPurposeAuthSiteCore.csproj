@@ -31,7 +31,7 @@
          ビルド・実行には不要な開発時ツールで、推移的に入る NuGet.Packaging / NuGet.Protocol 6.12.1 が
          NU1901（低重大度の脆弱性）を出していた。必要になったら、そのときに入れる。 -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageReference Include="log4net" Version="3.3.0" />
+    <PackageReference Include="log4net" Version="3.6.0" />
   </ItemGroup>
 
   <!-- **DotNetCliToolReference（.NET Core 2.0 の頃の EF・SecretManager・CodeGeneration のツール）は外した**（#348）。
