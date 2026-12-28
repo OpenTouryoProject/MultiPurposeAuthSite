@@ -62,6 +62,7 @@
 //*  2026/11/01  玄人 幸道         WebAPI の呼び出し（Helper.WebApi.cs）を Util/Test/SelfTestWebApi へ移し、HttpClient を渡す口を足した（#321）
 //*  2026/11/18  玄人 幸道         共有の HttpClient に、時間と大きさの上限を掛けるようにした（#375）
 //*  2026/11/18  玄人 幸道         共有の HttpClient のプロキシの組を、設定（ProxyForIdFederation）で選ぶようにした（#406）
+//*  2026/12/29  玄人 幸道         .NET のコード分析のセキュリティの規則の警告を、理由を書いて抑えた（#602）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -194,6 +195,7 @@ namespace MultiPurposeAuthSite.Util.Sts
         /// <returns>
         /// HttpClient
         /// </returns>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5399:HttpClient is created without enabling CheckCertificateRevocationList", Justification = "外へ出す要求で、相手の証明書の失効を確かめていない。確かめると、CRL・OCSP に届かない配備や、失効の情報を持たない証明書で接続が失敗するので、設定で選べるようにする設計は別の Issue（#618）で決める。#602")]
         private HttpClient HttpClientBuilder(EnumProxyType proxyType)
         {
             IWebProxy proxy = null;

@@ -31,6 +31,7 @@
 //*  2017/04/24  西野 大介         新規
 //*  2026/09/30  玄人 幸道         Twitter のアカウント情報の取得を削除（#249）
 //*  2026/10/09  西野 大介         オンライン決済サービス系処理の削除
+//*  2026/12/29  玄人 幸道         .NET のコード分析のセキュリティの規則の警告を、理由を書いて抑えた（#602）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -126,6 +127,7 @@ namespace MultiPurposeAuthSite.Network
         /// <returns>
         /// HttpClient
         /// </returns>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5399:HttpClient is created without enabling CheckCertificateRevocationList", Justification = "外へ出す要求で、相手の証明書の失効を確かめていない。確かめると、CRL・OCSP に届かない配備や、失効の情報を持たない証明書で接続が失敗するので、設定で選べるようにする設計は別の Issue（#618）で決める。#602")]
         private HttpClient HttpClientBuilder(EnumProxyType proxyType)
         {
             IWebProxy proxy = null;

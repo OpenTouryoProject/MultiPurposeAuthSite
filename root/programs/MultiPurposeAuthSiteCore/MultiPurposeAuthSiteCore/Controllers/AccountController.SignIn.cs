@@ -34,6 +34,7 @@
 //*  2026/12/19  玄人 幸道         パスキーのサインインは、ロックアウトの間も通すようにした（ロックアウトの悪用への備え。#569）
 //*  2026/12/19  玄人 幸道         パスキーのサインインに、チケットの印（TwoFactorRequirement.SignedInWithKey）を付けるようにした（2FA を求める利用者の多要素の扱い。#569）
 //*  2026/12/21  玄人 幸道         サインアウトで SecurityStamp を変えず、その端末のセッションだけを終えるようにした（#579）
+//*  2026/12/29  玄人 幸道         .NET のコード分析のセキュリティの規則の警告を、理由を書いて抑えた（#602）
 //**********************************************************************************
 
 /*
@@ -553,6 +554,7 @@ namespace MultiPurposeAuthSite.Controllers
         /// </remarks>
         [HttpPost]
         [AllowAnonymous]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5391:Use antiforgery tokens in ASP.NET Core MVC controllers", Justification = "RP のサイトから届く POST のログアウト要求（RP-Initiated Logout 1.0 §2）。偽造防止のトークンは付けられない（同じサイトから送り直させる。#455）。#602")]
         public async Task<ActionResult> EndSession(IFormCollection formData)
         {
             if (!User.Identity.IsAuthenticated && !formData.ContainsKey(Const.EndSessionResubmitted))

@@ -35,6 +35,7 @@
 //*  2026/12/16  玄人 幸道         上流の証明書の鍵を IdFederationJwks.KeyFromCertificate で作り、短い鍵（OpenTouryo#816）・読めない証明書で 500 にせず断る（#573・#554）
 //*  2026/12/16  玄人 幸道         上流が認可応答に iss を返すと（上流の登録の設定か Discovery で）分かっているときは、iss の無い応答を断るようにした（RFC 9207 §2.4。#549）
 //*  2026/12/18  玄人 幸道         上流の Token・UserInfo の口が https でなく、Open棟梁 の部品が送らずに断ったとき（ArgumentException）、500 にせずエラーの画面を出す（OpenTouryo#806。#577）
+//*  2026/12/29  玄人 幸道         受けるメソッドを GET と POST に明示した（.NET のコード分析の CA5395。#602）
 //**********************************************************************************
 
 /*
@@ -197,6 +198,8 @@ namespace MultiPurposeAuthSite.Controllers
         /// <returns>ActionResultを非同期に返す</returns>
         /// <see cref="http://openid-foundation-japan.github.io/rfc6749.ja.html#code-authz-resp"/>
         /// <seealso cref="http://openid-foundation-japan.github.io/rfc6749.ja.html#token-req"/>
+        // **受けるメソッドを明示する**（#602。CA5395）。上流の認可応答は、クエリ（GET）か form_post（POST）で届く。
+        [AcceptVerbs(HttpVerbs.Get | HttpVerbs.Post)]
         [AllowAnonymous]
         public async Task<ActionResult> IDFederationRedirectEndPoint(
             string code, string state, string iss,
@@ -957,6 +960,8 @@ namespace MultiPurposeAuthSite.Controllers
         /// **自己テストと同じ本体に、上流の鍵と EntityID を渡す。**
         /// **鍵は、メタデータ → 設定の `.cer` の順で決める**（#291）。
         /// </remarks>
+        // **受けるメソッドを明示する**（#602。CA5395）。上流の SAML2 の応答は、HTTP-Redirect（GET）か HTTP-POST（POST）の Binding で届く。
+        [AcceptVerbs(HttpVerbs.Get | HttpVerbs.Post)]
         [AllowAnonymous]
         public async Task<ActionResult> IDFederationAssertionConsumerService(
             string samlResponse, string relayState, string sigAlg)

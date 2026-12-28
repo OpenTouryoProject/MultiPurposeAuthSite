@@ -25,6 +25,7 @@
 //*  2026/12/13  玄人 幸道         ForceAuthn="true" の要求では、この要求の再認証の印が無ければ、印を残してサインアウトし、サインインし直させてから応答する（prompt=login と同じ。SAML Core 3.4.1。#535）
 //*  2026/12/13  玄人 幸道         IsPassive="true" の要求で、画面を出さずに認証できない（未サインイン・ForceAuthn も付いている）なら、サインインへ送らずにエラーの応答（Responder）を返す（SAML Core 3.4.1。#536）
 //*  2026/12/13  玄人 幸道         画面を出さずに認証できない IsPassive の要求のエラーの応答に、2 段目の状態コード NoPassive を入れる（SAML Core 3.2.2.2。OpenTouryo#794。#539）
+//*  2026/12/29  玄人 幸道         受けるメソッドを GET と POST に明示した（.NET のコード分析の CA5395。#602）
 //**********************************************************************************
 
 /*
@@ -73,6 +74,8 @@ namespace MultiPurposeAuthSite.Controllers
         /// | POST（HTTP-POST Binding） | **確かめて（署名・`Destination`）、通れば Cookie に預けて続きの口へ**（#456。SP のサイトからの POST には認証 Cookie が付かないので、サインイン済みでもここに来る）。通らなければ、従来どおりエラーの応答 | 応答する |
         /// | GET の続きの口（`?saml2_resume=1`） | サインインへ（預けた要求は残る） | **預けた要求を 1 回だけ引き出し、POST の要求として確かめ直して応答する** |
         /// </remarks>
+        // **受けるメソッドを明示する**（#602。CA5395）。SP の要求は、HTTP-Redirect（GET）か HTTP-POST（POST）の Binding で届く。
+        [AcceptVerbs(HttpVerbs.Get | HttpVerbs.Post)]
         [AllowAnonymous]
         public ActionResult Saml2Request(string samlRequest, string relayState, string sigAlg)
         {

@@ -29,6 +29,7 @@
 //*  2026/12/03  玄人 幸道         IdToken.Verify を、必須のハッシュ・クレームを受ける版にし、None を明示した（トークン エンドポイントの ID トークンでは任意。OpenTouryo#734。#459）
 //*  2026/12/17  玄人 幸道         自己テストの途中の値の Cookie の名前に、配備の接頭辞と __Host- を掛けた（#566）
 //*  2026/12/21  玄人 幸道         access_token を、Open棟梁 の結果を返す AccessToken.Verify（SelfTestWebApi.VerifyAccessToken）で確かめる（bool を返す版は Obsolete。OpenTouryo#851。#612）
+//*  2026/12/29  玄人 幸道         受けるメソッドを GET と POST に明示した（.NET のコード分析の CA5395。#602）
 //**********************************************************************************
 
 /*
@@ -263,6 +264,11 @@ namespace MultiPurposeAuthSite.Controllers
         /// <see cref="http://openid-foundation-japan.github.io/rfc6749.ja.html#code-authz-resp"/>
         /// <seealso cref="http://openid-foundation-japan.github.io/rfc6749.ja.html#token-req"/>
         // [HttpGet] // Response Mode & JARM 対応
+        // **受けるメソッドを明示する**（#602。CA5395）。自己テストの RP の戻り先。クエリ（GET）か form_post・JARM（POST）で届く。
+        //   **ASP.NET Core では、[HttpGet] と [HttpPost] を並べると両方を受ける**（CA5395 は AcceptVerbs を認めない）。
+        [HttpGet]
+        [HttpPost]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5391:Use antiforgery tokens in ASP.NET Core MVC controllers", Justification = "自己テストの RP の戻り先。OP から届く form_post・JARM の応答。偽造防止のトークンは付けられない。state で確かめる。#602")]
         [AllowAnonymous]
         public async Task<ActionResult> OAuth2AuthorizationCodeGrantClient(string code, string state, string response)
         {
@@ -677,6 +683,11 @@ namespace MultiPurposeAuthSite.Controllers
         /// <returns>ActionResult</returns>
         /// <see cref="http://openid-foundation-japan.github.io/rfc6749.ja.html#implicit-authz-resp"/>
         // [HttpGet] // Response Mode & JARM 対応
+        // **受けるメソッドを明示する**（#602。CA5395）。自己テストの RP の戻り先。フラグメント（GET）か form_post（POST）で届く。
+        //   **ASP.NET Core では、[HttpGet] と [HttpPost] を並べると両方を受ける**（CA5395 は AcceptVerbs を認めない）。
+        [HttpGet]
+        [HttpPost]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5391:Use antiforgery tokens in ASP.NET Core MVC controllers", Justification = "自己テストの RP の戻り先。OP から届く form_post の応答。偽造防止のトークンは付けられない。state で確かめる。#602")]
         [AllowAnonymous]
         public ActionResult OAuth2ImplicitGrantClient(
             string access_token, string id_token, string code, string state,
@@ -772,6 +783,11 @@ namespace MultiPurposeAuthSite.Controllers
         /// **アサーションを画面に出す**（#246 の項目 3）。
         /// **どこで落ちたのか、読み取った属性と XML を、画面で確かめられる。**
         /// </remarks>
+        // **受けるメソッドを明示する**（#602。CA5395）。自己テストの SP の戻り先。HTTP-Redirect（GET）か HTTP-POST（POST）の Binding で届く。
+        //   **ASP.NET Core では、[HttpGet] と [HttpPost] を並べると両方を受ける**（CA5395 は AcceptVerbs を認めない）。
+        [HttpGet]
+        [HttpPost]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5391:Use antiforgery tokens in ASP.NET Core MVC controllers", Justification = "自己テストの SP の戻り先。IdP から届く HTTP-POST の SAML2 の応答。偽造防止のトークンは付けられない。署名で確かめる。#602")]
         [AllowAnonymous]
         public ActionResult AssertionConsumerService(string samlResponse, string relayState, string sigAlg)
         {
@@ -949,6 +965,7 @@ namespace MultiPurposeAuthSite.Controllers
         /// </remarks>
         [HttpPost]
         [AllowAnonymous]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5391:Use antiforgery tokens in ASP.NET Core MVC controllers", Justification = "自己テストの RP の Back-Channel Logout の受け口。OP がサーバから POST する（Back-Channel Logout 1.0 §2.5）ので、偽造防止のトークンは付けられない。logout_token の署名で確かめる。#602")]
         public ActionResult BackChannelLogoutClient()
         {
             if (Config.IsLockedDownTestEndpoints)

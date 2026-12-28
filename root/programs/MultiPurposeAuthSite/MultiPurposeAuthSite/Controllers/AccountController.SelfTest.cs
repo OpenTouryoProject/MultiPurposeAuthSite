@@ -29,6 +29,7 @@
 //*  2026/12/03  玄人 幸道         IdToken.Verify を、必須のハッシュ・クレームを受ける版にし、None を明示した（トークン エンドポイントの ID トークンでは任意。OpenTouryo#734。#459）
 //*  2026/12/17  玄人 幸道         自己テストの途中の値の Cookie の名前に、配備の接頭辞と __Host- を掛けた（#566）
 //*  2026/12/21  玄人 幸道         access_token を、Open棟梁 の結果を返す AccessToken.Verify（SelfTestWebApi.VerifyAccessToken）で確かめる（bool を返す版は Obsolete。OpenTouryo#851。#612）
+//*  2026/12/29  玄人 幸道         受けるメソッドを GET と POST に明示した（.NET のコード分析の CA5395。#602）
 //**********************************************************************************
 
 /*
@@ -252,6 +253,8 @@ namespace MultiPurposeAuthSite.Controllers
         /// <see cref="http://openid-foundation-japan.github.io/rfc6749.ja.html#code-authz-resp"/>
         /// <seealso cref="http://openid-foundation-japan.github.io/rfc6749.ja.html#token-req"/>
         // [HttpGet] // Response Mode & JARM 対応
+        // **受けるメソッドを明示する**（#602。CA5395）。自己テストの RP の戻り先。クエリ（GET）か form_post・JARM（POST）で届く。
+        [AcceptVerbs(HttpVerbs.Get | HttpVerbs.Post)]
         [AllowAnonymous]
         public async Task<ActionResult> OAuth2AuthorizationCodeGrantClient(string code, string state, string response)
         {
@@ -666,6 +669,8 @@ namespace MultiPurposeAuthSite.Controllers
         /// <returns>ActionResult</returns>
         /// <see cref="http://openid-foundation-japan.github.io/rfc6749.ja.html#implicit-authz-resp"/>
         // [HttpGet] // Response Mode & JARM 対応
+        // **受けるメソッドを明示する**（#602。CA5395）。自己テストの RP の戻り先。フラグメント（GET）か form_post（POST）で届く。
+        [AcceptVerbs(HttpVerbs.Get | HttpVerbs.Post)]
         [AllowAnonymous]
         public ActionResult OAuth2ImplicitGrantClient(
             string access_token, string id_token, string code, string state,
@@ -761,6 +766,8 @@ namespace MultiPurposeAuthSite.Controllers
         /// **アサーションを画面に出す**（#246 の項目 3）。
         /// **どこで落ちたのか、読み取った属性と XML を、画面で確かめられる。**
         /// </remarks>
+        // **受けるメソッドを明示する**（#602。CA5395）。自己テストの SP の戻り先。HTTP-Redirect（GET）か HTTP-POST（POST）の Binding で届く。
+        [AcceptVerbs(HttpVerbs.Get | HttpVerbs.Post)]
         [AllowAnonymous]
         public ActionResult AssertionConsumerService(string samlResponse, string relayState, string sigAlg)
         {

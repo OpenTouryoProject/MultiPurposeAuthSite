@@ -4,6 +4,10 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>MultiPurposeAuthSite</RootNamespace>
     <AssemblyName>MultiPurposeAuthSite.NetCoreLibrary</AssemblyName>
+    <!-- **.NET のコード分析のセキュリティの規則（CA2xxx・CA3xxx・CA5xxx）を、警告として有効にする**（#602）。
+         **LLM とは別系統の検査**（QUALITY.common.md 4 節）。警告 0 を保つので、出たら直すか、理由を書いて抑える（SuppressMessage の Justification）。
+         net48 版（旧形式の csproj）は対象にしない。共有のコード（CommonLibrary）は、この net10.0 の側で見る。 -->
+    <AnalysisModeSecurity>All</AnalysisModeSecurity>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">

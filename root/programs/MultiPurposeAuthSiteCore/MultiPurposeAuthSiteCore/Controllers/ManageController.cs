@@ -39,6 +39,7 @@
 //*  2026/10/30  玄人 幸道         ManageController.*.cs の 2 回目のレビュー指摘を反映（各ファイルの履歴を参照。#294）
 //*  2026/12/19  玄人 幸道         2FA を求める利用者を、2FA の設定へ送ったときの知らせ（TwoFactorRequired）を足した（#569）
 //*  2026/12/21  玄人 幸道         サインインしているセッションの一覧の画面のメッセージ EndSessionSuccess・EndOtherSessionsSuccess を足した（#579）
+//*  2026/12/29  玄人 幸道         .NET のコード分析のセキュリティの規則の警告を、理由を書いて抑えた（#602）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -135,6 +136,7 @@ namespace MultiPurposeAuthSite.Controllers
 
         /// <summary>StatusMessage</summary>
         [TempData]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5395:Miss HttpVerb attribute for action methods", Justification = "アクションではなく、TempData のプロパティ（誤検知）。#602")]
         public string StatusMessage { get; set; }
 
         #region OwinContext
