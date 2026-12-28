@@ -33,6 +33,7 @@
 //*  2026/11/18  玄人 幸道         専用の HttpClient（プロキシの組は ProxyForBackChannelLogout。クライアント証明書を持たない。リダイレクトを追わない）で送るようにした（#406）
 //*  2026/11/18  玄人 幸道         専用の HttpClient を作るときの例外を覚えないようにした（LazyThreadSafetyMode.PublicationOnly。#406）
 //*  2026/11/25  玄人 幸道         動的登録したクライアントへは、行き先のアドレスを確かめて送るようにした（OutboundUrlPolicy。#426）
+//*  2026/12/29  玄人 幸道         .NET のコード分析のセキュリティの規則の警告を、理由を書いて抑えた（#602）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -352,6 +353,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
         /// <summary>HttpClient を作る</summary>
         /// <returns>HttpClient</returns>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5399:HttpClient is created without enabling CheckCertificateRevocationList", Justification = "外へ出す要求で、相手の証明書の失効を確かめていない。確かめると、CRL・OCSP に届かない配備や、失効の情報を持たない証明書で接続が失敗するので、設定で選べるようにする設計は別の Issue（#618）で決める。#602")]
         private static HttpClient CreateHttpClient()
         {
             EnumProxyType proxyType = CreateProxy.ForBackChannelLogout;

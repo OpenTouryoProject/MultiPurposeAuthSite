@@ -45,6 +45,7 @@
 //*  2026/12/10  玄人 幸道         預けた request_uri を使い切れなかった要求（同時に来た 2 つ目以降）は、認可コード・トークンを返さずエラー画面にした（#520）
 //*  2026/12/17  玄人 幸道         未サインインの利用者の誤った認可要求は、redirect_uri へエラーを返す前にサインインの画面へ送るようにした（RFC 9700 §4.11.2。#547）
 //*  2026/12/17  玄人 幸道         秘密を持たないクライアントの認可要求では、記録した同意で同意の画面を飛ばさないようにした（ASVS 5.0.0 10.7.1・RFC 6749 §10.2。#555）
+//*  2026/12/29  玄人 幸道         .NET のコード分析のセキュリティの規則の警告を、理由を書いて抑えた（#602）
 //**********************************************************************************
 
 /*
@@ -669,6 +670,7 @@ namespace MultiPurposeAuthSite.Controllers
         /// </remarks>
         [HttpPost]
         [AllowAnonymous]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5391:Use antiforgery tokens in ASP.NET Core MVC controllers", Justification = "RP のサイトから届く POST の認可要求（OIDC Core 1.0 §3.1.2.1）。偽造防止のトークンは付けられない。#602")]
         public ActionResult OAuth2Authorize()
         {
             //  **フォームの形でなければ受けない**（§3.1.2.1 : Form Serialization）

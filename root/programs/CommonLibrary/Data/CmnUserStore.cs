@@ -49,6 +49,7 @@
 //*  2026/12/20  玄人 幸道         STS 専用モードでも Users を更新し、影の行を作る口 CreateCore を分けた（#595）
 //*  2026/12/20  玄人 幸道         STS 専用モードでも利用者（影の行）を消すようにした（GDPR の個人データの削除が 500 になっていた。外のストアは消さない。#596）
 //*  2026/12/21  玄人 幸道         mem の利用者の削除で、サインインしたセッションの記録も消すようにした（#579）
+//*  2026/12/29  玄人 幸道         .NET のコード分析のセキュリティの規則の警告を、理由を書いて抑えた（#602）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -287,6 +288,7 @@ namespace MultiPurposeAuthSite.Data
 
         /// <summary>やり直す前に待つ時間（同時に走る要求が、また揃わないように散らす）</summary>
         /// <returns>ミリ秒</returns>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "競合のやり直しの待ち時間をばらすだけで、セキュリティには使わない。#602")]
         internal static int ConcurrencyRetryDelayMilliseconds()
         {
             return new Random(Guid.NewGuid().GetHashCode()).Next(1, 30);

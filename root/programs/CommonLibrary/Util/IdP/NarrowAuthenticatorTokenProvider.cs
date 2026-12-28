@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/19  玄人 幸道         新規（#585）
+//*  2026/12/29  玄人 幸道         .NET のコード分析のセキュリティの規則の警告を、理由を書いて抑えた（#602）
 //**********************************************************************************
 
 #if !NETFX
@@ -113,6 +114,7 @@ namespace MultiPurposeAuthSite.Util.IdP
         /// <param name="key">共有鍵</param>
         /// <param name="step">刻み</param>
         /// <returns>コード（0〜999999）</returns>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms", Justification = "TOTP の HMAC-SHA1 は RFC 6238 §1.2・RFC 4226 §5.2 の定め（認証アプリが計算する）。#602")]
         public static int Compute(byte[] key, long step)
         {
             byte[] counter = BitConverter.GetBytes(step);

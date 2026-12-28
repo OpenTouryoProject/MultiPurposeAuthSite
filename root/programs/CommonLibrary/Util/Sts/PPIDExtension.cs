@@ -31,6 +31,7 @@
 //*  2026/10/31  玄人 幸道         Util から Util/Sts へ移した（配置の見直し。#294）
 //*  2026/11/12  玄人 幸道         sector_identifier_uri が在れば、そのホストを pairwise の Sector にした（OIDC Core 1.0 §8.1。#364）
 //*  2026/12/03  玄人 幸道         Sector のホストを、ほかの箇所と違い Uri.TryCreate のまま読む理由を書いた（保存済みの値で sub を変えないため。#459）
+//*  2026/12/29  玄人 幸道         .NET のコード分析のセキュリティの規則の警告を、理由を書いて抑えた（#602）
 //**********************************************************************************
 
 #if NETFX
@@ -414,6 +415,7 @@ namespace MultiPurposeAuthSite.Util.Sts
         /// **サーバの秘密**なので、総当たりを遅くする意味が無い。
         /// **トークン発行のたびに通る経路**なので、無駄に重くしない。
         /// </remarks>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5401:Do not use CreateEncryptor with non-default IV", Justification = "pairwise の sub は決定的でなければならない（RP が主キーにする）ので、鍵と IV を秘密と client_id から決定的に導出する（remarks）。#602")]
         private static byte[] Transform(string clientId, byte[] input, bool encrypt)
         {
             byte[] secret = CustomEncode.StringToByte(Config.SaltParameter ?? "", CustomEncode.UTF_8);

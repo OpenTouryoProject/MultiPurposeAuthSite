@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.practice.md — 品質確保のプラクティスの一覧（確かめ方の一覧）
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その確かめ方（テスト・CI・文書） / 最終更新: 2026-12-21（#557 で作成し、出典の拾い漏れを別のモデルでレビューして 21 行を足し、一部・未の行を #597〜#611 に起票した）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その確かめ方（テスト・CI・文書） / 最終更新: 2026-12-21（#557 で作成し、出典の拾い漏れを別のモデルでレビューして 21 行を足し、一部・未の行を #597〜#611 に起票した）。2026-12-29（#602 で 10 節の 3 行を直した）
 
 **セキュリティ・認証・認可・ゲートのプロダクトの品質を確かめるプラクティスを、外の出典（規格・RFC・論文・ツールの文書）から 1 行ずつ起こし、それぞれを「当てた」か「当てないと決めた（理由つき）」かで閉じる。**
 本書を**確かめ方の一覧（リリースの関門）**とし、全部の行が「当てた」「当てない」「人が決める」になった時点を、収束の判定の起点とする（#557）。
@@ -186,13 +186,13 @@ XML Signature Best Practices（W3C Working Group Note。2013-04-11）<https://ww
 
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
-| PRC-TOOL-CODEQL | 静的解析（C#） | CodeQL <https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning-with-codeql> | —（既定のセットアップは `not-configured`、ワークフローも無い。2026-12-21 に `gh api` で確かめた。Open棟梁 は有効） | 未 | #602 |
-| PRC-TOOL-NETANALYZERS | .NET のコード分析のセキュリティの規則（CA2xxx・CA3xxx・CA5xxx）をビルドで効かせる | .NET の code analysis の security rules <https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/security-warnings> | —（csproj・props に `AnalysisLevel`・`AnalysisMode` の設定は無く、既定のまま。2026-12-21 に grep で確かめた） | 未（#557 の別のモデルのレビューで足した） | #602 |
+| PRC-TOOL-CODEQL | 静的解析（C#） | CodeQL <https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning-with-codeql> | リポジトリの設定で、既定のセットアップを有効にした（`actions`・`csharp`・`javascript-typescript`、照会のセットは `default`。develop への push・PR・週 1 回。2026-12-29。Open棟梁 と同じ形）。初回（develop の e92914d5）の 52 件を仕分けた：誤検知 43 件・テストのコード 1 件・第三者のライブラリの中で直さない 6 件（最新の jQuery Validation・画面が読まない IntelliSense 用のファイル）、同梱の jQuery Validation の公表済みの XSS（GHSA-rrj2-ph5q-jxw2）に当たった 2 件は版を上げて直した。閉じた理由は Security タブの警告に書いた。**PR の解析は、変えた行に当たる警告だけを出す** | 当てた | #602 |
+| PRC-TOOL-NETANALYZERS | .NET のコード分析のセキュリティの規則（CA2xxx・CA3xxx・CA5xxx）をビルドで効かせる | .NET の code analysis の security rules <https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/security-warnings> | net10.0 の `NetCoreLibrary.csproj`・`MultiPurposeAuthSiteCore.csproj` で `AnalysisModeSecurity=All`（警告 0 を保つ）。有効にしたときの 17 か所は、受ける HTTP のメソッドを明示して直すか、仕様の節・設計の理由を `SuppressMessage` の `Justification` に書いて抑えた。証明書の失効を確かめない HttpClient（CA5399）は #618 | 一部（net48 版は旧形式の csproj なので対象にしない。共有のコード（`CommonLibrary`）は net10.0 の側で見るが、net48 版だけのコード（サイトのコントローラなど）はビルドの検査の外。CodeQL は見る） | #602・#618 |
 | PRC-TOOL-ZAP | 動的な検査：動く IdP に、スキャナを当てる | OWASP ZAP（<https://www.zaproxy.org/docs/>。GitHub Action の `zaproxy/action-baseline`・`zaproxy/action-api-scan`） | — | 未 | #604 |
 | PRC-SUP-DEPS | 依存パッケージの脆弱性 | GitHub の Dependabot security updates、`dotnet list package --vulnerable` | CI `vulnerable-packages.yml`、Dependabot security updates は有効（2026-12-21 に `gh api` で確かめた）、`AGENTS.md`「依存パッケージの脆弱性を見つけたら」 | 当てた（net48 の `packages.config` と Open棟梁 の DLL は監査に出ない。`AGENTS.md`） | — |
 | PRC-SUP-SECRET | 秘密のスキャン | GitHub の secret scanning・push protection | `.github/secret_scanning.yml`、secret scanning と push protection は有効（同上） | 当てた | — |
 | PRC-SUP-ACTIONS | ワークフローの権限と、第三者のアクションの固定 | GitHub Actions の security hardening | `AGENTS.md`「GitHub Actions を書き足すとき」（`permissions:` の明記・SHA での固定・`pull_request_target` を使わない） | 当てた | — |
-| PRC-SUP-SCORECARD | リポジトリの開発の過程の健全性（ブランチの保護・依存の更新・署名・アクションの固定など）を、点数で測る | OpenSSF Scorecard <https://github.com/ossf/scorecard>（GitHub Action `ossf/scorecard-action`） | — | 未（#557 の別のモデルのレビューで足した） | #602 |
+| PRC-SUP-SCORECARD | リポジトリの開発の過程の健全性（ブランチの保護・依存の更新・署名・アクションの固定など）を、点数で測る | OpenSSF Scorecard <https://github.com/ossf/scorecard>（GitHub Action `ossf/scorecard-action`） | `.github/workflows/scorecard.yml`（結果は公開しない。`publish_results: false`。人の判断。公開しないので、全体の点数は出ず、検査ごとの点数を SARIF とコード スキャンで見る）。初回（PR #619。PR では 11 の検査）：Dependency-Update-Tool 0（依存の版の更新の設定 `dependabot.yml` が無い。Dependabot は security updates だけ）、SAST 0（マージした PR に静的解析が付いていない。CodeQL を有効にしたので、マージが進むと上がる）、Fuzzing 0（#601）、Binary-Artifacts 9（`root/programs/nuget.exe`）、Pinned-Dependencies 7（`container/E2E/app`・`container/Stub/app` の Dockerfile の基のイメージを digest で固定していない）、ほかの 6 つ（License・Packaging・Token-Permissions・Dangerous-Workflow・Security-Policy・Vulnerabilities）は満点か対象外。Branch-Protection（既定のトークンでは読めない）・Code-Review・Maintained などは、develop の実行で測る | 当てた（点数は上げていない） | #602 |
 
 ## 11. 第三者の検査
 
@@ -203,7 +203,7 @@ XML Signature Best Practices（W3C Working Group Note。2013-04-11）<https://ww
 
 ---
 
-## 12. 集計（2026-12-21。別のモデルのレビューの後）
+## 12. 集計（2026-12-21。別のモデルのレビューの後。2026-12-29 に #602 の 3 行を直した）
 
 | 節 | 行 | 当てた | 一部 | 未 | 当てない | 人が決める |
 |---|---:|---:|---:|---:|---:|---:|
@@ -216,9 +216,9 @@ XML Signature Best Practices（W3C Working Group Note。2013-04-11）<https://ww
 | 7. 既知の攻撃の型 | 7 | 0 | 6 | 1 | 0 | 0 |
 | 8. 似た製品の過去の脆弱性 | 6 | 0 | 0 | 6 | 0 | 0 |
 | 9. テストの技法 | 7 | 1 | 3 | 3 | 0 | 0 |
-| 10. 静的・動的な検査と供給網 | 7 | 3 | 0 | 4 | 0 | 0 |
+| 10. 静的・動的な検査と供給網 | 7 | 5 | 1 | 1 | 0 | 0 |
 | 11. 第三者の検査 | 2 | 0 | 0 | 0 | 0 | 2 |
-| 計 | 92 | 16 | 32 | 26 | 13 | 5 |
+| 計 | 92 | 18 | 33 | 23 | 13 | 5 |
 
 - **出典の候補の拾い漏れは、別のモデル（claude-sonnet-5-5）でレビューした**（#557 の完了の条件）。採った候補で 18 行を足し（作成の時点は 71 行）、`PRC-SAMLSEC-3` の状態を直した。WSTG は、指摘（ASVS への参照だけの「一部」は閉じない）を受けて、ASVS と重なる 9 行を「当てない」にし、抜けていた 3 章（4.1・4.2・4.12）を足した（人の判断。4 節の冒頭）。行を足したら、ここを数え直す
 - 「一部」「未」の 58 行は、#557 で、当てる作業のまとまりごとに 15 件（#597〜#611）を起票した（人の判断）。組み合わせのテストの行は #489 を使う。WSTG の「当てない」の 9 行も、差分の洗い出しの #603 を指す
