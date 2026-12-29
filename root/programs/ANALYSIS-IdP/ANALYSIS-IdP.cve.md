@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.cve.md — 似た製品の過去の脆弱性を、MPAS の同じ口に当てた結果
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その部品（Open棟梁 の `OpenTouryoAssemblies`） / 最終更新: 2026-12-29（#597 で作成。2 節の SAML の実装、3 節の OIDC・OAuth の実装、4 節の Keycloak を当てた）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その部品（Open棟梁 の `OpenTouryoAssemblies`） / 最終更新: 2026-12-29（#597 で作成。2 節の SAML の実装、3 節の OIDC・OAuth の実装、4 節の Keycloak を当てた。#624 で GHSA-959q-32g8-vvp7・GHSA-qgm9-232x-hwpx を「守る」にした）
 
 **ほかの実装で実際に起きた弱点（GitHub Advisory Database の advisory）を、1 行 1 advisory で、MPAS の同じ口・同じ判定に当てた結果を書く**（水平展開。#597）。
 [`ANALYSIS-IdP.practice.md`](ANALYSIS-IdP.practice.md) の 8 節（似た製品の過去の脆弱性）の行の「当て方」は、本書を指す。
@@ -160,12 +160,12 @@ advisory は、ほかのパッケージ（`keycloak-server-spi-private`・`keycl
 |---|---|---|---|---|---|---|---|
 | GHSA-w6gv-3r3v-gwgj | `keycloak-core` | medium | JWS の HMAC の検証を、定数時間でない比べ方で行う | MPAS は HMAC の JWS を受けない（`none`・`HS*` は検証の失敗。`client_secret_jwt` の口も無い） | 当たらない | — | — |
 | GHSA-778x-2mqv-w6xw | `keycloak-core` | medium | サービス アカウントが、管理の REST API で別の realm の利用者を消せる | 管理の REST API・realm が無い | 当たらない | — | — |
-| GHSA-qgm9-232x-hwpx | `keycloak-core` | medium | GHSA-959q-32g8-vvp7 の重複 | GHSA-959q-32g8-vvp7 と同じ | 当たる（#624） | — | THR-CVE-KC-5 |
+| GHSA-qgm9-232x-hwpx | `keycloak-core` | medium | GHSA-959q-32g8-vvp7 の重複 | GHSA-959q-32g8-vvp7 と同じ | 守る（測る） | `RT-624.1`・`RT-624.2`・`RT-624.3` | THR-CVE-KC-5 |
 | GHSA-95m6-mjh3-58gm | `keycloak-core` | high | 認証の流れの状態を URL で運び、攻撃者のセッションでサインインさせる | サインインの結果は、サインインしたブラウザの Cookie だけに付く。サインインのたびにセッションを作り直す（`InitSessionAfterlogin`）。プッシュの 2FA は試みに結び付ける（#560） | 守る（測る） | `RT-294.8`・`RT-560.1` | THR-ASVS-7.2.4・THR-ASVS-6.6.2 |
 | GHSA-jc6q-27mw-p55w | `keycloak-core` | high | SAML の LogoutRequest の解析が止まらなくなる | SAML のログアウトの口が無い | 当たらない | — | — |
 | GHSA-c77r-6f64-478q | `keycloak-core` | medium | SAML の値の `${…}` をシステム プロパティに置き換え、`InResponseTo` で漏らす | .NET の `XmlDocument` に置き換えの仕組みが無い。要求の ID は NCName の形だけを使う（#390） | 当たらない | — | — |
 | GHSA-h7j7-pw3v-3v3x | `keycloak-core` | medium | クラスタで期限切れのセッションの置き換えが止まらなくなる | ノードの間でセッションを複製する仕組みが無い | 当たらない | — | — |
-| GHSA-959q-32g8-vvp7 | `keycloak-core` | medium | パスワードのリセットのリンクを、要求の Host から作る | **当たる。** 両版のパスワードのリセット・メアドの確認のメールのリンクを、要求の `Host` で作る（`Url.Action(…, protocol: Request.Scheme)`）。net10.0 版は、`Host` を偽った要求で、偽ったホストを指すリンクを本人に送った（2026-12-29 に E2E で確かめた）。前段で `Host` を固定する配備では起きない | 当たる（#624） | — | THR-CVE-KC-5 |
+| GHSA-959q-32g8-vvp7 | `keycloak-core` | medium | パスワードのリセットのリンクを、要求の Host から作る | 両版のパスワードのリセット・メアドの確認（登録）・メアドの変更の確認のメールのリンクは、設定のサイトの URL（`OAuth2AuthorizationServerEndpointsRootURI`）＋ アプリの中のパスで作る（`MailLink`）。**#624 で直した**（それまでは要求の `Host` で作り（`Url.Action(…, protocol: Request.Scheme)`）、net10.0 版は、`Host` を偽った要求で、偽ったホストを指すリンクを本人に送った） | 守る（測る） | `RT-624.1`・`RT-624.2`・`RT-624.3` | THR-CVE-KC-5 |
 | GHSA-r32r-3977-cgc3 | `keycloak-core` | high | QR コードを作る口の `size` で資源を使い切らせる | QR コードはブラウザで描く。サーバに口が無い | 当たらない | — | — |
 | GHSA-gf2j-7qwg-4f5x | `keycloak-core` | high | SAML の ACS が Assertion の期限を見ず、送り直しを受ける | 部品が `NotBefore`・`NotOnOrAfter` を確かめる。送り直しも使い切り（#533） | 守る（測る） | `RT-485.2`・`RT-533.1` | THR-ASVS-6.8.3 |
 | GHSA-gc52-xj6p-9pxp | `keycloak-core` | medium | アクセス トークン・ID トークンを、セッションの Cookie として使える | 認証 Cookie は枠組みが暗号化したチケットだけを受ける | 当たらない | — | — |
@@ -339,9 +339,9 @@ advisory は、ほかのパッケージ（`keycloak-server-spi-private`・`keycl
 | GHSA-v3f7-2p4r-mwfw | `keycloak-services` | high | 大文字小文字を混ぜた `javascript:`・`data:` の `redirect_uri` で、URI の確かめを抜ける（XSS） | URI を画面に出す口では http・https だけを通す（#433・#426・#427・#459） | 守る（測る） | `RT-433`・`RT-427.3`・`RT-426.3` | THR-ASVS-3.2.2 |
 | GHSA-j97h-3f8r-mrjr | `keycloak-services` | high | JWT Authorization Grant の alg の取り違えで、連携した利用者を装う | JWT Bearer のグラントは `sub`＝`client_id` だけを受け（#553）、1 つの鍵は 1 つの alg でだけ受ける（#552） | 守る（測る） | `RT-552.2`・`RT-410.2`・`EX-7.3`・`RT-553.1` | THR-RFC8725-2.1-2 |
 
-**集計**：当たらない 84 件・守る 85 件（うち測らない 23 件）・当たる 7 件・当たる（受け入れた）4 件。
+**集計**：当たらない 84 件・守る 87 件（うち測らない 23 件）・当たる 5 件・当たる（受け入れた）4 件（#597 で当てた時点では、守る 85 件・当たる 7 件。#624 で 2 件を直した）。
 
-- **当たる 7 件は、公開の Issue で直す**：#624（リセットのリンクを要求の `Host` から作る。2 件）・#625（SAML2 の POST Binding の ACS URL のスキーム。2 件）・#626（`client_assertion` の `exp` の上限）・#627（更新で今の登録の scope で絞り直さない）・#628（`EnableSignupProcess=false` でも外部ログイン・ID 連携が利用者を作る）。直したら、その行を「守る」にし、threat.md の `THR-CVE-KC-5`〜`9` を「測る」にする
+- **当てた時点で当たる 7 件は、公開の Issue で直す**：#624（リセットのリンクを要求の `Host` から作る。2 件。**直した**）・#625（SAML2 の POST Binding の ACS URL のスキーム。2 件）・#626（`client_assertion` の `exp` の上限）・#627（更新で今の登録の scope で絞り直さない）・#628（`EnableSignupProcess=false` でも外部ログイン・ID 連携が利用者を作る）。直したら、その行を「守る」にし、threat.md の `THR-CVE-KC-5`〜`9` を「測る」にする
 - **当たる（受け入れた）4 件**：利用者名の紛らわしい文字（GHSA-pf38-cw3p-22q9・GHSA-mwm4-5qwr-g9pf）と、認証アプリのコードの前後 1 刻み（GHSA-xmmm-jw76-q7vg・GHSA-57rh-gr4v-j5f6。#585 の決め）
 - **方針として当たらないとしたもの**：ロックアウトの利用者の CIBA（GHSA-q6h7-xxp7-7429。#569 の決め）、SAML の鍵の証明書の期限（GHSA-xvv8-8wh9-9fh2。SAML V2.0 Metadata Interoperability Profile §2.6.1）
 - **#597 で足したテストは `RT-597.5`〜`.9`**（`AdvisoryTypeTests`。両版）。パスワードの変更の今のパスワード、動的登録の口の失効したトークンと崩れた `Authorization`、利用者の画面の `no-store`、使ったリセットのリンク、GET の認可要求の `redirect_uri` の重ね。**`RT-597.9` は、測って #630（GET の認可要求で同じパラメタの重ねを断らない）を見つけた**ので、`code` を返さないことは #630 まで観測にした（登録していない値へ送らないことは検証）

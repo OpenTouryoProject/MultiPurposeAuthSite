@@ -74,10 +74,11 @@ namespace MultiPurposeAuthSite.Util.IdP
                 return null;
             }
 
-            //  **基底は http・https の絶対 URI だけ**（クエリ・フラグメントを持たない）
+            //  **基底は http・https の絶対 URI だけ**（利用者情報・クエリ・フラグメントを持たない）
             Uri rootUri;
             if (!Uri.TryCreate(root.Trim(), UriKind.Absolute, out rootUri)
                 || !(rootUri.Scheme == Uri.UriSchemeHttps || rootUri.Scheme == Uri.UriSchemeHttp)
+                || !string.IsNullOrEmpty(rootUri.UserInfo)
                 || !string.IsNullOrEmpty(rootUri.Query) || !string.IsNullOrEmpty(rootUri.Fragment))
             {
                 return null;

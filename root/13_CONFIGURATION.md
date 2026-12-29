@@ -3020,6 +3020,8 @@ OAuth2ClientEndpointsRootURI                クライアント側（自己テス
 **アプリ同梱の自己テスト（FAPI2 / CIBA / Device AuthZ）は、
 サーバ自身がこの URL へ HTTP で折り返す。**
 
+**`OAuth2AuthorizationServerEndpointsRootURI` は、利用者と RP に見せる公開の URL である**（Discovery が広告する口の URL・メールのリンク。下の「メールのリンクも、この値から作る」）。**前段でホスト名を変える配備でも、内部の待ち受け URL を入れない**（コンテナの中から自分を呼ぶ宛先は `OAuth2ContainerizatedAuthSvrEPRootURI` で分ける）。
+
 ```
 POST /Home/Saml2OAuth2Starters
   → サーバが OAuth2AuthorizationServerEndpointsRootURI + /ros へ POST（Request Object の登録）
@@ -3027,6 +3029,19 @@ POST /Home/Saml2OAuth2Starters
 ```
 
 **待ち受け URL と食い違うと、この折り返しが接続不能になり HTTP 500 になる。**
+
+### メールのリンクも、この値から作る（#624）
+
+**パスワードのリセット・メアドの確認（登録）・メアドの変更の確認のメールのリンクは、`OAuth2AuthorizationServerEndpointsRootURI` ＋ アプリの中のパスで作る**（`Util/IdP/MailLink`）。
+**以前は要求の `Host` から作っていた**ので、`Host` を偽った「パスワードの失念」の要求で、**本人に届くリセットのリンクが、偽ったホストを指した**（リセットのトークンが、そのホストへ渡る）。
+
+| | |
+|---|---|
+| リンクのホスト | **この値のホスト**（要求の `Host`・`X-Forwarded-Host` によらない） |
+| 仮想ディレクトリ | この値が含むので、アプリのパス（`PathBase`・`ApplicationPath`）は重ねない |
+| この値が空・使えないとき | **メールを送らず、操作ログに残す**（`… mail to … was not sent. (OAuth2AuthorizationServerEndpointsRootURI is not usable)`）。**要求の `Host` へは戻さない**。使えないのは、http・https の絶対 URI でない、利用者情報・クエリ・フラグメントを持つ値 |
+
+**利用者に見せる名前（公開の URL）を、この値にする。** 要求のホストと違う名前で公開している配備では、リンクのホストがこの値に変わる（Discovery が広告する口の URL と同じになる）。
 
 ### Kestrel（`dotnet run`）で動かす場合
 

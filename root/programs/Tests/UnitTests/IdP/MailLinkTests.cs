@@ -70,6 +70,7 @@ namespace MultiPurposeAuthSite.Tests.Unit.IdP
         [InlineData("idp.example", "/Account/ResetPassword")]              // 絶対 URI でない
         [InlineData("/MultiPurposeAuthSite", "/Account/ResetPassword")]    // 相対
         [InlineData("ftp://idp.example", "/Account/ResetPassword")]        // http・https でない
+        [InlineData("https://u:p@idp.example", "/Account/ResetPassword")]  // 利用者情報を持つ
         [InlineData("https://idp.example?x=1", "/Account/ResetPassword")]  // クエリを持つ
         [InlineData("https://idp.example#f", "/Account/ResetPassword")]    // フラグメントを持つ
         [InlineData("https://idp.example", null)]
