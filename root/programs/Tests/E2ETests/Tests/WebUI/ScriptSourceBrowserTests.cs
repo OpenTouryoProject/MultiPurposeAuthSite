@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/17  玄人 幸道         新規（#576）
+//*  2026/12/29  玄人 幸道         RT-576.2 で、RP の受け口への移動が確定するまで待ってから次の画面へ移るようにした（#466 と同じ型。#622）
 //**********************************************************************************
 
 using System;
@@ -253,6 +254,26 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
 
                 r.Verify("RP の redirect_uri へ code と state が POST で届く", autoPosted,
                     "届く", autoPosted ? "届いた" : "**届かない**（" + page.Url + "）");
+
+                //  **RP の受け口への移動が確定するまで待ってから、次の移動を始める**（#466 と同じ。#622）。
+                //  受け口への POST を経路で受けた時点では、ブラウザの移動はまだ確定していない。
+                //  **すぐに次の移動を始めると**、通しの負荷で受け口への移動が後から確定したとき、
+                //  次の移動が「別の移動に割り込まれた」として例外になる（RT-457.3・RT-457.2 で落ちた。ここでは落ちていない）。
+                //  **届かなかったときは待たない**（上の検証で落ち、手順 (6) は別に測る）。
+                if (posted != null)
+                {
+                    deadline = DateTime.UtcNow.AddSeconds(WaitSeconds);
+
+                    while (!page.Url.StartsWith(reg.RedirectUri, StringComparison.OrdinalIgnoreCase) && DateTime.UtcNow < deadline)
+                    {
+                        await Task.Delay(100);
+                    }
+
+                    Assert.True(page.Url.StartsWith(reg.RedirectUri, StringComparison.OrdinalIgnoreCase),
+                        "前提: ページが RP の受け口へ移ること（" + page.Url + "）");
+
+                    await page.WaitForLoadStateAsync(LoadState.Load);
+                }
 
                 r.Step("(6) 自己テストの Implicit の画面（implicitclient.js）");
 

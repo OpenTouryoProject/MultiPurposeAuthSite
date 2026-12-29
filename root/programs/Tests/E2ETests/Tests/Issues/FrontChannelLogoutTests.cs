@@ -34,6 +34,7 @@
 //*  2026/12/03  玄人 幸道         起動していない対象は、対象を使う前に Skip するようにした（Linux で net48 版を Skip せずに落ちた。#457）
 //*  2026/12/15  玄人 幸道         サインアウトするテストを、使い捨ての利用者（ThrowawayUser）で回すようにした（サインアウトが SecurityStamp を変えるため。#559）
 //*  2026/12/18  玄人 幸道         /Account/Logout は POST だけでサインアウトするので、SignOutAsync で POST する（#568）
+//*  2026/12/29  玄人 幸道         RT-457.2 で、RP の受け口への移動が確定するまで待ってから /end_session へ移るようにした（#466 と同じ型。#622）
 //**********************************************************************************
 
 using System;
@@ -543,6 +544,22 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 }
 
                 Assert.False(string.IsNullOrEmpty(code), "前提: 認可コードが RP へ返ること");
+
+                //  **RP の受け口への移動が確定するまで待ってから、次の移動を始める**（#466 と同じ。#622）。
+                //  受け口への POST を経路で受けた時点では、ブラウザの移動はまだ確定していない。
+                //  **以前はすぐに次の移動を始めていた**ので、通しの負荷で受け口への移動が後から確定すると、
+                //  次の移動が「別の移動に割り込まれた」として例外になった。
+                deadline = DateTime.UtcNow.AddSeconds(30);
+
+                while (!page.Url.StartsWith(notified.RedirectUri, StringComparison.OrdinalIgnoreCase) && DateTime.UtcNow < deadline)
+                {
+                    await Task.Delay(100);
+                }
+
+                Assert.True(page.Url.StartsWith(notified.RedirectUri, StringComparison.OrdinalIgnoreCase),
+                    "前提: ページが RP の受け口へ移ること（" + page.Url + "）");
+
+                await page.WaitForLoadStateAsync(LoadState.Load);
 
                 JsonResponse token = await Flows.ExchangeCodeAsync(client, notified, code, notified.RedirectUri);
                 string idToken = token.IdToken ?? "";

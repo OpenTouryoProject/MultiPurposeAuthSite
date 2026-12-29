@@ -32,6 +32,7 @@
 //*  2026/12/10  玄人 幸道         戻りの印をヘッダを控えた後に立て、上流の MPAS のボタンはスクリプトが動いてから押す（送信が出なければ押し直す）ようにした（#509）
 //*  2026/12/12  玄人 幸道         RT-470.2 の RP への code を、横取りに加えて、要求の通知からも読むようにした（Linux の Chromium で横取りされなかった。#532）
 //*  2026/12/12  玄人 幸道         上流の登録を KeycloakIdP.RegisterAsUpstreamAsync に移し、レルムを使うテストのコレクションに入れた（#485）
+//*  2026/12/29  玄人 幸道         RT-470.3 の鍵を足す手順 (3) の前に、Keycloak の管理のトークンを取り直すようにした（寿命の 60 秒が (1)・(2) の間に切れた。#620）
 //**********************************************************************************
 
 using System;
@@ -394,6 +395,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.WebUI
                         Assert.True(first.SignedIn, "前提: 入れ替えの前に連携できること");
 
                         r.Step("(3) Keycloak の管理の API で、今の鍵より優先度の高い鍵を足す（以後の署名は新しい鍵になる）");
+
+                        //  **管理のトークンを取り直す**（Keycloak の既定の寿命は 60 秒で、通しの負荷では (1)・(2) の間に切れる。#620）。
+                        token = await KeycloakIdP.AdminTokenAsync(http);
 
                         await KeycloakIdP.AddRotatedKeyAsync(http, token, KeycloakInteropTests.RotatedKeyName);
 
