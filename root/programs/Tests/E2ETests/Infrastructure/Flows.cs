@@ -76,6 +76,7 @@
 //*  2026/12/09  玄人 幸道         認可コードを PAR に預けてから取得する AuthorizeCodeViaParAsync を足した（fapi2 は PAR が必須になった。#497）
 //*  2026/12/09  玄人 幸道         署名した Request Object を /ros に預けて認可コードを取る AuthorizeCodeViaRosAsync と、PAR に Request Object で預ける指定を足した（fapi1 は署名した Request Object が必須になった。#498）
 //*  2026/12/15  玄人 幸道         TestClient_55（RSA の鍵の alg が PS256 の normal）を追加し、TestClient4_5 の写し元を FAPI2_Client にした（RFC 8725 §3.1。#552）
+//*  2026/12/29  玄人 幸道         TestClient_56（ACS URL が擬似スキームの SAML2 の SP）を追加（#625）
 //**********************************************************************************
 
 using System;
@@ -442,6 +443,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// </remarks>
         public const string TestClient_55 = "TestClient_55";
 
+        /// <summary>ACS URL が http・https でない（擬似スキームの）SAML2 の SP（#625）</summary>
+        /// <remarks>**管理画面では登録できない値**を、種データ（`TestClients`）で入れてある。**IdP がこの SP に応答を返さないことを測る**（`RT-625.2`）。</remarks>
+        public const string TestClient_56 = "TestClient_56";
+
         /// <summary>TestClient_52・_54 のループバックでない http の redirect_uri（#478）</summary>
         public const string HttpRedirectUri478 = "http://rp478.e2e.example/cb";
 
@@ -639,7 +644,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 { KnownClients.TestClient_52, "e2e0tc52000000000000000000000000" },
                 { KnownClients.TestClient_53, "e2e0tc53000000000000000000000000" },
                 { KnownClients.TestClient_54, "e2e0tc54000000000000000000000000" },
-                { KnownClients.TestClient_55, "e2e0tc55000000000000000000000000" }
+                { KnownClients.TestClient_55, "e2e0tc55000000000000000000000000" },
+                { KnownClients.TestClient_56, "e2e0sa56000000000000000000000000" }
             };
 
         /// <summary>種データで登録される client_id（無ければ null）（#264）</summary>
