@@ -57,6 +57,7 @@
 //*  2026/12/16  玄人 幸道         RT-552.2（JWT Bearer のグラントの assertion も、RSA の鍵の 1 つの alg でだけ受ける）を追加（RFC 8725 §3.1。#552）
 //*  2026/12/17  玄人 幸道         RT-433 は、自動で送る form を onload の文字列ではなく、印（data-mpas-autosubmit）で見分ける（自動で送るのを外のファイルに移した。#576）
 //*  2026/12/20  玄人 幸道         アクセス トークンの範囲を、独自の scopes ではなく scope から読むようにした（#589）
+//*  2026/12/30  玄人 幸道         RT-627.1〜.3（登録の scope を狭めた後の更新・照会は、今の登録の scope で絞る）を足した（#627）
 //**********************************************************************************
 
 using System;
@@ -105,6 +106,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | **`RT-307.6`** | **登録した `response_types` が効く** |
     /// | **`RT-307.7`** | **登録した `grant_types` が効く** |
     /// | **`RT-307.8`** | **登録した `scope` が効く**（DB に登録したクライアントでも） |
+    /// | **`RT-627.1`** | **登録の `scope` を狭めた後の更新は、外した `scope` を出さない**（新しい refresh_token は元の範囲。#627） |
+    /// | **`RT-627.2`** | **登録の `scope` が預けた範囲と重ならなくなった後の更新は `invalid_scope`**（#627） |
+    /// | **`RT-627.3`** | **refresh_token の照会も、今の登録の `scope` で絞る**（重ならなければ `active=false`。#627） |
     /// | **`RT-307.9`** | **`GET` で登録を読める**（`client_secret` は返さない） |
     /// | **`RT-307.10`** | **`PUT` で全置換でき、置換が実際に効く** |
     /// | **`RT-307.11`** | **`DELETE` で消え、既に出ているトークンも通らなくなり、登録し直せる** |
@@ -5074,6 +5078,240 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Done();
             }
+        }
+
+        #endregion
+
+        #region RT-627.1・RT-627.2・RT-627.3
+
+        /// <summary>RT-627.1 登録の scope を狭めた後の更新は、外した scope のアクセス トークンを出さない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT62701_登録のscopeを狭めた後の更新は外したscopeを出さない(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-627.1",
+                    "**登録の `scope` を `openid email` から `openid` に狭めた後、それより前に出した refresh_token で更新すると、アクセス トークンの `scope` に `email` が無い。新しい refresh_token は元の範囲（`openid email`）を持ち、登録を戻すと `email` が戻る**",
+                    "**更新でも、預けた範囲を今の登録の範囲で絞ってから作る**（ほかのグラントと同じ。以前は預けた範囲のままで、外した `email` のアクセス トークンを作り続けられた）。"
+                    + "**入れ替えて出す新しい refresh_token の範囲は、要求の refresh_token の範囲と同じ**（RFC 6749 §6 の MUST）なので、絞るのはアクセス トークンだけである。",
+                    "#627 / RFC 6749 §6");
+
+                r.Target("POST /token（grant_type=refresh_token。登録の scope を PUT で狭めた後）");
+
+                await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token, ctx) =>
+                {
+                    r.Step("(1) scope を openid email にして登録し、openid email の refresh_token を受け取る");
+
+                    (ClientRegistration reg, string uri, string rat, string refreshToken) =
+                        await ClientRegistrationTests.RegisterAndGetRefreshTokenAsync(client, endpoint, token);
+
+                    r.Step("(2) 登録の scope を openid に狭める（PUT）");
+
+                    await ClientRegistrationTests.UpdateScopeAsync(client, reg, uri, rat, "openid");
+
+                    r.Step("(3) (1) の refresh_token で更新する");
+
+                    JsonResponse refreshed = await Flows.RefreshAsync(client, reg, refreshToken);
+
+                    r.VerifyEqual("HTTP の状態は 200", "200", ((int)refreshed.StatusCode).ToString());
+
+                    List<string> scopes = Jwt.Scopes(Jwt.Payload(refreshed.String("access_token") ?? ""));
+
+                    r.Observe("アクセス トークンの scope", string.Join(" ", scopes));
+                    r.VerifyEqual("登録に残した openid は載る", "True", scopes.Contains("openid").ToString());
+                    r.VerifyEqual("登録から外した email は載らない", "False", scopes.Contains("email").ToString());
+
+                    string rotated = refreshed.String("refresh_token");
+
+                    Assert.False(string.IsNullOrEmpty(rotated), "前提: 入れ替えた refresh_token が返ること");
+
+                    r.Step("(4) 登録の scope を openid email に戻し、(3) の新しい refresh_token で更新する");
+
+                    await ClientRegistrationTests.UpdateScopeAsync(client, reg, uri, rat, "openid email");
+
+                    JsonResponse again = await Flows.RefreshAsync(client, reg, rotated);
+
+                    r.VerifyEqual("HTTP の状態は 200", "200", ((int)again.StatusCode).ToString());
+
+                    List<string> againScopes = Jwt.Scopes(Jwt.Payload(again.String("access_token") ?? ""));
+
+                    r.Observe("アクセス トークンの scope", string.Join(" ", againScopes));
+                    r.VerifyEqual("新しい refresh_token は元の範囲を持つので、email が戻る", "True",
+                        againScopes.Contains("email").ToString());
+                });
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-627.2 登録の scope が預けた範囲と重ならなくなった後の更新は、invalid_scope で断る</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT62702_登録のscopeが重ならなくなった後の更新は断る(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-627.2",
+                    "**登録の `scope` を `profile`（預けた `openid email` と重ならない）にした後、それより前に出した refresh_token で更新すると、`400` ＋ `invalid_scope` で断り、アクセス トークンを出さない**",
+                    "**絞った結果が空なら、範囲の無いアクセス トークンを出さずに断る**（以前は預けた範囲のまま出していた）。",
+                    "#627 / RFC 6749 §5.2");
+
+                r.Target("POST /token（grant_type=refresh_token。登録の scope を PUT で重ならないものにした後）");
+
+                await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token, ctx) =>
+                {
+                    r.Step("(1) scope を openid email にして登録し、openid email の refresh_token を受け取る");
+
+                    (ClientRegistration reg, string uri, string rat, string refreshToken) =
+                        await ClientRegistrationTests.RegisterAndGetRefreshTokenAsync(client, endpoint, token);
+
+                    r.Step("(2) 登録の scope を profile にする（PUT）");
+
+                    await ClientRegistrationTests.UpdateScopeAsync(client, reg, uri, rat, "profile");
+
+                    r.Step("(3) (1) の refresh_token で更新する");
+
+                    JsonResponse refreshed = await Flows.RefreshAsync(client, reg, refreshToken);
+
+                    r.VerifyEqual("HTTP の状態は 400", "400", ((int)refreshed.StatusCode).ToString());
+                    r.VerifyEqual("error は invalid_scope", "invalid_scope", refreshed.String("error") ?? "（無い）");
+                    r.Verify("アクセス トークンを出さない", string.IsNullOrEmpty(refreshed.String("access_token")),
+                        "出さない", string.IsNullOrEmpty(refreshed.String("access_token")) ? "出さない" : "**出した**");
+                });
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-627.3 refresh_token の照会も、今の登録の scope で絞る</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT62703_refresh_tokenの照会も今の登録のscopeで絞る(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-627.3",
+                    "**登録の `scope` を `openid` に狭めた後、refresh_token を照会すると `active=true` で `scope` は `openid`。`profile`（重ならない）にした後は `active=false`**",
+                    "**照会は、更新で出すものと同じ範囲を返す**（更新で断られるものは `active=false`。#294 と同じ考え）。",
+                    "#627 / RFC 7662 §2.2");
+
+                r.Target("POST /introspect（token_type_hint=refresh_token。登録の scope を PUT で変えた後）");
+
+                await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token, ctx) =>
+                {
+                    r.Step("(1) scope を openid email にして登録し、openid email の refresh_token を受け取る");
+
+                    (ClientRegistration reg, string uri, string rat, string refreshToken) =
+                        await ClientRegistrationTests.RegisterAndGetRefreshTokenAsync(client, endpoint, token);
+
+                    r.Step("(2) 登録の scope を openid に狭めて、照会する");
+
+                    await ClientRegistrationTests.UpdateScopeAsync(client, reg, uri, rat, "openid");
+
+                    JsonResponse narrowed = await Flows.IntrospectAsync(client, reg, refreshToken, "refresh_token");
+
+                    r.VerifyEqual("active は true（JSON の真偽値）", "True", narrowed.KindOf("active").ToString());
+                    r.VerifyEqual("scope は openid（email は外れる）", "openid", narrowed.String("scope") ?? "（無い）");
+
+                    r.Step("(3) 登録の scope を profile にして、照会する");
+
+                    await ClientRegistrationTests.UpdateScopeAsync(client, reg, uri, rat, "profile");
+
+                    JsonResponse disjoint = await Flows.IntrospectAsync(client, reg, refreshToken, "refresh_token");
+
+                    r.VerifyEqual("active は false（JSON の真偽値。更新で断られる）", "False", disjoint.KindOf("active").ToString());
+                });
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-627 の補助：scope を openid email にして登録し、openid email の refresh_token を受け取る</summary>
+        /// <param name="client">登録の所有者でサインインした IdPClient</param>
+        /// <param name="endpoint">registration_endpoint</param>
+        /// <param name="token">管理 API のアクセス トークン</param>
+        /// <returns>登録・管理の口・その鍵・refresh_token</returns>
+        private static async Task<(ClientRegistration, string, string, string)> RegisterAndGetRefreshTokenAsync(
+            IdPClient client, string endpoint, string token)
+        {
+            JsonResponse created = await DynamicClientRegistration.RegisterAsync(client, endpoint, token,
+                ClientRegistrationTests.RefreshableMetadata(null, "openid email"));
+
+            Assert.True((int)created.StatusCode == 201, "前提: 登録できること（" + (int)created.StatusCode + "）");
+
+            ClientRegistration reg = new ClientRegistration()
+            {
+                ClientId = created.String("client_id"),
+                ClientSecret = created.String("client_secret"),
+                RedirectUri = UriA
+            };
+
+            AuthZResponse authz = await Flows.AuthorizeCodeAsync(
+                client, reg, "openid email", "state-627", "nonce-627", UriA);
+
+            Assert.False(string.IsNullOrEmpty(authz.Code), "前提: 認可コードが取れること");
+
+            JsonResponse tokens = await Flows.ExchangeCodeAsync(client, reg, authz.Code, UriA);
+            string refreshToken = tokens.String("refresh_token");
+
+            Assert.False(string.IsNullOrEmpty(refreshToken),
+                "前提: refresh_token が取れること（error=" + (tokens.String("error") ?? "なし") + "）");
+
+            Assert.True(Jwt.Scopes(Jwt.Payload(tokens.String("access_token"))).Contains("email"),
+                "前提: 最初のアクセス トークンに email が載ること");
+
+            return (reg, created.String("registration_client_uri"), created.String("registration_access_token"), refreshToken);
+        }
+
+        /// <summary>RT-627 の補助：登録の scope を置き換える（PUT は全置換なので、ほかの項目も入れる）</summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="reg">登録</param>
+        /// <param name="uri">registration_client_uri</param>
+        /// <param name="rat">registration_access_token</param>
+        /// <param name="scope">新しい scope</param>
+        /// <returns>Task</returns>
+        private static async Task UpdateScopeAsync(
+            IdPClient client, ClientRegistration reg, string uri, string rat, string scope)
+        {
+            JsonResponse updated = await DynamicClientRegistration.UpdateAsync(client, uri, rat,
+                ClientRegistrationTests.RefreshableMetadata(reg.ClientId, scope));
+
+            Assert.True((int)updated.StatusCode == 200, "前提: 登録の scope を置き換えられること（" + (int)updated.StatusCode + "）");
+            Assert.True(updated.String("scope") == scope, "前提: 登録の scope が " + scope + " になること");
+
+            //  **PUT で秘密が変わったなら、それで認証する**（変わらなければ返らない）。
+            if (!string.IsNullOrEmpty(updated.String("client_secret")))
+            {
+                reg.ClientSecret = updated.String("client_secret");
+            }
+        }
+
+        /// <summary>RT-627 の補助：認可コードと更新を使う登録のメタデータ</summary>
+        /// <param name="clientId">client_id（PUT のとき。登録のときは null）</param>
+        /// <param name="scope">scope</param>
+        /// <returns>JSON の文字列</returns>
+        private static string RefreshableMetadata(string clientId, string scope)
+        {
+            Dictionary<string, object> metadata = new Dictionary<string, object>();
+
+            if (clientId != null)
+            {
+                metadata.Add("client_id", clientId);
+            }
+
+            metadata.Add("redirect_uris", new string[] { UriA });
+            metadata.Add("response_types", new string[] { "code" });
+            metadata.Add("grant_types", new string[] { "authorization_code", "refresh_token" });
+            metadata.Add("scope", scope);
+
+            return JsonSerializer.Serialize(metadata);
         }
 
         #endregion
