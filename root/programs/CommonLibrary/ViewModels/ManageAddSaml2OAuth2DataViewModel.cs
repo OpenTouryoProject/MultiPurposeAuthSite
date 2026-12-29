@@ -42,6 +42,7 @@
 //*  2026/11/25  玄人 幸道         PostLogoutRedirectUri を n 件（空白区切り）持てるようにした（#426）
 //*  2026/12/04  玄人 幸道         RedirectUriSaml を n 件（空白区切り）持てるようにした（#463）
 //*  2026/12/16  玄人 幸道         発行する側の alg の選択肢を、鍵を設定したものだけにした（#571）
+//*  2026/12/29  玄人 幸道         RedirectUriSaml を http・https の絶対 URI と test_self_saml に絞った（AcsUrlList。#625）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -91,6 +92,10 @@ namespace MultiPurposeAuthSite.ViewModels
         [StringLength(
             Const.MaxLengthOfUriList,
             ErrorMessageResourceName = "MaxLengthErrMsg",
+            ErrorMessageResourceType = typeof(Resources.CommonViewModels))]
+        //  **http・https の絶対 URI か、記号の test_self_saml だけ**（自動送信の form の action に出す。#625）
+        [AcsUrlList(
+            ErrorMessageResourceName = "AcsUrlSchemeErrMsg",
             ErrorMessageResourceType = typeof(Resources.CommonViewModels))]
         [JsonProperty(PropertyName = Const.ClientRedirectUriSaml)]
         public string RedirectUriSaml { get; set; }

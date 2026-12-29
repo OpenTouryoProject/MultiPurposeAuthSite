@@ -47,6 +47,7 @@
 //*  2026/12/13  玄人 幸道         要求の Subject を読み、今の利用者と強く一致しなければ Requester のエラー応答にした（SAML Core 3.4.1.4・SAML Profiles §4.1.4.1。#537）
 //*  2026/12/13  玄人 幸道         受けられない NameIDPolicy の形式（知らない形式・encrypted・transient）を unspecified に倒さず、Requester のエラー応答にした（SAML Core 3.4.1.1。#538）
 //*  2026/12/13  玄人 幸道         エラーの応答に 2 段目の状態コードを入れる（受けられない NameIDPolicy は InvalidNameIDPolicy、要求の Subject の不一致は UnknownPrincipal、呼び出し側が渡す NoPassive。SAML Core 3.2.2.2・3.4.1.1・3.4.1.4。OpenTouryo#794。#539）
+//*  2026/12/29  玄人 幸道         返す先（ACS URL）が http・https の絶対 URI でなければ、応答を返さないようにした（自動送信の form の action に擬似スキームを出さない。#625）
 //**********************************************************************************
 
 #if NETFX
@@ -305,6 +306,17 @@ namespace MultiPurposeAuthSite.SamlProviders
             {
                 // Authorization Codeグラント種別のテスト用のセルフRedirectエンドポイント
                 rtnUrl = Config.OAuth2ClientEndpointsRootURI + Config.Saml2ResponseEndpoint;
+            }
+
+            //  **返す先は、http・https の絶対 URI だけ**（#625）。
+            //    **応答は、返す先を `<form action>` に出して自動で送る画面で返す**（`PostBinding.cshtml`）ので、
+            //    **`javascript:` などの擬似スキームは、送ったところで IdP のオリジンのスクリプトとして動く**。
+            //    **登録の画面は #625 で http・https に絞った**が、**設定ファイルのクライアントと、前からある登録は画面を通らない**ので、ここでも見る。
+            //    **返す先が決まらないものとして扱う**（null。呼び出し側はエラー画面にする）。**OIDC の form_post も同じ**（#433）。
+            if (!UriOperator.TryCreateAbsoluteUri(rtnUrl, out Uri _, Uri.UriSchemeHttp, Uri.UriSchemeHttps))
+            {
+                rtnUrl = "";
+                return null;
             }
 
             // NameIDPolicyFormat
