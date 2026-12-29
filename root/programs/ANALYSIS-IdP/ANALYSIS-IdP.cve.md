@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.cve.md — 似た製品の過去の脆弱性を、MPAS の同じ口に当てた結果
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その部品（Open棟梁 の `OpenTouryoAssemblies`） / 最終更新: 2026-12-29（#597 で作成。2 節の SAML の実装と、3 節の OIDC・OAuth の実装を当てた）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その部品（Open棟梁 の `OpenTouryoAssemblies`） / 最終更新: 2026-12-29（#597 で作成。2 節の SAML の実装、3 節の OIDC・OAuth の実装、4 節の Keycloak を当てた）
 
 **ほかの実装で実際に起きた弱点（GitHub Advisory Database の advisory）を、1 行 1 advisory で、MPAS の同じ口・同じ判定に当てた結果を書く**（水平展開。#597）。
 [`ANALYSIS-IdP.practice.md`](ANALYSIS-IdP.practice.md) の 8 節（似た製品の過去の脆弱性）の行の「当て方」は、本書を指す。
@@ -23,6 +23,7 @@
   | 守る（測る） | 同じ口が在り、守っていて、テストが測る |
   | 守る（測らない） | 同じ口が在り、守っているが、テストが測らない（理由を書く） |
   | 当たる | 同じ弱点が在る。直す Issue を書く |
+  | 当たる（受け入れた） | 同じ性質が在るが、人が方針として受け入れた（理由と、決めた Issue を書く） |
 
 - **テスト**：テストの識別子（[`../Tests/TESTCASES.md`](../Tests/TESTCASES.md)）。`RT-597.*` は #597 で足した
 - **脅威**：threat.md の行。advisory の型が、既にある行に当たるなら、その行を書く
@@ -37,7 +38,7 @@
 |---|---|---|
 | 2 | SAML の実装（ruby-saml・xmlseclibs・node-saml の系統・samlify・Sustainsys.Saml2・Keycloak の SAML の部品・pysaml2・xml-crypto） | 当てた（44 件） |
 | 3 | OIDC・OAuth の実装（Duende IdentityServer・Spring Authorization Server・.NET の JWT の部品・node-oidc-provider） | 当てた（7 件。node-oidc-provider は 0 件） |
-| 4 | Keycloak（SAML の部品のほか） | これから |
+| 4 | Keycloak（SAML の部品のほか） | 当てた（180 件） |
 
 ## 2. SAML の実装
 
@@ -128,4 +129,221 @@
 
 ## 4. Keycloak
 
-これから（#597 の区切り 3）。`org.keycloak:keycloak-saml-core` の 7 件は 2 節に書いた。
+**検索したパッケージ**：`org.keycloak:keycloak-core`・`org.keycloak:keycloak-services`・`org.keycloak:keycloak-saml-core`（Maven）。重ねを除いた 187 件のうち、**`keycloak-saml-core` の 7 件は 2 節に書いた**ので、本節は 180 件（2018-10〜2026-11 の公表）。
+advisory は、ほかのパッケージ（`keycloak-server-spi-private`・`keycloak-policy-enforcer`・`keycloak-saml-adapter-core`・`keycloak-ldap-federation`・`keycloak-model-jpa`・`keycloak-common`）にも掛かるものがある。
+深刻度は、critical 6 件・high 51 件・medium 102 件・low 21 件。
+
+**MPAS の口**：認可サーバの口・トークンを受ける口・動的登録の口・サインインと利用者の管理の画面・ID 連携の戻り（OIDC・SAML2）・SAML2 の IdP の役。
+**Keycloak にあって MPAS に無い機能**は、まとめて「当たらない」とし、理由に機能の名前を書いた（人の判断。#597）。
+
+| 機能 | MPAS |
+|---|---|
+| 管理コンソール・管理の REST API・細かい管理の権限（FGAP）・realm | 無い（管理画面は MVC の画面で、ロールで閉じるだけ） |
+| LDAP・Kerberos・利用者の連携（User Federation） | 無い（STS 専用モードの外のストアは、配備が作る `IExternalUserDirectory`） |
+| テーマ（テンプレートの差し替え） | 無い |
+| UMA・認可サービス（Authorization Services）・Policy Enforcer（アダプタ） | 無い |
+| Organizations | 無い |
+| Token Exchange・Docker の登録の口・Session Management（`check_session_iframe`）・SAML のログアウト・ECP | 無い（コードを grep して確かめた） |
+
+**当て方**：180 件を 4 つの組に分け、組ごとに、advisory の文面と MPAS のコードを読んで当てた（サブ エージェント 4 つ。組 1〜4）。当たる疑いと、判定に自信の無い行は、主が読み直し、次のものは動かして確かめた（2026-12-29。一時的な E2E のテスト。確かめた後に消した）。
+
+| 確かめたこと | 結果 |
+|---|---|
+| `Host` を偽った「パスワードの失念」の要求（GHSA-959q-32g8-vvp7） | net10.0 版は、偽ったホストを指すリセットのリンクを送った（**当たる。#624**）。net48 版（IIS Express）は、バインドに無いホスト名を 400 で断った |
+| 同時に送ったサインインの試み（GHSA-gc7q-jgjv-vjr2） | 上限 20 の利用者に 80 回を同時に送ると、照合して断ったのは 19 回（守る） |
+| `exp` が 10 年後の `client_assertion`（GHSA-2935-2wfm-hhpv） | 両版で受けた（**当たる。#626**） |
+| net48 版の利用者の画面の `Cache-Control`（GHSA-8xj2-47xw-q78c） | 両版とも `no-store`（守る。`RT-597.7` で測る） |
+
+**判定を人が決めたもの**：当たる型は、人の承認を受けて公開の Issue にした（#624〜#628・#630）。方針として受け入れたものは「当たる（受け入れた）」と書き、理由を書いた。
+
+| advisory | 製品 | 深刻度 | 型 | MPAS の同じ口と判定 | 判定 | テスト | 脅威 |
+|---|---|---|---|---|---|---|---|
+| GHSA-w6gv-3r3v-gwgj | `keycloak-core` | medium | JWS の HMAC の検証を、定数時間でない比べ方で行う | MPAS は HMAC の JWS を受けない（`none`・`HS*` は検証の失敗。`client_secret_jwt` の口も無い） | 当たらない | — | — |
+| GHSA-778x-2mqv-w6xw | `keycloak-core` | medium | サービス アカウントが、管理の REST API で別の realm の利用者を消せる | 管理の REST API・realm が無い | 当たらない | — | — |
+| GHSA-qgm9-232x-hwpx | `keycloak-core` | medium | GHSA-959q-32g8-vvp7 の重複 | GHSA-959q-32g8-vvp7 と同じ | 当たる（#624） | — | THR-CVE-KC-5 |
+| GHSA-95m6-mjh3-58gm | `keycloak-core` | high | 認証の流れの状態を URL で運び、攻撃者のセッションでサインインさせる | サインインの結果は、サインインしたブラウザの Cookie だけに付く。サインインのたびにセッションを作り直す（`InitSessionAfterlogin`）。プッシュの 2FA は試みに結び付ける（#560） | 守る（測る） | `RT-294.8`・`RT-560.1` | THR-ASVS-7.2.4・THR-ASVS-6.6.2 |
+| GHSA-jc6q-27mw-p55w | `keycloak-core` | high | SAML の LogoutRequest の解析が止まらなくなる | SAML のログアウトの口が無い | 当たらない | — | — |
+| GHSA-c77r-6f64-478q | `keycloak-core` | medium | SAML の値の `${…}` をシステム プロパティに置き換え、`InResponseTo` で漏らす | .NET の `XmlDocument` に置き換えの仕組みが無い。要求の ID は NCName の形だけを使う（#390） | 当たらない | — | — |
+| GHSA-h7j7-pw3v-3v3x | `keycloak-core` | medium | クラスタで期限切れのセッションの置き換えが止まらなくなる | ノードの間でセッションを複製する仕組みが無い | 当たらない | — | — |
+| GHSA-959q-32g8-vvp7 | `keycloak-core` | medium | パスワードのリセットのリンクを、要求の Host から作る | **当たる。** 両版のパスワードのリセット・メアドの確認のメールのリンクを、要求の `Host` で作る（`Url.Action(…, protocol: Request.Scheme)`）。net10.0 版は、`Host` を偽った要求で、偽ったホストを指すリンクを本人に送った（2026-12-29 に E2E で確かめた）。前段で `Host` を固定する配備では起きない | 当たる（#624） | — | THR-CVE-KC-5 |
+| GHSA-r32r-3977-cgc3 | `keycloak-core` | high | QR コードを作る口の `size` で資源を使い切らせる | QR コードはブラウザで描く。サーバに口が無い | 当たらない | — | — |
+| GHSA-gf2j-7qwg-4f5x | `keycloak-core` | high | SAML の ACS が Assertion の期限を見ず、送り直しを受ける | 部品が `NotBefore`・`NotOnOrAfter` を確かめる。送り直しも使い切り（#533） | 守る（測る） | `RT-485.2`・`RT-533.1` | THR-ASVS-6.8.3 |
+| GHSA-gc52-xj6p-9pxp | `keycloak-core` | medium | アクセス トークン・ID トークンを、セッションの Cookie として使える | 認証 Cookie は枠組みが暗号化したチケットだけを受ける | 当たらない | — | — |
+| GHSA-38cg-gg9j-q9j9 | `keycloak-core` | medium | X.509 の認証が、CRL の署名を確かめない | CRL を取りに行かない。X.509 で利用者を認証する口も無い | 当たらない | — | — |
+| GHSA-4fgq-gq9g-3rw7 | `keycloak-core` | medium | SAML の ID 連携が、署名を外した応答を受ける | 署名の無い応答は部品が断る | 守る（測る） | `RT-529.1`・`RT-484.1` | THR-ASVS-6.8.2 |
+| GHSA-p5xp-6vpf-jwvh | `keycloak-core` | high | 利用者の画面（Account Console）の CSRF | 両版の `/Manage/*` の POST は、どれも `[ValidateAntiForgeryToken]`（数を数えた） | 守る（測る） | `RT-568.1`・`RT-294.81`・`RT-359.5`・`RT-294.15` | THR-ASVS-3.5.1 |
+| GHSA-xfqh-7356-vqjj | `keycloak-core` | medium | 中の用途の口を外から呼べる | テスト用の口は `IsDebug`・`IsLockedDownTestEndpoints` で閉じ、ルートを張らない（E2E は開けて回す） | 守る（測らない） | — | THR-ASVS-3.5.4 |
+| GHSA-8vf3-4w62-m3pq | `keycloak-core` | medium | 登録した URL をスキームを確かめずに画面のリンクに出す（XSS） | 画面に出す URL は https の絶対 URI に限る（#427）。form_post は http・https だけ（#433） | 守る（測る） | `RT-427.3`・`RT-433`・`RT-459.1` | THR-ASVS-3.2.2 |
+| GHSA-6pmv-7pr9-cgrj | `keycloak-core` | critical | オペレータが作る管理者のパスワードが、配備し直しても同じ | オペレータが無い。管理者のパスワードは設定で決め、穴埋めのままなら作らない（#567） | 当たらない | — | — |
+| GHSA-3gg7-9q2x-79fc | `keycloak-core` | medium | 画面の応答にセキュリティ ヘッダが無い（枠に入れさせる） | すべての応答に `SecurityHeaders`（#565・#475） | 守る（測る） | `RT-565.1`・`RT-576.1`・`RT-475.1` | THR-ASVS-3.4.4・THR-ASVS-3.4.6 |
+| GHSA-xf46-8vvp-4hxx | `keycloak-core` | medium | パスワードの変更で、今のパスワードを確かめない | 両版の変更は `ChangePasswordAsync(今のパスワード, 新しいパスワード)` で、今のパスワードが違えば断る | 守る（測る） | `RT-597.5` | THR-ASVS-6.2.3 |
+| GHSA-q6w2-89hq-hq27 | `keycloak-core` | critical | 利用者の値を符号化せずスクリプトで扱う（自己 XSS） | Razor の符号化（`Html.Raw` は 0 件）。`innerHTML` を使わない（#558）。CSP（#576） | 守る（測らない） | — | THR-ASVS-3.2.2・THR-ASVS-3.4.3 |
+| GHSA-4gf2-xv97-63m2 | `keycloak-core` | medium | ID 連携の後の OTP の失敗が総当たりの数えに入らない | ID 連携の後の 2FA は同じ 2FA の画面（#562）で、部品が失敗を数える | 守る（測る） | `RT-294.11`・`RT-562.2` | THR-ASVS-6.3.1 |
+| GHSA-7m27-3587-83xf | `keycloak-core` | high | realm の管理者がポリシーにスクリプトを入れる | スクリプトを動かす機能が無い | 当たらない | — | — |
+| GHSA-c9x9-xv66-xp3v | `keycloak-core` | high | view-profile のロールで Account の Resources を操作 | UMA が無い | 当たらない | — | — |
+| GHSA-83x4-9cwr-5487 | `keycloak-services` | high | 登録を止めていても、管理の REST API で利用者を作れる | 管理の REST API は無い。**ただ、同じ形（止めたはずの登録が別の口で通る）が在る**：`EnableSignupProcess=false` が閉じるのはサインアップの画面だけで、外部ログインと ID 連携は初めての利用者を作る | 当たる（#628） | — | THR-CVE-KC-9 |
+| GHSA-m6mm-q862-j366 | `keycloak-common`・`keycloak-core` | high | 型を確かめずに直列化を戻す | 型を運ぶ直列化を使わない | 当たらない | — | — |
+| GHSA-484q-784p-8m5h | `keycloak-server-spi-private`・`keycloak-services` | medium | `redirect_uri` に `javascript:` を登録でき XSS | form_post は http・https だけ（#433）。ほかの URI の項目は http・https（#459） | 守る（測る） | `RT-433`・`RT-459.1` | THR-ASVS-3.2.2 |
+| GHSA-6xp6-fmc8-pmmr | `keycloak-core` | high | 一時フォルダを先に作られ中身を読まれる | 一時フォルダに書かない | 当たらない | — | — |
+| GHSA-m9cj-v55f-8x26 | `keycloak-core` | high | 利用者が自分の属性を書き換え、NameID にしてほかの利用者を装う | NameID は Id・PPID・確認したメアド | 守る（測る） | `RT-277.6`・`RT-294.61`・`RT-544.1` | THR-ASVS-10.3.3 |
+| GHSA-xpgc-j48j-jwv9 | `keycloak-core` | medium | POST の値を反射する XSS | q6w2 と同じ | 守る（測らない） | — | THR-ASVS-3.4.3 |
+| GHSA-75p6-52g3-rqc8 | `keycloak-services` | critical | Token Exchange で任意のクライアント向けのトークンに替える | Token Exchange が無い | 当たらない | — | — |
+| GHSA-f32v-vf79-p29q | `keycloak-core` | medium | 権限なしに master の realm に利用者を足す | realm・FGAP が無い | 当たらない | — | — |
+| GHSA-pf38-cw3p-22q9 | `keycloak-services` | medium | IDN ホモグラフで紛らわしい利用者を登録 | 利用者名の一意を、NFC と大文字への変換でしか見ないので、紛らわしい文字の名前は別の名前として通る。**効くのは、管理者が利用者名を見て権限を与える場面だけ**（サインイン・トークン・NameID は `Users.Id` かメアドで決まる）。英数字に絞りたい配備は、雛形の `AllowOnlyAlphanumericUserNames` で絞れる。人の判断で受け入れた（紛らわしい文字の照合（UTS #39）は、表の保守に見合わない） | 当たる（受け入れた） | — | — |
+| GHSA-mwm4-5qwr-g9pf | `keycloak-services` | low | 同じ型 | GHSA-pf38-cw3p-22q9 と同じ | 当たる（受け入れた） | — | — |
+| GHSA-3qh2-mccc-q5m6 | `keycloak-core` | medium | 戻り先を正規化する前に照合し、オープン リダイレクタになる | 正規化せず完全一致。サインインの後は `Url.IsLocalUrl` | 守る（測る） | `RT-486.1`・`RT-245.4`・`RT-232.4`・`RT-597.3` | THR-RFC9700-4.1-1・THR-CVE-OIDC-2 |
+| GHSA-xvv8-8wh9-9fh2 | `keycloak-saml-adapter-core`・`keycloak-services` | medium | SAML で期限切れの証明書を受ける | MPAS は、管理者が登録した鍵（設定の `.cer`・上流のメタデータ）を信頼の根拠とし、証明書の期限も連鎖も見ない（`CmnSaml2Response.RsaFromCerFile`）。**SAML V2.0 Metadata Interoperability Profile §2.6.1 は、鍵の受け入れに証明書の情報で追加の基準を当ててはならない（MUST NOT）とする**ので、方針として当たらないとした（人の判断）。鍵の入れ替えは、メタデータか `.cer` の差し替えで行う | 当たらない | — | — |
+| GHSA-xr6q-qqx7-553g | `keycloak-services` | high | 外部ログインの戻りに CSRF の防ぎが無い | 控えた `state`・`RelayState`・`InResponseTo` と照らし、無ければ断る（#449） | 守る（測る） | `RT-449.2`・`RT-449.3` | THR-RFC9700-4.7-2・THR-ASVS-10.2.1 |
+| GHSA-237q-6hjp-pchq | `keycloak-services` | medium | CSRF で OTP の端末を消させる | 偽造防止のトークン付きの POST で、今のパスワードも確かめる（#294・#568） | 守る（測る） | `RT-294.64`・`RT-568.3`・`RT-568.2` | THR-ASVS-3.5.1・THR-ASVS-7.5.1 |
+| GHSA-px42-mr8m-cpgh | `keycloak-core` | medium | `login-status-iframe` の `origin` でスクリプトを挿す | `check_session_iframe` を持たない | 当たらない | — | — |
+| GHSA-5r7w-pjx8-99qg | `keycloak-services` | medium | 戻り先を確かめず、オープン リダイレクタ | 3qh2 と同じ | 守る（測る） | `TC-1.3`・`RT-486.1`・`RT-597.3` | THR-RFC9700-4.1-1・THR-CVE-OIDC-2 |
+| GHSA-cf8f-w2c5-p5jr | `keycloak-core` | critical | サービス アカウントに推測できるメアドが付き、リセットで入れる | サービス アカウントの利用者を作らない（#544） | 当たらない | — | — |
+| GHSA-9695-w6h2-jpv9 | `keycloak-core` | medium | ほかの利用者の資格情報の ID を送り MFA を消す | 削除は利用者名を WHERE に入れる。測るテストは無い | 守る（測らない） | — | THR-ASVS-7.5.1 |
+| GHSA-8xj2-47xw-q78c | `keycloak-core` | medium | サインアウトした前の利用者の情報が次の利用者に見える | サーバの側は、要求ごとに今の Cookie の利用者を引き、サインアウトでセッションを終える（#559・#579）。両版の利用者の画面の応答に `Cache-Control: no-store` が付くので、ブラウザは画面を保管しない | 守る（測る） | `RT-597.7` | THR-CVE-KC-2 |
+| GHSA-qgmm-f2qw-r95f | `keycloak-core` | medium | 例外のログにパスワードが漏れる | 例外のログは文言とスタックだけ。引数は IsDebug のときだけ | 守る（測らない） | — | — |
+| GHSA-jh7q-5mwf-qvhw | `keycloak-core` | medium | `request_uri` で SSRF | 登録した `request_uris` だけ、行き先も確かめる（#374・#376） | 守る（測る） | `RT-374.1`・`RT-374.2`・`RT-362.1` | THR-HIST-C68-1 |
+| GHSA-pcv5-m2wh-66j3 | `keycloak-core` | medium | 登録の口で、公開クライアントの情報を認証なしに読める | `registration_access_token` だけで読める（RFC 7592 §2.1） | 守る（測る） | `RT-307.12`・`RT-307.9` | THR-ASVS-10.4.7 |
+| GHSA-rpj2-w6fr-79hc | `keycloak-core` | medium | 直接のグラントの X509 の利用者認証が、期限切れの証明書を受ける | 証明書で利用者を認証する口が無い（ROPC はパスワード）。クライアントの mTLS は、アプリは Subject を照らすだけで、期限と連鎖は TLS の層（Kestrel・IIS）が確かめる | 当たらない | — | — |
+| GHSA-fqc7-5xxc-ph7r | `keycloak-core` | medium | 管理コンソールのグループ名の格納型 XSS | 管理コンソール。MPAS にグループは無い | 当たらない | — | — |
+| GHSA-3w4v-rvc4-2xpw | `keycloak-core` | medium | テーマの資源の相対パスで、任意のファイルを読ませる | テーマ（テンプレートの差し替え）が無い | 当たらない | — | — |
+| GHSA-qpq9-jpv4-6gwr | `keycloak-core` | high | パスワードなしのサインインの流れで、誰でも任意の利用者にパスキーを登録できる | 登録の口は、サインイン済みの管理画面だけ（net10.0 の `/Manage/AddWebAuthnData`）。サインイン中の利用者と違う利用者名は断り、今のパスワードも確かめる。net48 版に登録の画面は無い（#137）。サインインの流れでは登録しない | 守る（測る） | `RT-294.69`・`RT-561.2` | THR-ASVS-7.5.1 |
+| GHSA-j9xq-j329-2xvg | `keycloak-core` | medium | GHSA-4vc8-pg5c-vg4x の重複 | GHSA-4vc8-pg5c-vg4x と同じ | 守る（測る） | `RT-257.2` | — |
+| GHSA-w8v7-c7pm-7wfr | `keycloak-core` | medium | 管理コンソールの既定のロールの XSS（重複） | 管理コンソール | 当たらない | — | — |
+| GHSA-755v-r4x4-qf7m | `keycloak-core` | medium | 管理コンソールのグループの一覧の格納型 XSS | 管理コンソール | 当たらない | — | — |
+| GHSA-v436-q368-hvgg | `keycloak-core` | medium | 動的登録の口が、失効させたアクセス トークンを受ける | 動的登録の口（`/register` と管理の口）は `CmnAccessToken.VerifyAccessToken` で確かめ、そこで jti と認可の ID の失効を見る | 守る（測る） | `RT-597.6` | THR-CVE-KC-1 |
+| GHSA-vhvq-jh34-3fc8 | `keycloak-core` | medium | GHSA-c7xw-p58w-h6fj の重複 | GHSA-c7xw-p58w-h6fj と同じ | 守る（測る） | `RT-277.6`・`RT-294.61` | — |
+| GHSA-w354-2f3c-qvg9 | `keycloak-services` | medium | 利用者の代理（impersonation）のエラーの文面に、利用者名を符号化せずに出す（XSS） | 利用者の代理の機能が無い。画面の値は Razor が符号化する | 当たらない | — | — |
+| GHSA-m4fv-gm5m-4725 | `keycloak-services` | medium | 管理の REST API の `execute-actions-email` で、偽のリンクのメールを送らせる | 管理の REST API が無い | 当たらない | — | — |
+| GHSA-9g98-5mj6-f9mv | `keycloak-services` | high | 要求から取れる値（UUID の code）で別の利用者になり替わる | 認可コードは乱数の値の全体を 1 つの鍵として引き、出したクライアントと照らし、1 回だけ使える | 守る（測る） | `RT-245.2`・`RT-421.1` | THR-RFC9700-4.5-1 |
+| GHSA-c892-cwq6-qrqf | `keycloak-core` | medium | GHSA-5cc8-pgp5-7mpm の重複 | GHSA-5cc8-pgp5-7mpm と同じ | 当たらない | — | — |
+| GHSA-f5h4-wmp5-xhg6 | `keycloak-server-spi-private`・`keycloak-services` | low | `device_code` を、別のクライアントのトークンに引き換えさせる | `device_code` を出したクライアントと、トークン要求のクライアントを照らす（#387） | 守る（測る） | `RT-387.2` | THR-HIST-C42-1 |
+| GHSA-5cc8-pgp5-7mpm | `keycloak-core` | medium | 証明書の確かめ直しで、信頼のストアが無いと、どの証明書も受ける | アプリに、信頼のストアで確かめ直す処理が無い（Subject を照らすだけ。連鎖は TLS の層） | 当たらない | — | — |
+| GHSA-3p62-6fjh-3p5h | `keycloak-services` | critical | SAML の ACS URL・OIDC の戻り先の `javascript:` で XSS | OIDC の form_post は、http・https のときだけ自動送信の form を出す（#433）。**当たる：SAML2 の IdP の役の POST Binding は、登録した ACS URL のスキームを見ずに form の action に出す**（CSP の `script-src 'self'` で、今のブラウザは `javascript:` を動かさないとみている） | 当たる（#625） | `RT-433`（OIDC の側） | THR-CVE-KC-6 |
+| GHSA-3qh5-qqj2-c78f | `keycloak-services` | high | mTLS のクライアント証明書の連鎖を確かめず、ほかのクライアントを装う | 登録の `tls_client_auth_subject_dn` と証明書の Subject を、クライアントごとに照らす。連鎖と失効は TLS の層が確かめる（配備で決まる） | 守る（測る） | `FA-6.2`・`RT-461.1` | THR-ASVS-10.4.10 |
+| GHSA-c7xw-p58w-h6fj | `keycloak-core` | medium | メアドを変えても確認済みの印が残り、ほかの利用者を装う・締め出す | メアドは、新しいメアドに送った確認のリンクを踏んだときだけ変わる。メアドは一意 | 守る（測る） | `RT-277.6`・`RT-294.61` | — |
+| GHSA-5q66-v53q-pm35 | `keycloak-core` | high | 自分で登録するとき、パスワードが利用者の属性に平文で残る | 登録はパスワードを利用者の管理の部品に渡してハッシュにするだけ。属性（非構造化データ）に入るのは決まった 2 項目だけ | 守る（測らない） | — | — |
+| GHSA-8hc5-rmgf-qx6p | `keycloak-ldap-federation`・`keycloak-services` | low | LDAP の問い合わせへの挿し込みで、居る利用者名を知る | LDAP（利用者の連携）が無い | 当たらない | — | — |
+| GHSA-5968-qw33-h47j | `keycloak-services` | medium | GHSA-cvg2-7c3j-g36j の重複 | GHSA-cvg2-7c3j-g36j と同じ | 守る（測る） | `RT-486.1`・`RT-433` | THR-RFC9700-4.1-1 |
+| GHSA-cvg2-7c3j-g36j | `keycloak-services` | medium | ワイルドカードを付けた `redirect_uri` で、禁じたスキームを通す（反射型 XSS） | ワイルドカードは無く、登録の値と序数で完全一致させる（例外はループバックの IP のポートだけ）。form_post は http・https に限る | 守る（測る） | `RT-486.1`・`RT-433` | THR-RFC9700-4.1-1 |
+| GHSA-mpwq-j3xf-7m5w | `keycloak-services` | high | URL を復号してから照らすので、ブラウザと違うホストに読む | 復号も正規化もせず、受けたままの文字列を登録の値と完全一致させる | 守る（測る） | `RT-486.1`・`RT-245.4` | THR-RFC9700-4.1-1 |
+| GHSA-9vm7-v8wj-3fqw | `keycloak-core` | medium | `form_post.jwt`（JARM）で、form_post の修正を越える | スキームの確かめは JARM の分岐より前にあり、`form_post.jwt` にも効く | 守る（測る） | `RT-433` | THR-RFC9700-4.1-1 |
+| GHSA-3hrr-xwvg-hxvr | `keycloak-core` | low | GHSA-cq42-vhv7-xr7p の重複 | GHSA-cq42-vhv7-xr7p と同じ | 守る（測る） | `RT-569.2`・`RT-257.2` | THR-MPAS-BF-4 |
+| GHSA-mrv8-pqfj-7gp5 | `keycloak-services` | high | `redirect_uri` の照合のパスの辿り（`..`）で、許したホストを越える | ワイルドカードも接頭辞の照合も無く、完全一致 | 守る（測る） | `RT-486.1` | THR-RFC9700-4.1-1 |
+| GHSA-4f53-xh3v-g8x4 | `keycloak-services` | medium | パスワードだけで認証した攻撃者が、2 つ目の要素を登録し、段階を上げた認証に使う | 2FA を有効にした利用者は、パスワードだけではサインインが済まない（2FA の途中は認証 Cookie が無い）。要素を足す画面は、サインイン済みの管理画面だけ | 守る（測らない） | — | THR-ASVS-7.5.1 |
+| GHSA-8rmm-gm28-pj8q | `keycloak-services` | medium | SAML の POST Binding の ACS URL に `javascript:` を許し、form の送信で XSS | **当たる。** SAML2 の IdP の役は、登録した ACS URL（`redirect_uri_saml`）を、スキームを見ずに POST の form の action に出す。登録の画面も絞らない。動的登録では設定できない | 当たる（#625） | — | THR-CVE-KC-6 |
+| GHSA-46c8-635v-68r2 | `keycloak-services` | medium | 動的登録の「信頼するドメイン」の正規表現が緩い | ホストで動的登録を許す方針が無い。可否はトークンの scope と `software_statement` の発行者で決める | 当たらない | — | — |
+| GHSA-j628-q885-8gr5 | `keycloak-services` | medium | WebAuthn のブラウザの側のエラーを、符号化せずにログに書く（ログの注入） | WebAuthn の失敗は、`LogSanitizer.Sanitize`（改行を潰し、長さを切る）を通して書く | 守る（測らない） | — | — |
+| GHSA-m6q9-p373-g5q8 | `keycloak-services` | high | `checkLoginIframe` が、送り元を確かめずに別オリジンのメッセージを受ける | Session Management（`check_session_iframe`）を持たない | 当たらない | — | — |
+| GHSA-72vp-xfrc-42xm | `keycloak-services` | high | ワイルドカードの `redirect_uri` の照合のパスの辿り | GHSA-mrv8-pqfj-7gp5 と同じ | 守る（測る） | `RT-486.1` | THR-RFC9700-4.1-1 |
+| GHSA-c9h6-v78w-52wj | `keycloak-services` | medium | `prompt=login` の再認証で、別の利用者の新しいセッションが前と同じ sid を持つ | サインインのたびに、OP のセッションの識別子（sid の元）を作り直す | 守る（測る） | `RT-310.3` | THR-ASVS-7.2.4 |
+| GHSA-7fpj-9hr8-28vh | `keycloak-services` | low | トークンの種類を確かめず、logout_token をアクセス トークンに引き換える | Token Exchange が無い。資源の側は `typ`=`at+jwt` だけを受ける | 守る（測る） | `RT-486.6` | THR-RFC8725-2.8-2 |
+| GHSA-4vrx-8phj-x3mg | `keycloak-services` | high | GHSA-69fp-7c8p-crjr の重複 | GHSA-69fp-7c8p-crjr と同じ | 守る（測らない） | — | — |
+| GHSA-69fp-7c8p-crjr | `keycloak-services` | high | PAR のクライアントが送った値を、Cookie に平文で入れる | 未サインインの `request_uri` の要求は、戻り先の URL でサインインの画面へ送るだけで、要求の値を Cookie に書かない。要求を Cookie に預ける口（SAML の POST の要求・ID 連携の状態）は暗号化する | 守る（測らない） | — | — |
+| GHSA-2cww-fgmg-4jqc | `keycloak-services` | high | 権限の低い利用者が、管理の機能を使える | 管理の REST API・細かい管理の権限が無い | 当たらない | — | — |
+| GHSA-4vc8-pg5c-vg4x | `keycloak-services` | low | メアドを利用者名にでき、既存のメアドと重ねて、本人がサインイン・リセットできなくなる | 利用者名に `@` を禁じる（登録・管理者の作成）。サインインは `@` を含めばメアドで引き、メアドは一意 | 守る（測る） | `RT-257.2` | — |
+| GHSA-cq42-vhv7-xr7p | `keycloak-services` | low | メアドの形の利用者名を使い、ほかの利用者をロックアウトさせる | 利用者名に `@` を禁じる。ロックアウトの間もパスキーは通す。送信元ごとの上限もある | 守る（測る） | `RT-569.2`・`RT-257.2` | THR-MPAS-BF-4 |
+| GHSA-gmrm-8fx4-66x7 | `keycloak-core` | low | LDAP の試しの口で、接続の資格情報を漏らす（重複） | LDAP・管理コンソールが無い | 当たらない | — | — |
+| GHSA-8wm9-24qg-m5qj | `keycloak-services` | medium | GHSA-gc7q-jgjv-vjr2 の重複 | GHSA-gc7q-jgjv-vjr2 と同じ | 守る（測る） | `RT-316.1`・`RT-316.2` | THR-MPAS-BF-1 |
+| GHSA-j76j-rqwj-jmvv | `keycloak-services` | high | GHSA-5rxp-2rhr-qwqv の重複 | GHSA-5rxp-2rhr-qwqv と同じ | 当たらない | — | — |
+| GHSA-g4gc-rh26-m3p5 | `keycloak-core` | medium | `referrer`・`referrer_uri` のパラメタでのオープン リダイレクト | その 2 つのパラメタを受ける口が無い | 当たらない | — | — |
+| GHSA-57rh-gr4v-j5f6 | `keycloak-core` | medium | GHSA-xmmm-jw76-q7vg の重複 | GHSA-xmmm-jw76-q7vg と同じ | 当たる（受け入れた） | `RT-585.1`・`RT-569.7` | THR-ASVS-6.5.5 |
+| GHSA-w97f-w3hq-36g2 | `keycloak-core` | high | 1 つの物に持てる属性の数に上限が無く、資源を使い切らせる | 利用者が任意の属性を足す口が無い（列は決まっていて、非構造化データは 2 項目 × 512 文字） | 当たらない | — | — |
+| GHSA-gc7q-jgjv-vjr2 | `keycloak-services` | medium | 同時のサインインの試みが、ロックアウトの確かめを通り、上限より多く当てられる | 失敗の数えは、DB では読んだ値が合うときだけ書き（ConcurrencyStamp）、競合すれば読み直して当て直す（#316）。両版で、上限 20 の利用者に間違ったパスワードを同時に 80 回送ると、照合して断ったのは 19 回で、残りはロックアウトの画面だった（2026-12-29 に一時的なテストで確かめた） | 守る（測る） | `RT-316.1`・`RT-316.2` | THR-MPAS-BF-1 |
+| GHSA-vvf8-2h68-9475 | `keycloak-services` | high | GHSA-w8gr-xwp4-r9f7 の重複 | 同じ | 守る（測る） | `RT-545.1` | THR-RFC9700-4.1-3 |
+| GHSA-w8gr-xwp4-r9f7 | `keycloak-services` | medium | ループバックの `redirect_uri` の例外の照合が緩く、ほかの宛先へ送る | 例外はループバックの IP の http だけで、ポートを除いた完全一致。`localhost` は例外にしない。`127.0.0.1.evil`・`127.0.0.1@evil` は当てない（#545） | 守る（測る） | `RT-545.1` | THR-RFC9700-4.1-3 |
+| GHSA-5rxp-2rhr-qwqv | `keycloak-services` | high | Elytron の SAML アダプタのセッションの固定 | アダプタを持たない | 当たらない | — | — |
+| GHSA-xmmm-jw76-q7vg | `keycloak-core` | medium | TOTP のコードが刻みより長く通る | 認証アプリのコードは前後 1 刻み（最長およそ 90 秒）で受ける（RFC 6238 §5.2 の遅れと時計のずれのため。#585 の人の判断）。使ったコードは記録して 2 回目を断る（`TwoFactorCodeLedger`）。net48 版には認証アプリの 2FA が無い | 当たる（受け入れた） | `RT-585.1`・`RT-569.7` | THR-ASVS-6.5.5 |
+| GHSA-j3x3-r585-4qhg | `keycloak-services` | medium | GHSA-wq8x-cg39-8mrr の重複 | 同じ | 当たらない | — | — |
+| GHSA-wq8x-cg39-8mrr | `keycloak-services` | high | 管理の検索の口の ReDoS | 管理の REST API。MPAS の正規表現は固定の E.164 の 1 つだけ | 当たらない | — | — |
+| GHSA-93ww-43rr-79v3 | `keycloak-core` | high | TLS を終える逆プロキシの後ろで、ヘッダのクライアント証明書を信じる | 証明書は TLS の接続からだけ取る。ヘッダから読む口が無い | 当たらない | — | THR-RFC9700-4.13-1 |
+| GHSA-rq4w-cjrr-h8w8 | `keycloak-services` | medium | GHSA-gvgg-2r3r-53x7 の重複 | 同じ | 当たらない | — | — |
+| GHSA-q4xq-445g-g6ch | `keycloak-core` | low | 管理コンソールの認可サービスの XSS | 管理コンソール・認可サービス | 当たらない | — | — |
+| GHSA-gvgg-2r3r-53x7 | `keycloak-services` | medium | 組織のマッパがメアドの形だけで組織に属するとトークンに書く | Organizations | 当たらない | — | — |
+| GHSA-2935-2wfm-hhpv | `keycloak-services` | medium | JWT のクライアント認証の使い切りの記録を `exp` まで持ち、記録が増え続ける | **当たる。** `client_assertion` と JWT Bearer の `assertion` の使い切りの記録は `exp` の 60 秒後まで持ち、`exp` と今との差に上限が無い（両版で、10 年後の `exp` の `client_assertion` を受けた。2026-12-29 に確かめた）。送れるのは鍵を登録したクライアントだけで、使い回しは `jti` の記録が断つ。CIBA の要求と FAPI の Request Object には 60 分の上限がある | 当たる（#626） | — | THR-CVE-KC-7 |
+| GHSA-fx44-2wx5-5fvp | `keycloak-services` | medium | GHSA-5jfq-x6xp-7rw2 の重複 | 同じ | 守る（測らない） | — | THR-ASVS-6.3.4 |
+| GHSA-r934-w73g-v4p8 | `keycloak-services` | high | GHSA-hw58-3793-42gg の重複 | 同じ | 守る（測らない） | — | THR-OIDC-16.17-1 |
+| GHSA-hw58-3793-42gg | `keycloak-services` | high | 外へ出す TLS の確かめが設定で飛ぶ | 確かめを外す設定が無く、.NET の既定で確かめる | 守る（測らない） | — | THR-OIDC-16.17-1 |
+| GHSA-5jfq-x6xp-7rw2 | `keycloak-services` | medium | 求めた操作（2FA の設定）を済ませていない利用者に、別の口がトークンを出す | 2FA を求める利用者は、画面のすべての口で 2FA の設定へ送る（`TwoFactorEnrollmentFilter`）。ROPC は断る。`RT-569.4`・`.5` は特別な構成で TESTCASES.md に無い | 守る（測らない） | — | THR-ASVS-6.3.4 |
+| GHSA-gj52-35xm-gxjh | `keycloak-services` | medium | GHSA-xhpr-465j-7p9q の重複 | 同じ | 当たらない | — | — |
+| GHSA-83j7-mhw9-388w | `keycloak-services` | medium | GHSA-27gp-8389-hm4w の重複 | 同じ | 当たらない | — | — |
+| GHSA-xhpr-465j-7p9q | `keycloak-services` | medium | ID 連携の最初のサインインで、利用者がメアドを書き換え、確認のメールで結び付けさせる | メアドを直す画面も結び付けの確認のメールも無い。結び付けは上流が検証済みと言ったときだけ（#140）。2FA の利用者は結び付けない（#562） | 当たらない | — | THR-ASVS-6.8.1 |
+| GHSA-27gp-8389-hm4w | `keycloak-services` | medium | FGAP v2 で manage-users の管理者が自分に realm-admin を付ける | FGAP | 当たらない | — | — |
+| GHSA-qj5r-2r5p-phc7 | `keycloak-services` | medium | GHSA-m4j5-5x4r-2xp9 の重複 | 同じ | 守る（測らない） | — | — |
+| GHSA-m4j5-5x4r-2xp9 | `keycloak-services` | medium | メアドの特殊な文字で SMTP のコマンドを挿し込む | 画面のメアドは `[EmailAddress]` で確かめ、送信は `System.Net.Mail` の `MailMessage`（宛先を `MailAddress` として読む）で、SMTP のコマンドを自分で組み立てない。CR・LF を含むメアドは、`EmailAddressAttribute` も `MailAddress` も断る（2026-12-29 に PowerShell 7 で確かめた）。E2E は SMTP を使わないので測れない | 守る（測らない） | — | — |
+| GHSA-895x-rfqp-jh5c | `keycloak-services` | medium | クライアントの scope を外しても、出した refresh_token が前の範囲で使える | MPAS に `offline_access` は無い。**同じ型として、更新は預けた payload の scope のまま作り、今の登録の scope で絞り直さない**（ほかのグラントは絞る）。登録の `grant_types` から `refresh_token` を外す・クライアントを消すと、更新は断る | 当たる（#627） | — | THR-CVE-KC-8 |
+| GHSA-64w3-5q9m-68xf | `keycloak-services` | medium | Remember Me を切っても既存のセッションは長いまま | サーバの側の寿命を変える Remember Me の設定は無い。絶対の上限は要求のたびに今の設定で数える | 守る（測らない） | — | THR-ASVS-7.1.1 |
+| GHSA-rg35-5v25-mqvp | `keycloak-services` | medium | 同じブラウザで、ほかの利用者が前の利用者のセッションを引き継ぐ | 記録はチケットの利用者と同じときだけ使い続け、違えば新しい識別子で作り前の記録を消す | 守る（測らない） | — | THR-ASVS-7.2.4 |
+| GHSA-6q37-7866-h27j | `keycloak-services` | low | 管理の REST API のロールの口 | 管理の REST API | 当たらない | — | — |
+| GHSA-m2w5-7xhv-w6fh | `keycloak-services` | low | 入れ替える refresh_token の確かめと更新が原子的でない | 使用済みの印は 1 回の書き込みで決める（`MarkAsUsed`。#332） | 守る（測る） | `RT-332.2` | THR-RFC9700-4.14-1 |
+| GHSA-wv3h-x6c4-r867 | `keycloak-services` | medium | Token Exchange で、無効にした利用者にトークンを出す | Token Exchange が無い（更新は消された利用者を断る） | 当たらない | — | — |
+| GHSA-594w-2fwp-jwrc | `keycloak-services` | low | 管理の REST API がスキーマを出す | 管理の REST API | 当たらない | — | — |
+| GHSA-63v5-26vq-m4vm | `keycloak-services` | low | SAML の SP で `SubjectConfirmationData` の `NotOnOrAfter` を確かめない | 部品が 2 か所の `NotOnOrAfter` の早い方で確かめる | 守る（測る） | `RT-485.2` | THR-ASVS-6.8.3 |
+| GHSA-g78x-7vwx-9f58 | `keycloak-services` | low | 管理 API で隠した属性を読む | 管理の REST API | 当たらない | — | — |
+| GHSA-fm6w-rrp3-2x4w | `keycloak-services` | medium | UMA のポリシーの更新 | UMA | 当たらない | — | — |
+| GHSA-37gf-gmxv-74wv | `keycloak-services` | high | JWT の認可グラントで、無効にした IdP の鍵の assertion を受ける | JWT Bearer の発行者はクライアント自身（#553）。外部の IdP の一覧を持たない。`software_statement` の発行者は `Enabled` を見る | 当たらない | — | — |
+| GHSA-hcvw-475w-8g7p | `keycloak-services` | high | 組織の招待のトークンの署名を確かめない | Organizations | 当たらない | — | — |
+| GHSA-fjf4-6f34-w64q | `keycloak-services` | low | Docker の登録の口 | Docker の口が無い | 当たらない | — | — |
+| GHSA-7g5x-9c4v-4w5r | `keycloak-services` | low | WebAuthn の登録で、direct の attestation の設定なのに `fmt: none` を受ける | attestation を求める方針が無い | 当たらない | — | — |
+| GHSA-m297-3jv9-m927 | `keycloak-services` | high | 無効にした IdP でも、前に作ったサインインの要求で ID 連携できる | 戻りの口は上流を引き直し、`IsUsable`（Enabled）でない上流はエラー画面 | 守る（測らない） | — | — |
+| GHSA-xh32-c9wx-phrp | `keycloak-services` | low | 管理の口で隠した属性を読む | 管理の REST API | 当たらない | — | — |
+| GHSA-8g9r-9wjw-37j4 | `keycloak-services` | medium | 弱い認証のセッションで 2FA を消し、自分の 2FA を付ける | 2FA の利用者は、どの経路でも 2FA を通らないとセッションにならない。2FA の変更はパスワードも求める | 守る（測る） | `RT-294.64`・`RT-568.2`・`RT-568.3`・`RT-562.2`・`RT-569.3` | THR-ASVS-7.5.1 |
+| GHSA-x4p7-7chp-64hq | `keycloak-server-spi-private`・`keycloak-services` | high | IdP から始まる SAML のサインインで、無効にした IdP の応答を受ける | IdP から始まる応答を受けない（#449）。上流は `IsUsable` で引き直す | 守る（測る） | `RT-449.3` | THR-RFC9700-4.7-2 |
+| GHSA-4pgc-gfrr-wcmg | `keycloak-services` | medium | UMA の resource_set | UMA | 当たらない | — | — |
+| GHSA-rhgq-f8x5-j2jc | `keycloak-services` | low | Organizations の identity-first で利用者が居るかが分かる | Organizations。MPAS 自身の列挙は THR-MPAS-ENUM-2（`RT-570.1`） | 当たらない | — | — |
+| GHSA-22rm-wp4x-v5cx | `keycloak-services` | low | 更新の要求の値が back-channel logout の URL に入り SSRF | `backchannel_logout_uri` は登録の値だけで、要求の値は入らない。行き先も確かめる（#426） | 守る（測る） | `RT-426.3` | THR-HIST-C68-1 |
+| GHSA-q35r-vvhv-vx5h | `keycloak-model-jpa`・`keycloak-server-spi-private`・`keycloak-services` | medium | UMA の permission ticket の口 | UMA | 当たらない | — | — |
+| GHSA-7xf9-4jfc-wgm4 | `keycloak-services` | medium | manage-clients の権限で realm の管理者になる | FGAP | 当たらない | — | — |
+| GHSA-cjm2-j6cm-6p6m | `keycloak-services` | high | ワイルドカードの `redirect_uri` の許すパスを、`..;/` の辿りで抜ける | `redirect_uri` は登録と単純文字列比較で完全一致させる（ワイルドカード・前方一致は無い。#263・#306）。例外はループバックの IP のポートだけで、パスは完全一致のまま（#545） | 守る（測る） | `RT-306.2`・`RT-545.1` | THR-RFC9700-4.1-1 |
+| GHSA-h4wv-g838-66g3 | `keycloak-services` | high | トークン エンドポイントに長い `scope` を送り、処理に時間をかけさせる（DoS） | scope の絞り込みは、扱う scope との照合だけで、要求の長さに比例する（二乗にならない）。`/token` には口ごとのレート制限があり、本文の大きさはサーバの既定の上限で抑える | 守る（測らない） | — | — |
+| GHSA-hj93-h7pg-fh6v | `keycloak-services` | high | 共有の使い切りの入れ物に、名前の空間と型の分け隔てが無く、認可コードを偽造できる | 認可コードは専用の表（`AuthenticationCodeDictionary`）に置き、キーはサーバが乱数で作る。使い切りの記録（`UsedOnce`）は名前の空間で分ける。どちらも、外から任意のキーで書き込む口は無い | 守る（測らない） | — | — |
+| GHSA-rx66-hj7g-28h7 | `keycloak-services` | medium | 使い切りの入れ物の記録を消させ、使ったアクション トークン（パスワードのリセットのリンク）を使い回す | 使い切りの記録を消すのは期限切れの掃除だけで、外からキーを指定して消す口は無い。パスワードのリセットのリンクは利用者の管理の部品のトークンで、リセットすると SecurityStamp が変わるので、同じリンクはもう通らない | 守る（測る） | `RT-597.8` | THR-CVE-KC-3 |
+| GHSA-f2hx-5fx3-hmcv | `keycloak-services` | high | UMA のポリシーの作成に、ほかの利用者の資源を混ぜる | UMA・認可サービスが無い | 当たらない | — | — |
+| GHSA-5v8v-xvjv-57x7 | `keycloak-services` | low | UMA のトークン エンドポイントが、署名を確かめる前の JWT の `azp` を `Access-Control-Allow-Origin` に返す | UMA が無い。MPAS の CORS は、口ごとのポリシーで、許すオリジンを登録から導く（要求の値は使わない。#265・#266） | 当たらない | — | — |
+| GHSA-m32f-8vh9-2hh3 | `keycloak-services` | medium | 組織の選択の画面で、組織の別名をインラインの `onclick` に入れる（蓄積型 XSS） | Organizations が無い | 当たらない | — | — |
+| GHSA-hm32-hfmw-rhvg | `keycloak-services` | medium | 機能（Account の REST API）を閉じても、版付きのパスの一部の口が動く | Account の REST API が無い | 当たらない | — | — |
+| GHSA-g8vr-x4qh-25qg | `keycloak-services` | medium | WebAuthn の登録で、サーバが資格情報の値（alg など）をポリシーと照らさない | 登録の options はサーバのセッションに置き、検証には部品（Fido2 4.2.0）の `MakeNewCredentialAsync` に元の options を渡す。部品は alg を options の `pubKeyCredParams` と、UV のフラグを `userVerification=required` と照らす（#561） | 守る（測らない） | — | — |
+| GHSA-83c4-ffjp-mxp9 | `keycloak-services` | medium | 照会（introspection）が失効の方針を守らず、失効したトークンを active にする | 照会はアクセス トークンの検証（`VerifyAccessToken`）と同じ失効の確かめを通るので、失効したものは active=false | 守る（測る） | `RT-294.38`・`EX-2.1` | THR-OIDC-16.18-1 |
+| GHSA-4x37-hw65-52w8 | `keycloak-services` | medium | 照会で、ほかの資源・クライアントに宛てたトークンのクレームを読む | ほかのクライアントに出したトークンには、active=false だけを返す（`CheckTokenOwner`。#194） | 守る（測る） | `EX-3.3` | THR-HIST-C2-1 |
+| GHSA-rrv7-3mqf-hxfr | `keycloak-services` | medium | 管理の API（evaluate-scopes）に任意の利用者の ID を渡し、個人情報を読む | 管理の REST API が無い | 当たらない | — | — |
+| GHSA-933f-rg6j-f46p | `keycloak-services` | medium | Account の Resources の利用者の検索で、ほかの利用者の情報を読む | UMA・Account の Resources が無い | 当たらない | — | — |
+| GHSA-w4p5-rfh6-cwrv | `keycloak-services` | medium | execute-actions のメールのリンクを使い回し、他人の利用者に認証器を登録する | メールのリンクで認証器を登録させる口が無い。パスキーの登録は、サインインした利用者の管理の画面だけ | 当たらない | — | — |
+| GHSA-c739-f6xw-6pv2 | `keycloak-services` | medium | Protection API の IDOR で、ほかの資源サーバの資源を読み書きする | Protection API が無い | 当たらない | — | — |
+| GHSA-hf67-5vvq-fm3r | `keycloak-services` | high | `/login-actions/restart` が URL のハンドルで認証の途中の状態を作り直し、セッションを固定する | URL のハンドルで引く、サーバの側の認証の途中の状態が無い。途中の状態は、保護した Cookie（`__Host-`。#566）でブラウザに結び付ける | 当たらない | — | — |
+| GHSA-rp95-xpg9-c2cq | `keycloak-services` | high | ワイルドカードの `redirect_uri` で、利用者情報（`@`）の読み違いから外のサイトへ送る | ワイルドカードが無く、完全一致。ループバックの例外は `http://127.0.0.1@evil/` に当てない（#545） | 守る（測る） | `RT-306.2`・`RT-545.1` | THR-RFC9700-4.1-1 |
+| GHSA-hq3p-w4xv-x7vp | `keycloak-services` | high | クライアントで禁じた Implicit を、クライアントの値を偽って通す | Implicit は、設定・登録の `response_types`・`grant_types`・登録種別（`ClientModePolicy`）で、同意の前に断る。発行のときにも見る（#294・#224） | 守る（測る） | `RT-294.55`・`21-1.1`・`RT-346.9` | THR-ASVS-10.4.4 |
+| GHSA-m6qj-3mpp-57v8 | `keycloak-services` | medium | 別のセッションの確かめの証明が上流の ID に結び付いておらず、上流の別の利用者が使えて結び付く | 別のセッションの確かめの証明が無い。結び付けは、いま処理している上流の応答の (iss, sub) で、その場で行う（#140・#151）。2FA の利用者には自動で結び付けない（#562） | 当たらない | — | — |
+| GHSA-wcvj-vpvw-9rr5 | `keycloak-services` | medium | 広い `redirect_uri` の登録と、同じパラメタの重ね | 広い登録（ワイルドカード）が無く、完全一致。POST の認可要求と PAR は、同じパラメタの 2 回を `invalid_request` で断る。**GET の認可要求は重ねを断らず、登録した値が先なら 2 回目を捨てて code を返す**（#630。どちらの順でも、登録していない値へは送らない。2026-12-29 に E2E で確かめた） | 守る（測る） | `RT-597.9`・`RT-359.3`・`RT-359.7`・`RT-359.11`・`RT-294.79` | THR-CVE-KC-4 |
+| GHSA-rr5q-3xwr-f323 | `keycloak-server-spi-private`・`keycloak-services` | medium | Token Exchange の長すぎる `subject_token` を黙って捨てる | Token Exchange が無い（コードを grep して確かめた） | 当たらない | — | — |
+| GHSA-q6h7-xxp7-7429 | `keycloak-services` | medium | ロックアウトされた利用者に、CIBA でトークンを出す | MPAS のロックアウトは、パスワードの総当たりだけを止め、ほかの要素は通す（#569 の決め。パスキーもロックアウトの間に通す）。CIBA の承認は認証デバイスで行い、パスワードを使わない。人の判断で、方針どおり当たらないとした | 当たらない | — | THR-MPAS-BF-4 |
+| GHSA-p3v8-fm5p-v84h | `keycloak-services` | medium | JWE の Request Object の中身が署名なしでも受ける | JWE の Request Object を受けない。`none` と署名の無いものは断る | 守る（測る） | `RT-370.3`・`RT-374.2` | THR-RFC8725-2.3-1 |
+| GHSA-fqjh-8322-vgrv | `keycloak-services` | medium | SAML ECP（SOAP）の faultstring の違いから、クライアントのプロトコルを知る | ECP・SOAP の口が無い | 当たらない | — | — |
+| GHSA-8hcx-p7m8-gc28 | `keycloak-services` | high | GHSA-32h4-44jj-c5vx の重複 | 同じ | 当たらない | — | — |
+| GHSA-33j3-g875-37rp | `keycloak-services` | medium | クライアントの方針で禁じた ROPC が、条件の組み合わせで素通りする | ROPC は、設定と `ClientModePolicy`（normal だけ）の両方で決まる | 守る（測る） | `21-1.1` | THR-ASVS-10.4.4 |
+| GHSA-4q93-v92x-p89f | `keycloak-server-spi-private`・`keycloak-services` | medium | Organizations を閉じても、トークンに組織の情報が出る | Organizations が無い | 当たらない | — | — |
+| GHSA-cpf7-j4cf-vqx4 | `keycloak-services` | medium | 動的登録の口に崩れた `Authorization: Bearer` を送り 500 にする | ヘッダは部品の `AuthenticationHeader.GetAccessToken` で読み、読めなければ 401 | 守る（測る） | `RT-597.6`・`RT-488.8` | THR-CVE-KC-1 |
+| GHSA-v5g5-wwmp-jppw | `keycloak-services` | medium | 再び起動すると、失効の仕組みが戻り、失効した refresh_token を使い回せる | refresh_token の使用済み（`UsedDate`）と失効の記録は、DB のストアでは表に書くので、起動し直しても残る。`mem` のストアはプロセスのメモリに持つので、起動し直すと失効の記録も refresh_token そのものも消える（`mem` は開発・試験用。失効させたアクセス トークンは、起動し直すと `exp` まで通るとみている。動かしていない）。起動し直しを測るテストは無い | 守る（測らない） | — | THR-RFC9700-4.14-1 |
+| GHSA-6g26-7cx5-mrrg | `keycloak-services` | low | 委任した管理者が、隠すはずの利用者の属性を読む | FGAP・管理の REST API が無い | 当たらない | — | — |
+| GHSA-q929-g23j-2rc7 | `keycloak-services` | medium | GHSA-r7rc-c989-86g6 の重複 | 同じ | 守る（測る） | `RT-346.1`・`RT-307.11` | — |
+| GHSA-gfv4-4vr2-rr4g | `keycloak-services` | medium | GHSA-w3p3-7cjg-vgfw の重複 | 同じ | 当たらない | — | — |
+| GHSA-7pm9-g8jh-3m74 | `keycloak-services` | medium | GHSA-9jrw-8xf7-xqhq の重複 | 同じ | 当たらない | — | — |
+| GHSA-79qw-g39g-mfxc | `keycloak-policy-enforcer`・`keycloak-services` | high | GHSA-f5p5-6xmx-p252 の重複 | 同じ | 当たらない | — | — |
+| GHSA-37j9-56gh-j2r7 | `keycloak-services` | high | GHSA-v3f7-2p4r-mwfw の重複 | 同じ | 守る（測る） | `RT-433`・`RT-427.3`・`RT-426.3` | THR-ASVS-3.2.2 |
+| GHSA-gqj5-2xp5-3qmp | `keycloak-services` | high | GHSA-j97h-3f8r-mrjr の重複 | 同じ | 守る（測る） | `RT-552.2`・`RT-410.2`・`EX-7.3`・`RT-553.1` | THR-RFC8725-2.1-2 |
+| GHSA-32h4-44jj-c5vx | `keycloak-services` | high | FGAP の限られた管理者が、クライアントの scope の対応に任意のロールを入れる | FGAP が無い | 当たらない | — | — |
+| GHSA-794g-x443-36f7 | `keycloak-services` | high | 署名の無い SAML の応答で、暗号化した Assertion を確かめずに受ける | `EncryptedAssertion` を受けない（コードを grep して確かめた） | 当たらない | — | — |
+| GHSA-4gv3-mc9p-5wqc | `keycloak-services` | critical | パスワードのリセットで、メールのリンクを踏まずに新しいパスワードを決める | リセットは、メールで届いた `code` を `ResetPasswordAsync` で確かめたときだけ | 守る（測る） | `RT-294.33`・`RT-294.7`・`RT-294.27` | THR-HIST-C30-1 |
+| GHSA-r7rc-c989-86g6 | `keycloak-services` | medium | 管理者が止めたクライアントを、登録のアクセス トークンで有効に戻す | 止める状態が無い（消す）。消すと RAT の行が無くなり 401。PUT では、管理画面で決めた登録種別と締める項目を下げられない（#346・#307） | 守る（測る） | `RT-346.1`・`RT-307.11` | — |
+| GHSA-f5p5-6xmx-p252 | `keycloak-policy-enforcer`・`keycloak-services` | high | Policy Enforcer（アダプタ）が URL を方針の外と比べ違える | アダプタが無い。認可は属性（`[Authorize]`・ロール）で決める | 当たらない | — | — |
+| GHSA-w3p3-7cjg-vgfw | `keycloak-services` | medium | UMA の permission ticket の接頭辞で、同じ型の資源にすべて入る | UMA が無い | 当たらない | — | — |
+| GHSA-9jrw-8xf7-xqhq | `keycloak-services` | medium | 管理者が keystore に任意のパスを渡し、ファイルの在りかを探る | 管理の REST API が無い | 当たらない | — | — |
+| GHSA-v3f7-2p4r-mwfw | `keycloak-services` | high | 大文字小文字を混ぜた `javascript:`・`data:` の `redirect_uri` で、URI の確かめを抜ける（XSS） | URI を画面に出す口では http・https だけを通す（#433・#426・#427・#459） | 守る（測る） | `RT-433`・`RT-427.3`・`RT-426.3` | THR-ASVS-3.2.2 |
+| GHSA-j97h-3f8r-mrjr | `keycloak-services` | high | JWT Authorization Grant の alg の取り違えで、連携した利用者を装う | JWT Bearer のグラントは `sub`＝`client_id` だけを受け（#553）、1 つの鍵は 1 つの alg でだけ受ける（#552） | 守る（測る） | `RT-552.2`・`RT-410.2`・`EX-7.3`・`RT-553.1` | THR-RFC8725-2.1-2 |
+
+**集計**：当たらない 84 件・守る 85 件（うち測らない 23 件）・当たる 7 件・当たる（受け入れた）4 件。
+
+- **当たる 7 件は、公開の Issue で直す**：#624（リセットのリンクを要求の `Host` から作る。2 件）・#625（SAML2 の POST Binding の ACS URL のスキーム。2 件）・#626（`client_assertion` の `exp` の上限）・#627（更新で今の登録の scope で絞り直さない）・#628（`EnableSignupProcess=false` でも外部ログイン・ID 連携が利用者を作る）。直したら、その行を「守る」にし、threat.md の `THR-CVE-KC-5`〜`9` を「測る」にする
+- **当たる（受け入れた）4 件**：利用者名の紛らわしい文字（GHSA-pf38-cw3p-22q9・GHSA-mwm4-5qwr-g9pf）と、認証アプリのコードの前後 1 刻み（GHSA-xmmm-jw76-q7vg・GHSA-57rh-gr4v-j5f6。#585 の決め）
+- **方針として当たらないとしたもの**：ロックアウトの利用者の CIBA（GHSA-q6h7-xxp7-7429。#569 の決め）、SAML の鍵の証明書の期限（GHSA-xvv8-8wh9-9fh2。SAML V2.0 Metadata Interoperability Profile §2.6.1）
+- **#597 で足したテストは `RT-597.5`〜`.9`**（`AdvisoryTypeTests`。両版）。パスワードの変更の今のパスワード、動的登録の口の失効したトークンと崩れた `Authorization`、利用者の画面の `no-store`、使ったリセットのリンク、GET の認可要求の `redirect_uri` の重ね。**`RT-597.9` は、測って #630（GET の認可要求で同じパラメタの重ねを断らない）を見つけた**ので、`code` を返さないことは #630 まで観測にした（登録していない値へ送らないことは検証）
+- **守る（測らない）23 件**は、行ごとに理由を書いた。E2E で測れないもの（ログ・保存した行の中身・時刻の窓・起動し直し・配備の TLS）と、構成が要るもの（無効にした上流・特別な構成の 2FA の強制）が多い
+- **本題の外で見つけたもの**：利用者名の変更（`/Manage/ChangeUserName`）が `@` を含む利用者名を受ける（#629。弱点ではない。GHSA-4vc8-pg5c-vg4x を当てたときに気付いた）
