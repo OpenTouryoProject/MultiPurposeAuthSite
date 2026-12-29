@@ -46,6 +46,7 @@
 //*  2026/12/18  玄人 幸道         ROPC で照合に通った古い形のパスワードのハッシュを、今の形に置き換える ReplaceUserPasswordHash を足した（#575）
 //*  2026/12/20  玄人 幸道         出したアクセス トークンの範囲を、scope から読むようにした（#589）
 //*  2026/12/20  玄人 幸道         STS 専用モードでも、refresh_token を利用者の SecurityStamp に結び付ける（#595）
+//*  2026/12/29  玄人 幸道         refresh_token の範囲を、今の登録の範囲で絞る NarrowScopeOfRefreshToken を足した（#627）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -685,6 +686,60 @@ namespace MultiPurposeAuthSite.TokenProviders
             return string.IsNullOrEmpty(securityStampHash)
                 || string.Equals(securityStampHash,
                     CmnAccessToken.HashSecurityStamp(user.SecurityStamp), StringComparison.Ordinal);
+        }
+
+        /// <summary>預けた refresh_token の payload の範囲（`scope`）を、今の登録の範囲で絞る（#627）</summary>
+        /// <param name="client_id">client_id</param>
+        /// <param name="payload">預けた payload（`CheckUserOfRefreshToken` を通した後）</param>
+        /// <param name="narrowed">絞った payload（変わらなければ、渡した payload のまま）</param>
+        /// <returns>続けてよければ true。**預けた範囲が空でなく、絞った結果が空なら false**（`invalid_scope`。RFC 6749 §5.2）</returns>
+        /// <remarks>
+        /// **以前は、預けた payload の範囲のままアクセス トークンを作っていた**ので、**登録の範囲を狭めても、
+        /// それより前に出した refresh_token からは、外した範囲のアクセス トークンを作り続けられた**
+        /// （ほかのグラントは、発行のときに `Helper.FilterSupportedScopes(scopes, client_id)` で絞っている）。
+        /// **絞るのは、作るアクセス トークン（と照会の応答）だけ**。**入れ替えて出す新しい refresh_token には、元の範囲を預ける**
+        /// （RFC 6749 §6 : 新しい refresh_token の範囲は、要求の refresh_token の範囲と同じでなければならない）。
+        /// **読み方は、日付の形の文字列を日付に変えない**（`JwtUtil.TryParseObjectAsIs`。#403）。**読めなければ、渡した payload のまま**（後の作成が断る）。
+        /// </remarks>
+        internal static bool NarrowScopeOfRefreshToken(string client_id, string payload, out string narrowed)
+        {
+            narrowed = payload;
+
+            if (string.IsNullOrEmpty(payload))
+            {
+                return true;
+            }
+
+            JObject jobj = JwtUtil.TryParseObjectAsIs(payload);
+
+            if (jobj == null)
+            {
+                return true;
+            }
+
+            List<string> stored = CmnAccessToken.ScopesOf(jobj);
+
+            if (stored.Count == 0)
+            {
+                return true;
+            }
+
+            List<string> kept = new List<string>(Helper.FilterSupportedScopes(stored, client_id));
+
+            if (kept.Count == 0)
+            {
+                return false;
+            }
+
+            string scope = string.Join(" ", kept);
+
+            if (scope != string.Join(" ", stored))
+            {
+                jobj[OAuth2AndOIDCConst.scope] = scope;
+                narrowed = jobj.ToString(Formatting.None);
+            }
+
+            return true;
         }
 
         /// <summary>縛られているなら、同じ鍵の証明が在るか（#311 の段階 4）</summary>

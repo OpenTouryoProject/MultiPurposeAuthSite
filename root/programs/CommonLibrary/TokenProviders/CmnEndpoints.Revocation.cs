@@ -39,6 +39,7 @@
 //*  2026/12/19  玄人 幸道         照会の応答に scope・client_id を返すようにした（RFC 7662 §2.2。#584）
 //*  2026/12/20  玄人 幸道         照会の応答に写すクレームを、RFC 7662 §2.2 の名前の一覧に限った（nonce を返していた。#590）
 //*  2026/12/20  玄人 幸道         照会の応答から独自の scopes を消した（#589）
+//*  2026/12/29  玄人 幸道         refresh_token の照会でも、範囲を今の登録の範囲で絞り、空になれば active=false にした（#627）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -176,6 +177,13 @@ namespace MultiPurposeAuthSite.TokenProviders
                     //  **更新で断られるものは、active=false にする**（#294。`GrantRefreshTokenCredentials` と同じ確認）。
                     //    **SecurityStamp のハッシュも、ここで外れる**（メタデータに出さない）。
                     if (!CmnEndpoints.CheckUserOfRefreshToken(client_id, ref tokenPayload))
+                    {
+                        continue;
+                    }
+
+                    //  **範囲も、更新と同じく今の登録の範囲で絞る**（#627）。**絞った結果が空なら、更新で断られるので active=false。**
+                    //    **呼び出し元の登録で絞る** — **呼び出し元に出したものでなければ、下の `CheckTokenOwner` が断る。**
+                    if (!CmnEndpoints.NarrowScopeOfRefreshToken(client_id, tokenPayload, out tokenPayload))
                     {
                         continue;
                     }
