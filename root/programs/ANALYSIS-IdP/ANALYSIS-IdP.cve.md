@@ -199,7 +199,7 @@ advisory は、ほかのパッケージ（`keycloak-server-spi-private`・`keycl
 | GHSA-5r7w-pjx8-99qg | `keycloak-services` | medium | 戻り先を確かめず、オープン リダイレクタ | 3qh2 と同じ | 守る（測る） | `TC-1.3`・`RT-486.1`・`RT-597.3` | THR-RFC9700-4.1-1・THR-CVE-OIDC-2 |
 | GHSA-cf8f-w2c5-p5jr | `keycloak-core` | critical | サービス アカウントに推測できるメアドが付き、リセットで入れる | サービス アカウントの利用者を作らない（#544） | 当たらない | — | — |
 | GHSA-9695-w6h2-jpv9 | `keycloak-core` | medium | ほかの利用者の資格情報の ID を送り MFA を消す | 削除は利用者名を WHERE に入れる。測るテストは無い | 守る（測らない） | — | THR-ASVS-7.5.1 |
-| GHSA-8xj2-47xw-q78c | `keycloak-core` | medium | サインアウトした前の利用者の情報が次の利用者に見える | サーバの側は、要求ごとに今の Cookie の利用者を引き、サインアウトでセッションを終える（#559・#579）。両版の利用者の画面の応答に `Cache-Control: no-store` が付くので、ブラウザは画面を保管しない | 守る（測る） | `RT-597.7` | THR-CVE-KC-2 |
+| GHSA-8xj2-47xw-q78c | `keycloak-core` | medium | サインアウトした前の利用者の情報が次の利用者に見える | サーバの側は、要求ごとに今の Cookie の利用者を引き、サインアウトでセッションを終える（#559・#579）。画面のコントローラが継ぐ Open棟梁 の基底（`MyBaseMVController`・`MyBaseMVControllerCore`）が、設定 `FxCacheControl` が `on`（両版の雛形の既定）のとき `Cache-Control: no-store` を付けるので、ブラウザは画面を保管しない（`RT-597.7` は `/Manage/Index`・`/Manage/ChangePassword` を測る） | 守る（測る） | `RT-597.7` | THR-CVE-KC-2 |
 | GHSA-qgmm-f2qw-r95f | `keycloak-core` | medium | 例外のログにパスワードが漏れる | 例外のログは文言とスタックだけ。引数は IsDebug のときだけ | 守る（測らない） | — | — |
 | GHSA-jh7q-5mwf-qvhw | `keycloak-core` | medium | `request_uri` で SSRF | 登録した `request_uris` だけ、行き先も確かめる（#374・#376） | 守る（測る） | `RT-374.1`・`RT-374.2`・`RT-362.1` | THR-HIST-C68-1 |
 | GHSA-pcv5-m2wh-66j3 | `keycloak-core` | medium | 登録の口で、公開クライアントの情報を認証なしに読める | `registration_access_token` だけで読める（RFC 7592 §2.1） | 守る（測る） | `RT-307.12`・`RT-307.9` | THR-ASVS-10.4.7 |
