@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/29  玄人 幸道         新規（#597）
 //*  2026/12/29  玄人 幸道         Keycloak の advisory の型を測る RT-597.5〜.9 を足した（#597）
+//*  2026/12/29  玄人 幸道         RT-277.9 と同時に動かさない（SharedUserClientList。#597）
 //**********************************************************************************
 
 using System;
@@ -65,6 +66,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | **`RT-597.8`** | 使ったリセットのリンクを使い回す（Keycloak の GHSA-rx66-hj7g-28h7） | 同じ code の 2 回目では、パスワードが変わらない |
     /// | **`RT-597.9`** | 同じパラメタの重ねで、許していない宛先へ送る（Keycloak の GHSA-wcvj-vpvw-9rr5） | GET の認可要求の `redirect_uri` の重ねで、攻撃者の値へ送らない（重ねを断らず、登録した値が先なら code を返す。#630 で直すまで観測） |
     /// </remarks>
+    [Collection(SharedUserClientList.Name)]
     public class AdvisoryTypeTests : TargetTestBase
     {
         /// <summary>攻撃者のサイトの名前（どの値にも、これを入れる）</summary>

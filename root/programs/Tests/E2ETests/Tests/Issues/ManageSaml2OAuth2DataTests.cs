@@ -1,4 +1,4 @@
-//**********************************************************************************
+﻿//**********************************************************************************
 //* Copyright (C) 2026 Hitachi Solutions,Ltd.
 //**********************************************************************************
 
@@ -33,6 +33,7 @@
 //*  2026/10/16  玄人 幸道         登録の後始末を Infrastructure に出した（#305 の段階 2）
 //*  2026/10/20  玄人 幸道         RT-277.9〜.11（一覧）を足した（#307 の段階 5-a-2）
 //*  2026/10/21  玄人 幸道         backchannel_logout_uri の入力欄も見る（#310 の段階 2）
+//*  2026/12/29  玄人 幸道         RT-597.2・.6 と同時に動かさない（SharedUserClientList。#597）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -66,6 +67,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// core と netfx が同じ行を奪い合うことはない。
     /// **測り終えたら消す**（DB ストアでは次回に持ち越されるため）。
     /// </remarks>
+    [Collection(SharedUserClientList.Name)]
     public class ManageSaml2OAuth2DataTests : TargetTestBase
     {
         /// <summary>コンストラクタ</summary>
