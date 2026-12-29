@@ -692,7 +692,7 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <param name="client_id">client_id</param>
         /// <param name="payload">預けた payload（`CheckUserOfRefreshToken` を通した後）</param>
         /// <param name="narrowed">絞った payload（変わらなければ、渡した payload のまま）</param>
-        /// <returns>続けてよければ true。**預けた範囲が空でなく、絞った結果が空なら false**（`invalid_scope`。RFC 6749 §5.2）</returns>
+        /// <returns>続けてよければ true。**預けた範囲が空でなく、絞った結果が空なら false**（更新は `invalid_grant`、照会は `active=false`。RFC 6749 §5.2）</returns>
         /// <remarks>
         /// **以前は、預けた payload の範囲のままアクセス トークンを作っていた**ので、**登録の範囲を狭めても、
         /// それより前に出した refresh_token からは、外した範囲のアクセス トークンを作り続けられた**

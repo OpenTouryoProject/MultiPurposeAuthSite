@@ -21049,6 +21049,77 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - 応答
 
+## RT-627.1 **登録の `scope` を `openid email` から `openid` に狭めた後、それより前に出した refresh_token で更新すると、アクセス トークンの `scope` に `email` が無い。新しい refresh_token は元の範囲（`openid email`）を持ち、登録を戻すと `email` が戻る**
+
+| | |
+|---|---|
+| 観点 | **更新でも、預けた範囲を今の登録の範囲で絞ってから作る**（ほかのグラントと同じ。以前は預けた範囲のままで、外した `email` のアクセス トークンを作り続けられた）。**入れ替えて出す新しい refresh_token の範囲は、要求の refresh_token の範囲と同じ**（RFC 6749 §6 の MUST）なので、絞るのはアクセス トークンだけである。 |
+| 根拠 | #627 / RFC 6749 §6 |
+| テスト | `RT62701_登録のscopeを狭めた後の更新は外したscopeを出さない` |
+
+**手順**
+
+1. scope を openid email にして登録し、openid email の refresh_token を受け取る
+1. 登録の scope を openid に狭める（PUT）
+1. (1) の refresh_token で更新する
+1. 登録の scope を openid email に戻し、(3) の新しい refresh_token で更新する
+
+**検証（合否を判定する）**
+
+- HTTP の状態は 200
+- 登録に残した openid は載る
+- 登録から外した email は載らない
+- HTTP の状態は 200
+- 新しい refresh_token は元の範囲を持つので、email が戻る
+
+**観測（判定しない）**
+
+- アクセス トークンの scope
+- アクセス トークンの scope
+
+## RT-627.2 **登録の `scope` を `profile`（預けた `openid email` と重ならない）にした後、それより前に出した refresh_token で更新すると、`400` ＋ `invalid_grant` で断り、アクセス トークンを出さない。登録を `openid email` に戻しても、その refresh_token は使えない**
+
+| | |
+|---|---|
+| 観点 | **絞った結果が空なら、範囲の無いアクセス トークンを出さずに断る**（以前は預けた範囲のまま出していた）。**refresh_token を消費した後で断るので、その refresh_token は無効になる**（`invalid_grant`。要求に scope は無いので `invalid_scope` ではない。人の判断）。 |
+| 根拠 | #627 / RFC 6749 §5.2 |
+| テスト | `RT62702_登録のscopeが重ならなくなった後の更新は断る` |
+
+**手順**
+
+1. scope を openid email にして登録し、openid email の refresh_token を受け取る
+1. 登録の scope を profile にする（PUT）
+1. (1) の refresh_token で更新する
+1. 登録の scope を openid email に戻し、(1) の refresh_token で更新し直す
+
+**検証（合否を判定する）**
+
+- HTTP の状態は 400
+- error は invalid_grant
+- アクセス トークンを出さない
+- error は invalid_grant（断った refresh_token は、登録を戻しても使えない）
+- アクセス トークンを出さない
+
+## RT-627.3 **登録の `scope` を `openid` に狭めた後、refresh_token を照会すると `active=true` で `scope` は `openid`。`profile`（重ならない）にした後は `active=false`**
+
+| | |
+|---|---|
+| 観点 | **照会は、更新で出すものと同じ範囲を返す**（更新で断られるものは `active=false`。#294 と同じ考え）。 |
+| 根拠 | #627 / RFC 7662 §2.2 |
+| テスト | `RT62703_refresh_tokenの照会も今の登録のscopeで絞る` |
+
+**手順**
+
+1. scope を openid email にして登録し、openid email の refresh_token を受け取る
+1. 登録の scope を openid に狭めて、照会する
+1. 登録の scope を profile にして、照会する
+
+**検証（合否を判定する）**
+
+- active は true（JSON の真偽値）
+- scope は openid（email は外れる）
+- active は false（JSON の真偽値。更新で断られる）
+
 # FA. FAPI（クライアント登録ごとに通る経路）
 
 ## FA-1.1 client_mode=fapi1 のクライアントは、client_secret でも、PKCE(S256) だけ（クライアント認証なし）でも認可コードを引き換えられず、private_key_jwt なら引き換えられる

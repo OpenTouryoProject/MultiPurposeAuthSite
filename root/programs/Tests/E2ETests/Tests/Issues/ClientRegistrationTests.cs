@@ -107,7 +107,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | **`RT-307.7`** | **登録した `grant_types` が効く** |
     /// | **`RT-307.8`** | **登録した `scope` が効く**（DB に登録したクライアントでも） |
     /// | **`RT-627.1`** | **登録の `scope` を狭めた後の更新は、外した `scope` を出さない**（新しい refresh_token は元の範囲。#627） |
-    /// | **`RT-627.2`** | **登録の `scope` が預けた範囲と重ならなくなった後の更新は `invalid_scope`**（#627） |
+    /// | **`RT-627.2`** | **登録の `scope` が預けた範囲と重ならなくなった後の更新は `invalid_grant`**（その refresh_token はもう使えない。#627） |
     /// | **`RT-627.3`** | **refresh_token の照会も、今の登録の `scope` で絞る**（重ならなければ `active=false`。#627） |
     /// | **`RT-307.9`** | **`GET` で登録を読める**（`client_secret` は返さない） |
     /// | **`RT-307.10`** | **`PUT` で全置換でき、置換が実際に効く** |
@@ -5147,7 +5147,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             }
         }
 
-        /// <summary>RT-627.2 登録の scope が預けた範囲と重ならなくなった後の更新は、invalid_scope で断る</summary>
+        /// <summary>RT-627.2 登録の scope が預けた範囲と重ならなくなった後の更新は、invalid_grant で断る</summary>
         /// <param name="targetKey">core / netfx</param>
         /// <returns>Task</returns>
         [SkippableTheory]
@@ -5157,8 +5157,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient admin = this.Client(targetKey))
             {
                 TestReport r = this.Report("RT-627.2",
-                    "**登録の `scope` を `profile`（預けた `openid email` と重ならない）にした後、それより前に出した refresh_token で更新すると、`400` ＋ `invalid_scope` で断り、アクセス トークンを出さない**",
-                    "**絞った結果が空なら、範囲の無いアクセス トークンを出さずに断る**（以前は預けた範囲のまま出していた）。",
+                    "**登録の `scope` を `profile`（預けた `openid email` と重ならない）にした後、それより前に出した refresh_token で更新すると、`400` ＋ `invalid_grant` で断り、アクセス トークンを出さない。登録を `openid email` に戻しても、その refresh_token は使えない**",
+                    "**絞った結果が空なら、範囲の無いアクセス トークンを出さずに断る**（以前は預けた範囲のまま出していた）。"
+                    + "**refresh_token を消費した後で断るので、その refresh_token は無効になる**（`invalid_grant`。要求に scope は無いので `invalid_scope` ではない。人の判断）。",
                     "#627 / RFC 6749 §5.2");
 
                 r.Target("POST /token（grant_type=refresh_token。登録の scope を PUT で重ならないものにした後）");
@@ -5179,9 +5180,20 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     JsonResponse refreshed = await Flows.RefreshAsync(client, reg, refreshToken);
 
                     r.VerifyEqual("HTTP の状態は 400", "400", ((int)refreshed.StatusCode).ToString());
-                    r.VerifyEqual("error は invalid_scope", "invalid_scope", refreshed.String("error") ?? "（無い）");
+                    r.VerifyEqual("error は invalid_grant", "invalid_grant", refreshed.String("error") ?? "（無い）");
                     r.Verify("アクセス トークンを出さない", string.IsNullOrEmpty(refreshed.String("access_token")),
                         "出さない", string.IsNullOrEmpty(refreshed.String("access_token")) ? "出さない" : "**出した**");
+
+                    r.Step("(4) 登録の scope を openid email に戻し、(1) の refresh_token で更新し直す");
+
+                    await ClientRegistrationTests.UpdateScopeAsync(client, reg, uri, rat, "openid email");
+
+                    JsonResponse retried = await Flows.RefreshAsync(client, reg, refreshToken);
+
+                    r.VerifyEqual("error は invalid_grant（断った refresh_token は、登録を戻しても使えない）", "invalid_grant",
+                        retried.String("error") ?? "（無い）");
+                    r.Verify("アクセス トークンを出さない", string.IsNullOrEmpty(retried.String("access_token")),
+                        "出さない", string.IsNullOrEmpty(retried.String("access_token")) ? "出さない" : "**出した**");
                 });
 
                 r.Done();

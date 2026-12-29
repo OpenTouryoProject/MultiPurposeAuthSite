@@ -58,7 +58,7 @@
 //*  2026/12/18  玄人 幸道         ROPC で、古い形のパスワードのハッシュ（SuccessRehashNeeded）も成功として扱い、今の形に置き換える。E2E 専用の利用者のハッシュを戻すフックを足した（#575）
 //*  2026/12/19  玄人 幸道         ROPC は、2FA を有効にした利用者と、2FA を求める利用者（RequireTwoFactorFor）を断るようにした（OWASP ASVS 5.0.0 6.3.3。#569）
 //*  2026/12/20  玄人 幸道         STS 専用モードの ROPC は、パスワードを外のストアで確かめる（#595）
-//*  2026/12/29  玄人 幸道         refresh_token での更新で、範囲を今の登録の範囲で絞り直し、空になれば invalid_scope で断るようにした（新しい refresh_token には元の範囲を預ける。RFC 6749 §6。#627）
+//*  2026/12/29  玄人 幸道         refresh_token での更新で、範囲を今の登録の範囲で絞り直し、空になれば invalid_grant で断るようにした（新しい refresh_token には元の範囲を預ける。RFC 6749 §6。#627）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -556,7 +556,9 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                     //  **範囲を、今の登録の範囲で絞り直す**（#627）。**以前は預けた範囲のままで、登録の範囲を狭めても、外した範囲のアクセス トークンを作れた。**
                     //    **絞るのは作るアクセス トークンだけ**（`accessPayload`）。**新しい refresh_token には元の範囲を預ける**（RFC 6749 §6 の MUST。下の `tokenPayload`）。
-                    //    **絞った結果が空なら `invalid_scope`**（RFC 6749 §5.2）。**消費（`Receive`）の後で断る** — 新しいものを出さないので、一族はここで終わる（上の利用者の確かめと同じ）。
+                    //    **絞った結果が空なら `invalid_grant`**（RFC 6749 §5.2 : refresh_token が無効）。**`invalid_scope` にしない** — **要求に scope は無く**、
+                    //    **消費（`Receive`）の後で断るので、この refresh_token はもう使えない**（新しいものを出さないので、一族はここで終わる。上の利用者の確かめと同じ）。
+                    //    **登録を戻しても戻らない**（`invalid_scope` は、要求を直せば通るように読める）。
                     string accessPayload = tokenPayload;
 
                     if (!string.IsNullOrEmpty(tokenPayload)
@@ -567,7 +569,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                             RefreshTokenProvider.Delete(refresh_token);
                         }
 
-                        err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_scope);
+                        err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
                         err.Add(OAuth2AndOIDCConst.error_description, "None of the scopes of the refresh_token is allowed for the client now.");
                         return false;
                     }
