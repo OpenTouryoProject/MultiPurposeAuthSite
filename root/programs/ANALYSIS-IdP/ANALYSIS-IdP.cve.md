@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.cve.md — 似た製品の過去の脆弱性を、MPAS の同じ口に当てた結果
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その部品（Open棟梁 の `OpenTouryoAssemblies`） / 最終更新: 2026-12-29（#597 で作成。2 節の SAML の実装、3 節の OIDC・OAuth の実装、4 節の Keycloak を当てた。#624 で GHSA-959q-32g8-vvp7・GHSA-qgm9-232x-hwpx を「守る」にした）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その部品（Open棟梁 の `OpenTouryoAssemblies`） / 最終更新: 2026-12-29（#597 で作成。2 節の SAML の実装、3 節の OIDC・OAuth の実装、4 節の Keycloak を当てた。#624 で GHSA-959q-32g8-vvp7・GHSA-qgm9-232x-hwpx を、#625 で GHSA-3p62-6fjh-3p5h・GHSA-8rmm-gm28-pj8q を「守る」にした）
 
 **ほかの実装で実際に起きた弱点（GitHub Advisory Database の advisory）を、1 行 1 advisory で、MPAS の同じ口・同じ判定に当てた結果を書く**（水平展開。#597）。
 [`ANALYSIS-IdP.practice.md`](ANALYSIS-IdP.practice.md) の 8 節（似た製品の過去の脆弱性）の行の「当て方」は、本書を指す。
@@ -218,7 +218,7 @@ advisory は、ほかのパッケージ（`keycloak-server-spi-private`・`keycl
 | GHSA-c892-cwq6-qrqf | `keycloak-core` | medium | GHSA-5cc8-pgp5-7mpm の重複 | GHSA-5cc8-pgp5-7mpm と同じ | 当たらない | — | — |
 | GHSA-f5h4-wmp5-xhg6 | `keycloak-server-spi-private`・`keycloak-services` | low | `device_code` を、別のクライアントのトークンに引き換えさせる | `device_code` を出したクライアントと、トークン要求のクライアントを照らす（#387） | 守る（測る） | `RT-387.2` | THR-HIST-C42-1 |
 | GHSA-5cc8-pgp5-7mpm | `keycloak-core` | medium | 証明書の確かめ直しで、信頼のストアが無いと、どの証明書も受ける | アプリに、信頼のストアで確かめ直す処理が無い（Subject を照らすだけ。連鎖は TLS の層） | 当たらない | — | — |
-| GHSA-3p62-6fjh-3p5h | `keycloak-services` | critical | SAML の ACS URL・OIDC の戻り先の `javascript:` で XSS | OIDC の form_post は、http・https のときだけ自動送信の form を出す（#433）。**当たる：SAML2 の IdP の役の POST Binding は、登録した ACS URL のスキームを見ずに form の action に出す**（CSP の `script-src 'self'` で、今のブラウザは `javascript:` を動かさないとみている） | 当たる（#625） | `RT-433`（OIDC の側） | THR-CVE-KC-6 |
+| GHSA-3p62-6fjh-3p5h | `keycloak-services` | critical | SAML の ACS URL・OIDC の戻り先の `javascript:` で XSS | OIDC の form_post は、http・https のときだけ自動送信の form を出す（#433）。SAML2 の IdP の役の POST Binding も、返す先の ACS URL が http・https の絶対 URI でなければ応答を返さず、管理画面でも登録させない（**#625 で直した**。それまでは、登録した ACS URL のスキームを見ずに form の action に出していた） | 守る（測る） | `RT-433`（OIDC の側）・`RT-625.1`・`RT-625.2` | THR-CVE-KC-6 |
 | GHSA-3qh5-qqj2-c78f | `keycloak-services` | high | mTLS のクライアント証明書の連鎖を確かめず、ほかのクライアントを装う | 登録の `tls_client_auth_subject_dn` と証明書の Subject を、クライアントごとに照らす。連鎖と失効は TLS の層が確かめる（配備で決まる） | 守る（測る） | `FA-6.2`・`RT-461.1` | THR-ASVS-10.4.10 |
 | GHSA-c7xw-p58w-h6fj | `keycloak-core` | medium | メアドを変えても確認済みの印が残り、ほかの利用者を装う・締め出す | メアドは、新しいメアドに送った確認のリンクを踏んだときだけ変わる。メアドは一意 | 守る（測る） | `RT-277.6`・`RT-294.61` | — |
 | GHSA-5q66-v53q-pm35 | `keycloak-core` | high | 自分で登録するとき、パスワードが利用者の属性に平文で残る | 登録はパスワードを利用者の管理の部品に渡してハッシュにするだけ。属性（非構造化データ）に入るのは決まった 2 項目だけ | 守る（測らない） | — | — |
@@ -230,7 +230,7 @@ advisory は、ほかのパッケージ（`keycloak-server-spi-private`・`keycl
 | GHSA-3hrr-xwvg-hxvr | `keycloak-core` | low | GHSA-cq42-vhv7-xr7p の重複 | GHSA-cq42-vhv7-xr7p と同じ | 守る（測る） | `RT-569.2`・`RT-257.2` | THR-MPAS-BF-4 |
 | GHSA-mrv8-pqfj-7gp5 | `keycloak-services` | high | `redirect_uri` の照合のパスの辿り（`..`）で、許したホストを越える | ワイルドカードも接頭辞の照合も無く、完全一致 | 守る（測る） | `RT-486.1` | THR-RFC9700-4.1-1 |
 | GHSA-4f53-xh3v-g8x4 | `keycloak-services` | medium | パスワードだけで認証した攻撃者が、2 つ目の要素を登録し、段階を上げた認証に使う | 2FA を有効にした利用者は、パスワードだけではサインインが済まない（2FA の途中は認証 Cookie が無い）。要素を足す画面は、サインイン済みの管理画面だけ | 守る（測らない） | — | THR-ASVS-7.5.1 |
-| GHSA-8rmm-gm28-pj8q | `keycloak-services` | medium | SAML の POST Binding の ACS URL に `javascript:` を許し、form の送信で XSS | **当たる。** SAML2 の IdP の役は、登録した ACS URL（`redirect_uri_saml`）を、スキームを見ずに POST の form の action に出す。登録の画面も絞らない。動的登録では設定できない | 当たる（#625） | — | THR-CVE-KC-6 |
+| GHSA-8rmm-gm28-pj8q | `keycloak-services` | medium | SAML の POST Binding の ACS URL に `javascript:` を許し、form の送信で XSS | SAML2 の IdP の役は、返す先の ACS URL（`redirect_uri_saml`）が http・https の絶対 URI でなければ応答を返さない（`CmnEndpoints.CreateSamlResponse`）。登録の画面も http・https と `test_self_saml` に絞る（`AcsUrlList`）。動的登録では設定できない。**#625 で直した**（それまでは、スキームを見ずに POST の form の action に出し、登録の画面も絞らなかった） | 守る（測る） | `RT-625.1`・`RT-625.2` | THR-CVE-KC-6 |
 | GHSA-46c8-635v-68r2 | `keycloak-services` | medium | 動的登録の「信頼するドメイン」の正規表現が緩い | ホストで動的登録を許す方針が無い。可否はトークンの scope と `software_statement` の発行者で決める | 当たらない | — | — |
 | GHSA-j628-q885-8gr5 | `keycloak-services` | medium | WebAuthn のブラウザの側のエラーを、符号化せずにログに書く（ログの注入） | WebAuthn の失敗は、`LogSanitizer.Sanitize`（改行を潰し、長さを切る）を通して書く | 守る（測らない） | — | — |
 | GHSA-m6q9-p373-g5q8 | `keycloak-services` | high | `checkLoginIframe` が、送り元を確かめずに別オリジンのメッセージを受ける | Session Management（`check_session_iframe`）を持たない | 当たらない | — | — |
@@ -339,9 +339,9 @@ advisory は、ほかのパッケージ（`keycloak-server-spi-private`・`keycl
 | GHSA-v3f7-2p4r-mwfw | `keycloak-services` | high | 大文字小文字を混ぜた `javascript:`・`data:` の `redirect_uri` で、URI の確かめを抜ける（XSS） | URI を画面に出す口では http・https だけを通す（#433・#426・#427・#459） | 守る（測る） | `RT-433`・`RT-427.3`・`RT-426.3` | THR-ASVS-3.2.2 |
 | GHSA-j97h-3f8r-mrjr | `keycloak-services` | high | JWT Authorization Grant の alg の取り違えで、連携した利用者を装う | JWT Bearer のグラントは `sub`＝`client_id` だけを受け（#553）、1 つの鍵は 1 つの alg でだけ受ける（#552） | 守る（測る） | `RT-552.2`・`RT-410.2`・`EX-7.3`・`RT-553.1` | THR-RFC8725-2.1-2 |
 
-**集計**：当たらない 84 件・守る 87 件（うち測らない 23 件）・当たる 5 件・当たる（受け入れた）4 件（#597 で当てた時点では、守る 85 件・当たる 7 件。#624 で 2 件を直した）。
+**集計**：当たらない 84 件・守る 89 件（うち測らない 23 件）・当たる 3 件・当たる（受け入れた）4 件（#597 で当てた時点では、守る 85 件・当たる 7 件。#624・#625 で 2 件ずつを直した）。
 
-- **当てた時点で当たる 7 件は、公開の Issue で直す**：#624（リセットのリンクを要求の `Host` から作る。2 件。**直した**）・#625（SAML2 の POST Binding の ACS URL のスキーム。2 件）・#626（`client_assertion` の `exp` の上限）・#627（更新で今の登録の scope で絞り直さない）・#628（`EnableSignupProcess=false` でも外部ログイン・ID 連携が利用者を作る）。直したら、その行を「守る」にし、threat.md の `THR-CVE-KC-5`〜`9` を「測る」にする
+- **当てた時点で当たる 7 件は、公開の Issue で直す**：#624（リセットのリンクを要求の `Host` から作る。2 件。**直した**）・#625（SAML2 の POST Binding の ACS URL のスキーム。2 件。**直した**）・#626（`client_assertion` の `exp` の上限）・#627（更新で今の登録の scope で絞り直さない）・#628（`EnableSignupProcess=false` でも外部ログイン・ID 連携が利用者を作る）。直したら、その行を「守る」にし、threat.md の `THR-CVE-KC-5`〜`9` を「測る」にする
 - **当たる（受け入れた）4 件**：利用者名の紛らわしい文字（GHSA-pf38-cw3p-22q9・GHSA-mwm4-5qwr-g9pf）と、認証アプリのコードの前後 1 刻み（GHSA-xmmm-jw76-q7vg・GHSA-57rh-gr4v-j5f6。#585 の決め）
 - **方針として当たらないとしたもの**：ロックアウトの利用者の CIBA（GHSA-q6h7-xxp7-7429。#569 の決め）、SAML の鍵の証明書の期限（GHSA-xvv8-8wh9-9fh2。SAML V2.0 Metadata Interoperability Profile §2.6.1）
 - **#597 で足したテストは `RT-597.5`〜`.9`**（`AdvisoryTypeTests`。両版）。パスワードの変更の今のパスワード、動的登録の口の失効したトークンと崩れた `Authorization`、利用者の画面の `no-store`、使ったリセットのリンク、GET の認可要求の `redirect_uri` の重ね。**`RT-597.9` は、測って #630（GET の認可要求で同じパラメタの重ねを断らない）を見つけた**ので、`code` を返さないことは #630 まで観測にした（登録していない値へ送らないことは検証）

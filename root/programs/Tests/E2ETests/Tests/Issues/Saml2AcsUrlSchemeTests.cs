@@ -151,10 +151,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             {
                 TestReport r = this.Report("RT-625.2",
                     "**ACS URL が http・https の絶対 URI でない SP（登録の画面を通らない登録）の要求に、IdP は自動送信のフォーム（SAMLResponse）を返さない**",
-                    "**応答は、ACS URL を `<form action>` に出し、自動で送る画面で返す**（SAML Bindings §3.5。`PostBinding.cshtml`）。"
+                    "**応答は、ACS URL を `<form action>` に出し、自動で送る画面で返す**（`PostBinding.cshtml`）。"
                     + "**擬似スキームの action は、送ったところで IdP のオリジンのスクリプトとして動く**ので、**返す先が決まらないものとしてエラー画面にする**（#625。OIDC の form_post は #433）。"
                     + "**設定ファイルのクライアントと前からある登録は画面を通らない**ので、応答の側でも塞ぐ。",
-                    "SAML Bindings §3.5 / #625");
+                    "#625 / 設計：CmnEndpoints.CreateSamlResponse のコメント");
 
                 string clientId = KnownClients.SeededClientId(KnownClients.TestClient_56);
 

@@ -21014,6 +21014,41 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - 偽った Host の要求
 
+## RT-625.1 **管理画面（/Manage/AddSaml2OAuth2Data）は、ACS URL（RedirectUriSaml）が http・https の絶対 URI でなければ、入力のエラーにして登録しない**
+
+| | |
+|---|---|
+| 観点 | **IdP の役は、ACS URL を自動送信のフォームの action に出す**ので、**擬似スキームの ACS URL を登録させない**（#625）。**以前は長さしか見ておらず、`javascript:` の ACS URL も登録できた。** |
+| 根拠 | #625 / AcsUrlListAttribute |
+| テスト | `RT62501_管理画面はjavascriptのACSURLを登録しない` |
+
+**手順**
+
+1. client_id・client_secret を作ってから、ACS URL を擬似スキームにして「追加」を押す
+1. 登録されていないこと、入力のエラーが出ること
+
+**検証（合否を判定する）**
+
+- 登録されない（一覧に出ない）
+- 入力のエラーが出る
+
+## RT-625.2 **ACS URL が http・https の絶対 URI でない SP（登録の画面を通らない登録）の要求に、IdP は自動送信のフォーム（SAMLResponse）を返さない**
+
+| | |
+|---|---|
+| 観点 | **応答は、ACS URL を `<form action>` に出し、自動で送る画面で返す**（`PostBinding.cshtml`）。**擬似スキームの action は、送ったところで IdP のオリジンのスクリプトとして動く**ので、**返す先が決まらないものとしてエラー画面にする**（#625。OIDC の form_post は #433）。**設定ファイルのクライアントと前からある登録は画面を通らない**ので、応答の側でも塞ぐ。 |
+| 根拠 | #625 / 設計：CmnEndpoints.CreateSamlResponse のコメント |
+| テスト | `RT62502_ACSURLがjavascriptのSPに応答を返さない` |
+
+**検証（合否を判定する）**
+
+- 自動送信のフォームに SAMLResponse を入れない
+- フォームの action に擬似スキームを出さない
+
+**観測（判定しない）**
+
+- 応答
+
 # FA. FAPI（クライアント登録ごとに通る経路）
 
 ## FA-1.1 client_mode=fapi1 のクライアントは、client_secret でも、PKCE(S256) だけ（クライアント認証なし）でも認可コードを引き換えられず、private_key_jwt なら引き換えられる

@@ -33,7 +33,7 @@ namespace MultiPurposeAuthSite.ViewModels
     /// **空白で区切った値の 1 つ 1 つが、http・https の絶対 URI か、記号の `test_self_saml`（自己テストの受け口）であること**を確かめる。
     /// **IdP の役は、ACS URL を `<form action>` に出して自動で送る**（`PostBinding.cshtml`）ので、
     /// **`javascript:` などの擬似スキームを登録させると、送ったところで IdP のオリジンのスクリプトとして動く**。
-    /// **SAML の ACS URL に、ほかのスキームを使う理由は無い**（HTTP-POST Binding。SAML Bindings §3.5）。
+    /// **SAML の ACS URL に、ほかのスキームを使う理由は無いとみている**（応答は HTTP-POST Binding だけで返す。#445）。**スキームを絞るのは、仕様の求めではなく、MPAS の設計の判断**である（OIDC の form_post の #433 と同じ）。
     /// **空は通す**（ACS URL は任意の項目。長さは `StringLength` が見る）。
     /// **画面を通らない登録（設定ファイルのクライアントなど）は、応答を返すときに `CmnEndpoints.CreateSamlResponse` が見る。**
     /// </remarks>
