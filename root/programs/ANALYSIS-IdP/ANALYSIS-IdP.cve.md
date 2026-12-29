@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.cve.md — 似た製品の過去の脆弱性を、MPAS の同じ口に当てた結果
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その部品（Open棟梁 の `OpenTouryoAssemblies`） / 最終更新: 2026-12-29（#597 で作成。2 節の SAML の実装を当てた）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その部品（Open棟梁 の `OpenTouryoAssemblies`） / 最終更新: 2026-12-29（#597 で作成。2 節の SAML の実装と、3 節の OIDC・OAuth の実装を当てた）
 
 **ほかの実装で実際に起きた弱点（GitHub Advisory Database の advisory）を、1 行 1 advisory で、MPAS の同じ口・同じ判定に当てた結果を書く**（水平展開。#597）。
 [`ANALYSIS-IdP.practice.md`](ANALYSIS-IdP.practice.md) の 8 節（似た製品の過去の脆弱性）の行の「当て方」は、本書を指す。
@@ -36,7 +36,7 @@
 | 節 | 製品 | 状態 |
 |---|---|---|
 | 2 | SAML の実装（ruby-saml・xmlseclibs・node-saml の系統・samlify・Sustainsys.Saml2・Keycloak の SAML の部品・pysaml2・xml-crypto） | 当てた（44 件） |
-| 3 | OIDC・OAuth の実装（Duende IdentityServer・Spring Authorization Server・.NET の JWT の部品・node-oidc-provider） | これから |
+| 3 | OIDC・OAuth の実装（Duende IdentityServer・Spring Authorization Server・.NET の JWT の部品・node-oidc-provider） | 当てた（7 件。node-oidc-provider は 0 件） |
 | 4 | Keycloak（SAML の部品のほか） | これから |
 
 ## 2. SAML の実装
@@ -104,7 +104,27 @@
 
 ## 3. OIDC・OAuth の実装
 
-これから（#597 の区切り 2）。
+**検索したパッケージ**（7 件）：`Duende.IdentityServer`（NuGet）2 件、`System.IdentityModel.Tokens.Jwt`・`Microsoft.IdentityModel.JsonWebTokens`（NuGet。同じ 2 件が両方に載る）2 件、`org.springframework.security:spring-security-oauth2-authorization-server`（Maven）3 件。
+`Microsoft.IdentityModel.Tokens`（NuGet）と `oidc-provider`（npm。node-oidc-provider）は 0 件だった。**node-oidc-provider は、当てる advisory が無い**（#597 の本文の候補の 1 つ）。
+深刻度は、medium 6 件・low 1 件。
+
+**MPAS の口**：認可サーバの口（`/authorize`・`/token`・`/par`・`/ros` など）、トークンを受ける口（`/userinfo`・動的登録の口・`/ciba_result`・`/SetDeviceToken`・`/2fa_result`・`/TestResource`）、サインインの画面。
+**MPAS は、.NET の JWT の部品（`System.IdentityModel.Tokens.Jwt` など）で JWT を確かめない**（Open棟梁 の部品で確かめる。部品は推移の依存として入っており、版は net48 版が 8.15.0、net10.0 版が 8.16.0）。**MPAS は JWE を受けない**（出す ID トークンを暗号化するだけ。部品の `JWE.Decrypt` は `zip` を持つ JWE を断る。OpenTouryo#818）。
+
+| advisory | 製品 | 深刻度 | 型 | MPAS の同じ口と判定 | 判定 | テスト | 脅威 |
+|---|---|---|---|---|---|---|---|
+| GHSA-ff4q-64jc-gx98 | `Duende.IdentityServer` | medium | 外の URL を、ローカルの戻り先と判定し、サインインの画面などの後にそこへ送る（オープン リダイレクタ） | 両版のサインインの画面・ID 連携・2FA の画面は、戻り先を `Url.IsLocalUrl` で確かめ、ローカルでなければ Home へ送る（advisory が回避の手立てに挙げる関数）。**net48 版の `IsLocalUrl` は制御文字を見ず、タブを挟んだ `/\t/host` をローカルと判定するが、リダイレクトで `/%09/host` に符号化するので、ブラウザはこのサイトのパスとして読む**（`~//host` は、このサイトのパス `/host` になる。どちらも 2026-12-29 に E2E で確かめた） | 守る（測る） | `RT-597.3`・`RT-488.16` | THR-CVE-OIDC-2 |
+| GHSA-v9xq-2mvm-x8xc | `Duende.IdentityServer` | low | プロトコルの口とは別の口（ローカル API）の認証が、DPoP のトークンの `cnf` を確かめず、漏れたトークンを鍵なしで使わせる | トークンを受ける口は、どれも縛りの確かめ（`CmnAccessToken.VerifyDPoPBinding`・`VerifyCertificateBinding`）を呼ぶ（両版のコントローラを grep して確かめた）。`/ciba_result`・`/SetDeviceToken`・`/2fa_result` は、認証デバイスのクライアントのトークンを使うので、E2E では測っていない（同じ確かめを同じ形で呼ぶことは、コードを読んで確かめた） | 守る（測る） | `RT-311.6`・`RT-425.2`・`RT-597.2` | THR-CVE-OIDC-1 |
+| GHSA-59j7-ghrg-fj52 | `System.IdentityModel.Tokens.Jwt`・`Microsoft.IdentityModel.JsonWebTokens` | medium | 圧縮率の高い JWE を、上限なしに展開する（DoS） | MPAS は JWE を受けない。部品の版は修正版（7.1.2）より新しい | 当たらない | — | — |
+| GHSA-8g9c-28fc-mcx2 | `Microsoft.IdentityModel.JsonWebTokens`・`System.IdentityModel.Tokens.Jwt` | medium | GHSA-59j7-ghrg-fj52 の重複（取り下げ） | GHSA-59j7-ghrg-fj52 と同じ | 当たらない | — | — |
+| GHSA-4r8w-73jc-3m7q | `spring-security-oauth2-authorization-server` | medium | 認可エンドポイントが `request_uri` を十分に確かめず、誤った `request_uri` と確かめていない `redirect_uri` の要求で、任意のサイトへ送る | `request_uri` を引けない（この OP の `urn:` でない・預けていない・期限切れ・使用済み）なら、`redirect_uri` を照合する前に断り、RP へ返さずエラー画面にする（#362。両版の `OverwriteByRequestObject`） | 守る（測る） | `RT-597.4`・`RT-188.4`・`RT-362.1` | THR-CVE-OIDC-3 |
+| GHSA-vj7f-9q44-g5xv | `spring-security-oauth2-authorization-server` ほか | medium | 秘密の値を、定数時間でない比べ方（`String.equals`）で比べ、時間の差から割り出させる | `client_secret`・登録の秘密・パスワードと回復コードのハッシュは、部品の `FixedTimeComparer` で比べる（#459・#564・#575）。PKCE の照合（部品の `OAuth2AndOIDCSpec.VerifyPkce`）は定数時間ではないが、S256 はハッシュの値を比べ（時間の差から `code_verifier` は割り出せない）、plain は認可要求に出ている値と比べる（RFC 7636 §7.2）。偽造防止のトークンは、ASP.NET の部品が比べる | 守る（測らない） | — | THR-OIDC-16.12-1 |
+| GHSA-x637-x8p3-5p22 | `spring-security-oauth2-authorization-server` | medium | コンフィデンシャル クライアントの PKCE のダウングレード（`code_challenge` を付けた認可の `code` を、`code_verifier` なしで引き換えさせる） | `code_challenge` を付けた認可の `code` は、クライアント認証が通っても、`code_verifier` が無ければ断る（RFC 7636 §4.6。#245） | 守る（測る） | `RT-245.3` | THR-CVE-OIDC-4 |
+
+**集計**：当たらない 2 件・守る 5 件（うち測らない 1 件）・当たる 0 件。
+
+- **#597 で足したテストは `RT-597.2`〜`.4`**（`AdvisoryTypeTests`。両版）。動的登録の口の DPoP の縛り、サインインの後の外の戻り先（7 つの形）、引けない・外部の `request_uri` と攻撃者の `redirect_uri`。**どれも、MPAS は守っていたが、測るテストが無かった**（同じ型を、ほかの口か、登録した `redirect_uri` だけで測っていた）
+- **時間の差（GHSA-vj7f-9q44-g5xv）は、E2E では測れない**（`THR-OIDC-16.12-1` と同じ）
 
 ## 4. Keycloak
 
