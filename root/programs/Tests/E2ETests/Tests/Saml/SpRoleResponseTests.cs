@@ -36,6 +36,7 @@
 //*  2026/12/13  玄人 幸道         RT-485.2 の (8)（Destination の違う応答）を観測から検証に上げ、(9)（Destination の無い応答）を足した（部品が照合する。OpenTouryo#792。#539）
 //*  2026/12/16  玄人 幸道         RT-485.2 に (10)（bearer でない SubjectConfirmation）・(11)（評価できない条件）を足した（部品が断る。OpenTouryo#798。#573）
 //*  2026/12/18  玄人 幸道         RT-577.3（RSA-SHA1 で署名した応答を受けない。OpenTouryo#822）を足した（#577）
+//*  2026/12/29  玄人 幸道         RT-597.1（XML 署名の部品の過去の脆弱性の型：知らない鍵・ほかの上流の鍵・HMAC・DigestValue のコメント・参照が 2 つ・根が 2 つ）を足した（#597）
 //**********************************************************************************
 
 using System;
@@ -54,7 +55,7 @@ using Xunit.Abstractions;
 namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 {
     /// <summary>
-    /// RT-485・RT-533 ID 連携の ACS（Hybrid-IdP の SP の役）が、上流の応答を書き換えた攻撃で、別の利用者でサインインせず、状態の確かめで断る。使った応答の送り直しを断る。
+    /// RT-485・RT-533・RT-597 ID 連携の ACS（Hybrid-IdP の SP の役）が、上流の応答を書き換えた攻撃で、別の利用者でサインインせず、状態の確かめで断る。使った応答の送り直しを断る。
     /// </summary>
     /// <remarks>
     /// **XML の検証そのもの（署名・付け替えの対策）は Open棟梁 の部品**（`SAML2Client.VerifyResponseWithReason`）にあり、
@@ -462,6 +463,100 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
                     r.Verify("(2) 送り直しでは、サインインしない", !replay.SignedIn,
                         "サインインしない", replay.SignedIn ? "**サインインした（" + replay.Email + "）**" : "サインインしない（HTTP " + replay.Status + "）");
+                }
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-597.1
+
+        /// <summary>RT-597.1 ID 連携の ACS が、ほかの SAML の実装で署名の検証を越えられた型の応答で、サインインしない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <param name="upstreamKind">上流（mpas / keycloak）</param>
+        /// <returns>Task</returns>
+        /// <remarks>
+        /// **似た製品の過去の脆弱性（GitHub の advisory）を、MPAS の同じ口に当てたもの**（#597。仕分けは `ANALYSIS-IdP.cve.md`）。
+        /// **署名の検証は Open棟梁 の部品（`SignedXml2`）と .NET の `SignedXml` にあり、MPAS が受け持つのは、検証に渡す鍵（上流の設定の鍵だけ。#291）。**
+        /// 部品の更新で検証が緩まっても気付けるよう、ACS の結果（サインインしたか）で測る。
+        /// </remarks>
+        [SkippableTheory]
+        [MemberData(nameof(UpstreamCases))]
+        public async Task RT597_1_ID連携のACSがほかの実装で署名の検証を越えた型の応答を受けない(string targetKey, string upstreamKind)
+        {
+            using (IdPClient probe = this.Client(targetKey))
+            {
+                await using Upstream upstream = await this.OpenUpstreamAsync(probe, upstreamKind);
+
+                //  **ほかの上流の鍵**（MPAS の上流には Keycloak のレルムの鍵、Keycloak の上流には MPAS の上流の鍵。どちらもテストの鍵）。
+                string otherPfx = (upstreamKind == "mpas") ? KeycloakIdP.SamlSigningPfxFileName : "SHA256RSA_Upstream.pfx";
+
+                TestReport r = this.Report("RT-597.1",
+                    "ID 連携の ACS が、ほかの SAML の実装で署名の検証を越えられた型の応答（知らない鍵・ほかの上流の鍵・HMAC・DigestValue のコメント・参照が 2 つ・根が 2 つ）で、サインインしない（上流：" + upstream.Name + "）",
+                    "**検証に使う鍵は、上流の設定の鍵だけ**（応答の `KeyInfo` の鍵・ほかの上流の鍵では通らない）。"
+                    + "**署名の方式は、公開鍵の方式（RSA）だけ**（HMAC で、公開の値を鍵に使わない）。"
+                    + "**ダイジェストは `DigestValue` の文字列の全体で照らし**、**署名の参照は 1 つだけ**、**根が 2 つの文字列は読まない**",
+                    "SAML Core 5.4.2 / #291 / #597");
+
+                r.Target(probe.Target.DisplayName + " POST " + Saml2Federation.AcsActionPath + " ← 上流 " + upstream);
+
+                r.Step("(1) 対照：Response を、上流の鍵で署名し直す");
+
+                Acs control = await this.PostTransformedAsync(r, targetKey, upstream,
+                    (xml, cert) => Saml2XmlSigner.SignResponseOnly(xml, cert));
+
+                r.Verify("(1) サインインする（テストの署名を検証できる）", control.SignedIn,
+                    "サインインする", control.SignedIn ? "サインインした" : "**サインインしない**");
+
+                Assert.True(control.SignedIn, "前提: テストの署名で署名し直した応答でサインインできること");
+
+                (string Step, string What, string Advisory, Func<string, X509Certificate2, string> Edit)[] cases =
+                    new (string, string, string, Func<string, X509Certificate2, string>)[]
+                {
+                    ("(2)", "どこにも登録していない鍵で署名し、その証明書を KeyInfo に入れる",
+                        "xml-crypto GHSA-2xp3-57p7-qf4v・pysaml2 GHSA-5p3x-r448-pc62",
+                        (xml, cert) =>
+                        {
+                            using (X509Certificate2 unregistered = Saml2XmlSigner.NewUnregisteredCertificate())
+                            {
+                                return Saml2XmlSigner.SignResponseOnly(xml, unregistered);
+                            }
+                        }),
+                    ("(3)", "ほかの上流の鍵で署名する（その証明書を KeyInfo に入れる）",
+                        "Sustainsys.Saml2 GHSA-fv2h-753j-9g39",
+                        (xml, cert) =>
+                        {
+                            using (X509Certificate2 other = Saml2.LoadIdPCertificate(probe, otherPfx))
+                            {
+                                return Saml2XmlSigner.SignResponseOnly(xml, other);
+                            }
+                        }),
+                    ("(4)", "HMAC-SHA256 で、上流の証明書（公開の値）を鍵にして署名する",
+                        "xml-crypto GHSA-c27r-x354-4m68",
+                        (xml, cert) => Saml2XmlSigner.SignResponseWithHmac(xml, cert)),
+                    ("(5)", "上流の鍵で署名した後に NameID を替え、DigestValue を「替えた後のダイジェストのコメント」＋「元のダイジェスト」にする",
+                        "xml-crypto GHSA-x3m8-899r-f7c3",
+                        (xml, cert) => Saml2XmlSigner.WithTamperedDigestInComment(
+                            Saml2XmlSigner.SignResponseOnly(xml, cert),
+                            signed => Saml2XmlSigner.WithEveryNameId(signed, "e2e597-" + Guid.NewGuid().ToString("N") + "@example.org"))),
+                    ("(6)", "上流の鍵で、参照を 2 つ（Response と Assertion）持つ署名で署名する",
+                        "xml-crypto GHSA-9p8x-f768-wp2g",
+                        (xml, cert) => Saml2XmlSigner.SignResponseWithTwoReferences(xml, cert)),
+                    ("(7)", "上流の鍵で署名した応答の後ろに、2 つ目の根の要素を足す",
+                        "node-saml GHSA-5p8w-2mvw-38pv・passport-saml GHSA-m974-647v-whv7",
+                        (xml, cert) => Saml2XmlSigner.WithSecondRoot(Saml2XmlSigner.SignResponseOnly(xml, cert))),
+                };
+
+                foreach ((string step, string what, string advisory, Func<string, X509Certificate2, string> edit) in cases)
+                {
+                    r.Step(step + " " + what + "（" + advisory + "）");
+
+                    Acs acs = await this.PostTransformedAsync(r, targetKey, upstream, edit);
+
+                    r.Verify(step + " サインインしない", !acs.SignedIn,
+                        "サインインしない", acs.SignedIn ? "**サインインした（" + acs.Email + "）**" : "サインインしない");
                 }
 
                 r.Done();
