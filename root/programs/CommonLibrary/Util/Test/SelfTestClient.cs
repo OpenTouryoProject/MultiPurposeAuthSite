@@ -48,6 +48,7 @@
 //*  2026/12/08  玄人 幸道         EC の鍵だけを登録したクライアントの client_assertion を ES256 で作り、CIBA の開始・ポーリングを登録の方法で認証する（#501）
 //*  2026/12/09  玄人 幸道         /ros に預ける Request Object の scope を選べるようにした（FAPI1 のボタンが /ros を使う。#498）
 //*  2026/12/15  玄人 幸道         自己テストの Request Object を、FAPI でない登録では RS256 で署名するようにした（サーバが 1 つの鍵を 1 つの alg でだけ使う。RFC 8725 §3.1。#552）
+//*  2026/12/30  玄人 幸道         JWT Bearer グラントの assertion の寿命（JwtBearerAssertionLifetime。5 分）を足した（#626）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -125,6 +126,13 @@ namespace MultiPurposeAuthSite.Util.Test
         #endregion
 
         #region client_assertion
+
+        /// <summary>自己テストの JWT Bearer グラントの assertion の寿命（#626）</summary>
+        /// <remarks>
+        /// **サーバは、寿命が 60 分を超える assertion を断る**（`CmnEndpoints.IsWithinAssertionLifetime`）。
+        /// **以前はアクセス トークンの寿命（`OAuth2AccessTokenExpireTimeSpanFromMinutes`。既定 360 分）で作っていた。**
+        /// </remarks>
+        public static readonly TimeSpan JwtBearerAssertionLifetime = TimeSpan.FromMinutes(5);
 
         /// <summary>client_assertion（private_key_jwt）を作る</summary>
         /// <param name="clientId">client_id（iss に入る）</param>

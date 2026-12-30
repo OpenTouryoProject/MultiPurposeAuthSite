@@ -59,6 +59,7 @@
 //*  2026/12/19  玄人 幸道         ROPC は、2FA を有効にした利用者と、2FA を求める利用者（RequireTwoFactorFor）を断るようにした（OWASP ASVS 5.0.0 6.3.3。#569）
 //*  2026/12/20  玄人 幸道         STS 専用モードの ROPC は、パスワードを外のストアで確かめる（#595）
 //*  2026/12/29  玄人 幸道         refresh_token での更新で、範囲を今の登録の範囲で絞り直し、空になれば invalid_grant で断るようにした（新しい refresh_token には元の範囲を預ける。RFC 6749 §6。#627）
+//*  2026/12/30  玄人 幸道         JWT Bearer の assertion の寿命が 60 分を超えたら、invalid_grant で断るようにした（#626）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1244,6 +1245,16 @@ namespace MultiPurposeAuthSite.TokenProviders
                                 //  **assertion を、`jti` が在れば 1 回だけ使わせる**（`client_assertion` と同じ記録。RFC 8725 §2.8。#550）。
                                 //    **以前は記録を見ず、クライアント認証に使った `client_assertion` も、`exp` まで何度でも受けた。**
                                 //    **ほかのすべての確かめを終えてから記録する**（断る要求で `jti` を使い済みにしない）。
+                                //  **寿命は 60 分まで**（RFC 7523 §3 の MAY。#626）。**`jti` の有無によらず、記録の前に断る。**
+                                if (!CmnEndpoints.IsJwtBearerAssertionWithinLifetime(assertion))
+                                {
+                                    Logging.MyOperationTrace(string.Format(
+                                        "The jwt bearer assertion of {0} was refused. (The assertion expires too far in the future)", iss));
+                                    err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
+                                    err.Add(OAuth2AndOIDCConst.error_description, "The assertion expires too far in the future.");
+                                    return false;
+                                }
+
                                 if (!CmnEndpoints.TryUseJwtBearerAssertionOnce(assertion, iss))
                                 {
                                     err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
