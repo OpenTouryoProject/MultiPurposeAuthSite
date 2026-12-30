@@ -60,6 +60,7 @@
 //*  2026/12/20  玄人 幸道         STS 専用モードの ROPC は、パスワードを外のストアで確かめる（#595）
 //*  2026/12/29  玄人 幸道         refresh_token での更新で、範囲を今の登録の範囲で絞り直し、空になれば invalid_grant で断るようにした（新しい refresh_token には元の範囲を預ける。RFC 6749 §6。#627）
 //*  2026/12/30  玄人 幸道         JWT Bearer の assertion の寿命が 60 分を超えたら、invalid_grant で断るようにした（#626）
+//*  2026/12/30  玄人 幸道         device の登録にも refresh_token を発行する（ClientModePolicy の refresh_token の行に device を足した。#634）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1478,7 +1479,7 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                     // refresh_token
                     // **登録種別で refresh_token の経路を使えないなら、発行しない**（#224 の段階 2）。
-                    //   device の登録は refresh_token の経路を使えない（normal の登録は従来どおり発行する）。
+                    //   **device の登録にも発行する**（#634。以前は refresh_token の経路が normal だけで、device の登録には発行しなかった）。
                     //   **登録で `refresh_token` を申告していないクライアントにも、発行しない**
                     //     （RFC 7591 §2 の `grant_types`。#307 の段階 1。**登録が無ければ絞らない**）。
                     string refresh_token = "";

@@ -1000,7 +1000,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **観測（判定しない）**
 
 - refresh_token / id_token
-  - **device の登録には refresh_token を発行しない**（ClientModePolicy の表。#224）。**normal の登録には返す**（以前は生成・保存するだけで返していなかった。RT-294.41）。
+  - **device の登録にも refresh_token を発行する**（ClientModePolicy の表。#634。以前は発行しなかった。#224）。**normal の登録には返す**（以前は生成・保存するだけで返していなかった。RT-294.41）。
 
 **補足**
 
@@ -21239,6 +21239,52 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - RP へ返さない（Location が無い）
 - エラー画面になる
 
+## RT-634.1 **device の登録（秘密を持たない）は、device の流れで refresh_token を受け取り、`client_id` だけで更新できる。refresh_token は入れ替わり、使用済みのものは `invalid_grant` で断る**
+
+| | |
+|---|---|
+| 観点 | **以前は refresh_token の経路が normal の登録だけで、device の登録には出さなかった**（渡さない理由の記録は無く、#224 で表に移す前の扱いを引き継いでいた）。**RFC 8628 §3.5 は、トークンの応答を RFC 6749 §5.1 のとおりとし、refresh_token を任意とする。** **公開クライアントの refresh_token は、入れ替えで守る**（RFC 9700 §4.14.2。#188）。 |
+| 根拠 | RFC 8628 §3.5 / RFC 6749 §6 / RFC 9700 §4.14.2 / #634 |
+| テスト | `RT63401_deviceの登録はrefresh_tokenで更新できる` |
+
+**手順**
+
+1. device の流れでトークンを受け取る
+1. client_id だけ（秘密も証明も無し）で更新する
+1. 使用済みの（入れ替える前の）refresh_token を、もう一度出す
+
+**検証（合否を判定する）**
+
+- refresh_token が返る
+- 更新 : HTTP 200
+- 更新 : access_token が出る
+- 更新 : refresh_token は入れ替わる（新しい値が返る）
+- 再利用 : invalid_grant
+
+## RT-634.2 **device の登録（秘密を持たない）が、device_code の引き換えに DPoP の証明を添えて受け取った refresh_token は、その鍵に縛られる。証明なし・別の鍵の証明の更新は `invalid_grant` で断り、同じ鍵の証明なら更新できる**
+
+| | |
+|---|---|
+| 観点 | **RFC 9449 §5 は、公開クライアントの refresh_token を、DPoP の鍵に縛ることを求める。** **device_code の引き換えは、認可コードとは別の箇所で refresh_token を作る**（`CmnEndpoints.Token.cs`。#311 の段階 4）ので、device の流れでも測る。**以前は device の登録に refresh_token を出さなかった**ので、測れなかった（#634）。 |
+| 根拠 | RFC 9449 §5 / RFC 9700 §4.14.2 / #634 |
+| テスト | `RT63402_deviceの流れのrefresh_tokenはDPoPの鍵に縛られる` |
+
+**手順**
+
+1. device の流れで承認し、EC の鍵の DPoP の証明を添えて device_code を引き換える
+1. 証明なしで更新する
+1. 別の鍵（RSA）の証明で更新する
+1. 同じ鍵（EC）の証明で更新する（断られた後も、同じ refresh_token でやり直せる）
+
+**検証（合否を判定する）**
+
+- 引き換え : token_type が DPoP
+- 引き換え : refresh_token が返る
+- 証明なし : invalid_grant
+- 別の鍵 : invalid_grant
+- 同じ鍵 : HTTP 200
+- 同じ鍵 : token_type が DPoP
+
 # FA. FAPI（クライアント登録ごとに通る経路）
 
 ## FA-1.1 client_mode=fapi1 のクライアントは、client_secret でも、PKCE(S256) だけ（クライアント認証なし）でも認可コードを引き換えられず、private_key_jwt なら引き換えられる
@@ -21368,7 +21414,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 | | |
 |---|---|
 | 観点 | **表の「認可コード × PKCE の S256」の行は、device も通す**（LIR 用）。以前の大小比較では device は fapi2 より大きい値で、この経路は例外措置としてハードコードされていた（#224 の段階 1 で表に置き換えた）。**その行が効いていることを測る。** |
-| 根拠 | RFC 8628（Device Authorization Grant）/ #222 |
+| 根拠 | RFC 8628（Device Authorization Grant）/ #222 / #634 |
 | テスト | `FA0301_deviceはPKCEの経路を通る` |
 
 **手順**
@@ -21378,12 +21424,12 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 **検証（合否を判定する）**
 
 - トークンが返る
-- refresh_token は発行されない
+- refresh_token が発行される
 
 **補足**
 
 - **表のこの行から device を外すと、ここは通らない。**表を書き換えるときは、この経路を壊さないこと（#224）。
-- **refresh_token の経路は normal の登録だけ**なので、device の登録には発行しない（#224 の段階 2。以前は発行していたが、使えなかった）。
+- **refresh_token の経路を device の登録にも開いた**ので、device の登録にも発行する（#634。更新は RT-634.1 が測る）。**以前は normal の登録だけ**で、device の登録には発行しなかった（#224 の段階 2。それより前は発行していたが、使えなかった）。
 
 ## FA-3.2 client_mode=device のクライアントは、private_key_jwt の認可コードではトークンを得られない
 

@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/09  玄人 幸道         新規（#506）
+//*  2026/12/30  玄人 幸道         TokenEndpointAsync・RefreshAsync・PostAsync・Proof を internal に（RT-634 が使う。#634）
 //**********************************************************************************
 
 using System;
@@ -280,7 +281,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <summary>Discovery が広告する `/token` の URL（DPoP の `htu`）</summary>
         /// <param name="client">IdPClient</param>
         /// <returns>URL</returns>
-        private static async Task<string> TokenEndpointAsync(IdPClient client)
+        internal static async Task<string> TokenEndpointAsync(IdPClient client)
         {
             JsonResponse res = await client.GetJsonAsync("/.well-known/openid-configuration");
 
@@ -328,7 +329,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="proof">`DPoP` ヘッダの値（null なら付けない）</param>
         /// <param name="tokenEndpoint">広告された token_endpoint（proof を付けるとき）</param>
         /// <returns>応答</returns>
-        private static Task<JsonResponse> RefreshAsync(
+        internal static Task<JsonResponse> RefreshAsync(
             IdPClient client, string clientId, string refreshToken, string proof, string tokenEndpoint = null)
         {
             return PublicClientRefreshTokenTests.PostAsync(client, tokenEndpoint, proof,
@@ -346,7 +347,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="proof">`DPoP` ヘッダの値（null なら付けない）</param>
         /// <param name="form">フォーム</param>
         /// <returns>応答</returns>
-        private static Task<JsonResponse> PostAsync(
+        internal static Task<JsonResponse> PostAsync(
             IdPClient client, string tokenEndpoint, string proof, IDictionary<string, string> form)
         {
             if (string.IsNullOrEmpty(proof))
@@ -363,7 +364,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="tokenEndpoint">宛先</param>
         /// <param name="es256">true なら ES256（EC の鍵）、false なら RS256（**別の鍵**）</param>
         /// <returns>証明</returns>
-        private static string Proof(IdPClient client, string tokenEndpoint, bool es256)
+        internal static string Proof(IdPClient client, string tokenEndpoint, bool es256)
         {
             return JwsSigner.SignDPoP(client, new Dictionary<string, object>()
             {

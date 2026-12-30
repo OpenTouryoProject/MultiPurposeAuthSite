@@ -44,6 +44,7 @@
 //*  2026/12/08  玄人 幸道         FA-4.1 の fapi_ciba は、秘密で認証する TestClient4_8 で測る（FAPI_CIBA_Client を private_key_jwt にした。#501）
 //*  2026/12/09  玄人 幸道         FA-2.1 は、認可要求を PAR に（private_key_jwt で認証して）預けてから、交換の段を測る（fapi2 は PAR が必須になった。#497）
 //*  2026/12/09  玄人 幸道         fapi1 の認可コードを、/ros に預けた Request Object で取る（fapi1 は署名した Request Object が必須になった。#498）
+//*  2026/12/30  玄人 幸道         FA-3.1 で、device の登録にも refresh_token を発行することを確かめるようにした（#634）
 //**********************************************************************************
 
 using System;
@@ -632,7 +633,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
                     "**表の「認可コード × PKCE の S256」の行は、device も通す**（LIR 用）。"
                     + "以前の大小比較では device は fapi2 より大きい値で、この経路は例外措置として"
                     + "ハードコードされていた（#224 の段階 1 で表に置き換えた）。**その行が効いていることを測る。**",
-                    "RFC 8628（Device Authorization Grant）/ #222");
+                    "RFC 8628（Device Authorization Grant）/ #222 / #634");
 
                 ClientRegistration reg = Flows.Registration(client, KnownClients.DeviceClient);
 
@@ -650,14 +651,14 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Fapi
                 r.Note("**表のこの行から device を外すと、ここは通らない。**"
                     + "表を書き換えるときは、この経路を壊さないこと（#224）。");
 
-                r.Verify("refresh_token は発行されない",
-                    token == null || string.IsNullOrEmpty(token.RefreshToken),
-                    "発行されない",
-                    token == null || string.IsNullOrEmpty(token.RefreshToken)
-                        ? "発行されない" : "**発行された**（値は伏せる）");
+                r.Verify("refresh_token が発行される",
+                    token != null && !string.IsNullOrEmpty(token.RefreshToken),
+                    "発行される",
+                    token != null && !string.IsNullOrEmpty(token.RefreshToken)
+                        ? "発行された（値は伏せる）" : "**発行されない**");
 
-                r.Note("**refresh_token の経路は normal の登録だけ**なので、device の登録には発行しない"
-                    + "（#224 の段階 2。以前は発行していたが、使えなかった）。");
+                r.Note("**refresh_token の経路を device の登録にも開いた**ので、device の登録にも発行する（#634。更新は RT-634.1 が測る）。"
+                    + "**以前は normal の登録だけ**で、device の登録には発行しなかった（#224 の段階 2。それより前は発行していたが、使えなかった）。");
 
                 r.Done();
             }

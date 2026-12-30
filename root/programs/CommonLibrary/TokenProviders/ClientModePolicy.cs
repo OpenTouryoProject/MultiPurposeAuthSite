@@ -38,6 +38,7 @@
 //*  2026/12/08  玄人 幸道         認可コード × PKCE だけの行から fapi1 を外した（FAPI 1.0 Advanced §5.2.2 の 14・16。#500）
 //*  2026/12/08  玄人 幸道         CIBA の行を private_key_jwt・mTLS に限った（FAPI-CIBA §5.2.2。#501）
 //*  2026/12/09  玄人 幸道         どれかの経路でその証明を許すかの判定（IsAllowedOnAnyFlow）を足した（/revoke・/introspect が使う。#504）
+//*  2026/12/30  玄人 幸道         refresh_token の経路を device の登録にも開いた（RFC 8628 §3.5。#634）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
@@ -197,7 +198,13 @@ namespace MultiPurposeAuthSite.TokenProviders
             //   Proof.Any の行より前に、証明を限る行を置く。
             new Rule(Flow.RefreshToken,          Proof.PrivateKeyJwt,       Normal, Fapi1, Fapi2),    // RT-239.5
             new Rule(Flow.RefreshToken,          Proof.Mtls,                Normal, Fapi1, Fapi2),    // FA-6.5
-            new Rule(Flow.RefreshToken,          Proof.Any,                 Normal),                  // FA-1.2
+            //   **device を足した（#634）。** 以前は normal だけだったので、device の登録（RFC 8628）は、device の流れでも
+            //   PKCE の流れでも refresh_token を受け取れなかった。**渡さない理由の記録は無く**、#224 で表に移す前の
+            //   「refresh_token の経路は normal だけ（水準の数値）」を引き継いだ行だった。**RFC 8628 §3.5 は、トークンの応答を
+            //   RFC 6749 §5.1 のとおりとし、refresh_token を任意とする**（禁じていない）。**入力の乏しい機器ほど、やり直しの手間が重い。**
+            //   **秘密を持たない device の登録は、client_id だけで更新する**（`IsPublicClientForRefresh`。#506）。
+            //   **公開クライアントの refresh_token は、入れ替え（#188）・DPoP の鍵の縛り（#311）・絶対の期限（#556）で守る**（RFC 9700 §4.14.2）。
+            new Rule(Flow.RefreshToken,          Proof.Any,                 Normal, Device),          // FA-1.2 / RT-634.1
 
             // **client_credentials : 非対称の証明なら fapi2 にも開く（#424）。**
             //   **FAPI 2.0 Security Profile §5.3.2.1 の NOTE 2 は、この文書の要件（§5.3.2.1）が

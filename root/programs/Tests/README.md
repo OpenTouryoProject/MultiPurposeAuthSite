@@ -349,6 +349,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 | `Tests/Issues/Fapi2ParRequiredTests.cs` | `RT-497` | **fapi2 の登録は、登録の項目（`require_pushed_authorization_requests`）によらず、PAR を使わない認可要求（平文のクエリ・`/ros` に預けた `request_uri`）を `invalid_request` で断る**（#497。FAPI 2.0 Security Profile §5.3.2.2 の 2・3）。対照は、同じ登録の PAR（自己テストのボタン）と、normal の平文のクエリ。**fapi2 で code を取る既存のテストは `Flows.AuthorizeCodeViaParAsync`（PAR に預けてから認可する）を使う** |
 | `Tests/Issues/Fapi1SignedRequestObjectTests.cs` | `RT-498` | **fapi1 の登録は、登録の項目（`require_signed_request_object`）によらず、署名した Request Object を伴わない認可要求（平文のクエリ・フォームだけの PAR）を `invalid_request` で断る**（#498。FAPI 1.0 Advanced §5.2.2 の 1）。対照は、同じ中身の `/ros` の `request_uri`（code が出る）・PAR の `request`（預かる）と、normal の登録の平文のクエリ |
 | `Tests/Issues/PublicClientRefreshTokenTests.cs` | `RT-506` | **秘密も鍵も持たないクライアント（方法が空か `none`）は、`client_id` だけで `refresh_token` を使って更新できる**（#506。RFC 6749 §6）。入れ替えと再利用での一族の失効（#188）、DPoP の鍵の縛り（RFC 9449 §5）も測る。対照は、秘密を持つクライアントの秘密なしの更新（`invalid_client`）と、ほかのクライアントの `refresh_token`（`invalid_grant`） |
+| `Tests/Issues/DeviceRefreshTokenTests.cs` | `RT-634` | **device の登録（RFC 8628）にも `refresh_token` を出し、秘密を持たない登録は `client_id` だけで更新でき、入れ替わる。device_code の引き換えに DPoP の証明を添えれば、refresh_token は鍵に縛られる**（#634。RFC 8628 §3.5・RFC 9449 §5。`RT-634.2`）。**以前は refresh_token の経路が normal だけで、device の登録には出さなかった** |
 | `Tests/Issues/PublicClientRevocationTests.cs` | `RT-508` | **秘密も鍵も持たないクライアントは、`client_id` だけで、自分に出したトークンを `/revoke` で失効できる**（#508。RFC 7009 §5）。対照は、ほかのクライアントのトークン（`invalid_grant`）、`/introspect`（`invalid_client`）、秘密を持つクライアントの秘密なしの失効（`invalid_client`）。Discovery の広告は `RT-294.49` |
 | `Tests/Issues/AccountFlowTests.cs` | `RT-560` | **プッシュの 2FA の承認は、その通知を出したサインインの試み（ブラウザ）だけが受け取れる**（#560。OWASP ASVS 5.0.0 6.6.2）。同じ利用者の 2FA の途中にあるほかのブラウザは受け取れず、試みの値（`attempt`）を送り返さない承認は 400 |
 | `Tests/Issues/PublicClientConsentTests.cs` | `RT-555` | **秘密を持たないクライアントは、記録した同意で同意の画面を飛ばさず、`prompt=none` には `consent_required` を返す**（#555。ASVS 5.0.0 10.7.1・RFC 6749 §10.2）。秘密を持つクライアントは今までどおり |
@@ -751,7 +752,7 @@ cd root
 | 認可コード | mTLS | normal / fapi1 / fapi2 | `FA-6.1`（net10.0。net48 は `-NetFxMtls`） |
 | `refresh_token` | `private_key_jwt` | normal / fapi1 / fapi2 | `RT-239.5` |
 | `refresh_token` | mTLS | normal / fapi1 / fapi2 | **`FA-6.5`**（#245 で追加） |
-| `refresh_token` | 問わない | normal | `FA-1.2` |
+| `refresh_token` | 問わない | normal / **device**（#634） | `FA-1.2` / `RT-634.1`（device） |
 | ROPC | 問わない | normal | `FA-1.1` / `21-1.1` |
 | `client_credentials` | `private_key_jwt` | normal / **fapi2**（#424） | `RT-424.1`（fapi2） |
 | `client_credentials` | mTLS | normal / **fapi2**（#424） | `RT-424.2`（fapi2。net10.0。net48 は `-NetFxMtls`） |
