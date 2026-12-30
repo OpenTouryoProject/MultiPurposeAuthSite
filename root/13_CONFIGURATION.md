@@ -4857,6 +4857,8 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 4. **STS 専用モード**（`EnableSignupProcess` / `EnableEditingOfUserAttribute` /
    `EnableAdministrationOfUsersAndRoles` を**全部 false**）にすると、サインアップ・属性の編集・
    ユーザ管理が無効になる。**利用者は、外のストア（LDAP など）で引く**（#595）。
+   - **`EnableSignupProcess=false` が閉じるのは、サインアップの画面と、外部ログイン（Google・Microsoft・Facebook・Twitter）で初めての利用者を作ること**である（#628。以前は画面だけで、外部ログインは利用者を作っていた）。
+     外部ログインの既存の利用者は、今のままサインインできる。**ID 連携（管理者が登録した上流の OP・IdP）は閉じない** — 上流から初めて来た利用者は、この設定によらず作る（上流ごとに作るかの印と、事前の登録（ID の同期）は、別に決める）
    - **外のストアの実装は、`ExternalUserDirectoryType`** に、`MultiPurposeAuthSite.Data.IExternalUserDirectory` を実装した型の
      アセンブリ修飾名を書く（例：`Contoso.MpasLdap.LdapUserDirectory, Contoso.MpasLdap`。DLL はサイトの bin に置く）。**読めない型なら、起動で止める。**
      **空（雛形）なら、設定の管理者（`AdministratorUID`）だけを返す既定の実装**なので、**サインインできるのは管理者だけ**である（メアドでも利用者名でも。#594）

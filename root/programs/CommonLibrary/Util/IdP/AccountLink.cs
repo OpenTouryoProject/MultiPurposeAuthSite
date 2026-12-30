@@ -31,6 +31,7 @@
 //*  2026/09/29  玄人 幸道         新規（#140 の段階 1）
 //*  2026/10/01  玄人 幸道         鍵が常にメアドになったので、判定の引数を 1 つにした（#151 の段階 3）
 //*  2026/10/31  玄人 幸道         Extensions/Sts から Util/IdP へ移した（配置の見直し。#294）
+//*  2026/12/30  玄人 幸道         外部ログインで初めての利用者を作ってよいかの判定（MayCreateUserOnExternalSignIn）を足した（#628）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -119,6 +120,18 @@ namespace MultiPurposeAuthSite.Util.IdP
             }
 
             return AccountLink.IsVerified(emailVerified);
+        }
+
+        /// <summary>外部ログイン（Google・Microsoft・Facebook・Twitter）で、初めての利用者を作ってよいか（#628）</summary>
+        /// <returns>作ってよければ true（`EnableSignupProcess`）</returns>
+        /// <remarks>
+        /// **以前は `EnableSignupProcess` をサインアップの画面でしか見ておらず、false にしても、外部ログインで初めての利用者を作っていた**
+        /// （`Role_User`・`Role_Admin` も付く）。**false なら作らず、既存の利用者への結び付けとサインインは通す。**
+        /// **ID 連携（管理者が登録した上流の OP・IdP）は、この設定で閉じない** — **上流から初めての利用者を作るかと、事前の登録（ID の同期）は、別に決める。**
+        /// </remarks>
+        public static bool MayCreateUserOnExternalSignIn()
+        {
+            return Config.EnableSignupProcess;
         }
 
         /// <summary>`email_verified` の値を読む（無い / 読めない は false）</summary>

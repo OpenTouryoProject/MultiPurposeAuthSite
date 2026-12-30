@@ -23,6 +23,7 @@
 //*  2026/12/10  玄人 幸道         ID 連携・外部ログインで、256 文字を超えるメアドと、画面の上限（64 文字）に収まらない利用者名を、理由の画面で断るようにした（#516）
 //*  2026/12/10  玄人 幸道         ID 連携・外部ログインで、外部ログインの行に入らない長さの連携の鍵（sub・NameID・外部ログインの鍵）を、理由の画面で断るようにした（#518）
 //*  2026/12/15  玄人 幸道         ID 連携・外部ログインでも、2FA を有効にした利用者には 2FA を求め、メアドで自動に結び付けないようにした（#562）
+//*  2026/12/30  玄人 幸道         EnableSignupProcess=false のときは、外部ログインで新しい利用者を作らないようにした（#628）
 //**********************************************************************************
 
 /*
@@ -306,6 +307,16 @@ namespace MultiPurposeAuthSite.Controllers
                                 // ユーザがアカウントを持っていない場合、アカウントを作成するようにユーザに促します。
                                 ViewBag.ReturnUrl = returnUrl;
                                 ViewBag.LoginProvider = login.LoginProvider;
+
+                                // **サインアップを止めた配備（`EnableSignupProcess=false`）では、外部ログインで新しい利用者を作らない**（#628）。
+                                //   以前は設定を見ずに作っていた。**既存の利用者へのサインイン（上）は、今のまま通す。**
+                                if (!AccountLink.MayCreateUserOnExternalSignIn())
+                                {
+                                    Logging.MyOperationTrace("Rejected creating a user by an external sign-in because the sign-up process is disabled.");
+
+                                    ViewBag.Reason = Resources.AccountViews.ExternalLoginSignupDisabled;
+                                    return View("ExternalLoginFailure");
+                                }
 
                                 // 外部ログイン プロバイダのユーザー情報でユーザを作成
                                 // **利用者名とメアドを別に渡す**（#151）。

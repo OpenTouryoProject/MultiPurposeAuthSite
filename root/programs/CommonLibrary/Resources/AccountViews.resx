@@ -144,6 +144,9 @@
   <data name="ExternalLoginNeedsLocalSignInForTwoFactor" xml:space="preserve">
     <value>This e-mail address belongs to an existing account that uses two-factor authentication, so this service was not linked to it automatically. Please sign in with your local account (with two-factor authentication) and add this login from "Manage logins".</value>
   </data>
+  <data name="ExternalLoginSignupDisabled" xml:space="preserve">
+    <value>This site does not create new accounts by signing in with this service. Ask the administrator to create your account, then sign in again.</value>
+  </data>
   <data name="ExternalLoginValueTooLong" xml:space="preserve">
     <value>A value received from this service (e-mail address, user name or identifier) is too long, so no account was created or linked.</value>
   </data>
