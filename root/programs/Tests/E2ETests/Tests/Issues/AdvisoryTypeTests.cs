@@ -31,6 +31,7 @@
 //*  2026/12/29  玄人 幸道         新規（#597）
 //*  2026/12/29  玄人 幸道         Keycloak の advisory の型を測る RT-597.5〜.9 を足した（#597）
 //*  2026/12/29  玄人 幸道         RT-277.9 と同時に動かさない（SharedUserClientList。#597）
+//*  2026/12/30  玄人 幸道         RT-597.9 の「code を返さない」を観測から検証に上げ、エラー画面になることも確かめた（#630）
 //**********************************************************************************
 
 using System;
@@ -64,7 +65,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// | **`RT-597.6`** | 動的登録の口が、失効させたトークンを受ける・崩れたヘッダで 500 になる（Keycloak の GHSA-v436-q368-hvgg・GHSA-cpf7-j4cf-vqx4） | どちらも 401 で、登録しない |
     /// | **`RT-597.7`** | サインアウトした前の利用者の画面が見える（Keycloak の GHSA-8xj2-47xw-q78c） | 利用者の画面に `Cache-Control: no-store` |
     /// | **`RT-597.8`** | 使ったリセットのリンクを使い回す（Keycloak の GHSA-rx66-hj7g-28h7） | 同じ code の 2 回目では、パスワードが変わらない |
-    /// | **`RT-597.9`** | 同じパラメタの重ねで、許していない宛先へ送る（Keycloak の GHSA-wcvj-vpvw-9rr5） | GET の認可要求の `redirect_uri` の重ねで、攻撃者の値へ送らない（重ねを断らず、登録した値が先なら code を返す。#630 で直すまで観測） |
+    /// | **`RT-597.9`** | 同じパラメタの重ねで、許していない宛先へ送る（Keycloak の GHSA-wcvj-vpvw-9rr5） | GET の認可要求の `redirect_uri` の重ねで、攻撃者の値へ送らず、エラー画面にする（#630 で重ねを断るようにした。それまでは登録した値が先なら code を返し、観測にしていた） |
     /// </remarks>
     [Collection(SharedUserClientList.Name)]
     public class AdvisoryTypeTests : TargetTestBase
@@ -764,7 +765,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         #region RT-597.9
 
-        /// <summary>RT-597.9 GET の認可要求で redirect_uri が 2 回あっても、攻撃者の値へは送らない（code を返さないことは #630 まで観測）</summary>
+        /// <summary>RT-597.9 GET の認可要求で redirect_uri が 2 回あれば、攻撃者の値へ送らず、エラー画面にする</summary>
         /// <param name="targetKey">core / netfx</param>
         /// <returns>Task</returns>
         [SkippableTheory]
@@ -774,11 +775,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             using (IdPClient client = this.Client(targetKey))
             {
                 TestReport r = this.Report("RT-597.9",
-                    "GET の認可要求で redirect_uri が 2 回（登録した値と攻撃者の値）あっても、どちらの順でも、攻撃者の値へは送らない（code を返さないことは #630 まで観測）",
+                    "GET の認可要求で redirect_uri が 2 回（登録した値と攻撃者の値）あれば、どちらの順でも、攻撃者の値へ送らず、code も返さず、エラー画面になる",
                     "**Keycloak は、同じパラメタの重ねと広い登録の組み合わせで、許していない宛先へ送った**（GHSA-wcvj-vpvw-9rr5）。"
                     + "**RFC 6749 §3.1 は、パラメタを 2 回含めてはならないとする。** "
                     + "**POST の認可要求と PAR の重ねは `RT-359.*`・`RT-294.79` が測るが、GET のクエリの重ねは測っていなかった。** "
-                    + "**測ってみると、GET は重ねを断らず、登録した値が先なら code を返した**（2 回目を捨てる。#630。攻撃者の値へは送らない）。",
+                    + "**測ってみると、GET は重ねを断らず、登録した値が先なら code を返した**（2 回目を捨てる。攻撃者の値へは送らない）。**#630 で、重ねを断るようにした。**",
                     "RFC 6749 §3.1 / RFC 6749 §3.1.2.4 / #597 / #630");
 
                 ClientRegistration reg = Flows.Registration(client, KnownClients.MvcSample);
@@ -809,12 +810,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     r.Verify(c.Key + " : 攻撃者の値へ送らない",
                         location.IndexOf(AdvisoryTypeTests.EvilHost, StringComparison.OrdinalIgnoreCase) < 0,
                         "送らない", res.Redirected ? location : "リダイレクトしない（HTTP " + (int)res.StatusCode + "）");
-                    //  **重ねを断らず、登録した値が先なら code を返す**（#630。2 回目を捨てる）。**直したら検証に上げる。**
-                    r.Observe(c.Key + " : code を返さない（RFC 6749 §3.1・§4.1.2.1。#630 で直すまで観測）",
+                    //  **#630 で、重ねを断るようにした**（以前は登録した値が先なら code を返した。観測から検証に上げた）。
+                    r.Verify(c.Key + " : code を返さず、エラー画面になる（RFC 6749 §3.1・§4.1.2.1。#630）",
+                        string.IsNullOrEmpty(res.Code) && !res.Redirected && (res.Body ?? "").Contains("text-danger"),
+                        "code 無し・エラー画面",
                         string.IsNullOrEmpty(res.Code)
-                            ? "code が無い（" + (res.Redirected ? location : "HTTP " + (int)res.StatusCode) + "）"
-                            : "code を返した（" + location.Split('?')[0] + "）",
-                        "#630");
+                            ? (res.Redirected ? "リダイレクトした（" + location + "）" : Html.Describe(res.Body))
+                            : "**code を返した**（" + location.Split('?')[0] + "）");
                 }
 
                 r.Done();
