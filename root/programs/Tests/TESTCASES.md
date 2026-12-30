@@ -16659,7 +16659,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 | | |
 |---|---|
-| 観点 | **RFC 9700 §4.14.2 は、refresh_token を、利用者が同意した scope に縛ることを求める**（RFC 6749 §6 も、元の認可に無い scope を求めることを禁じる）。**MPAS は、更新の要求の scope を受けずに、元の範囲で出し直す**（断らない）。**範囲を広げないことを、更新で出した access_token の `scopes` で確かめる**（`EX-1.1` は scope を省いた更新だけを測る）。 |
+| 観点 | **RFC 9700 §4.14.2 は、refresh_token を、利用者が同意した scope に縛ることを求める**（RFC 6749 §6 も、元の認可に無い scope を求めることを禁じる）。**MPAS は、元の範囲の外を求める更新を `invalid_scope` で断る**（RFC 6749 §5.2。#632。**以前は更新の要求の scope を受けずに、元の範囲で出し直していた**）。**範囲を広げないことを、更新で出した access_token の `scopes` で確かめる**（`EX-1.1` は scope を省いた更新だけを測る）。 |
 | 根拠 | RFC 9700 §4.14.2 / RFC 6749 §6 / #487 |
 | テスト | `RT48706_refresh_tokenの更新で元の認可に無いscopeを足せない` |
 
@@ -16670,10 +16670,7 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 **検証（合否を判定する）**
 
-- 元と同じ範囲である（scopes）
-- 足した profile が入らない
-- 足した phone が入らない
-- 足した address が入らない
+- 断る（invalid_scope。#632）
 
 **観測（判定しない）**
 
@@ -21255,6 +21252,109 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - RP へ返さない（Location が無い）
 - エラー画面になる
+
+## RT-632.1 **`openid email` の refresh_token を `scope=email` で更新すると、アクセス トークンと応答の `scope` が `email` になり、新しい refresh_token を `scope` なしで更新すると `openid email` に戻る**
+
+| | |
+|---|---|
+| 観点 | **更新の要求の `scope` は、元の範囲の中で、作るアクセス トークンの範囲を狭める**（RFC 6749 §6）。**新しい refresh_token の範囲は、要求の refresh_token の範囲と同じ**（RFC 6749 §6 の MUST）。**作った範囲が要求と違えば、応答の `scope` は必須**（RFC 6749 §5.1）。**以前は要求の `scope` を読まず、`openid email` のまま作っていた** |
+| 根拠 | RFC 6749 §6 / RFC 6749 §5.1 / #632 |
+| テスト | `RT63201_更新の要求のscopeでアクセストークンを狭める` |
+
+**手順**
+
+1. 認可コード フローで、openid email の refresh_token を得る
+1. scope=email を付けて更新する
+1. (2) の新しい refresh_token を、scope を付けずに更新する
+
+**検証（合否を判定する）**
+
+- HTTP 200
+- アクセス トークンの scope は email だけ
+- 応答の scope は email
+- HTTP 200
+- 新しい refresh_token は元の範囲を持つので、openid email に戻る
+
+**観測（判定しない）**
+
+- id_token を返したか（openid を外した）
+
+## RT-632.2 **`openid email` の refresh_token を `scope=openid profile`（profile は元の範囲の外）・`scope=EMAIL`（大文字小文字だけ違う）で更新すると `400` ＋ `invalid_scope` で、同じ refresh_token を `scope` なしで更新すると通る**
+
+| | |
+|---|---|
+| 観点 | **求める範囲は、元の範囲に無いものを含んではならない**（RFC 6749 §6 の MUST NOT）。**含めば `invalid_scope`**（RFC 6749 §5.2）。**scope の値は大文字小文字を区別する**（RFC 6749 §3.3）。**断るのは消費する前**（要求を直して、同じ refresh_token でやり直せる。消費の後で断ると、入れ替える登録では refresh_token を失う） |
+| 根拠 | RFC 6749 §6 / RFC 6749 §5.2 / RFC 6749 §3.3 / #632 |
+| テスト | `RT63202_元の範囲の外のscopeはinvalid_scopeで消費しない` |
+
+**手順**
+
+1. 認可コード フローで、openid email の refresh_token を得る
+1. scope=openid profile（元の範囲の外（profile）を含む）を付けて更新する
+1. scope=EMAIL（大文字小文字だけ違う（EMAIL））を付けて更新する
+1. 同じ refresh_token を、scope を付けずに更新する
+1. (4) の新しい refresh_token を、空白だけの scope を付けて更新する
+
+**検証（合否を判定する）**
+
+- (2) HTTP 400
+- (2) invalid_scope
+- (2) アクセス トークンを出さない
+- (3) HTTP 400
+- (3) invalid_scope
+- (3) アクセス トークンを出さない
+- HTTP 200（断った更新で消費していない）
+- アクセス トークンの scope は元の範囲
+
+**観測（判定しない）**
+
+- 空白だけの scope の更新の結果
+  - 空白だけの値は、scope が無いものとして元の範囲で通す（invalid_scope にしない）
+
+## RT-632.3 **fapi2 の登録（refresh_token を入れ替えない）で、`openid email` の refresh_token を `scope=email` で更新すると、アクセス トークンが `email` になり、同じ refresh_token を `scope` なしで更新すると `openid email` に戻る**
+
+| | |
+|---|---|
+| 観点 | **入れ替えない登録では、同じ refresh_token を使い続ける**（FAPI 2.0 Security Profile §5.3.2.1。#367）。**更新の要求の `scope` で狭めても、refresh_token の範囲は変わらない**（RFC 6749 §6） |
+| 根拠 | RFC 6749 §6 / FAPI 2.0 Security Profile §5.3.2.1 / #632 |
+| テスト | `RT63203_fapi2の登録でも更新の要求のscopeで狭める` |
+
+**手順**
+
+1. PAR・PKCE（S256）・DPoP の証明を添えて、openid email の refresh_token を得る
+1. scope=email を付けて更新する
+1. 同じ refresh_token を、scope を付けずに更新する
+
+**検証（合否を判定する）**
+
+- HTTP 200
+- アクセス トークンの scope は email だけ
+- 新しい refresh_token を返さない（入れ替えない）
+- HTTP 200
+- refresh_token の範囲は変わらないので、openid email に戻る
+
+## RT-632.4 **登録の `scope` を `openid` に狭めた後、`openid email` の refresh_token を `scope=email` で更新すると `400` ＋ `invalid_scope` で、同じ refresh_token を `scope=openid email` で更新すると、アクセス トークンと応答の `scope` は `openid`**
+
+| | |
+|---|---|
+| 観点 | **作る範囲は、元の範囲 ∩ 要求の `scope` ∩ 今の登録の範囲**（#627・#632）。**元の範囲の中でも、今の登録に無いものは黙って外す**（RFC 6749 §3.3 の MAY。ほかのグラントと同じ）が、**外すと何も残らないなら `invalid_scope` で、消費する前に断る**（RFC 6749 §5.2。要求を直して、同じ refresh_token でやり直せる） |
+| 根拠 | RFC 6749 §6 / RFC 6749 §3.3 / RFC 6749 §5.2 / #627 / #632 |
+| テスト | `RT63204_更新の要求のscopeと今の登録のscopeの両方で絞る` |
+
+**手順**
+
+1. scope を openid email にして登録し、openid email の refresh_token を受け取る
+1. 登録の scope を openid に狭める（PUT）
+1. (1) の refresh_token を、scope=email（元の範囲の中だが、今の登録に無い）で更新する
+1. 同じ refresh_token を、scope=openid email で更新する
+
+**検証（合否を判定する）**
+
+- HTTP 400
+- invalid_scope（今の登録で絞ると何も残らない）
+- HTTP 200（(3) で消費していない）
+- アクセス トークンの scope は openid（email は今の登録に無いので外す）
+- 応答の scope は openid（要求と違うので返す。RFC 6749 §5.1）
 
 ## RT-634.1 **device の登録（秘密を持たない）は、device の流れで refresh_token を受け取り、`client_id` だけで更新できる。refresh_token は入れ替わり、使用済みのものは `invalid_grant` で断る**
 

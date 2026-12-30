@@ -215,6 +215,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 r.VerifyEqual("HTTP 200（断った更新で消費していない）", "200", ((int)after.StatusCode).ToString());
                 r.VerifyEqual("アクセス トークンの scope は元の範囲", "openid email", RefreshTokenScopeTests.ScopeOf(after));
 
+                //  **空白だけの scope**（RFC 6749 §3.3 の scope-token は 1 文字以上なので、形の崩れとも読める）は、**無いものとして扱う**（仕様の幅。観測。#632 の別モデルのレビュー）。
+                r.Step("(5) (4) の新しい refresh_token を、空白だけの scope を付けて更新する");
+
+                Assert.False(string.IsNullOrEmpty(after.RefreshToken), "前提: 入れ替えた refresh_token が返ること");
+
+                JsonResponse blank = await RefreshTokenScopeTests.RefreshAsync(client, reg, after.RefreshToken, " ");
+
+                r.Observe("空白だけの scope の更新の結果",
+                    "HTTP " + (int)blank.StatusCode + " / " + (blank.Error ?? ("scope=" + RefreshTokenScopeTests.ScopeOf(blank))),
+                    "空白だけの値は、scope が無いものとして元の範囲で通す（invalid_scope にしない）");
+
                 r.Done();
             }
         }

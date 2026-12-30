@@ -35,6 +35,7 @@
 //*  2026/12/13  玄人 幸道         RT-487.2（JARM の response_mode とトークンを含む応答：query.jwt を断る・jwt は fragment・expires_in は数値）を足した（#487）
 //*  2026/12/14  玄人 幸道         RT-487.5（PKCE のダウングレード：code_challenge の無い code に code_verifier を送ると断る）・RT-487.6（refresh_token の更新で scope を広げない）を足した（#487）
 //*  2026/12/20  玄人 幸道         アクセス トークンの範囲を、独自の scopes ではなく scope から読むようにした（#589）
+//*  2026/12/30  玄人 幸道         RT-487.6 で、元の認可に無い scope を足した更新を invalid_scope で断ることを確かめる（更新の要求の scope を読むようにした。#632）
 //**********************************************************************************
 
 using System;
@@ -755,7 +756,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 TestReport r = this.Report("RT-487.6",
                     "refresh_token の更新の要求に、元の認可に無い scope（profile・phone・address）を足しても、更新で出す access_token の scope は元の範囲のまま",
                     "**RFC 9700 §4.14.2 は、refresh_token を、利用者が同意した scope に縛ることを求める**（RFC 6749 §6 も、元の認可に無い scope を求めることを禁じる）。"
-                    + "**MPAS は、更新の要求の scope を受けずに、元の範囲で出し直す**（断らない）。"
+                    + "**MPAS は、元の範囲の外を求める更新を `invalid_scope` で断る**（RFC 6749 §5.2。#632。**以前は更新の要求の scope を受けずに、元の範囲で出し直していた**）。"
                     + "**範囲を広げないことを、更新で出した access_token の `scopes` で確かめる**（`EX-1.1` は scope を省いた更新だけを測る）。",
                     "RFC 9700 §4.14.2 / RFC 6749 §6 / #487");
 
@@ -788,6 +789,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 //  **断るか、元の範囲で出すかは、RFC 6749 §6 が決めていない**（どちらでも広がらない）。断ったなら、範囲の確かめは要らない。
                 r.Observe("更新の応答", string.IsNullOrEmpty(second.AccessToken)
                     ? "断った（error=" + (second.Error ?? "（無し）") + "）" : "出した");
+
+                //  **#632 で、更新の要求の scope を読み、元の範囲の外は invalid_scope で断るようにした**（RFC 6749 §5.2）。
+                //    **以前は元の範囲で出し直していた**ので、下の範囲の確かめを通っていた。断るようになると下を通らないので、断ることをここで確かめる。
+                r.VerifyEqual("断る（invalid_scope。#632）", "invalid_scope", second.Error ?? "（無い）");
 
                 if (!string.IsNullOrEmpty(second.AccessToken))
                 {
