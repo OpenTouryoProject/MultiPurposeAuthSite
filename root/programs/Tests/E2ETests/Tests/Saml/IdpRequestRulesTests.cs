@@ -36,6 +36,7 @@
 //*  2026/12/13  玄人 幸道         RT-484.5 を、メタデータの根の要素の有効期間（cacheDuration。OpenTouryo#793 で部品が入れる）の検証に上げた（未修正の不適合が無くなった。#539）
 //*  2026/12/13  玄人 幸道         RT-535.5・RT-536.*・RT-537.1・RT-538.1 で、エラーの応答の 2 段目の状態コード（NoPassive・UnknownPrincipal・InvalidNameIDPolicy）を確かめる（OpenTouryo#794。#539）
 //*  2026/12/30  玄人 幸道         RT-635.1（展開すると上限を超える Redirect の要求を、署名を確かめる前に読めないものとして断る。OpenTouryo#863）を足した（#635）
+//*  2026/12/31  玄人 幸道         RT-636.1（読めない要求は、例外を起こさずにエラー画面にし、指紋の付いた操作ログの行を書く）を足し、RT-635.1 の (2) の断り方を検証に上げた（#636）
 //**********************************************************************************
 
 using System;
@@ -72,6 +73,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | **`RT-484.4`** | 応答の `Destination`・bearer の `SubjectConfirmationData` の `InResponseTo`・メタデータの `protocolSupportEnumeration` | REQ-SAML-BIND-3.5.5.2-5・REQ-SAML-PROF-4.1.4.2-4・REQ-SAML-META-2.4.1-1 |
     /// | **`RT-484.6`** | XML への攻撃（署名の付け替え：署名した要求を別の要求で包む・Redirect の署名を別の要求に付け替える。`Issuer` へのコメントの挿入） | 既知の攻撃の型（SAML Core 5.4.2） |
     /// | **`RT-484.7`** | XML への攻撃（XXE・外部の DTD・パラメタ実体・XML 爆弾）を Redirect・POST の要求に当て、断ること・外へ取りに行かないことを測る | 既知の攻撃の型（OpenTouryo#770） |
+    /// | **`RT-636.1`** | **読めない要求（展開できない Redirect・XML でない POST）は、500 にせず、SP へ応答を返さずにエラー画面にし、受けた値の指紋の付いた操作ログの行（読めない）を書く**（#636。以前は例外の経路でエラー画面にしていた） | 既知の攻撃の型（読めない入力） |
     /// | **`RT-635.1`** | **縮めると小さく、展開すると上限（256 KB）を超える Redirect の要求を、500 にせず断る。上限の内なら同じ要求が通る**（OpenTouryo#863 で部品が上限を持った。#635） | 既知の攻撃の型（GHSA-92rq-c8cf-prrq・GHSA-xv6h-r36f-3gp5） |
     /// | **`RT-484.5`** | **メタデータの根の要素が、有効期間（`validUntil` か `cacheDuration`）を持つ**（OpenTouryo#793 で部品が `cacheDuration` を入れる。#539 で観測から検証に上げた） | REQ-SAML-META-2.3.2-2 |
     /// | **`RT-538.1`** | **受けられない `NameIDPolicy` の形式（知らない形式・`encrypted`・`transient`）には、Requester のエラーの応答で Assertion を入れない。受ける 3 つの形式は、その形式で Success**（#538 で直した。`RT-484.5` の観測から移した） | REQ-SAML-CORE-3.4.1.1-1 |
@@ -428,6 +430,79 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
         #endregion
 
+        #region RT-636.1
+
+        /// <summary>RT-636.1 読めない要求は、例外を起こさずにエラー画面にし、指紋の付いた操作ログの行を書く</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT63601_読めない要求はエラー画面にし操作ログに読めないと書く(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-636.1",
+                    "SAML2 の IdP の役は、読めない要求（展開できない Redirect の要求・XML でない POST の要求）を、500 にせず、SP へ応答を返さずにエラー画面にし、操作ログに読めない要求の行を書く",
+                    "**読めない要求は、Issuer も ACS URL も読めないので、応答を返す先が決まらない**（返す先は、常に Issuer の登録の値。#276）。"
+                    + "**SP へ応答を返さず、エラー画面にする**（MPAS の作り）。"
+                    + "**以前は、要求の XML が無いまま応答を作り、`NullReferenceException` を `catch` で受けてエラー画面にしていた**ので、"
+                    + "操作ログに「SAML2 のエラー応答を作れなかった」が出て、本当に作れなかった場合と見分けられなかった（#636）。"
+                    + "**操作ログの行は、受けた `SAMLRequest` の値の指紋で引く**（要求に ID が無い。#631 の部品 `SiteLog`）。"
+                    + "**画面は直す前と同じなので、直したことは、この行で測る**（直す前の版には行が無い）",
+                    "設計：#276 / #636");
+
+                r.Target("GET・POST /saml2request（署名しない。値は毎回変え、前の実行の行に当たらないようにする）");
+
+                r.Step("(1) Redirect：SAMLRequest が DEFLATE で展開できない（ASCII の文字列を base64 にしただけ）");
+
+                string notDeflate = Convert.ToBase64String(Encoding.ASCII.GetBytes("not a deflated SAML request " + Guid.NewGuid().ToString("N")));
+                Outcome redirect = await IdpRequestRulesTests.ReadAsync(
+                    await client.GetAsync("/saml2request?SAMLRequest=" + Uri.EscapeDataString(notDeflate)));
+
+                await IdpRequestRulesTests.VerifyUnreadableAsync(r, client, "(1)", redirect, notDeflate);
+
+                r.Step("(2) POST：SAMLRequest が XML でない（閉じない要素の文字列を base64 にしただけ）");
+
+                string notXml = Convert.ToBase64String(Encoding.UTF8.GetBytes("<samlp:AuthnRequest " + Guid.NewGuid().ToString("N")));
+                Outcome post = await IdpRequestRulesTests.ReadAsync(await client.PostFormAsync("/saml2request",
+                    new Dictionary<string, string>() { { "SAMLRequest", notXml } }));
+
+                await IdpRequestRulesTests.VerifyUnreadableAsync(r, client, "(2)", post, notXml);
+
+                r.Done();
+            }
+        }
+
+        /// <summary>
+        /// 読めない要求を、500 にせず、SP へ応答を返さずにエラー画面にし、操作ログに読めない要求の行を書いたことを確かめる（#636）
+        /// </summary>
+        /// <param name="r">TestReport</param>
+        /// <param name="client">IdPClient（構成ファイルからログの場所を引く）</param>
+        /// <param name="step">段の番号</param>
+        /// <param name="o">結果</param>
+        /// <param name="samlRequest">送った `SAMLRequest` の値（URL の符号化を戻したもの）</param>
+        /// <returns>Task</returns>
+        /// <remarks>**操作ログを読めない配備では、行の確かめだけを観測に落とす**（#631 の決め。画面の確かめは残す）。</remarks>
+        private static async Task VerifyUnreadableAsync(TestReport r, IdPClient client, string step, Outcome o, string samlRequest)
+        {
+            r.Verify(step + " 500 にしない", o.Status != 500, "500 でない", "HTTP " + o.Status);
+            r.Verify(step + " SP へ応答を返さず、エラー画面にする", o.Response == null && o.ErrorScreen,
+                "エラー画面", o.Describe());
+
+            SiteLog.Refusal line = await SiteLog.UnreadableSaml2RequestAsync(client.Config, samlRequest);
+
+            if (!line.Readable)
+            {
+                r.Observe(step + " 操作ログの、読めない要求の行（操作ログを読めないので観測）", "読めない（" + line.WhyUnreadable + "）", "期待は Unreadable");
+                return;
+            }
+
+            r.VerifyEqual(step + " 操作ログに、受けた値の指紋の付いた、読めない要求の行が在る", "Unreadable",
+                line.Code ?? "（その要求の行が無い）");
+        }
+
+        #endregion
+
         #region RT-635.1
 
         /// <summary>RT-635.1 展開すると上限を超える Redirect の要求を、500 にせず断る</summary>
@@ -446,8 +521,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                     + "**OpenTouryo#863 で、Open棟梁 の部品（`SAML2Bindings.DecodeRedirect`）が上限（既定 256 KB）を持ち、超えたものを読めないものとして扱う。**"
                     + "**以前は上限が無く、URL の長さの上限だけで抑えていた**（#635）。"
                     + "要求の大きさは、根の閉じタグの前のコメントで決める（同じ文字の並びなので、512 KB でも縮めると 1 KB に満たない）。"
-                    + "**対照に、上限の内の大きさ（192 KB）の同じ形の要求が Success になる**ことを見る（断ったのが大きさのためであることを示す）",
-                    "SAML Bindings §3.4.4.1 / OpenTouryo#863 / #635");
+                    + "**対照に、上限の内の大きさ（192 KB）の同じ形の要求が Success になる**ことを見る（断ったのが大きさのためであることを示す）。"
+                    + "**読めない要求は、応答を返す先が決まらないので、SP へ応答を返さずにエラー画面にし、操作ログに読めない要求の行を書く**（#636。行は受けた値の指紋で引く）",
+                    "SAML Bindings §3.4.4.1 / OpenTouryo#863 / #635 / #636");
 
                 string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
                 string endpoint = Saml2.RequestEndpointOf(client);
@@ -463,16 +539,18 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
                 r.Step("(2) 展開すると 512 KB（上限の 2 倍）の要求は、500 にせず、Success を返さない");
 
+                string overQuery = Saml2.SignedRequestQuery(client,
+                    Saml2.WithPaddingComment(IdpRequestRulesTests.Request(keyed, endpoint), 2 * Saml2.MaxInflatedSize));
+
                 System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
-                Outcome over = await IdpRequestRulesTests.ReadAsync(await client.GetAsync("/saml2request?" + Saml2.SignedRequestQuery(client,
-                    Saml2.WithPaddingComment(IdpRequestRulesTests.Request(keyed, endpoint), 2 * Saml2.MaxInflatedSize))));
+                Outcome over = await IdpRequestRulesTests.ReadAsync(await client.GetAsync("/saml2request?" + overQuery));
                 sw.Stop();
 
-                r.Verify("(2) 500 にしない", over.Status != 500, "500 でない", "HTTP " + over.Status);
                 r.Verify("(2) Success を返さない", over.StatusCode != Saml2.StatusSuccess, "返さない", over.Describe());
 
-                //  **読めない要求は、ACS URL も読めない**ので、SP へ応答を返すか、エラー画面にするかは MPAS の作りで決まる（仕様は決めない）。
-                r.Observe("(2) 断り方", over.Describe(), "読めない要求の扱い");
+                //  **読めない要求は、ACS URL も読めない**ので、SP へ応答を返さず、エラー画面にする（#636。MPAS の作り）。
+                await IdpRequestRulesTests.VerifyUnreadableAsync(r, client, "(2)", over, Saml2.QueryValue(overQuery, "SAMLRequest"));
+
                 r.Observe("(2) 要した時間", ((int)sw.Elapsed.TotalMilliseconds) + " ミリ秒", "展開を上限で打ち切る");
 
                 r.Done();
