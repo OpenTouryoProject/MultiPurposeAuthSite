@@ -36,6 +36,7 @@
 //*  2026/12/16  玄人 幸道         上流が認可応答に iss を返すと（上流の登録の設定か Discovery で）分かっているときは、iss の無い応答を断るようにした（RFC 9207 §2.4。#549）
 //*  2026/12/18  玄人 幸道         上流の Token・UserInfo の口が https でなく、Open棟梁 の部品が送らずに断ったとき（ArgumentException）、500 にせずエラーの画面を出す（OpenTouryo#806。#577）
 //*  2026/12/29  玄人 幸道         受けるメソッドを GET と POST に明示した（.NET のコード分析の CA5395。#602）
+//*  2026/12/30  玄人 幸道         SAML2 の ID 連携の ACS が断ったときの操作ログに、理由の名前と要求の ID を足した（#631）
 //**********************************************************************************
 
 /*
@@ -1034,10 +1035,11 @@ namespace MultiPurposeAuthSite.Controllers
             if (!result.IsValid)
             {
                 //  **理由を残す**（#253 / #287 と同じ方針）。**理由は自分で組み立てた文言**なので、そのまま出してよい。
-                Logging.MyOperationTrace(string.Format(
-                    "The SAML2 ID federation was not accepted. (reason: {0})",
-                    SamlProviders.CmnSaml2Response.ReasonOf(
-                        result, upstream.Issuer, SamlProviders.IdFederationSaml2Request.IssuerOf(upstream), Config.IdFederationSaml2ResponseEndpoint, requestId)));
+                //  **理由の名前（地域化しない）と要求の ID も残す**（E2E が、どの要求をどの理由で断ったかを読む。#631）。
+                Logging.MyOperationTrace(SamlProviders.CmnSaml2Response.IdFederationNotAcceptedTrace(
+                    "reason: " + SamlProviders.CmnSaml2Response.ReasonOf(
+                        result, upstream.Issuer, SamlProviders.IdFederationSaml2Request.IssuerOf(upstream), Config.IdFederationSaml2ResponseEndpoint, requestId),
+                    result.Reason.ToString(), requestId));
 
                 return View("Error");
             }
@@ -1048,8 +1050,8 @@ namespace MultiPurposeAuthSite.Controllers
             //    **検証の後に記録する**（壊れた応答で記録を焼かせない）。**記録できないときも断る**（使い回しを止められない）。
             if (!SamlProviders.IdFederationSaml2Replay.TryUseOnce(requestId, result.NotOnOrAfter, DateTime.UtcNow))
             {
-                Logging.MyOperationTrace(
-                    "The SAML2 ID federation was not accepted. (the response was already used, or its use could not be recorded)");
+                Logging.MyOperationTrace(SamlProviders.CmnSaml2Response.IdFederationNotAcceptedTrace(
+                    "the response was already used, or its use could not be recorded", "AlreadyUsed", requestId));
 
                 return View("Error");
             }

@@ -38,6 +38,7 @@
 //*  2026/12/13  玄人 幸道         ReasonOf に DestinationMismatch（署名した応答の Destination が ACS URL と違う・無い。OpenTouryo#792）の理由を足した（#539）
 //*  2026/12/13  玄人 幸道         ReasonOf のエラー応答の理由に、2 段目の状態コードを添える（SAML Core 3.2.2.2。OpenTouryo#794。#539）
 //*  2026/12/16  玄人 幸道         ReasonOf に NotBearer・ConditionIndeterminate（OpenTouryo#798）の理由を足した（#573）
+//*  2026/12/30  玄人 幸道         ID 連携の ACS が断ったときの操作ログの行を組み立てる IdFederationNotAcceptedTrace を足した（地域化しない理由の名前と要求の ID。#631）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -121,6 +122,26 @@ namespace MultiPurposeAuthSite.SamlProviders
         public static string VerdictOf(SAML2VerifyResult result)
         {
             return (result != null && result.IsValid) ? Const.VerdictNormalEnd : Const.VerdictAbnormalEnd;
+        }
+
+        /// <summary>ID 連携の ACS が応答を断ったときの、操作ログの行（#631）</summary>
+        /// <param name="detail">理由の説明（`ReasonOf` の文言など。地域化される）</param>
+        /// <param name="code">理由の名前（`SAML2VerifyResult.Reasons` の名前など。地域化しない）</param>
+        /// <param name="requestId">開始で控えた AuthnRequest の ID（応答の `InResponseTo` と照合する値）</param>
+        /// <returns>操作ログの行</returns>
+        /// <remarks>
+        /// **E2E が、断った理由をこの行から読む**（ACS は利用者に共通のエラー画面だけを返すので、画面からは読めない。#631）。
+        /// - **理由の名前は地域化しない**（`detail` はサーバの言語で日本語にも英語にもなる）
+        /// - **要求の ID で、どの要求の行かを引く**（通しでは、同時に走るテストの行が同じファイルに混ざる）。
+        ///   **ID はサイトが作った推測できない値で、使い切り**（`IdFederationSaml2Replay`）なので、ログに出してよい。
+        ///   **応答から読んだ値ではなく、開始で控えた値**なので、読めない応答でも出せる。改行などは `LogSanitizer` で除く
+        /// - **書式を変えるなら、E2E の `SiteLog` も直す**
+        /// </remarks>
+        public static string IdFederationNotAcceptedTrace(string detail, string code, string requestId)
+        {
+            return string.Format(
+                "The SAML2 ID federation was not accepted. ({0}) [code: {1}, request: {2}]",
+                detail, code, LogSanitizer.Sanitize(requestId ?? ""));
         }
 
         /// <summary>判定の理由（画面とログに出す）</summary>
