@@ -64,7 +64,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="lifetime">今から exp までの秒</param>
         /// <param name="withJti">jti を入れるか</param>
         /// <returns>JWS</returns>
-        private static string Assertion(IdPClient client, string clientId, string aud, long lifetime, bool withJti)
+        /// <param name="expAsString">exp を文字列の数字で書くか（Open棟梁 の `JwtAssertion.Create*` の形。#472）</param>
+        private static string Assertion(IdPClient client, string clientId, string aud, long lifetime, bool withJti, bool expAsString = false)
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
@@ -74,7 +75,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 { "sub", clientId },
                 { "aud", aud },
                 { "iat", now },
-                { "exp", now + lifetime }
+                { "exp", expAsString ? (object)(now + lifetime).ToString() : now + lifetime }
             };
 
             if (withJti)
@@ -125,6 +126,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 JsonResponse near = await ClientAssertionReplayTests.RevokeAsync(client,
                     AssertionExpiryLimitTests.Assertion(client, reg.ClientId, issuer, AssertionExpiryLimitTests.FiftyNineMinutes, true));
                 r.VerifyEqual("認証が通る（HTTP 200）", "200", ((int)near.StatusCode).ToString());
+
+                r.Step("(3) exp を文字列の数字で書いた client_assertion（Open棟梁 の部品の形）で、10 年後・59 分後を送る");
+                JsonResponse farString = await ClientAssertionReplayTests.RevokeAsync(client,
+                    AssertionExpiryLimitTests.Assertion(client, reg.ClientId, issuer, AssertionExpiryLimitTests.TenYears, true, true));
+                r.VerifyEqual("10 年後は HTTP 401 ＋ invalid_client", "401 invalid_client",
+                    ((int)farString.StatusCode).ToString() + " " + (farString.Error ?? "（無し）"));
+                JsonResponse nearString = await ClientAssertionReplayTests.RevokeAsync(client,
+                    AssertionExpiryLimitTests.Assertion(client, reg.ClientId, issuer, AssertionExpiryLimitTests.FiftyNineMinutes, true, true));
+                r.VerifyEqual("59 分後は認証が通る（HTTP 200）", "200", ((int)nearString.StatusCode).ToString());
 
                 r.Done();
             }

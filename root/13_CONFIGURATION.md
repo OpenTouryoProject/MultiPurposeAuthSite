@@ -489,6 +489,14 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN AuthorizationSignedResponseAlg varchar(16
 - **設定で以前の受け方に戻すことはできない**（検証を緩める分岐を作らない。#398 で決めた）
 - 同梱の自己テストのクライアントは、issuer を `aud` にする
 
+### `client_assertion`・JWT Bearer の `assertion` の寿命（#626）
+
+**`exp` が今から 60 分（時計のずれ 10 秒を足す）より先の JWT は断る**（RFC 7523 §3 の MAY。CIBA の署名した要求・FAPI の Request Object と同じ 60 分）。`client_assertion` は `invalid_client`、JWT Bearer グラントの `assertion` は `jti` の有無によらず `invalid_grant`。
+
+- **以前は上限が無く、使い切りの記録（#472・#550）が `exp` まで溜まった**（`jti` の無い JWT Bearer の `assertion` は、`exp` まで何度でも使えた）
+- **寿命の長い `assertion` を作っていたクライアントは、断られるようになる。** 60 分以内（数分）で作り直す
+- **上限は定数で、設定では変えられない**（人の判断）。同梱の自己テストは 30 秒・5 分で作る（JWT Bearer の画面は、以前はアクセス トークンの寿命（既定 360 分）で作っていた）
+
 ### 一覧は 1 か所から作る
 
 **受ける集合は `CmnEndpoints.TokenEndpointAuthSigningAlgs` /

@@ -21049,6 +21049,51 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 
 - 応答
 
+## RT-626.1 **`exp` が今から 10 年後の client_assertion は HTTP 401 ＋ `invalid_client` で断り、59 分後のものは受ける**
+
+| | |
+|---|---|
+| 観点 | **以前は `exp` に上限が無く、10 年後の `exp` も受け、使い切りの記録が `exp` まで溜まった。** 上限は CIBA の署名した要求・FAPI の Request Object と同じ 60 分。 |
+| 根拠 | RFC 7523 §3 / #626 |
+| テスト | `RT62601_寿命が60分を超えるclient_assertionを断る` |
+
+**手順**
+
+1. exp が今から 10 年後の client_assertion で /revoke を呼ぶ
+1. exp が今から 59 分後の client_assertion で /revoke を呼ぶ
+1. exp を文字列の数字で書いた client_assertion（Open棟梁 の部品の形）で、10 年後・59 分後を送る
+
+**検証（合否を判定する）**
+
+- HTTP 401 ＋ invalid_client
+- 認証が通る（HTTP 200）
+- 10 年後は HTTP 401 ＋ invalid_client
+- 59 分後は認証が通る（HTTP 200）
+
+## RT-626.2 **`exp` が今から 10 年後の JWT Bearer の assertion は、`jti` の有無によらず `invalid_grant` で断り（理由は寿命）、59 分後のものはトークンを出す**
+
+| | |
+|---|---|
+| 観点 | **`jti` の無い assertion は記録しないので、以前は `exp` まで何度でもトークンを出せた。** 寿命は記録の前に確かめる。 |
+| 根拠 | RFC 7523 §3 / #626 |
+| テスト | `RT62602_寿命が60分を超えるJWT_Bearerのassertionを断る` |
+
+**手順**
+
+1. (jti あり) exp が今から 10 年後の assertion を送る
+1. (jti あり) exp が今から 59 分後の assertion を送る
+1. (jti なし) exp が今から 10 年後の assertion を送る
+1. (jti なし) exp が今から 59 分後の assertion を送る
+
+**検証（合否を判定する）**
+
+- invalid_grant
+- 理由は寿命
+- トークンが出る
+- invalid_grant
+- 理由は寿命
+- トークンが出る
+
 ## RT-627.1 **登録の `scope` を `openid email` から `openid` に狭めた後、それより前に出した refresh_token で更新すると、アクセス トークンの `scope` に `email` が無い。新しい refresh_token は元の範囲（`openid email`）を持ち、登録を戻すと `email` が戻る**
 
 | | |
