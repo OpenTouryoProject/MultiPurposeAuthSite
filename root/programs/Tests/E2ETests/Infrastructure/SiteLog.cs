@@ -147,7 +147,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             }
         }
 
-        /// <summary>今日と昨日（日付の変わり目）の操作ログのファイルのパスを返す（読めない構成なら null）</summary>
+        /// <summary>今日と昨日（日付の変わり目）の操作ログのファイルと、日付の付かないファイルのパスを返す（読めない構成なら null）</summary>
         /// <param name="config">構成ファイル</param>
         /// <param name="why">null を返すときのわけ</param>
         /// <returns>パス</returns>
@@ -188,12 +188,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
             //  **log4net の DatePattern は、.NET の書式（`"."yyyy-MM-dd".log"`。引用符の中は文字のまま）**で、
             //  **日付はサイトの機械の地方時**（E2E と同じ機械で動く前提）。
+            //  **`StaticLogFileName` が true の構成では、今日の分は `File` の名前のまま書く**ので、その名前も読む
+            //  （雛形は false。読まないと、読めるのに行が無いとして落ちる。#631 の別モデルのレビュー）。
             DateTime now = DateTime.Now;
 
             return new List<string>()
             {
                 baseName + now.ToString(datePattern, CultureInfo.InvariantCulture),
-                baseName + now.AddDays(-1).ToString(datePattern, CultureInfo.InvariantCulture)
+                baseName + now.AddDays(-1).ToString(datePattern, CultureInfo.InvariantCulture),
+                baseName
             };
         }
 
