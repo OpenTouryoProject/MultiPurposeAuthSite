@@ -35,6 +35,7 @@
 //*  2026/12/13  玄人 幸道         受けられない NameIDPolicy の形式（RT-538.1）を足し、RT-484.5 の (2) の観測を外した（#538）
 //*  2026/12/13  玄人 幸道         RT-484.5 を、メタデータの根の要素の有効期間（cacheDuration。OpenTouryo#793 で部品が入れる）の検証に上げた（未修正の不適合が無くなった。#539）
 //*  2026/12/13  玄人 幸道         RT-535.5・RT-536.*・RT-537.1・RT-538.1 で、エラーの応答の 2 段目の状態コード（NoPassive・UnknownPrincipal・InvalidNameIDPolicy）を確かめる（OpenTouryo#794。#539）
+//*  2026/12/30  玄人 幸道         RT-635.1（展開すると上限を超える Redirect の要求を、署名を確かめる前に読めないものとして断る。OpenTouryo#863）を足した（#635）
 //**********************************************************************************
 
 using System;
@@ -71,6 +72,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | **`RT-484.4`** | 応答の `Destination`・bearer の `SubjectConfirmationData` の `InResponseTo`・メタデータの `protocolSupportEnumeration` | REQ-SAML-BIND-3.5.5.2-5・REQ-SAML-PROF-4.1.4.2-4・REQ-SAML-META-2.4.1-1 |
     /// | **`RT-484.6`** | XML への攻撃（署名の付け替え：署名した要求を別の要求で包む・Redirect の署名を別の要求に付け替える。`Issuer` へのコメントの挿入） | 既知の攻撃の型（SAML Core 5.4.2） |
     /// | **`RT-484.7`** | XML への攻撃（XXE・外部の DTD・パラメタ実体・XML 爆弾）を Redirect・POST の要求に当て、断ること・外へ取りに行かないことを測る | 既知の攻撃の型（OpenTouryo#770） |
+    /// | **`RT-635.1`** | **縮めると小さく、展開すると上限（256 KB）を超える Redirect の要求を、500 にせず断る。上限の内なら同じ要求が通る**（OpenTouryo#863 で部品が上限を持った。#635） | 既知の攻撃の型（GHSA-92rq-c8cf-prrq・GHSA-xv6h-r36f-3gp5） |
     /// | **`RT-484.5`** | **メタデータの根の要素が、有効期間（`validUntil` か `cacheDuration`）を持つ**（OpenTouryo#793 で部品が `cacheDuration` を入れる。#539 で観測から検証に上げた） | REQ-SAML-META-2.3.2-2 |
     /// | **`RT-538.1`** | **受けられない `NameIDPolicy` の形式（知らない形式・`encrypted`・`transient`）には、Requester のエラーの応答で Assertion を入れない。受ける 3 つの形式は、その形式で Success**（#538 で直した。`RT-484.5` の観測から移した） | REQ-SAML-CORE-3.4.1.1-1 |
     /// | **`RT-535.1`〜`.5`** | **`ForceAuthn="true"` の要求は、サインイン済みでも再認証を求め（Redirect・POST・認証 Cookie の付かない POST）、再認証の後に応答する。未サインインで来たなら、1 回のサインインで応答する。`IsPassive="true"` も付いていれば、サインアウトさせずにエラーの応答で断る**（#535 で直した。`RT-484.5` の観測から移した） | REQ-SAML-CORE-3.4.1-1 |
@@ -419,6 +421,59 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                         "Issuer の全体", (o3.StatusCode == Saml2.StatusSuccess) ? (o3.Response.Audience == keyed ? "Issuer の全体" : "**" + o3.Response.Audience + "**") : "Success でない");
                     r.Observe("(3) コメントを入れた要求の結果", o3.Describe(), "断るか、Issuer の全体で応答するか");
                 }
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-635.1
+
+        /// <summary>RT-635.1 展開すると上限を超える Redirect の要求を、500 にせず断る</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT63501_展開すると上限を超えるRedirectの要求を断る(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            {
+                TestReport r = this.Report("RT-635.1",
+                    "SAML2 の IdP の役は、縮めると小さく、展開すると上限（256 KB）を超える HTTP-Redirect Binding の要求を、500 にせず断る。上限の内の大きさなら、同じ要求が通る",
+                    "**Redirect Binding のメッセージは DEFLATE で縮めて送られ、受け手は署名を確かめる前に展開する**（SAML Bindings §3.4.4.1）。"
+                    + "**展開した後の大きさに上限が無いと、縮めた小さな要求でメモリを使い切らせられる**（ほかの実装の GHSA-92rq-c8cf-prrq・GHSA-xv6h-r36f-3gp5 の型）。"
+                    + "**OpenTouryo#863 で、Open棟梁 の部品（`SAML2Bindings.DecodeRedirect`）が上限（既定 256 KB）を持ち、超えたものを読めないものとして扱う。**"
+                    + "**以前は上限が無く、URL の長さの上限だけで抑えていた**（#635）。"
+                    + "要求の大きさは、根の閉じタグの前のコメントで決める（同じ文字の並びなので、512 KB でも縮めると 1 KB に満たない）。"
+                    + "**対照に、上限の内の大きさ（192 KB）の同じ形の要求が Success になる**ことを見る（断ったのが大きさのためであることを示す）",
+                    "SAML Bindings §3.4.4.1 / OpenTouryo#863 / #635");
+
+                string keyed = "http://" + Flows.Registration(client, KnownClients.TestClient).ClientId;
+                string endpoint = Saml2.RequestEndpointOf(client);
+
+                r.Target("GET /saml2request（TestClient。クエリを署名する）");
+
+                r.Step("(1) 対照：展開すると 192 KB（上限の内）の要求は、Success");
+
+                Outcome within = await IdpRequestRulesTests.ReadAsync(await client.GetAsync("/saml2request?" + Saml2.SignedRequestQuery(client,
+                    Saml2.WithPaddingComment(IdpRequestRulesTests.Request(keyed, endpoint), 192 * 1024))));
+
+                r.VerifyEqual("(1) StatusCode", Saml2.StatusSuccess, within.StatusCode);
+
+                r.Step("(2) 展開すると 512 KB（上限の 2 倍）の要求は、500 にせず、Success を返さない");
+
+                System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+                Outcome over = await IdpRequestRulesTests.ReadAsync(await client.GetAsync("/saml2request?" + Saml2.SignedRequestQuery(client,
+                    Saml2.WithPaddingComment(IdpRequestRulesTests.Request(keyed, endpoint), 2 * Saml2.MaxInflatedSize))));
+                sw.Stop();
+
+                r.Verify("(2) 500 にしない", over.Status != 500, "500 でない", "HTTP " + over.Status);
+                r.Verify("(2) Success を返さない", over.StatusCode != Saml2.StatusSuccess, "返さない", over.Describe());
+
+                //  **読めない要求は、ACS URL も読めない**ので、SP へ応答を返すか、エラー画面にするかは MPAS の作りで決まる（仕様は決めない）。
+                r.Observe("(2) 断り方", over.Describe(), "読めない要求の扱い");
+                r.Observe("(2) 要した時間", ((int)sw.Elapsed.TotalMilliseconds) + " ミリ秒", "展開を上限で打ち切る");
 
                 r.Done();
             }

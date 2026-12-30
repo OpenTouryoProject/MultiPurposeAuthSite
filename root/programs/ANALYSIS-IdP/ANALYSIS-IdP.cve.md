@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.cve.md — 似た製品の過去の脆弱性を、MPAS の同じ口に当てた結果
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その部品（Open棟梁 の `OpenTouryoAssemblies`） / 最終更新: 2026-12-30（#597 で作成。2 節の SAML の実装、3 節の OIDC・OAuth の実装、4 節の Keycloak を当てた。#624 で GHSA-959q-32g8-vvp7・GHSA-qgm9-232x-hwpx を、#625 で GHSA-3p62-6fjh-3p5h・GHSA-8rmm-gm28-pj8q を、#627 で GHSA-895x-rfqp-jh5c を、#628 で GHSA-83x4-9cwr-5487 を、#626 で GHSA-2935-2wfm-hhpv を「守る」にした）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その部品（Open棟梁 の `OpenTouryoAssemblies`） / 最終更新: 2026-12-31（#597 で作成。2 節の SAML の実装、3 節の OIDC・OAuth の実装、4 節の Keycloak を当てた。#624 で GHSA-959q-32g8-vvp7・GHSA-qgm9-232x-hwpx を、#625 で GHSA-3p62-6fjh-3p5h・GHSA-8rmm-gm28-pj8q を、#627 で GHSA-895x-rfqp-jh5c を、#628 で GHSA-83x4-9cwr-5487 を、#626 で GHSA-2935-2wfm-hhpv を、#635 で GHSA-92rq-c8cf-prrq・GHSA-xv6h-r36f-3gp5 を「守る」にした）
 
 **ほかの実装で実際に起きた弱点（GitHub Advisory Database の advisory）を、1 行 1 advisory で、MPAS の同じ口・同じ判定に当てた結果を書く**（水平展開。#597）。
 [`ANALYSIS-IdP.practice.md`](ANALYSIS-IdP.practice.md) の 8 節（似た製品の過去の脆弱性）の行の「当て方」は、本書を指す。
@@ -57,7 +57,7 @@
 | GHSA-rrqh-93c8-j966 | `ruby-saml` | medium | 大きさの上限を確かめる前に、大きな応答を Base64 として確かめる（DoS） | POST の応答の大きさは、サーバの既定の上限で抑える（フォームの値は net10.0 の `FormOptions.ValueLengthLimit`・net48 の `maxRequestLength` の既定でおよそ 4 MB）。部品は大きさを見ない。ほかの POST の口と同じ扱い | 守る（測らない） | — | — |
 | GHSA-754f-8gm6-c4r2 | `ruby-saml` | critical | 解析器の差（名前空間） | GHSA-9v8j-x534-2fx3 と同じ | 当たらない | — | THR-CVE-SAML-6 |
 | GHSA-4vc4-m8qh-g8jm | `ruby-saml` | critical | 解析器の差（DOCTYPE） | 同じ解析器で読む。DTD を含む XML は、署名を確かめる前に断る（OpenTouryo#770） | 当たらない | `RT-529.2`・`RT-529.3` | THR-CVE-SAML-6・THR-CVE-SAML-8 |
-| GHSA-92rq-c8cf-prrq | `ruby-saml` | high | 圧縮した SAML のメッセージを、上限なしに展開する（DoS） | **当たる。** Redirect Binding の展開（部品の `DeflateCompression.Decompress`）に、展開した後の大きさの上限が無い。IdP の役の要求の口・ID 連携の ACS で、署名を確かめる前に展開する。大きさは URL の長さの上限で抑えられている | 当たる（OpenTouryo#863） | — | THR-CVE-SAML-9 |
+| GHSA-92rq-c8cf-prrq | `ruby-saml` | high | 圧縮した SAML のメッセージを、上限なしに展開する（DoS） | **当たる。** Redirect Binding の展開（部品の `DeflateCompression.Decompress`）に、展開した後の大きさの上限が無い。IdP の役の要求の口・ID 連携の ACS で、署名を確かめる前に展開する。**OpenTouryo#863 で、部品が展開した後の大きさに上限（既定 256 KB）を持ち、超えたものを読めないものとして断る**（#635 で部品を更新した） | 守る（測る） | `RT-635.1`・`RT-635.2`・`RT-635.3` | THR-CVE-SAML-9 |
 | GHSA-jw9c-mfg7-9rx2 | `ruby-saml` | critical | XPath の選び方の誤りで、署名を確かめた要素と別の要素を読む | 署名を確かめた要素と、値を読む要素が分かれる（XML Signature Wrapping）。部品は、署名した Response・Assertion の決まった位置から値を読み（OpenTouryo#769）、署名の参照は署名した要素の ID だけを指す | 守る（測る） | `RT-485.1`・`RT-529.1` | THR-CVE-SAML-7 |
 | GHSA-r364-2pj4-pf7f | `ruby-saml` | critical | XPath に外からの値を入れる（XPath の挿し込み） | 部品の XPath は定数で、名前で引く口（`XmlLib.SelectSingleNodeByName`）は名前の形を確かめる。MPAS は XPath に外からの値を入れない | 当たらない | — | — |
 | GHSA-x2fr-v8wf-8wwv | `ruby-saml` | high | DOM の辿り方と正規化の使い方の誤りで、署名を変えずに値を変える | 署名を確かめた要素と、値を読む要素が分かれる（XML Signature Wrapping） | 守る（測る） | `RT-485.1`・`RT-529.1` | THR-CVE-SAML-7 |
@@ -79,7 +79,7 @@
 | GHSA-9475-xg6m-j7pw | `Sustainsys.Saml2` | medium | SubjectConfirmation の Method（bearer）を確かめない | 部品が bearer でない Assertion を断る（OpenTouryo#798） | 守る（測る） | `RT-485.2` | THR-CVE-SAML-10 |
 | GHSA-g6j2-ch25-5mmv | `Sustainsys.Saml2` | high | 応答の送り直しを見分けない | 送った要求の ID を使い切りにする（#533） | 守る（測る） | `RT-533.1` | THR-ASVS-6.8.3 |
 | GHSA-p5mv-gj8j-xqgf | `org.keycloak:keycloak-saml-core` | high | 作った XML で、CPU を使い切らせる（DoS。型の詳細は advisory に無い） | DTD・実体を含む XML は、展開せずに断る（OpenTouryo#770） | 守る（測る） | `RT-484.7`・`RT-529.2` | THR-CVE-SAML-8 |
-| GHSA-xv6h-r36f-3gp5 | `org.keycloak:keycloak-saml-core` | medium | SAMLRequest を、上限なしに展開する（DoS） | GHSA-92rq-c8cf-prrq と同じ | 当たる（OpenTouryo#863） | — | THR-CVE-SAML-9 |
+| GHSA-xv6h-r36f-3gp5 | `org.keycloak:keycloak-saml-core` | medium | SAMLRequest を、上限なしに展開する（DoS） | GHSA-92rq-c8cf-prrq と同じ | 守る（測る） | `RT-635.1` | THR-CVE-SAML-9 |
 | GHSA-wmxr-6j5f-838p | `org.keycloak:keycloak-saml-core` | high | 署名の無い Response の中の、暗号化した Assertion を確かめない（GHSA-794g-x443-36f7 の重複） | 暗号化した Assertion を受けない。Assertion だけを署名した応答は、署名した Assertion から値を読む | 当たらない | `RT-529.1`（Assertion だけを署名した応答） | — |
 | GHSA-xgfv-xpx8-qhcr | `org.keycloak:keycloak-saml-core` | high | 署名の対象を、`Reference` ではなく署名の位置で決める | 部品は、`Reference` の URI が署名する要素の ID を指し、署名がその要素の直下に在ることを確かめる | 守る（測る） | `RT-485.1`・`RT-529.1` | THR-CVE-SAML-7 |
 | GHSA-4xx7-2cx3-x473 | `org.keycloak:keycloak-saml-core` | medium | GHSA-xgfv-xpx8-qhcr の重複 | 同上 | 守る（測る） | `RT-485.1`・`RT-529.1` | THR-CVE-SAML-7 |
@@ -97,9 +97,9 @@
 | GHSA-2xp3-57p7-qf4v | `xml-crypto` | critical | 署名した者を確かめず、`KeyInfo` の証明書で検証する | GHSA-5p3x-r448-pc62 と同じ | 守る（測る） | `RT-597.1` | THR-CVE-SAML-1 |
 | GHSA-c27r-x354-4m68 | `xml-crypto` | high | HMAC の署名を、公開鍵（証明書）を鍵にして通す（鍵の取り違え） | 部品は、署名の方式を RSA（rsa-sha256・384・512）に限る（OpenTouryo#822） | 守る（測る） | `RT-597.1` | THR-CVE-SAML-2 |
 
-**集計**：当たらない 14 件・守る 28 件（うち測らない 2 件）・当たる 2 件。
+**集計**：当たらない 14 件・守る 30 件（うち測らない 2 件）・当たる 0 件。
 
-- **当たる 2 件**（GHSA-92rq-c8cf-prrq・GHSA-xv6h-r36f-3gp5）は、部品の展開の処理に在るので、Open棟梁 で直す（OpenTouryo#863。公開の Issue にすることは人が決めた）。直ったら、MPAS で部品を更新し、threat.md の `THR-CVE-SAML-9` を測るにする
+- **当てた時点で当たった 2 件**（GHSA-92rq-c8cf-prrq・GHSA-xv6h-r36f-3gp5）は、部品の展開の処理に在ったので、Open棟梁 で直した（OpenTouryo#863。公開の Issue にすることは人が決めた）。**#635 で MPAS の部品を更新し、`RT-635.*` で測るようにした**（threat.md の `THR-CVE-SAML-9` を「測る」にした）。**net48 版（IIS Express）の応答の口は、クエリ文字列の長さの上限（既定 2048 バイト）で前段が先に断る**ので、部品の上限は net10.0 版で測る
 - **#597 で足したテストは `RT-597.1`**（ID 連携の ACS。両版 × 上流 2 つ（MPAS・Keycloak））。知らない鍵・ほかの上流の鍵・HMAC・`DigestValue` のコメント・参照が 2 つ・根が 2 つ、の 6 つの型で、サインインしないことを測る。**型の判定は部品と .NET にあり、MPAS が受け持つのは検証に渡す鍵**なので、部品の更新で検証が緩まっても気付けるよう、ACS の結果で測る
 - **IdP の役の口**（`/saml2request`）に当たる型（DTD・XXE・XML Signature Wrapping・`Destination`・時刻）は、`RT-484.*`・`RT-392.*`・`RT-529.2` が測る。**`RT-597.1` の 6 つの型は、SP の役の口だけで測った**（IdP の役の POST の要求の署名も、同じ部品の `SignedXml2.Verify` で確かめる。Redirect の要求は、クエリの署名で確かめる）
 
