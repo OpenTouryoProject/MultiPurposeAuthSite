@@ -37,6 +37,7 @@
 //*  2026/12/16  玄人 幸道         RT-485.2 に (10)（bearer でない SubjectConfirmation）・(11)（評価できない条件）を足した（部品が断る。OpenTouryo#798。#573）
 //*  2026/12/18  玄人 幸道         RT-577.3（RSA-SHA1 で署名した応答を受けない。OpenTouryo#822）を足した（#577）
 //*  2026/12/29  玄人 幸道         RT-597.1（XML 署名の部品の過去の脆弱性の型：知らない鍵・ほかの上流の鍵・HMAC・DigestValue のコメント・参照が 2 つ・根が 2 つ）を足した（#597）
+//*  2026/12/30  玄人 幸道         RT-597.1・RT-485.2・RT-577.3 で、断った理由を操作ログから読んで確かめるようにした（SiteLog。#631）
 //**********************************************************************************
 
 using System;
@@ -276,23 +277,23 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
                 Assert.True(control.SignedIn, "前提: テストの署名で署名し直した応答でサインインできること");
 
-                (string Step, string What, Func<string, string> Edit)[] cases = new (string, string, Func<string, string>)[]
+                (string Step, string What, string Code, Func<string, string> Edit)[] cases = new (string, string, string, Func<string, string>)[]
                 {
-                    ("(2)", "Audience を別の SP の entityID にする",
+                    ("(2)", "Audience を別の SP の entityID にする", "AudienceMismatch",
                         xml => Saml2XmlSigner.WithAudience(xml, "http://other-sp.e2e.example")),
-                    ("(3)", "Recipient を別の SP の ACS にする",
+                    ("(3)", "Recipient を別の SP の ACS にする", "RecipientMismatch",
                         xml => Saml2XmlSigner.WithRecipient(xml, "https://other-sp.e2e.example/acs")),
-                    ("(4)", "bearer の SubjectConfirmationData の NotOnOrAfter（だけ）を 1 時間前にする",
+                    ("(4)", "bearer の SubjectConfirmationData の NotOnOrAfter（だけ）を 1 時間前にする", "Expired",
                         xml => Saml2XmlSigner.WithNotOnOrAfter(xml, DateTime.UtcNow.AddHours(-1), ExpiryTarget.SubjectConfirmationData)),
-                    ("(5)", "Conditions の NotOnOrAfter（だけ。NotBefore はその 10 分前）を 1 時間前にする",
+                    ("(5)", "Conditions の NotOnOrAfter（だけ。NotBefore はその 10 分前）を 1 時間前にする", "Expired",
                         xml => Saml2XmlSigner.WithNotOnOrAfter(xml, DateTime.UtcNow.AddHours(-1), ExpiryTarget.Conditions)),
-                    ("(6)", "Issuer（Response・Assertion）を別の IdP にする",
+                    ("(6)", "Issuer（Response・Assertion）を別の IdP にする", "IssuerMismatch",
                         xml => Saml2XmlSigner.WithIssuer(xml, "http://other-idp.e2e.example")),
-                    ("(7)", "InResponseTo（Response・SubjectConfirmationData）を外す（IdP から始まる応答の形）",
+                    ("(7)", "InResponseTo（Response・SubjectConfirmationData）を外す（IdP から始まる応答の形）", "InResponseToMismatch",
                         xml => Saml2XmlSigner.WithoutInResponseTo(xml)),
                 };
 
-                foreach ((string step, string what, Func<string, string> edit) in cases)
+                foreach ((string step, string what, string code, Func<string, string> edit) in cases)
                 {
                     r.Step(step + " " + what + "。上流の鍵で署名し直す");
 
@@ -301,6 +302,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
                     r.Verify(step + " サインインしない", !acs.SignedIn,
                         "サインインしない", acs.SignedIn ? "**サインインした**" : "サインインしない");
+
+                    await SpRoleResponseTests.VerifyRefusedForAsync(r, probe, step, acs, code);
                 }
 
                 //  **SAML Bindings §3.5.5.2 は、署名したメッセージの Destination を受けた場所と照合することを求める**（MUST）。
@@ -323,20 +326,22 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
                     r.Verify(step + " サインインしない（署名した応答の Destination が、受けた ACS の URL と一致しない。OpenTouryo#792）", !destination.SignedIn,
                         "サインインしない", destination.SignedIn ? "**サインインした**" : "サインインしない");
+
+                    await SpRoleResponseTests.VerifyRefusedForAsync(r, probe, step, destination, "DestinationMismatch");
                 }
 
                 //  **Web SSO の Assertion は bearer の確認を持ち**（SAML Profiles §4.1.4.2・§4.1.4.3）、
                 //  **評価できない条件の付いた Assertion は Indeterminate で、拒否する**（SAML Core 2.5.1.1 の MUST）。
                 //  **Open棟梁 の部品が OpenTouryo#798 で断るようになった**（理由 `NotBearer`・`ConditionIndeterminate`。理由の文言は `RT-573.1`）。#573 で足した。
-                (string step, string what, Func<string, string> edit)[] assertions = new (string, string, Func<string, string>)[]
+                (string step, string what, string code, Func<string, string> edit)[] assertions = new (string, string, string, Func<string, string>)[]
                 {
-                    ("(10)", "SubjectConfirmationData を持つ SubjectConfirmation の Method を holder-of-key にする（Recipient などは残す）",
+                    ("(10)", "SubjectConfirmationData を持つ SubjectConfirmation の Method を holder-of-key にする（Recipient などは残す）", "NotBearer",
                         xml => Saml2XmlSigner.WithSubjectConfirmationMethod(xml, SpRoleResponseTests.HolderOfKey)),
-                    ("(11)", "Assertion の Conditions に、評価できない条件（saml:Condition）を足す",
+                    ("(11)", "Assertion の Conditions に、評価できない条件（saml:Condition）を足す", "ConditionIndeterminate",
                         xml => Saml2XmlSigner.WithUnknownCondition(xml)),
                 };
 
-                foreach ((string step, string what, Func<string, string> edit) in assertions)
+                foreach ((string step, string what, string code, Func<string, string> edit) in assertions)
                 {
                     r.Step(step + " " + what + "。上流の鍵で署名し直す");
 
@@ -345,6 +350,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
                     r.Verify(step + " サインインしない（bearer でない Assertion・評価できない条件の付いた Assertion は受けない。OpenTouryo#798）", !assertion.SignedIn,
                         "サインインしない", assertion.SignedIn ? "**サインインした**" : "サインインしない");
+
+                    await SpRoleResponseTests.VerifyRefusedForAsync(r, probe, step, assertion, code);
                 }
 
                 r.Done();
@@ -394,6 +401,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
                 r.Verify("サインインしない（RSA-SHA1 の署名は受けない。OpenTouryo#822）", !sha1.SignedIn,
                     "サインインしない", sha1.SignedIn ? "**サインインした**" : "サインインしない");
+
+                await SpRoleResponseTests.VerifyRefusedForAsync(r, probe, "(2)", sha1, "SignatureInvalid");
 
                 r.Done();
             }
@@ -512,11 +521,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
                 Assert.True(control.SignedIn, "前提: テストの署名で署名し直した応答でサインインできること");
 
-                (string Step, string What, string Advisory, Func<string, X509Certificate2, string> Edit)[] cases =
-                    new (string, string, string, Func<string, X509Certificate2, string>)[]
+                //  **断った理由**（操作ログ。#631）：署名の検証で断るもの（(2)〜(6)）は `SignatureInvalid`、根が 2 つの文字列（(7)）は読まずに `Unreadable`。
+                (string Step, string What, string Advisory, string Code, Func<string, X509Certificate2, string> Edit)[] cases =
+                    new (string, string, string, string, Func<string, X509Certificate2, string>)[]
                 {
                     ("(2)", "どこにも登録していない鍵で署名し、その証明書を KeyInfo に入れる",
-                        "xml-crypto GHSA-2xp3-57p7-qf4v・pysaml2 GHSA-5p3x-r448-pc62",
+                        "xml-crypto GHSA-2xp3-57p7-qf4v・pysaml2 GHSA-5p3x-r448-pc62", "SignatureInvalid",
                         (xml, cert) =>
                         {
                             using (X509Certificate2 unregistered = Saml2XmlSigner.NewUnregisteredCertificate())
@@ -525,7 +535,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                             }
                         }),
                     ("(3)", "ほかの上流の鍵で署名する（その証明書を KeyInfo に入れる）",
-                        "Sustainsys.Saml2 GHSA-fv2h-753j-9g39",
+                        "Sustainsys.Saml2 GHSA-fv2h-753j-9g39", "SignatureInvalid",
                         (xml, cert) =>
                         {
                             using (X509Certificate2 other = Saml2.LoadIdPCertificate(probe, otherPfx))
@@ -534,22 +544,22 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
                             }
                         }),
                     ("(4)", "HMAC-SHA256 で、上流の証明書（公開の値）を鍵にして署名する",
-                        "xml-crypto GHSA-c27r-x354-4m68",
+                        "xml-crypto GHSA-c27r-x354-4m68", "SignatureInvalid",
                         (xml, cert) => Saml2XmlSigner.SignResponseWithHmac(xml, cert)),
                     ("(5)", "上流の鍵で署名した後に NameID を替え、DigestValue を「替えた後のダイジェストのコメント」＋「元のダイジェスト」にする",
-                        "xml-crypto GHSA-x3m8-899r-f7c3",
+                        "xml-crypto GHSA-x3m8-899r-f7c3", "SignatureInvalid",
                         (xml, cert) => Saml2XmlSigner.WithTamperedDigestInComment(
                             Saml2XmlSigner.SignResponseOnly(xml, cert),
                             signed => Saml2XmlSigner.WithEveryNameId(signed, "e2e597-" + Guid.NewGuid().ToString("N") + "@example.org"))),
                     ("(6)", "上流の鍵で、参照を 2 つ（Response と Assertion）持つ署名で署名する",
-                        "xml-crypto GHSA-9p8x-f768-wp2g",
+                        "xml-crypto GHSA-9p8x-f768-wp2g", "SignatureInvalid",
                         (xml, cert) => Saml2XmlSigner.SignResponseWithTwoReferences(xml, cert)),
                     ("(7)", "上流の鍵で署名した応答の後ろに、2 つ目の根の要素を足す",
-                        "node-saml GHSA-5p8w-2mvw-38pv・passport-saml GHSA-m974-647v-whv7",
+                        "node-saml GHSA-5p8w-2mvw-38pv・passport-saml GHSA-m974-647v-whv7", "Unreadable",
                         (xml, cert) => Saml2XmlSigner.WithSecondRoot(Saml2XmlSigner.SignResponseOnly(xml, cert))),
                 };
 
-                foreach ((string step, string what, string advisory, Func<string, X509Certificate2, string> edit) in cases)
+                foreach ((string step, string what, string advisory, string code, Func<string, X509Certificate2, string> edit) in cases)
                 {
                     r.Step(step + " " + what + "（" + advisory + "）");
 
@@ -557,6 +567,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
                     r.Verify(step + " サインインしない", !acs.SignedIn,
                         "サインインしない", acs.SignedIn ? "**サインインした（" + acs.Email + "）**" : "サインインしない");
+
+                    await SpRoleResponseTests.VerifyRefusedForAsync(r, probe, step, acs, code);
                 }
 
                 r.Done();
@@ -581,6 +593,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
             /// <summary>ACS の応答の本文（HTML の文字参照を戻したもの。リダイレクトなら空）</summary>
             public string Body { get; set; }
+
+            /// <summary>下流が送った AuthnRequest の ID（書き換える前の上流の応答の `InResponseTo`。操作ログの行を引く。#631）</summary>
+            public string RequestId { get; set; }
         }
 
         /// <summary>新しいブラウザで ID 連携を始め、上流の POST の応答を書き換えて ACS へ POST する</summary>
@@ -597,11 +612,53 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
             {
                 Saml2FederationResult fed = await upstream.ResponseAsync(client);
 
+                string original = Saml2.FromPostValue(fed.AcsForm["SAMLResponse"]);
                 Dictionary<string, string> form = new Dictionary<string, string>(fed.AcsForm);
-                form["SAMLResponse"] = Saml2.ToPostValue(transform(Saml2.FromPostValue(fed.AcsForm["SAMLResponse"]), cert));
+                form["SAMLResponse"] = Saml2.ToPostValue(transform(original, cert));
 
-                return await SpRoleResponseTests.PostToAcsAsync(r, client, fed.AcsUrl, form);
+                Acs acs = await SpRoleResponseTests.PostToAcsAsync(r, client, fed.AcsUrl, form);
+                acs.RequestId = SpRoleResponseTests.InResponseToOf(original);
+
+                return acs;
             }
+        }
+
+        /// <summary>書き換える前の上流の応答の `InResponseTo`（根の `Response` の属性。無ければ空）</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <returns>InResponseTo</returns>
+        private static string InResponseToOf(string responseXml)
+        {
+            System.Xml.Linq.XAttribute a = System.Xml.Linq.XDocument.Parse(responseXml).Root.Attribute("InResponseTo");
+            return (a == null) ? "" : a.Value;
+        }
+
+        /// <summary>
+        /// ACS が断った理由（操作ログの行の理由の名前）を確かめる（#631）。
+        /// **測りたい理由より先に、別の理由で断られて「通って」いないか**を見る（QUALITY.md 4 節）。
+        /// </summary>
+        /// <param name="r">TestReport</param>
+        /// <param name="probe">IdPClient（下流。構成ファイルからログの場所を引く）</param>
+        /// <param name="step">段の番号</param>
+        /// <param name="acs">ACS の結果</param>
+        /// <param name="expected">期待する理由の名前（`SAML2VerifyResult.Reasons` の名前）</param>
+        /// <returns>Task</returns>
+        /// <remarks>
+        /// **操作ログを読めない配備では、理由の確かめだけを観測に落とす**（断ったことは「サインインしない」で検証している）。
+        /// **読めるのに要求の ID の行が無いなら、落とす**（断る口が行を書かなくなった・書式が変わった）。
+        /// </remarks>
+        private static async Task VerifyRefusedForAsync(TestReport r, IdPClient probe, string step, Acs acs, string expected)
+        {
+            Assert.False(string.IsNullOrEmpty(acs.RequestId), "前提: 上流の応答に InResponseTo（下流が送った要求の ID）が在ること");
+
+            SiteLog.Refusal refusal = await SiteLog.IdFederationRefusalAsync(probe.Config, acs.RequestId);
+
+            if (!refusal.Readable)
+            {
+                r.Observe(step + " 断った理由（操作ログを読めないので観測）", "読めない（" + refusal.WhyUnreadable + "）", "期待する理由は " + expected);
+                return;
+            }
+
+            r.VerifyEqual(step + " 断った理由（操作ログ）が " + expected, expected, refusal.Shown);
         }
 
         /// <summary>上流</summary>
