@@ -47,6 +47,7 @@
 //*  2026/12/20  玄人 幸道         出したアクセス トークンの範囲を、scope から読むようにした（#589）
 //*  2026/12/20  玄人 幸道         STS 専用モードでも、refresh_token を利用者の SecurityStamp に結び付ける（#595）
 //*  2026/12/29  玄人 幸道         refresh_token の範囲を、今の登録の範囲で絞る NarrowScopeOfRefreshToken を足した（#627）
+//*  2026/12/30  玄人 幸道         更新の要求の scope を確かめる CheckRequestedScopeOfRefreshToken と、狭める RestrictScopeToRequested を足した（#632）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -737,6 +738,86 @@ namespace MultiPurposeAuthSite.TokenProviders
             {
                 jobj[OAuth2AndOIDCConst.scope] = scope;
                 narrowed = jobj.ToString(Formatting.None);
+            }
+
+            return true;
+        }
+
+        /// <summary>更新の要求の scope が、refresh_token の元の範囲の中にあり、今の登録で絞っても残るか（#632）</summary>
+        /// <param name="client_id">client_id</param>
+        /// <param name="payload">預けた payload（消費せずに読んだもの）</param>
+        /// <param name="requested">要求の scope（空でない）</param>
+        /// <param name="err">エラーを入れる辞書</param>
+        /// <returns>続けてよければ true。**元の範囲の外を含む、または今の登録で絞ると空なら false（`invalid_scope`）**</returns>
+        /// <remarks>
+        /// **RFC 6749 §6 : 求める範囲は、元の範囲に無いものを含んではならない**（MUST NOT）。**含めば `invalid_scope`**（§5.2 : 「exceeds the scope granted by the resource owner」）。
+        /// **比べ方は大文字小文字を区別する**（§3.3 : scope の値は大文字小文字を区別する）。
+        /// **元の範囲の中でも、今の登録に無いものは、ほかのグラントと同じく黙って外す**（§3.3 の MAY。#627 の絞り込みと同じ `Helper.FilterSupportedScopes`）。
+        /// **外すと何も残らないなら `invalid_scope`**（要求を直せば通りうる）。**読めない payload は通す**（後の作成が断る。`NarrowScopeOfRefreshToken` と同じ）。
+        /// </remarks>
+        internal static bool CheckRequestedScopeOfRefreshToken(
+            string client_id, string payload, List<string> requested, Dictionary<string, string> err)
+        {
+            JObject jobj = JwtUtil.TryParseObjectAsIs(payload);
+
+            if (jobj == null)
+            {
+                return true;
+            }
+
+            List<string> stored = CmnAccessToken.ScopesOf(jobj);
+
+            foreach (string s in requested)
+            {
+                if (!stored.Contains(s))
+                {
+                    err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_scope);
+                    err.Add(OAuth2AndOIDCConst.error_description, "The requested scope exceeds the scope of the refresh_token.");
+                    return false;
+                }
+            }
+
+            if (new List<string>(Helper.FilterSupportedScopes(requested, client_id)).Count == 0)
+            {
+                err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_scope);
+                err.Add(OAuth2AndOIDCConst.error_description, "None of the requested scopes is allowed for the client now.");
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>作るアクセス トークンの payload の範囲を、要求の scope に狭める（#632）</summary>
+        /// <param name="payload">作るアクセス トークンの payload（#627 で絞った後）</param>
+        /// <param name="requested">要求の scope（空でない。`CheckRequestedScopeOfRefreshToken` を通したもの）</param>
+        /// <param name="restricted">狭めた payload（変わらなければ、渡した payload のまま）</param>
+        /// <returns>続けてよければ true。**狭めた結果が空なら false**</returns>
+        /// <remarks>
+        /// **並びは、元の範囲の並びのまま**（要求の並びにしない）。**読めない payload は、渡したまま**（後の作成が断る）。
+        /// </remarks>
+        internal static bool RestrictScopeToRequested(string payload, List<string> requested, out string restricted)
+        {
+            restricted = payload;
+
+            JObject jobj = JwtUtil.TryParseObjectAsIs(payload);
+
+            if (jobj == null)
+            {
+                return true;
+            }
+
+            List<string> current = CmnAccessToken.ScopesOf(jobj);
+            List<string> kept = current.FindAll(s => requested.Contains(s));
+
+            if (kept.Count == 0)
+            {
+                return false;
+            }
+
+            if (kept.Count != current.Count)
+            {
+                jobj[OAuth2AndOIDCConst.scope] = string.Join(" ", kept);
+                restricted = jobj.ToString(Formatting.None);
             }
 
             return true;

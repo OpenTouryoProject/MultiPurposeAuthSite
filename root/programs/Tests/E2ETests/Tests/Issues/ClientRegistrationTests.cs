@@ -58,6 +58,7 @@
 //*  2026/12/17  玄人 幸道         RT-433 は、自動で送る form を onload の文字列ではなく、印（data-mpas-autosubmit）で見分ける（自動で送るのを外のファイルに移した。#576）
 //*  2026/12/20  玄人 幸道         アクセス トークンの範囲を、独自の scopes ではなく scope から読むようにした（#589）
 //*  2026/12/30  玄人 幸道         RT-627.1〜.3（登録の scope を狭めた後の更新・照会は、今の登録の scope で絞る）を足した（#627）
+//*  2026/12/30  玄人 幸道         RT-632.4（更新の要求の scope と、今の登録の scope の両方で絞る）を足した（#632）
 //**********************************************************************************
 
 using System;
@@ -5082,7 +5083,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         #endregion
 
-        #region RT-627.1・RT-627.2・RT-627.3
+        #region RT-627.1・RT-627.2・RT-627.3・RT-632.4
 
         /// <summary>RT-627.1 登録の scope を狭めた後の更新は、外した scope のアクセス トークンを出さない</summary>
         /// <param name="targetKey">core / netfx</param>
@@ -5239,6 +5240,70 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     JsonResponse disjoint = await Flows.IntrospectAsync(client, reg, refreshToken, "refresh_token");
 
                     r.VerifyEqual("active は false（JSON の真偽値。更新で断られる）", "False", disjoint.KindOf("active").ToString());
+                });
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-632.4 更新の要求の scope と、今の登録の scope の両方で絞る</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT63204_更新の要求のscopeと今の登録のscopeの両方で絞る(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                TestReport r = this.Report("RT-632.4",
+                    "**登録の `scope` を `openid` に狭めた後、`openid email` の refresh_token を `scope=email` で更新すると `400` ＋ `invalid_scope` で、同じ refresh_token を `scope=openid email` で更新すると、アクセス トークンと応答の `scope` は `openid`**",
+                    "**作る範囲は、元の範囲 ∩ 要求の `scope` ∩ 今の登録の範囲**（#627・#632）。"
+                    + "**元の範囲の中でも、今の登録に無いものは黙って外す**（RFC 6749 §3.3 の MAY。ほかのグラントと同じ）が、"
+                    + "**外すと何も残らないなら `invalid_scope` で、消費する前に断る**（RFC 6749 §5.2。要求を直して、同じ refresh_token でやり直せる）",
+                    "RFC 6749 §6 / RFC 6749 §3.3 / RFC 6749 §5.2 / #627 / #632");
+
+                r.Target("POST /token（grant_type=refresh_token。scope 付き。登録の scope を PUT で狭めた後）");
+
+                await this.WithDcrAsync(admin, targetKey, async (client, endpoint, token, ctx) =>
+                {
+                    r.Step("(1) scope を openid email にして登録し、openid email の refresh_token を受け取る");
+
+                    (ClientRegistration reg, string uri, string rat, string refreshToken) =
+                        await ClientRegistrationTests.RegisterAndGetRefreshTokenAsync(client, endpoint, token);
+
+                    r.Step("(2) 登録の scope を openid に狭める（PUT）");
+
+                    await ClientRegistrationTests.UpdateScopeAsync(client, reg, uri, rat, "openid");
+
+                    r.Step("(3) (1) の refresh_token を、scope=email（元の範囲の中だが、今の登録に無い）で更新する");
+
+                    JsonResponse refused = await client.TokenAsync(new Dictionary<string, string>()
+                    {
+                        { "grant_type", "refresh_token" },
+                        { "refresh_token", refreshToken },
+                        { "scope", "email" },
+                        { "client_id", reg.ClientId },
+                        { "client_secret", reg.ClientSecret }
+                    });
+
+                    r.VerifyEqual("HTTP 400", "400", ((int)refused.StatusCode).ToString());
+                    r.VerifyEqual("invalid_scope（今の登録で絞ると何も残らない）", "invalid_scope", refused.Error ?? "（無い）");
+
+                    r.Step("(4) 同じ refresh_token を、scope=openid email で更新する");
+
+                    JsonResponse narrowed = await client.TokenAsync(new Dictionary<string, string>()
+                    {
+                        { "grant_type", "refresh_token" },
+                        { "refresh_token", refreshToken },
+                        { "scope", "openid email" },
+                        { "client_id", reg.ClientId },
+                        { "client_secret", reg.ClientSecret }
+                    });
+
+                    r.VerifyEqual("HTTP 200（(3) で消費していない）", "200", ((int)narrowed.StatusCode).ToString());
+                    r.VerifyEqual("アクセス トークンの scope は openid（email は今の登録に無いので外す）", "openid",
+                        string.Join(" ", Jwt.Scopes(Jwt.Payload(narrowed.AccessToken ?? ""))));
+                    r.VerifyEqual("応答の scope は openid（要求と違うので返す。RFC 6749 §5.1）", "openid", narrowed.String("scope") ?? "（無い）");
                 });
 
                 r.Done();

@@ -61,6 +61,7 @@
 //*  2026/12/29  玄人 幸道         refresh_token での更新で、範囲を今の登録の範囲で絞り直し、空になれば invalid_grant で断るようにした（新しい refresh_token には元の範囲を預ける。RFC 6749 §6。#627）
 //*  2026/12/30  玄人 幸道         JWT Bearer の assertion の寿命が 60 分を超えたら、invalid_grant で断るようにした（#626）
 //*  2026/12/30  玄人 幸道         device の登録にも refresh_token を発行する（ClientModePolicy の refresh_token の行に device を足した。#634）
+//*  2026/12/30  玄人 幸道         refresh_token での更新で、要求の scope を読み、元の範囲の中に狭める。外なら消費する前に invalid_scope で断る（RFC 6749 §6。#632）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -404,14 +405,20 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <param name="client_secret">string</param>
         /// <param name="x509">X509Certificate2</param>
         /// <param name="refresh_token">string</param>
+        /// <param name="scope">要求の scope（RFC 6749 §6 の OPTIONAL。無ければ空。#632）</param>
         /// <param name="dPoPProof">DPoP の証明（#311 の段階 1。無ければ空）</param>
         /// <param name="ret">Dictionary(string, object)（**`expires_in` は数値**。#353）</param>
         /// <param name="err">Dictionary(string, string)</param>
         /// <returns>成否</returns>
+        /// <remarks>
+        /// **要求の `scope` は、作るアクセス トークンの範囲だけを狭める**（#632）。**新しい refresh_token には元の範囲を預ける**（RFC 6749 §6 の MUST）。
+        /// 作る範囲は「元の範囲 ∩ 要求の scope ∩ 今の登録の範囲（#627）」。
+        /// **元の範囲の外を求めたら、または今の登録で絞ると空なら、消費する前に `invalid_scope`**（RFC 6749 §6・§5.2。要求を直して、同じ refresh_token でやり直せる）。
+        /// </remarks>
         public static bool GrantRefreshTokenCredentials(
             string grant_type, string client_id, string client_secret, string clientAssertion,
             X509Certificate2 x509, string dPoPProof,
-            string refresh_token, out Dictionary<string, object> ret, out Dictionary<string, string> err)
+            string refresh_token, string scope, out Dictionary<string, object> ret, out Dictionary<string, string> err)
         {
             ret = null;
 
@@ -520,6 +527,23 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                     #endregion
 
+                    //  **要求の scope を、消費する前に確かめる**（RFC 6749 §6。#632）。
+                    //    **以前は読まず、送られても元の範囲（#627 の後は、今の登録で絞った範囲）のまま作っていた。**
+                    //    **消費（`Receive`）の前に断る** — **要求を直して、同じ refresh_token でやり直せる**（入れ替えで失わない）。
+                    //    **使用済み・存在しないものは確かめずに通し、後の `Receive` が断る**（再利用の検知は変えない。#188）。
+                    List<string> requestedScopes = CmnAccessToken.ScopesOf(scope);
+
+                    if (requestedScopes.Count > 0)
+                    {
+                        string referredPayload = RefreshTokenProvider.Refer(refresh_token);
+
+                        if (!string.IsNullOrEmpty(referredPayload)
+                            && !CmnEndpoints.CheckRequestedScopeOfRefreshToken(client_id, referredPayload, requestedScopes, err))
+                        {
+                            return false;
+                        }
+                    }
+
                     #region 発行
 
                     // **fapi2 の登録は、refresh_token を入れ替えない**（FAPI 2.0 Security Profile §5.3.2.1 の 9。#367）。
@@ -573,6 +597,21 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                         err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
                         err.Add(OAuth2AndOIDCConst.error_description, "None of the scopes of the refresh_token is allowed for the client now.");
+                        return false;
+                    }
+
+                    //  **要求の scope で狭める**（#632。上で確かめてある）。**新しい refresh_token には元の範囲を預ける**（`tokenPayload` は狭めない）。
+                    //    **空になるのは、確かめと消費の間に登録が変わったときだけ**（消費した後なので、上の #627 と同じく一族はここで終わる）。
+                    if (!string.IsNullOrEmpty(tokenPayload) && requestedScopes.Count > 0
+                        && !CmnEndpoints.RestrictScopeToRequested(accessPayload, requestedScopes, out accessPayload))
+                    {
+                        if (!rotate)
+                        {
+                            RefreshTokenProvider.Delete(refresh_token);
+                        }
+
+                        err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_scope);
+                        err.Add(OAuth2AndOIDCConst.error_description, "None of the requested scopes is allowed for the client now.");
                         return false;
                     }
 

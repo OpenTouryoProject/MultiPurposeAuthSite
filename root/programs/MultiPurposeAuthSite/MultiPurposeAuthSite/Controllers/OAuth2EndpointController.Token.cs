@@ -34,6 +34,7 @@
 //*  2026/11/10  玄人 幸道         トークン応答を Dictionary<string, object> で受ける（expires_in を数値で返す。#353）
 //*  2026/11/13  玄人 幸道         client_assertion を CmnEndpoints.GetClientAssertion で取り出す（client_assertion_type を必須にする。#368）
 //*  2026/11/20  玄人 幸道         client_assertion を Open棟梁 の OAuth2AndOIDCSpec.GetClientAssertion で取り出す（型の必須は上流で直った。OpenTouryo#688。#412）
+//*  2026/12/30  玄人 幸道         refresh_token での更新に、要求の scope を渡す（RFC 6749 §6。#632）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -168,9 +169,11 @@ namespace MultiPurposeAuthSite.Controllers
 
                         case OAuth2AndOIDCConst.RefreshTokenGrantType:
                             string refresh_token = formData[OAuth2AndOIDCConst.RefreshToken];
+                            //  **要求の scope（RFC 6749 §6 の OPTIONAL）を渡す**（#632。以前は読まなかった）。
+                            scope = formData[OAuth2AndOIDCConst.scope];
                             if (Token.CmnEndpoints.GrantRefreshTokenCredentials(
                                 grant_type, client_id, client_secret, clientAssertion,
-                                x509, dPoPProof, refresh_token, out ret, out err))
+                                x509, dPoPProof, refresh_token, scope, out ret, out err))
                             {
                                 return this.Ok(ret);
                             }

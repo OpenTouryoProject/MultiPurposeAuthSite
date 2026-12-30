@@ -320,6 +320,7 @@ CIBA（`EX-8`）は、**認証デバイス（`authentication_device`）とプッ
 | `Tests/Issues/ErrorResponseTests.cs` | `RT-185` `RT-187` | エラー応答 |
 | `Tests/Issues/RedirectUriBindingTests.cs` | `RT-186` | `redirect_uri` の照合 |
 | `Tests/Issues/HttpStatusTests.cs` | `RT-196` | エラー応答の HTTP ステータス（OAuth2 / OIDC の各エンドポイントと、認証デバイスの口） |
+| `Tests/Issues/RefreshTokenScopeTests.cs`・`ClientRegistrationTests.cs` | `RT-632` | **refresh_token での更新で、要求の `scope` を読む**（RFC 6749 §6。#632）。元の範囲の中に狭めると、アクセス トークンと応答の `scope` だけが狭まり、新しい refresh_token は元の範囲を持つ（`RT-632.1`。入れ替えない fapi2 の登録は `RT-632.3`）。元の範囲の外（大文字小文字だけ違うものを含む）は `invalid_scope` で、消費しない（`RT-632.2`）。今の登録の範囲（#627）でも絞り、何も残らなければ `invalid_scope`（`RT-632.4`。`ClientRegistrationTests`） |
 | `Tests/Issues/RefreshTokenRotationTests.cs` | `RT-367` | **FAPI 2.0 の登録では refresh_token を入れ替えない**（#367。FAPI 2.0 Security Profile §5.3.2.1）。**fapi2 の登録は、新しい refresh_token を返さず、同じものを（DPoP の鍵を作り直しても）何度でも使える**こと（`RT-367.1`）、**ほかの登録は従来どおり入れ替える**こと（`RT-367.2`） |
 | `Tests/Issues/RequestObjectTests.cs` | `RT-197` | `request_uri`（JAR）経路の `redirect_uri` / PKCE の紐付け。`RT-188.4`（使い切り）もここ |
 | `Tests/Issues/RequestUriTests.cs` | `RT-362` | **引けない `request_uri` を、黙って続けずに断る**（#362。OIDC Core 1.0 §3.1.2.6）。**登録の `request_uris` に無い外部の URL は `request_uri_not_supported`**（`RT-362.1`。登録したものは #374 で取りに行く。`RT-374.2`）、**存在しない・使用済みの `urn:` は `invalid_request_uri`**（`RT-362.2`・`.3`）。どちらもエラー画面で、RP へ返さない。**`RT-446.1`** : **`request`（値で渡す Request Object）は、GET でも POST でも `request_not_supported` のエラー画面**（#446。OIDC Core 1.0 §6.1） |
