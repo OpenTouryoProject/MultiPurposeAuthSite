@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.cve.md — 似た製品の過去の脆弱性を、MPAS の同じ口に当てた結果
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その部品（Open棟梁 の `OpenTouryoAssemblies`） / 最終更新: 2026-12-31（#597 で作成。2 節の SAML の実装、3 節の OIDC・OAuth の実装、4 節の Keycloak を当てた。#624 で GHSA-959q-32g8-vvp7・GHSA-qgm9-232x-hwpx を、#625 で GHSA-3p62-6fjh-3p5h・GHSA-8rmm-gm28-pj8q を、#627 で GHSA-895x-rfqp-jh5c を、#628 で GHSA-83x4-9cwr-5487 を、#626 で GHSA-2935-2wfm-hhpv を、#635 で GHSA-92rq-c8cf-prrq・GHSA-xv6h-r36f-3gp5 を「守る」にした）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その部品（Open棟梁 の `OpenTouryoAssemblies`） / 最終更新: 2026-12-31（#633 で GHSA-83x4-9cwr-5487 の行に ID 連携の上流ごとの印を足した。#597 で作成。2 節の SAML の実装、3 節の OIDC・OAuth の実装、4 節の Keycloak を当てた。#624 で GHSA-959q-32g8-vvp7・GHSA-qgm9-232x-hwpx を、#625 で GHSA-3p62-6fjh-3p5h・GHSA-8rmm-gm28-pj8q を、#627 で GHSA-895x-rfqp-jh5c を、#628 で GHSA-83x4-9cwr-5487 を、#626 で GHSA-2935-2wfm-hhpv を、#635 で GHSA-92rq-c8cf-prrq・GHSA-xv6h-r36f-3gp5 を「守る」にした）
 
 **ほかの実装で実際に起きた弱点（GitHub Advisory Database の advisory）を、1 行 1 advisory で、MPAS の同じ口・同じ判定に当てた結果を書く**（水平展開。#597）。
 [`ANALYSIS-IdP.practice.md`](ANALYSIS-IdP.practice.md) の 8 節（似た製品の過去の脆弱性）の行の「当て方」は、本書を指す。
@@ -181,7 +181,7 @@ advisory は、ほかのパッケージ（`keycloak-server-spi-private`・`keycl
 | GHSA-4gf2-xv97-63m2 | `keycloak-core` | medium | ID 連携の後の OTP の失敗が総当たりの数えに入らない | ID 連携の後の 2FA は同じ 2FA の画面（#562）で、部品が失敗を数える | 守る（測る） | `RT-294.11`・`RT-562.2` | THR-ASVS-6.3.1 |
 | GHSA-7m27-3587-83xf | `keycloak-core` | high | realm の管理者がポリシーにスクリプトを入れる | スクリプトを動かす機能が無い | 当たらない | — | — |
 | GHSA-c9x9-xv66-xp3v | `keycloak-core` | high | view-profile のロールで Account の Resources を操作 | UMA が無い | 当たらない | — | — |
-| GHSA-83x4-9cwr-5487 | `keycloak-services` | high | 登録を止めていても、管理の REST API で利用者を作れる | 管理の REST API は無い。**ただ、同じ形（止めたはずの登録が別の口で通る）が在る**：`EnableSignupProcess=false` は、サインアップの画面と、外部ログインで初めての利用者を作ることを閉じる（**#628 で直した**。それまでは画面だけを閉じ、外部ログインは初めての利用者を作っていた）。**ID 連携（管理者が登録した上流）は、この設定で閉じない**と設定の説明と 13_CONFIGURATION.md に書いた（上流ごとに作ることを閉じる印と、事前の ID の同期は #633） | 守る（測る） | 単体 `ExternalSignInSignupTests`（E2E には外部ログインの相手が無い） | THR-CVE-KC-9 |
+| GHSA-83x4-9cwr-5487 | `keycloak-services` | high | 登録を止めていても、管理の REST API で利用者を作れる | 管理の REST API は無い。**ただ、同じ形（止めたはずの登録が別の口で通る）が在る**：`EnableSignupProcess=false` は、サインアップの画面と、外部ログインで初めての利用者を作ることを閉じる（**#628 で直した**。それまでは画面だけを閉じ、外部ログインは初めての利用者を作っていた）。**ID 連携（管理者が登録した上流）は、この設定で閉じない**と設定の説明と 13_CONFIGURATION.md に書いた。**上流ごとに作ることを閉じる印（上流の登録の `create_users`）は #633 で足した**（事前に登録する手段は、管理画面だけ） | 守る（測る） | 単体 `ExternalSignInSignupTests`（E2E には外部ログインの相手が無い）・`IdFederationCreateUsersTests`、E2E `RT-633.*`（net10.0 版の下流コンテナ） | THR-CVE-KC-9 |
 | GHSA-m6mm-q862-j366 | `keycloak-common`・`keycloak-core` | high | 型を確かめずに直列化を戻す | 型を運ぶ直列化を使わない | 当たらない | — | — |
 | GHSA-484q-784p-8m5h | `keycloak-server-spi-private`・`keycloak-services` | medium | `redirect_uri` に `javascript:` を登録でき XSS | form_post は http・https だけ（#433）。ほかの URI の項目は http・https（#459） | 守る（測る） | `RT-433`・`RT-459.1` | THR-ASVS-3.2.2 |
 | GHSA-6xp6-fmc8-pmmr | `keycloak-core` | high | 一時フォルダを先に作られ中身を読まれる | 一時フォルダに書かない | 当たらない | — | — |
