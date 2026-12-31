@@ -1416,6 +1416,28 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **ID 連携の上流・SAML のメタデータの上限** | 同じ HttpClient なので、`jwks_uri` で測った |
 | **起動のときの HttpClient（既定の値）** | `Helper` が作り直す前の短い間だけ使う。`ApplyDefaults` を単体テストで測った |
 
+
+##### OP が外へ出す要求で、相手の証明書の失効を確かめるかを選べる（#618）
+
+| | 測ること |
+|---|---|
+| 単体テスト `OutboundCertificateRevocationTests` | 設定の値は `true` だけが確かめる（空・`false`・読めない値は確かめない）。**設定が無ければ、どの分類の HttpClient も確かめない**（以前の振る舞い）。**ある分類の設定を `true` にすると、その分類の HttpClient（共有の HttpClient・`OutboundUrlPolicy`・`BackChannelLogout`・外部ログインの handler・`WebAPIHelper`）だけが確かめる**（handler は reflection で取り出す） |
+| 既存の E2E（ID 連携・Back-Channel Logout・動的登録） | 既定（確かめない）のまま、両版で今までどおり届くこと |
+
+- **手で確かめたこと**（2027/01/01）
+  - **失効した証明書を出す公開の検査用のサイト（`revoked.badssl.com`）は、確かめる設定の handler で断られる**（net48（Windows PowerShell 5.1。`HttpClientHandler` と、外部ログイン・共有の HttpClient が使う `WebRequestHandler` の両方）・.NET（PowerShell 7）とも。`AuthenticationException`。.NET は理由に `Revoked` が出る）。**確かめない設定と、ふつうの証明書のサイト（`badssl.com`）は 200**
+  - **手元の設定を `CheckCertificateRevocationForIdFederation=true` にしても、`RT-140.4`（ID 連携でサインインできる）は両版で通る**（E2E の上流の証明書は自己署名で、ルートは失効を確かめない）
+- **歯抜け**（2027/01/01）：5 つの HttpClient のどれか 1 つで、設定を当てる行を外す（確かめない値にする）と、単体テストが落ちる（net10.0 の分岐）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **確かめる設定で、失効した証明書の相手を、サイトが断ること** | OS が信頼する CA と、その CA が出す CRL・OCSP の足場が要る。handler の振る舞いは手で確かめ、サイトが handler に設定を掛けることは単体テストで測った |
+| **net48 の分岐（`OutboundUrlPolicy` の net48 の handler・外部ログインと共有の HttpClient の `WebRequestHandler`）に設定が掛かること** | 単体テストは net10.0 だけ（net48 の単体テストの仕組みが無い）。net48 の handler の設定が効くことは手で確かめた |
+| **失効の状態が分からない相手（CRL・OCSP に届かない網）に繋がらないこと** | 外へ出られない網の足場が要る（推測。.NET の既定の振る舞い） |
+| **Linux（CI の `e2e-linux`）での失効の確かめ** | 既定は確かめないので、通しの振る舞いは変わらない。Linux で確かめる設定にしたときは測っていない |
+
 ##### 動的登録で取りに行く URL の行き先を、アドレスでも絞る（`RT-376.*`。#376）
 
 | | 測ること |

@@ -63,6 +63,7 @@
 //*  2026/11/18  玄人 幸道         共有の HttpClient に、時間と大きさの上限を掛けるようにした（#375）
 //*  2026/11/18  玄人 幸道         共有の HttpClient のプロキシの組を、設定（ProxyForIdFederation）で選ぶようにした（#406）
 //*  2026/12/29  玄人 幸道         .NET のコード分析のセキュリティの規則の警告を、理由を書いて抑えた（#602）
+//*  2027/01/01  玄人 幸道         共有の HttpClient で、相手の証明書の失効を確かめるかを、設定 CheckCertificateRevocationForIdFederation で選ぶ（#618）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -195,7 +196,6 @@ namespace MultiPurposeAuthSite.Util.Sts
         /// <returns>
         /// HttpClient
         /// </returns>
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5399:HttpClient is created without enabling CheckCertificateRevocationList", Justification = "外へ出す要求で、相手の証明書の失効を確かめていない。確かめると、CRL・OCSP に届かない配備や、失効の情報を持たない証明書で接続が失敗するので、設定で選べるようにする設計は別の Issue（#618）で決める。#602")]
         private HttpClient HttpClientBuilder(EnumProxyType proxyType)
         {
             IWebProxy proxy = null;
@@ -250,6 +250,10 @@ namespace MultiPurposeAuthSite.Util.Sts
                     X509KeyStorageFlags.MachineKeySet));
             }
 #endif
+            //  **相手の証明書の失効を確かめるかは、設定 `CheckCertificateRevocationForIdFederation` で選ぶ**（既定は確かめない。#618）。
+            //    **ID 連携の上流・自己テスト（localhost）・SAML のメタデータの取得に効く。**
+            Network.OutboundCertificateRevocation.Apply(handler, Network.OutboundCertificateRevocation.ForIdFederation);
+
             //// 無効な証明書を無視（テスト用）
             //handler.ServerCertificateCustomValidationCallback
             //    = (message, cert, chain, errors) => { return true; };

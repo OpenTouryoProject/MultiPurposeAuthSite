@@ -71,6 +71,13 @@
     "ProxyForBackChannelLogout": "",
     "ProxyForExternalLogin": "",
 
+    // 要求先の分類ごとに（上と同じ分類）、相手の TLS の証明書の失効を確かめるか（#618）。true だけが確かめる。
+    //   空なら確かめない（以前の振る舞い）。確かめると、失効した証明書と、失効の状態が分からない証明書（CRL・OCSP に届かない網、失効の情報を出さない社内の CA）の相手には繋がらない。
+    "CheckCertificateRevocationForIdFederation": "",
+    "CheckCertificateRevocationForClientRegisteredUrls": "",
+    "CheckCertificateRevocationForBackChannelLogout": "",
+    "CheckCertificateRevocationForExternalLogin": "",
+
     // [CORS]
     // **CORS で追加して許可するオリジン**（任意。#265）。**空でよい。**
     //   既定では、**構成ファイルの public クライアントの redirect_uri_* からオリジンを導く。**

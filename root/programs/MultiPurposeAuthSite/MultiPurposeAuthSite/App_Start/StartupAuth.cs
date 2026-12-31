@@ -25,6 +25,7 @@
 //*  2026/12/17  玄人 幸道         認証・外部ログイン・2FA の Cookie に、Secure の強制と __Host- を掛け、認証 Cookie を SameSite=Lax にした（ASVS 5.0.0 3.3。#566）
 //*  2026/12/18  玄人 幸道         認証 Cookie の確かめで、サインインのセッションの絶対の上限を確かめ、サインインのときに時刻を書くようにした（AuthCookieAbsoluteExpiresFromHours。OWASP ASVS 5.0.0 7.3.2。#568）
 //*  2026/12/21  玄人 幸道         サインインしたセッションを記録し、記録の無いチケットを断り、サインアウトでその端末の記録だけを消すようにした（#579）
+//*  2027/01/01  玄人 幸道         外部ログインの handler を CommonLibrary（OutboundCertificateRevocation）で作り、相手の証明書の失効を設定で確かめる（#618）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -375,11 +376,8 @@ namespace MultiPurposeAuthSite
                 {
                     //  **プロキシの組は設定 `ProxyForExternalLogin` で選ぶ**（既定 `Internet`。#406）。
                     //    **組のプロキシが無ければ OS の既定のプロキシ、`None` なら直接**（以前は `UseInternetProxy=false` で直接だった）。
-                    BackchannelHttpHandler = new WebRequestHandler()
-                    {
-                        Proxy = CreateProxy.GetProxy(CreateProxy.ForExternalLogin),
-                        UseProxy = CreateProxy.UsesProxy(CreateProxy.ForExternalLogin)
-                    },
+                    //  **相手の証明書の失効を確かめるかは `CheckCertificateRevocationForExternalLogin`**（#618。handler は CommonLibrary で作る）。
+                    BackchannelHttpHandler = OutboundCertificateRevocation.CreateExternalLoginHandler(),
                     ClientId = Config.MicrosoftAccountAuthenticationClientId,
                     ClientSecret = Config.MicrosoftAccountAuthenticationClientSecret
                 };
@@ -400,12 +398,8 @@ namespace MultiPurposeAuthSite
             {
                 GoogleOAuth2AuthenticationOptions options = new GoogleOAuth2AuthenticationOptions
                 {
-                    //  **プロキシの組は設定 `ProxyForExternalLogin` で選ぶ**（#406。Microsoft アカウントと同じ）。
-                    BackchannelHttpHandler = new WebRequestHandler()
-                    {
-                        Proxy = CreateProxy.GetProxy(CreateProxy.ForExternalLogin),
-                        UseProxy = CreateProxy.UsesProxy(CreateProxy.ForExternalLogin)
-                    },
+                    //  **プロキシの組・失効の確かめは、Microsoft アカウントと同じ**（#406・#618）。
+                    BackchannelHttpHandler = OutboundCertificateRevocation.CreateExternalLoginHandler(),
                     ClientId = Config.GoogleAuthenticationClientId,
                     ClientSecret = Config.GoogleAuthenticationClientSecret,
 

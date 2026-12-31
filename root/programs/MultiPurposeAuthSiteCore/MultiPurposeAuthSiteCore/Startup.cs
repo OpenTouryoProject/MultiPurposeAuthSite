@@ -59,6 +59,7 @@
 //*  2026/12/19  玄人 幸道         認証アプリのコードを前後 1 刻みだけで受けるプロバイダに差し替えた（#585）
 //*  2026/12/20  玄人 幸道         STS 専用モードの外のストアの実装を、起動の時に作って確かめる（#595）
 //*  2026/12/21  玄人 幸道         サインインしたセッションを記録し、記録の無いチケットを断り、サインアウトでその端末の記録だけを消すようにした（#579）
+//*  2027/01/01  玄人 幸道         外部ログインの handler を CommonLibrary（OutboundCertificateRevocation）で作り、相手の証明書の失効を設定で確かめる（#618）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1215,16 +1216,11 @@ namespace MultiPurposeAuthSite
         /// **プロキシの組は設定 `ProxyForExternalLogin` で選ぶ**（既定 `Internet`。net48 版と同じ）。
         /// **組のプロキシが無ければ OS の既定のプロキシ、`None` なら直接。**
         /// **以前は handler を指定せず、設定を見ずに常に OS の既定のプロキシだった**（`UseInternetProxy=true` でも効かなかった）。
+        /// **相手の証明書の失効を確かめるかは `CheckCertificateRevocationForExternalLogin`**（#618。handler は両版とも CommonLibrary で作る）。
         /// </remarks>
         private static System.Net.Http.HttpMessageHandler ExternalLoginBackchannelHandler()
         {
-            MultiPurposeAuthSite.Network.EnumProxyType proxyType = MultiPurposeAuthSite.Network.CreateProxy.ForExternalLogin;
-
-            return new System.Net.Http.HttpClientHandler()
-            {
-                Proxy = MultiPurposeAuthSite.Network.CreateProxy.GetProxy(proxyType),
-                UseProxy = MultiPurposeAuthSite.Network.CreateProxy.UsesProxy(proxyType)
-            };
+            return MultiPurposeAuthSite.Network.OutboundCertificateRevocation.CreateExternalLoginHandler();
         }
 
         /// <summary>

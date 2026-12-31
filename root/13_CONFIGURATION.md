@@ -1824,6 +1824,27 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN RequestUris varchar(2000) NULL;
 > - **外部ログイン（net48 版）は、`UseInternetProxy=false` のとき、直接ではなく OS の既定のプロキシを使う**（直接つなぐなら `ProxyForExternalLogin=None`）
 > - **外部ログイン（net10.0 版）は、`UseInternetProxy=true` のとき、設定のプロキシを使う**（以前は設定を見ず OS の既定）
 
+### OP が外へ出す要求で、相手の証明書の失効を確かめるか — `CheckCertificateRevocationFor*`（#618）
+
+**要求先の分類ごとに（上の表と同じ分類）、相手の TLS の証明書の失効（CRL・OCSP）を確かめるかを選べる。**
+**以前は、どの HttpClient も確かめていなかった**（.NET の既定）。失効した証明書を持つ相手（鍵が漏れた RP・上流）にも、つないで送った。
+
+| 分類 | 設定（既定は空＝確かめない） |
+|---|---|
+| ID 連携の上流・自己テスト（共有の HttpClient） | `CheckCertificateRevocationForIdFederation` |
+| RP が登録した URL（`jwks_uri`・`sector_identifier_uri`・外部の `request_uri`） | `CheckCertificateRevocationForClientRegisteredUrls` |
+| Back-Channel Logout | `CheckCertificateRevocationForBackChannelLogout` |
+| 外部ログイン（Google・Microsoft。使われていない `WebAPIHelper` も） | `CheckCertificateRevocationForExternalLogin` |
+
+- **値は `true` だけが確かめる**（大文字小文字・前後の空白を問わない）。**空・`false`・読めない値は確かめない**（既定。以前の振る舞い）
+- **確かめると、次の相手には繋がらない**
+  - **失効した証明書の相手**（`AuthenticationException`。net10.0 は理由に `Revoked` が出る。両版で確かめた）
+  - **失効の状態が分からない相手**（CRL・OCSP に届かない網、失効の情報を出さない社内の CA の証明書）。**入れる前に、相手の証明書の CRL・OCSP に、OP のサーバから届くかを確かめる**（推測。.NET の既定の振る舞い）
+- **自己署名の証明書（localhost の開発用の証明書など、それ自体がルートの証明書）は、確かめても繋がる**（ルートは失効を確かめない。E2E の上流で確かめた）
+- **インターネットの宛先（RP が登録した URL・Back-Channel Logout・外部ログイン）には、入れることを勧める**。社内の CA の上流・自己テストは、CRL・OCSP に届くなら入れる
+- **失効の問い合わせの分の時間は、要求の上限（`OutboundHttpTimeoutSeconds`。#375）の中で使う**
+- **メール・SMS・FCM には効かない**（それぞれの部品の既定）。**起動の直後に一時的に使う HttpClient にも掛けない**（設定を読む前。すぐに共有の HttpClient に置き換わる）
+
 ### `redirect_uri` の記号
 
 `test_self_code` / `test_self_token` は URL ではなく**記号**である。

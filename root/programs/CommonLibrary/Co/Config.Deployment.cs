@@ -34,6 +34,7 @@
 //*  2026/12/17  玄人 幸道         CookieSecurePolicy の既定（空）を強制にし、外すのは sameasrequest だけにした。両版で強制するかを返す CookieSecureRequired を足した（ASVS 5.0.0 3.3.1。#566）
 //*  2026/12/17  玄人 幸道         HSTS の max-age と includeSubDomains の設定（HstsMaxAge・HstsIncludeSubDomains）を足した（#565）
 //*  2026/12/17  玄人 幸道         CSP の script-src に足す元の設定（ContentSecurityPolicyScriptSrc）を足した（#576）
+//*  2027/01/01  玄人 幸道         要求先の分類ごとに、相手の証明書の失効を確かめるかの設定（CheckCertificateRevocationFor*）を足した（#618）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Data;
@@ -219,6 +220,43 @@ namespace MultiPurposeAuthSite.Co
             get
             {
                 return GetConfigParameter.GetConfigValue("ProxyForExternalLogin");
+            }
+        }
+
+        /// <summary>**ID 連携の上流・自己テスト（共有の HttpClient）で、相手の証明書の失効を確かめるか**（`true` だけが確かめる。未設定は確かめない。#618）</summary>
+        /// <remarks>読み方と分類の表は `OutboundCertificateRevocation`。**確かめると、失効した証明書と、失効の状態が分からない証明書（CRL・OCSP に届かない網、失効の情報を出さない社内の CA）の相手には繋がらない。**</remarks>
+        public static string CheckCertificateRevocationForIdFederation
+        {
+            get
+            {
+                return GetConfigParameter.GetConfigValue("CheckCertificateRevocationForIdFederation");
+            }
+        }
+
+        /// <summary>**RP が登録した URL（`sector_identifier_uri`・`jwks_uri`・外部の `request_uri`）で、相手の証明書の失効を確かめるか**（未設定は確かめない。#618）</summary>
+        public static string CheckCertificateRevocationForClientRegisteredUrls
+        {
+            get
+            {
+                return GetConfigParameter.GetConfigValue("CheckCertificateRevocationForClientRegisteredUrls");
+            }
+        }
+
+        /// <summary>**Back-Channel Logout の POST で、相手の証明書の失効を確かめるか**（未設定は確かめない。#618）</summary>
+        public static string CheckCertificateRevocationForBackChannelLogout
+        {
+            get
+            {
+                return GetConfigParameter.GetConfigValue("CheckCertificateRevocationForBackChannelLogout");
+            }
+        }
+
+        /// <summary>**外部ログイン（Google・Microsoft）で、相手の証明書の失効を確かめるか**（未設定は確かめない。#618）</summary>
+        public static string CheckCertificateRevocationForExternalLogin
+        {
+            get
+            {
+                return GetConfigParameter.GetConfigValue("CheckCertificateRevocationForExternalLogin");
             }
         }
 
