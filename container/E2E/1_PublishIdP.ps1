@@ -47,6 +47,7 @@
      2026/09/30  玄人 幸道         新規（#250 の段階 2）
      2026/10/31  玄人 幸道         store\ から Container\E2E\ へ移し、改名した（#318）
      2026/11/07  玄人 幸道         0_PublishIdP.ps1 から改名し、appsettings.json を雛形に差し替えるようにした（#340）
+     2026/12/31  玄人 幸道         LDAP のサンプル（外のストアの実装）を発行して、サイトの bin に置くようにした（#641）
 #>
 [CmdletBinding()]
 param(
@@ -63,6 +64,8 @@ $template = Join-Path $coreDir '_appsettings.json'
 $pub = Join-Path $here 'app\publish'
 $art = Join-Path $here 'app\artifacts'
 $logConf = Join-Path $here '..\Common\LogConf.xml'
+$ldapProj = Join-Path $here '..\..\root\programs\Samples\LdapUserDirectory\MultiPurposeAuthSite.Samples.LdapUserDirectory.csproj'
+$ldapPub = Join-Path $here 'app\plugin-ldap'
 $certDir = Join-Path $here 'cert'
 $pfx = Join-Path $certDir 'aspnetapp.pfx'
 $envFile = Join-Path $here '.env'
@@ -126,10 +129,36 @@ if ($LASTEXITCODE -ne 0)
 #   **appsettings.Development.json は外さない**（E2E は環境名 Development で動き、これを読む。..\Stub\ は外す）。
 Copy-Item $template (Join-Path $pub 'appsettings.json') -Force
 
+# **LDAP のサンプル（外のストアの実装。#641）を発行して、サイトの bin に写す**（13_CONFIGURATION.md の「STS 専用モード」の差し替え方。#643）。
+#   **設定 ExternalUserDirectoryType を書いた上流（stsldap）だけが読む**（ほかの IdP には、置いてあるだけ）。
+#   **サイトが持つファイルは上書きしない**（サンプルの発行の出力は、サンプルだけ。System.DirectoryServices.Protocols はサイトの版を使う。重なれば止める）。
+Remove-Item -Recurse -Force $ldapPub -ErrorAction SilentlyContinue
+dotnet publish $ldapProj -c Debug -o $ldapPub --artifacts-path $art --nologo -v quiet
+if ($LASTEXITCODE -ne 0)
+{
+    throw "LDAP のサンプルの publish に失敗しました。"
+}
+
+$ldapRoot = (Resolve-Path $ldapPub).Path
+foreach ($file in Get-ChildItem $ldapPub -Recurse -File)
+{
+    $relative = $file.FullName.Substring($ldapRoot.Length).TrimStart('\')
+    $target = Join-Path $pub $relative
+
+    if (Test-Path $target)
+    {
+        throw "LDAP のサンプルの $relative が、サイトの発行の出力と重なりました（上書きしない）。"
+    }
+
+    New-Item -ItemType Directory -Force (Split-Path -Parent $target) | Out-Null
+    Copy-Item $file.FullName $target
+}
+Remove-Item -Recurse -Force $ldapPub
+
 # **log4net の構成**（Dockerfile が写す。原本は ..\Common\ に 1 つだけ置く。#318）
 Copy-Item $logConf (Join-Path $here 'app\LogConf.xml') -Force
 
-Write-Output "  publish しました : app\publish（appsettings.json は雛形）"
+Write-Output "  publish しました : app\publish（appsettings.json は雛形。LDAP のサンプルを bin に置いた）"
 Write-Output ""
 Write-Output "  上流コンテナは https://localhost:44301 で待ち受けます（PathBase 無し）。"
 Write-Output "  下流コンテナ（docker compose up -d downstream）は https://localhost:44303 です。"

@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/20  玄人 幸道         新規（#595）
 //*  2026/12/31  玄人 幸道         net10.0 で、deps.json に載らない bin の DLL（実装と、その依存）を読むようにした（#643）
+//*  2026/12/31  玄人 幸道         CheckPassword で、空のパスワードを実装へ渡さずに断るようにした（#641）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -101,12 +102,27 @@ namespace MultiPurposeAuthSite.Data
         /// </remarks>
         public static bool CheckPassword(ApplicationUser user, string password)
         {
-            if (user == null || string.IsNullOrEmpty(user.Id) || password == null)
+            return ExternalUserDirectory.CheckPassword(ExternalUserDirectory.Current, user, password);
+        }
+
+        /// <summary>STS 専用モード：影の行の利用者のパスワードを、指定した外のストアで確かめる</summary>
+        /// <param name="directory">外のストアの実装</param>
+        /// <param name="user">影の行</param>
+        /// <param name="password">入力されたパスワード</param>
+        /// <returns>合えば true</returns>
+        /// <remarks>
+        /// **空のパスワードは、実装へ渡さずに断る**（#641）。**LDAP の simple bind は、空のパスワードを認証なしの bind として通すサーバがある**（RFC 4513 §5.1.2）ので、
+        /// **空を断らずに bind する実装でも、空のパスワードでサインインさせない。**
+        /// 以前は null だけを断り、空の文字列は実装へ渡していた（サインインの画面は入力の必須の確かめで先に断るが、ROPC は渡していた）。
+        /// **単体テストにも使う**（`Current` はプロセスに 1 つなので、差し替えられない）。
+        /// </remarks>
+        public static bool CheckPassword(IExternalUserDirectory directory, ApplicationUser user, string password)
+        {
+            if (directory == null || user == null || string.IsNullOrEmpty(user.Id) || string.IsNullOrEmpty(password))
             {
                 return false;
             }
 
-            IExternalUserDirectory directory = ExternalUserDirectory.Current;
             ExternalUser external = directory.FindById(user.Id);
 
             return ExternalUser.IsUsable(external)

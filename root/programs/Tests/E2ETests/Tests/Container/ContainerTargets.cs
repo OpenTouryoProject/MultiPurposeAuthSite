@@ -34,6 +34,7 @@
 //*  2026/11/07  玄人 幸道         コンテナの構成を、マウントする手元の appsettings.json から読む。スクリプト名を #340 の後のものにした（#340）
 //*  2026/12/08  玄人 幸道         MPAS でないサービス（Keycloak）の環境変数を読む ServiceEnv を足した（#470）
 //*  2026/12/20  玄人 幸道         STS 専用モードの上流コンテナのキーを足した（#594）
+//*  2026/12/31  玄人 幸道         STS 専用モード（LDAP）の上流コンテナのキーを足した（#641）
 //**********************************************************************************
 
 using System;
@@ -93,6 +94,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
         /// **`BothContainers` には入れない**（STS 専用モードでは、種データの利用者でサインインできない。管理者だけ）。
         /// </remarks>
         public const string StsOnlyKey = "stsonly";
+
+        /// <summary>STS 専用モードの上流で、利用者を LDAP から引くコンテナのキー（#641）</summary>
+        /// <remarks>
+        /// **`BothContainers` には入れない**（利用者は LDAP の種の利用者だけ。`container/E2E/ldap/entrypoint.sh`）。
+        /// </remarks>
+        public const string StsLdapKey = "stsldap";
 
         /// <summary>compose のプロジェクト名（`container/E2E/docker-compose.yml` の `name:`。#318）</summary>
         private const string ComposeProject = "mpas-e2e";
@@ -252,6 +259,11 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
             if (key == ContainerTargets.StsOnlyKey)
             {
                 return "STS 専用モードの上流コンテナ";
+            }
+
+            if (key == ContainerTargets.StsLdapKey)
+            {
+                return "STS 専用モード（LDAP）の上流コンテナ";
             }
 
             return "下流コンテナ";

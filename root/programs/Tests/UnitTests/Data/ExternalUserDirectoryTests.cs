@@ -28,11 +28,13 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/20  玄人 幸道         新規作成（#595）
+//*  2026/12/31  玄人 幸道         空のパスワードを実装へ渡さないことを確かめるテストを足した（#641）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
 
+using MultiPurposeAuthSite;
 using MultiPurposeAuthSite.Data;
 
 using Xunit;
@@ -155,6 +157,63 @@ namespace MultiPurposeAuthSite.Tests.Unit.Data
             Assert.False(ExternalUser.IsUsable(u("id", "n", null)));
             Assert.False(ExternalUser.IsUsable(u("id", new string('n', 257), "e@example.test")));
             Assert.False(ExternalUser.IsUsable(u("id", "n", new string('e', 257))));
+        }
+
+        /// <summary>
+        /// 空のパスワードは、外のストアの実装へ渡さずに断る（#641）。
+        /// **どのパスワードも通す実装**（空のパスワードの simple bind を、認証なしの bind として通す LDAP サーバに、空を断らずに bind する実装）**でも通さない**
+        /// </summary>
+        [Fact]
+        [Basis("RFC 4513 §5.1.2 / #641")]
+        public void 空のパスワードは外のストアの実装へ渡さない()
+        {
+            AnyPasswordDirectory directory = new AnyPasswordDirectory();
+            ApplicationUser user = ApplicationUser.CreateUser("ldapuser", "ldapuser@example.test", true);
+            user.Id = AnyPasswordDirectory.Id;
+
+            Assert.True(ExternalUserDirectory.CheckPassword(directory, user, "any"));
+            Assert.Equal(1, directory.CheckedCount);
+
+            Assert.False(ExternalUserDirectory.CheckPassword(directory, user, ""));
+            Assert.False(ExternalUserDirectory.CheckPassword(directory, user, null));
+            Assert.Equal(1, directory.CheckedCount);
+        }
+
+        /// <summary>どのパスワードも通す外のストア（空を断らずに bind する LDAP の実装の代わり）</summary>
+        private sealed class AnyPasswordDirectory : IExternalUserDirectory
+        {
+            /// <summary>利用者の識別子</summary>
+            public const string Id = "6f1d1d7e-5b0c-4c9e-9a49-0c0d6d2b6411";
+
+            /// <summary>CheckPassword を呼ばれた回数</summary>
+            public int CheckedCount { get; private set; }
+
+            /// <inheritdoc/>
+            public ExternalUser FindById(string id)
+            {
+                return id == AnyPasswordDirectory.Id
+                    ? new ExternalUser() { Id = AnyPasswordDirectory.Id, UserName = "ldapuser", Email = "ldapuser@example.test", EmailConfirmed = true }
+                    : null;
+            }
+
+            /// <inheritdoc/>
+            public ExternalUser FindByName(string userName)
+            {
+                return null;
+            }
+
+            /// <inheritdoc/>
+            public ExternalUser FindByEmail(string email)
+            {
+                return null;
+            }
+
+            /// <inheritdoc/>
+            public bool CheckPassword(ExternalUser user, string password)
+            {
+                this.CheckedCount++;
+                return true;
+            }
         }
     }
 }
