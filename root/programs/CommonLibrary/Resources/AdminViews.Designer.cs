@@ -410,5 +410,185 @@ namespace MultiPurposeAuthSite.Resources {
                 return ResourceManager.GetString("UsersAdminEmail", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Import users に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminIndexImport {
+            get {
+                return ResourceManager.GetString("UsersAdminIndexImport", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Import users に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportTitle {
+            get {
+                return ResourceManager.GetString("UsersAdminImportTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Register users of an ID federation upstream in advance. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportH4 {
+            get {
+                return ResourceManager.GetString("UsersAdminImportH4", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   One user per line: UserName,Email[,Roles]. Separate roles with ';' (User if empty). The users are created with a confirmed e-mail address and no password. SystemAdmin and Admin cannot be given. Users that already exist are skipped and not changed. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportHelp {
+            get {
+                return ResourceManager.GetString("UsersAdminImportHelp", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Users に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportText {
+            get {
+                return ResourceManager.GetString("UsersAdminImportText", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Import に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportSubmit {
+            get {
+                return ResourceManager.GetString("UsersAdminImportSubmit", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Results に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportResults {
+            get {
+                return ResourceManager.GetString("UsersAdminImportResults", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Line に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportColumnLine {
+            get {
+                return ResourceManager.GetString("UsersAdminImportColumnLine", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Result に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportColumnOutcome {
+            get {
+                return ResourceManager.GetString("UsersAdminImportColumnOutcome", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   {0} created, {1} skipped or not created. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportSummary {
+            get {
+                return ResourceManager.GetString("UsersAdminImportSummary", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Too many rows (up to {0}). No user was created. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportTooManyRows {
+            get {
+                return ResourceManager.GetString("UsersAdminImportTooManyRows", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Created. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportCreated {
+            get {
+                return ResourceManager.GetString("UsersAdminImportCreated", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Skipped: a user with the same user name or e-mail address already exists. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportAlreadyExists {
+            get {
+                return ResourceManager.GetString("UsersAdminImportAlreadyExists", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Not created: write 2 or 3 columns without quotation marks. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportInvalidColumns {
+            get {
+                return ResourceManager.GetString("UsersAdminImportInvalidColumns", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Not created: the user name is empty, contains @, or is too long. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportInvalidUserName {
+            get {
+                return ResourceManager.GetString("UsersAdminImportInvalidUserName", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Not created: the e-mail address is invalid or too long. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportInvalidEmail {
+            get {
+                return ResourceManager.GetString("UsersAdminImportInvalidEmail", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Not created: the same user name or e-mail address appears more than once in the list. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportDuplicateInList {
+            get {
+                return ResourceManager.GetString("UsersAdminImportDuplicateInList", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Not created: SystemAdmin and Admin cannot be given by an import. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportAdministrativeRole {
+            get {
+                return ResourceManager.GetString("UsersAdminImportAdministrativeRole", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Not created: the role does not exist. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportUnknownRole {
+            get {
+                return ResourceManager.GetString("UsersAdminImportUnknownRole", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Not created: {0} に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string UsersAdminImportFailed {
+            get {
+                return ResourceManager.GetString("UsersAdminImportFailed", resourceCulture);
+            }
+        }
     }
 }

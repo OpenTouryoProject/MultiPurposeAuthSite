@@ -19,6 +19,7 @@
     //*  2017/05/24  西野 大介         新規
     //*  2026/10/01  玄人 幸道         一覧にメアドの列を追加した（#151 の段階 3）
     //*  2026/12/17  玄人 幸道         フォームの onsubmit を、印（data-mpas-onsubmit）と外のファイル（layout.js）に移した（CSP の script-src 'self'。#576）
+    //*  2026/12/31  玄人 幸道         利用者の一括取り込み（Import）へのリンクを足した（#640）
     //**********************************************************************************
 *@
 
@@ -41,7 +42,7 @@
 <h2>@ViewBag.Title</h2>
 <p class="text-success">@ViewBag.StatusMessage</p>
 
-<p>@Html.ActionLink(AdminViews.UsersAdminIndexCreate, "Create")</p>
+<p>@Html.ActionLink(AdminViews.UsersAdminIndexCreate, "Create") | @Html.ActionLink(AdminViews.UsersAdminIndexImport, "Import")</p>
 
 @using (Html.BeginForm("List", "UsersAdmin", new { ReturnUrl = ViewBag.ReturnUrl }, FormMethod.Post, new { @class = "form-inline", role = "form", data_mpas_onsubmit = "1" }))
 {

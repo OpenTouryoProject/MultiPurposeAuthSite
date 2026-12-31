@@ -22,6 +22,7 @@
 //*  2026/12/18  玄人 幸道         管理者が、利用者のすべてのセッションを終える操作（POST /UsersAdmin/EndSessions）を足した（OWASP ASVS 5.0.0 7.4.5。#568）
 //*  2026/12/18  玄人 幸道         EndSessions のログの利用者名を LogSanitizer に通した（#568 の別モデルのレビュー）
 //*  2026/12/21  玄人 幸道         利用者の詳細に、サインインしているセッションの一覧と、1 つを終える操作（POST /UsersAdmin/EndSession）を足し、すべてを終える操作で記録も消すようにした（OWASP ASVS 5.0.0 7.4.5。#579）
+//*  2026/12/31  玄人 幸道         利用者の一括取り込み（GET・POST /UsersAdmin/Import）を足した（ID 連携の上流の利用者の事前の登録。#640）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -382,6 +383,168 @@ namespace MultiPurposeAuthSite.Controllers
 
             // 再表示
             return View(userViewModel);
+        }
+
+        #endregion
+
+        #region Import
+
+        /// <summary>
+        /// 利用者の一括取り込みの画面（初期表示。#640）
+        /// GET: /UsersAdmin/Import
+        /// </summary>
+        /// <returns>ActionResultを非同期に返す</returns>
+        /// <remarks>
+        /// **ID 連携の上流の利用者を、下流に事前に登録する**（#633 の `create_users=false` の上流は、事前に登録した利用者にだけ結び付く）。
+        /// **使えるのは、ほかの管理画面と同じく SystemAdmin だけ**（`AuthorizeAsync`）。
+        /// </remarks>
+        [HttpGet]
+        public async Task<ActionResult> Import()
+        {
+            await this.AuthorizeAsync();
+
+            return View(new UsersAdminImportViewModel());
+        }
+
+        /// <summary>
+        /// 利用者の一括取り込み（#640）
+        /// POST: /UsersAdmin/Import
+        /// </summary>
+        /// <param name="model">UsersAdminImportViewModel</param>
+        /// <returns>ActionResultを非同期に返す</returns>
+        /// <remarks>
+        /// **行ごとに確かめ、通った行だけを作る**（`UserImport`）。**既に在る利用者（同じ利用者名か同じメアド）は飛ばし、変えない**（人の判断）。
+        /// **利用者は、メアドを確認済みにし、パスワードを持たせずに作る**（ID 連携で入る利用者。人の判断）。
+        /// **管理のロールは付けない**（人の判断）。**行の数が上限を超えたら、何も作らない**（`Config.UsersImportMaxRows`）。
+        /// </remarks>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<ActionResult> Import(UsersAdminImportViewModel model)
+        {
+            await this.AuthorizeAsync();
+
+            if (!ModelState.IsValid)
+            {
+                return View(model);
+            }
+
+            ApplicationUser adminUser = await UserManager.GetUserAsync(User);
+            int maxRows = Config.UsersImportMaxRows;
+
+            if (!UserImport.TryParse(model.Text, maxRows, out List<UserImportRow> rows))
+            {
+                Logging.MyOperationTrace(string.Format(
+                    "Refused an import of users by {0}({1}), because the list had more than {2} rows.",
+                    adminUser?.Id, adminUser?.UserName, maxRows));
+
+                ModelState.AddModelError("", string.Format(Resources.AdminViews.UsersAdminImportTooManyRows, maxRows));
+                return View(model);
+            }
+
+            List<string> existingRoles = RoleManager.Roles.Select(x => x.Name).ToList();
+            model.Results = new List<UsersAdminImportResult>();
+
+            foreach (UserImportRow row in rows)
+            {
+                model.Results.Add(await this.ImportRowAsync(row, existingRoles, adminUser));
+            }
+
+            return View(model);
+        }
+
+        /// <summary>取り込みの 1 行を作る（#640）</summary>
+        /// <param name="row">行</param>
+        /// <param name="existingRoles">在るロールの名前</param>
+        /// <param name="adminUser">取り込んだ管理者</param>
+        /// <returns>行の結果</returns>
+        private async Task<UsersAdminImportResult> ImportRowAsync(
+            UserImportRow row, List<string> existingRoles, ApplicationUser adminUser)
+        {
+            UserImportOutcome outcome;
+            string detail = null;
+            UserImportOutcome? refusal = row.Refusal ?? UserImport.CheckRoles(row, existingRoles);
+
+            if (refusal != null)
+            {
+                outcome = refusal.Value;
+            }
+            else if (await UserManager.FindByNameAsync(row.UserName) != null
+                || await UserManager.FindByEmailAsync(row.Email) != null)
+            {
+                // **既に在る利用者は、作らず、変えない**（人の判断）
+                outcome = UserImportOutcome.AlreadyExists;
+            }
+            else
+            {
+                // **メアドは確認済み、パスワードは無し**（人の判断）
+                ApplicationUser user = ApplicationUser.CreateUser(row.UserName, row.Email, true);
+                IdentityResult created = await UserManager.CreateAsync(user);
+
+                if (!created.Succeeded)
+                {
+                    outcome = UserImportOutcome.Failed;
+                    detail = created.Errors.First().Description;
+                }
+                else
+                {
+                    IdentityResult roles = await UserManager.AddToRolesAsync(user, row.Roles.ToArray());
+
+                    if (roles.Succeeded)
+                    {
+                        outcome = UserImportOutcome.Created;
+                    }
+                    else
+                    {
+                        // **ロールを付けられなければ、作った利用者を消す**（ロールの無い利用者を残さない）
+                        await UserManager.DeleteAsync(user);
+                        outcome = UserImportOutcome.Failed;
+                        detail = roles.Errors.First().Description;
+                    }
+                }
+            }
+
+            Logging.MyOperationTrace(string.Format(
+                "An import of users by {0}({1}): line {2}, user {3}, {4}.",
+                adminUser?.Id, adminUser?.UserName, row.LineNumber,
+                LogSanitizer.Sanitize(row.UserName ?? ""), outcome));
+
+            return new UsersAdminImportResult()
+            {
+                LineNumber = row.LineNumber,
+                UserName = row.UserName,
+                Email = row.Email,
+                Created = outcome == UserImportOutcome.Created,
+                Outcome = UsersAdminController.OutcomeText(outcome, detail)
+            };
+        }
+
+        /// <summary>行の結果の文面（#640）</summary>
+        /// <param name="outcome">結果</param>
+        /// <param name="detail">利用者の管理の部品が返した理由</param>
+        /// <returns>文面</returns>
+        private static string OutcomeText(UserImportOutcome outcome, string detail)
+        {
+            switch (outcome)
+            {
+                case UserImportOutcome.Created:
+                    return Resources.AdminViews.UsersAdminImportCreated;
+                case UserImportOutcome.AlreadyExists:
+                    return Resources.AdminViews.UsersAdminImportAlreadyExists;
+                case UserImportOutcome.InvalidColumns:
+                    return Resources.AdminViews.UsersAdminImportInvalidColumns;
+                case UserImportOutcome.InvalidUserName:
+                    return Resources.AdminViews.UsersAdminImportInvalidUserName;
+                case UserImportOutcome.InvalidEmail:
+                    return Resources.AdminViews.UsersAdminImportInvalidEmail;
+                case UserImportOutcome.DuplicateInList:
+                    return Resources.AdminViews.UsersAdminImportDuplicateInList;
+                case UserImportOutcome.AdministrativeRole:
+                    return Resources.AdminViews.UsersAdminImportAdministrativeRole;
+                case UserImportOutcome.UnknownRole:
+                    return Resources.AdminViews.UsersAdminImportUnknownRole;
+                default:
+                    return string.Format(Resources.AdminViews.UsersAdminImportFailed, detail ?? "");
+            }
         }
 
         #endregion

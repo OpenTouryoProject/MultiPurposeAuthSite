@@ -40,6 +40,7 @@
 //*  2026/12/20  玄人 幸道         STS 専用モードの外のストアの実装の設定 ExternalUserDirectoryType を足した（#595）
 //*  2026/12/21  玄人 幸道         1 人の利用者が同時に持てるサインインのセッションの数 MaxConcurrentSessionsPerUser を足した（OWASP ASVS 5.0.0 7.1.2。#579）
 //*  2026/12/30  玄人 幸道         EnableSignupProcess が閉じるもの（画面と外部ログイン。ID 連携は閉じない）を説明に書いた（#628）
+//*  2026/12/31  玄人 幸道         利用者の一括取り込みの行の数の上限（UsersImportMaxRows）を足した（#640）
 //**********************************************************************************
 
 #if NETCORE
@@ -826,6 +827,24 @@ namespace MultiPurposeAuthSite.Co
             get
             {
                 return Convert.ToBoolean(GetConfigParameter.GetConfigValue("EnableAdministrationOfUsersAndRoles"));
+            }
+        }
+
+        /// <summary>
+        /// 利用者の一括取り込み（`/UsersAdmin/Import`）で、一度に取り込む行の数の上限（#640）
+        /// </summary>
+        /// <remarks>
+        /// **未設定・読めない値・0 以下なら 1000**（`UserImport.DefaultMaxRows`）。**超えたら、何も作らない。**
+        /// 1 つの要求で作る利用者の数を抑え、要求の時間と、操作の誤りの影響を限る。
+        /// </remarks>
+        public static int UsersImportMaxRows
+        {
+            get
+            {
+                int rows = 0;
+
+                return int.TryParse(GetConfigParameter.GetConfigValue("UsersImportMaxRows") ?? "", out rows) && 0 < rows
+                    ? rows : MultiPurposeAuthSite.Util.IdP.UserImport.DefaultMaxRows;
             }
         }
 
