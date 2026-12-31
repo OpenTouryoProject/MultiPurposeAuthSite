@@ -3610,6 +3610,7 @@ SPRP←(4)←下流IdP←(3)←上流IdP
 | **`signing_pfx_file_path`** | **この上流へ送る `AuthnRequest` に署名する鍵**（#292 の段階 4-a。**空なら共通設定**） | － | ○ |
 | `signing_pfx_password` | 上記 `.pfx` のパスワード（**空なら共通設定**。**DB では暗号化して保管する**。#297） | － | ○ |
 | `require_authorization_response_iss` | **認可応答に `iss` を求めるか**（RFC 9207 §2.4。#549）。**`true` なら `iss` の無い応答を断り、`false` なら求めない。空なら上流の discovery の `authorization_response_iss_parameter_supported` で決める**（true なら求める。discovery を読めない・`issuer` が違えば求めない）。読めない値は `true`。**user store の登録（表）には列が無い**ので、表の行は空と同じ | ○ | － |
+| `create_users` | **この上流から初めて来た利用者を作るか**（#633）。**空なら作る**（以前と同じ。`Role_User`・`Role_Admin` も付く）。**`false` なら作らず、理由の画面で断る** — **その上流の利用者は、事前に登録（ID の同期）しておく**。事前に登録した利用者には、初めての ID 連携で、**上流が検証済みと言ったメアド**で結び付く（`RequireVerifiedEmailForAccountLinking`。#140）。一度結び付いた利用者は、印によらずサインインできる。読めない値は `false`（作らない側に倒す）。**`EnableSignupProcess` は効かない**（#628）。**user store の登録（表）には列が無い**ので、表の行は常に作る | ○ | ○ |
 
 ```jsonc
 "IdFederationUpstreams": {
@@ -3718,6 +3719,7 @@ SPRP←(4)←下流IdP←(3)←上流IdP
 | `IdFederationOidcDiscoveryUrl` | `https://localhost:44301/.well-known/openid-configuration` | **上流の discovery**。**空なら `IdFederationAuthorizeEndpoint` の基底から組み立てる** |
 | `IdFederationOidcCerFilePath` | `…/X509/SHA256RSA_Server.cer` | **上流の `id_token` の署名を検証する証明書**（`.cer` のパス）。**空なら従来どおり** |
 | `IdFederationRequireAuthorizationResponseIss` | （空） | **上流の認可応答に `iss` を求めるか**（RFC 9207 §2.4。#549）。**空なら上流の discovery の `authorization_response_iss_parameter_supported` で決める**（行の `require_authorization_response_iss` と同じ） |
+| `IdFederationCreateUsers` | （空） | **単数キーの上流（OIDC・SAML2 の両方）から初めて来た利用者を作るか**（#633）。**空なら作る。`false` なら作らない**（行の `create_users` と同じ） |
 
 **どれかを書けば、上流の鍵で検証する**（Open棟梁 [#601](https://github.com/OpenTouryoProject/OpenTouryo/issues/601) の版へ、
 **鍵・`iss`・`aud` を渡す**）。
@@ -4866,7 +4868,7 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
    `EnableAdministrationOfUsersAndRoles` を**全部 false**）にすると、サインアップ・属性の編集・
    ユーザ管理が無効になる。**利用者は、外のストア（LDAP など）で引く**（#595）。
    - **`EnableSignupProcess=false` が閉じるのは、サインアップの画面と、外部ログイン（Google・Microsoft・Facebook・Twitter）で初めての利用者を作ること**である（#628。以前は画面だけで、外部ログインは利用者を作っていた）。
-     外部ログインの既存の利用者は、今のままサインインできる。**メアドが一致する既存の利用者には、今のまま外部ログインを足して結び付け、サインインする**（上流が確かめたメアドのとき。`RequireVerifiedEmailForAccountLinking`。#140）。**ID 連携（管理者が登録した上流の OP・IdP）は閉じない** — 上流から初めて来た利用者は、この設定によらず作る（上流ごとに作るかの印と、事前の登録（ID の同期）は、別に決める）
+     外部ログインの既存の利用者は、今のままサインインできる。**メアドが一致する既存の利用者には、今のまま外部ログインを足して結び付け、サインインする**（上流が確かめたメアドのとき。`RequireVerifiedEmailForAccountLinking`。#140）。**ID 連携（管理者が登録した上流の OP・IdP）は閉じない** — 上流から初めて来た利用者は、この設定によらず作る。**上流ごとに作らないなら、上流の登録の `create_users`（単数キーは `IdFederationCreateUsers`）を `false` にし、その上流の利用者は事前に登録（ID の同期）しておく**（#633）
    - **外のストアの実装は、`ExternalUserDirectoryType`** に、`MultiPurposeAuthSite.Data.IExternalUserDirectory` を実装した型の
      アセンブリ修飾名を書く（例：`Contoso.MpasLdap.LdapUserDirectory, Contoso.MpasLdap`。DLL はサイトの bin に置く）。**読めない型なら、起動で止める。**
      **空（雛形）なら、設定の管理者（`AdministratorUID`）だけを返す既定の実装**なので、**サインインできるのは管理者だけ**である（メアドでも利用者名でも。#594）

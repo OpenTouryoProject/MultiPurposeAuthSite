@@ -31,6 +31,7 @@
 //*  2026/10/13  玄人 幸道         新規（#292 の段階 1）
 //*  2026/11/06  玄人 幸道         コメントの設定キー SpRp_Isser を、改名後の SpRp_Issuer にした（OpenTouryo#666。#339）
 //*  2026/12/16  玄人 幸道         上流の登録に、認可応答に iss を求めるか（require_authorization_response_iss・単数キー IdFederationRequireAuthorizationResponseIss）を足した（RFC 9207 §2.4。#549）
+//*  2026/12/31  玄人 幸道         上流の登録に、初めて来た利用者を作るか（create_users・単数キー IdFederationCreateUsers）を足した（#633）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.ViewModels;
@@ -128,6 +129,26 @@ namespace MultiPurposeAuthSite.Co
         /// **user store の登録（表）には列が無い**ので、表の行は常に未設定（Discovery で決める）。
         /// </remarks>
         public bool? RequireAuthorizationResponseIss { get; set; }
+
+        /// <summary>
+        /// この上流から初めて来た利用者を作るか（#633）
+        /// </summary>
+        /// <remarks>
+        /// **既定は true**（以前と同じ。上流から初めて来た利用者を作り、`Role_User`・`Role_Admin` を付ける）。
+        /// **false なら作らない** — **上流の利用者は、事前に登録（ID の同期）しておく。**
+        /// 事前に登録した利用者には、初めての ID 連携のとき、**上流が検証済みと言ったメアド**で結び付く（#140・#151。結び付けの規則は変えない）。
+        /// 一度結び付いた利用者（上流の鍵の行が在る利用者）は、印によらずサインインできる。
+        ///
+        /// | 出どころ | 書き方 |
+        /// |---|---|
+        /// | 設定の行（`IdFederationUpstreams`） | 行の `create_users` |
+        /// | 単数キーの上流（OIDC・SAML2 の両方） | `IdFederationCreateUsers` |
+        /// | user store の登録（表） | **列が無いので、常に true**（作る。DDL を変えないため。`RequireAuthorizationResponseIss` と同じ扱い） |
+        ///
+        /// **空・未設定は true、読めない値は false**（`IdFederationUpstreams.CreateUsers`。綴り違いで、作らないつもりの上流が作るほうに倒れないため）。
+        /// **`EnableSignupProcess` はここに効かない**（#628 で、ID 連携は閉じないと決めた）。
+        /// </remarks>
+        public bool CreateUsers { get; set; } = true;
 
         /// <summary>
         /// この上流へ送る `AuthnRequest` に署名する鍵（`.pfx` のパス。SAML2）
@@ -396,6 +417,7 @@ namespace MultiPurposeAuthSite.Co
                 SsoEndpoint = row.SsoEndpoint,
                 SigningPfxFilePath = row.SigningPfxFilePath,
                 SigningPfxPassword = row.SigningPfxPassword
+                //  **表には `create_users` の列が無い**ので、作る（既定の true。#633）。
             };
         }
 
@@ -430,7 +452,9 @@ namespace MultiPurposeAuthSite.Co
                 SigningPfxPassword =
                     IdFederationUpstreams.Value(attributes, "signing_pfx_password"),
                 RequireAuthorizationResponseIss = IdFederationUpstreams.OptionalBool(
-                    IdFederationUpstreams.Value(attributes, "require_authorization_response_iss"))
+                    IdFederationUpstreams.Value(attributes, "require_authorization_response_iss")),
+                CreateUsers = IdFederationUpstreams.CreateUsers(
+                    IdFederationUpstreams.Value(attributes, "create_users"))
             };
         }
 
@@ -458,7 +482,8 @@ namespace MultiPurposeAuthSite.Co
                 TokenEndpoint = Config.IdFederationTokenEndpoint,
                 UserInfoEndpoint = Config.IdFederationUserInfoEndpoint,
                 RequireAuthorizationResponseIss = IdFederationUpstreams.OptionalBool(
-                    Config.IdFederationRequireAuthorizationResponseIss)
+                    Config.IdFederationRequireAuthorizationResponseIss),
+                CreateUsers = IdFederationUpstreams.CreateUsers(Config.IdFederationCreateUsers)
             };
         }
 
@@ -475,7 +500,8 @@ namespace MultiPurposeAuthSite.Co
                 ClientId = OAuth2AndOIDCParams.ClientID,
                 MetadataUrl = Config.IdFederationSaml2MetadataUrl,
                 CerFilePath = Config.IdFederationSaml2CerFilePath,
-                SsoEndpoint = Config.IdFederationSaml2RequestEndpoint
+                SsoEndpoint = Config.IdFederationSaml2RequestEndpoint,
+                CreateUsers = IdFederationUpstreams.CreateUsers(Config.IdFederationCreateUsers)
             };
         }
 
@@ -522,6 +548,26 @@ namespace MultiPurposeAuthSite.Co
             bool parsed;
 
             return !bool.TryParse(value, out parsed) || parsed;
+        }
+
+        /// <summary>`create_users` を読む（#633）</summary>
+        /// <param name="value">値</param>
+        /// <returns>作るなら true</returns>
+        /// <remarks>
+        /// **空・未設定は true**（以前と同じく作る）。**読めない値は false**（作らない）。
+        /// **作らないつもりで綴りを誤った上流が、黙って利用者を作るほうに倒れないため**
+        /// （作らない側に倒れれば、初めての利用者が理由の画面で断られるので気付ける）。
+        /// </remarks>
+        public static bool CreateUsers(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return true;
+            }
+
+            bool parsed;
+
+            return bool.TryParse(value, out parsed) && parsed;
         }
 
         /// <summary>enabled を読む（空・未設定は有効）</summary>

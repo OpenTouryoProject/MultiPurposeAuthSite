@@ -38,6 +38,7 @@
 //*  2026/12/18  玄人 幸道         上流の Token・UserInfo の口が https でなく、Open棟梁 の部品が送らずに断ったとき（ArgumentException）、500 にせずエラーの画面を出す（OpenTouryo#806。#577）
 //*  2026/12/29  玄人 幸道         受けるメソッドを GET と POST に明示した（.NET のコード分析の CA5395。#602）
 //*  2026/12/30  玄人 幸道         SAML2 の ID 連携の ACS が断ったときの操作ログに、理由の名前と要求の ID を足した（#631）
+//*  2026/12/31  玄人 幸道         上流の登録が作らないとした上流（create_users=false）からは、初めて来た利用者を作らずに断る（OIDC・SAML2。#633）
 //**********************************************************************************
 
 /*
@@ -241,6 +242,9 @@ namespace MultiPurposeAuthSite.Controllers
 
                     return View("Error");
                 }
+
+                //  **結び付けで、この上流から初めての利用者を作ってよいかを見る**（#633）。
+                this._idFederationUpstream = upstream;
 
                 // エラー応答を受け取る（#287）。
                 if (!string.IsNullOrEmpty(error))
@@ -768,6 +772,18 @@ namespace MultiPurposeAuthSite.Controllers
                         // If the user does not have an account, then prompt the user to create an account
                         // ユーザがアカウントを持っていない場合、アカウントを作成するようにユーザに促します。
 
+                        // **上流の登録が作らないとした上流からは、初めての利用者を作らない**（#633。`create_users`）。
+                        //   その上流の利用者は、事前に登録（ID の同期）しておき、上のメアドの結び付けでサインインする。
+                        if (!AccountLink.MayCreateUserOnIdFederation(this._idFederationUpstream))
+                        {
+                            Logging.MyOperationTrace(string.Format(
+                                "Rejected creating a user by an ID federation because the upstream ({0}) does not create users. (create_users)",
+                                this._idFederationUpstream == null ? "" : this._idFederationUpstream.Key));
+
+                            ViewBag.Reason = Resources.AccountViews.ExternalLoginSignupDisabled;
+                            return View("ExternalLoginFailure");
+                        }
+
                         // 外部ログイン プロバイダのユーザー情報でユーザを作成
                         // **利用者名とメアドを別に渡す**（#151）。
                         // **画面の上限に収まる利用者名が無ければ、作らない**（#516）。
@@ -1005,6 +1021,9 @@ namespace MultiPurposeAuthSite.Controllers
 
                 return View("Error");
             }
+
+            //  **結び付けで、この上流から初めての利用者を作ってよいかを見る**（#633）。
+            this._idFederationUpstream = upstream;
 
             #endregion
 
@@ -1328,6 +1347,18 @@ namespace MultiPurposeAuthSite.Controllers
             {
                 // サインアップ済みでない → サインアップから行なう。
 
+                // **上流の登録が作らないとした上流からは、初めての利用者を作らない**（#633。`create_users`）。
+                //   その上流の利用者は、事前に登録（ID の同期）しておき、上のメアドの結び付けでサインインする。
+                if (!AccountLink.MayCreateUserOnIdFederation(this._idFederationUpstream))
+                {
+                    Logging.MyOperationTrace(string.Format(
+                        "Rejected creating a user by an ID federation because the upstream ({0}) does not create users. (create_users)",
+                        this._idFederationUpstream == null ? "" : this._idFederationUpstream.Key));
+
+                    ViewBag.Reason = Resources.AccountViews.ExternalLoginSignupDisabled;
+                    return View("ExternalLoginFailure");
+                }
+
                 // 外部ログイン プロバイダのユーザー情報でユーザを作成
                 // **利用者名とメアドを別に渡す**（#151）。
                 // **画面の上限に収まる利用者名が無ければ、作らない**（#516）。
@@ -1502,6 +1533,9 @@ namespace MultiPurposeAuthSite.Controllers
 
         /// <summary>ID 連携を始めた画面の ReturnUrl（結び付けの前に、途中の状態から読み出しておく）</summary>
         private string _idFederationReturnUrl = null;
+
+        /// <summary>戻りを受けた上流の登録（結び付けで、初めての利用者を作ってよいかを見る。#633）</summary>
+        private IdFederationUpstream _idFederationUpstream = null;
 
         /// <summary>サインインの auth_time にする、上流の認証時刻（`DecideIdFederationAuthTime` が決める。無ければ今。#563）</summary>
         private DateTime? _idFederationAuthTime = null;

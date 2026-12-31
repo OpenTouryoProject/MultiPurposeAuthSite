@@ -32,6 +32,7 @@
 //*  2026/10/01  玄人 幸道         鍵が常にメアドになったので、判定の引数を 1 つにした（#151 の段階 3）
 //*  2026/10/31  玄人 幸道         Extensions/Sts から Util/IdP へ移した（配置の見直し。#294）
 //*  2026/12/30  玄人 幸道         外部ログインで初めての利用者を作ってよいかの判定（MayCreateUserOnExternalSignIn）を足した（#628）
+//*  2026/12/31  玄人 幸道         ID 連携で初めての利用者を作ってよいかの判定（MayCreateUserOnIdFederation）を足した（#633）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -132,6 +133,22 @@ namespace MultiPurposeAuthSite.Util.IdP
         public static bool MayCreateUserOnExternalSignIn()
         {
             return Config.EnableSignupProcess;
+        }
+
+        /// <summary>ID 連携（管理者が登録した上流の OP・IdP）で、初めての利用者を作ってよいか（#633）</summary>
+        /// <param name="upstream">戻りを受けた上流の登録（分からなければ null）</param>
+        /// <returns>作ってよければ true（上流の登録の `CreateUsers`）</returns>
+        /// <remarks>
+        /// **上流ごとに決める**（`IdFederationUpstream.CreateUsers`。設定の行の `create_users`・単数キーの `IdFederationCreateUsers`）。
+        /// **以前は、上流によらず作っていた**ので、**特定の上流の利用者だけを、事前に登録（ID の同期）した利用者に限れなかった**
+        /// （ハイブリッド IdP の下流は、IdP 単体の構成も持つので `EnableSignupProcess=false` にできない）。
+        /// **false なら作らない。** 上流の鍵で結び付いた利用者と、メアドで結び付く事前に登録した利用者のサインインは、今のまま通す。
+        /// **`EnableSignupProcess` は見ない**（#628 で、ID 連携はこの設定で閉じないと決めた）。
+        /// **上流が分からない（null）なら作らない**（戻りの口は、上流を引けなければ先に断るので、ここには来ない）。
+        /// </remarks>
+        public static bool MayCreateUserOnIdFederation(IdFederationUpstream upstream)
+        {
+            return upstream != null && upstream.CreateUsers;
         }
 
         /// <summary>`email_verified` の値を読む（無い / 読めない は false）</summary>

@@ -31,6 +31,7 @@
 //*  2026/10/23  玄人 幸道         新規（Config.cs から partial に分割。#294）
 //*  2026/11/06  玄人 幸道         コメントの設定キーを、#339 の後の名前と役割に合わせた（OpenTouryo#666。#339）
 //*  2026/12/16  玄人 幸道         単数キーの上流の IdFederationRequireAuthorizationResponseIss を足した（RFC 9207 §2.4。#549）
+//*  2026/12/31  玄人 幸道         単数キーの上流から初めて来た利用者を作るか（IdFederationCreateUsers）を足した（#633）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -175,6 +176,21 @@ namespace MultiPurposeAuthSite.Co
             get
             {
                 return GetConfigParameter.GetConfigValue("IdFederationRequireAuthorizationResponseIss");
+            }
+        }
+
+        /// <summary>
+        /// IDフェデレーション時に、単数キーの上流（OIDC・SAML2）から初めて来た利用者を作るか（#633）
+        /// </summary>
+        /// <remarks>
+        /// **空なら作る**（以前と同じ）。**false なら作らず、事前に登録（ID の同期）した利用者だけがサインインできる。** 読めない値は false（`IdFederationUpstreams.CreateUsers`）。
+        /// 複数の上流の登録（`IdFederationUpstreams`）では、行の `create_users` に書く。
+        /// </remarks>
+        public static string IdFederationCreateUsers
+        {
+            get
+            {
+                return GetConfigParameter.GetConfigValue("IdFederationCreateUsers");
             }
         }
 
