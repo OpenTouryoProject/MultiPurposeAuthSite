@@ -178,6 +178,15 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
+        ///   This site does not create new accounts by signing in with this service. Ask the administrator to create your account, then sign in again. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string ExternalLoginSignupDisabled {
+            get {
+                return ResourceManager.GetString("ExternalLoginSignupDisabled", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   A value received from this service (e-mail address, user name or identifier) is too long, so no account was created or linked. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string ExternalLoginValueTooLong {

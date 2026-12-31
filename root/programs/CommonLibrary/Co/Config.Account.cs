@@ -39,6 +39,7 @@
 //*  2026/12/19  玄人 幸道         2FA を求める利用者の設定 RequireTwoFactorFor を足した（OWASP ASVS 5.0.0 6.3.3。#569）
 //*  2026/12/20  玄人 幸道         STS 専用モードの外のストアの実装の設定 ExternalUserDirectoryType を足した（#595）
 //*  2026/12/21  玄人 幸道         1 人の利用者が同時に持てるサインインのセッションの数 MaxConcurrentSessionsPerUser を足した（OWASP ASVS 5.0.0 7.1.2。#579）
+//*  2026/12/30  玄人 幸道         EnableSignupProcess が閉じるもの（画面と外部ログイン。ID 連携は閉じない）を説明に書いた（#628）
 //**********************************************************************************
 
 #if NETCORE
@@ -794,6 +795,10 @@ namespace MultiPurposeAuthSite.Co
         /// <summary>
         /// EnableSignupProcess
         /// </summary>
+        /// <remarks>
+        /// **false が閉じるのは、サインアップの画面と、外部ログインで初めての利用者を作ること**（#628。`AccountLink.MayCreateUserOnExternalSignIn`）。
+        /// **ID 連携（上流の OP・IdP）で初めての利用者を作ることは、閉じない**（13_CONFIGURATION.md の 11 節）。
+        /// </remarks>
         public static bool EnableSignupProcess
         {
             get

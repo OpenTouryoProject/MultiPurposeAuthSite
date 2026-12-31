@@ -23,6 +23,7 @@
 //*                                変更前のメアドにも知らせる（#294）
 //*  2026/10/30  玄人 幸道         メアドの変更は、設定によらずパスワードを確かめる（#294）
 //*  2026/11/03  玄人 幸道         画面からの更新も、競合したら読み直して、変えた項目だけを当て直す（#331）
+//*  2026/12/30  玄人 幸道         利用者名の変更で、@ を含む利用者名を断るようにした（UserIdentifier.IsValidUserName。#629）
 //**********************************************************************************
 
 /*
@@ -94,6 +95,14 @@ namespace MultiPurposeAuthSite.Controllers
                 if (ModelState.IsValid)
                 {
                     // ManageChangeUserNameViewModelの検証に成功
+
+                    //  **利用者名に `@` は使えない**（サインインは `@` を含めばメアドで引くので、その名前では入れなくなる。#151）。
+                    //    **以前はこの画面だけ確かめておらず、`@` を含む利用者名に変えられた**（#629。サインアップ・管理者の画面は確かめていた）。
+                    if (!UserIdentifier.IsValidUserName(model.UserNameForEdit))
+                    {
+                        ModelState.AddModelError("", Resources.AccountController.Register_InvalidUserName);
+                        return View(model);
+                    }
 
                     // ユーザの取得
                     user = await UserManager.GetUserAsync(User);

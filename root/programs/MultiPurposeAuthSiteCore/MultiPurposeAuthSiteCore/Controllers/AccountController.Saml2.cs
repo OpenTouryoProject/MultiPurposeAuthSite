@@ -27,6 +27,8 @@
 //*  2026/12/13  玄人 幸道         IsPassive="true" の要求で、画面を出さずに認証できない（未サインイン・ForceAuthn も付いている）なら、サインインへ送らずにエラーの応答（Responder）を返す（SAML Core 3.4.1。#536）
 //*  2026/12/13  玄人 幸道         画面を出さずに認証できない IsPassive の要求のエラーの応答に、2 段目の状態コード NoPassive を入れる（SAML Core 3.2.2.2。OpenTouryo#794。#539）
 //*  2026/12/29  玄人 幸道         受けるメソッドを GET と POST に明示した（.NET のコード分析の CA5395。#602）
+//*  2026/12/31  玄人 幸道         読めない要求（要求の XML が無い）は、例外を起こさずにエラー画面にし、指紋の付いた操作ログの行を書くようにした（#636）
+//*  2026/12/31  玄人 幸道         要求を確かめる・エラー応答を作る catch で、例外の種類とスタックも操作ログに残すようにした（Logging.ExceptionSummary。#637）
 //**********************************************************************************
 
 /*
@@ -242,8 +244,17 @@ namespace MultiPurposeAuthSite.Controllers
             {
                 // Error Response
                 Logging.MyOperationTrace(string.Format(Resources.Diagnostics.LogSaml2RequestFailed,
-                    LogSanitizer.Sanitize(iss), LogSanitizer.Sanitize(ex.Message, Const.LogDetailMaxLength)));
+                    LogSanitizer.Sanitize(iss), Logging.ExceptionSummary(ex)));
                 statusCode = SAML2Enum.StatusCode.Responder;
+            }
+
+            //  **読めない要求**（展開・解析できない。要求の XML か、それを読む名前空間の表が無い）は、**応答を返す先が決まらない**ので、SP へ応答を返さず、エラー画面にする。
+            //    **以前は、要求の XML が無いまま応答を作り、`NullReferenceException` を下の `catch` で受けてエラー画面にしていた**ので、
+            //    操作ログの「エラー応答を作れなかった」と見分けられなかった（#636）。**行は受けた値の指紋で引ける**（E2E が読む）。
+            if (samlRequest2 == null || samlNsMgr == null)
+            {
+                Logging.MyOperationTrace(Saml.CmnEndpoints.UnreadableRequestTrace(samlRequest));
+                return View("Error");
             }
 
             // Error Response
@@ -255,7 +266,7 @@ namespace MultiPurposeAuthSite.Controllers
             catch (Exception ex)
             {
                 Logging.MyOperationTrace(string.Format(
-                    Resources.Diagnostics.LogSaml2ErrorResponseFailed, LogSanitizer.Sanitize(ex.Message, Const.LogDetailMaxLength)));
+                    Resources.Diagnostics.LogSaml2ErrorResponseFailed, Logging.ExceptionSummary(ex)));
 
                 // **iss などが取れていないと返せない。**
                 //   **MVC のアクションから null を返すと 500 になる**（#276）。
@@ -364,7 +375,7 @@ namespace MultiPurposeAuthSite.Controllers
             {
                 //  **印を残せなくても、サインインへは送る**（サインインの後に、もう一度再認証を求めるだけ）。
                 Logging.MyOperationTrace(string.Format(Resources.Diagnostics.LogSaml2RequestFailed,
-                    "", LogSanitizer.Sanitize(ex.Message, Const.LogDetailMaxLength)));
+                    "", Logging.ExceptionSummary(ex)));
                 return false;
             }
         }

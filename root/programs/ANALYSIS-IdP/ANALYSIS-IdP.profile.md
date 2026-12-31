@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.profile.md — プロファイルの要件が、どの登録種別 × どの口に掛かるか
 
-対象: `root/programs/CommonLibrary`（`TokenProviders`・`Extensions.Sts`。両版で共通） / 最終更新: 2026-12-17（#543 で CIBA の `binding_message` の行を足した。#496 で作成）
+対象: `root/programs/CommonLibrary`（`TokenProviders`・`Extensions.Sts`。両版で共通） / 最終更新: 2026-12-30（#634 で device の登録の refresh_token の行を直した。#543 で CIBA の `binding_message` の行を足した。#496 で作成）
 
 **プロファイル（FAPI 1.0・FAPI 2.0・FAPI-CIBA など）の要件が、どの登録種別のどの口に掛かり、どこには掛からないかを、口ごとの表にする。**
 要件は、コードの中では各所の分岐（`client_mode` を名指す `if`、登録の項目、サーバ全体の設定）に散っている。
@@ -51,7 +51,7 @@
 |---|---|---|---|---|---|
 | Implicit・Hybrid（認可エンドポイント） | 可 | — | — | — | — |
 | 認可コード | 可 | 可（`private_key_jwt`・mTLS。**PKCE だけの引き換えは断る**。#500） | 可（`private_key_jwt`・mTLS） | 可（PKCE の S256 だけ） | — |
-| refresh_token | 可 | 可（`private_key_jwt`・mTLS） | 可（同左） | — | — |
+| refresh_token | 可 | 可（`private_key_jwt`・mTLS） | 可（同左） | 可（証明を問わない。**以前は使えなかった**。#634） | — |
 | client_credentials | 可 | — | 可（`private_key_jwt`・mTLS。#424） | — | — |
 | ROPC・JWT Bearer | 可 | — | — | — | — |
 | CIBA | — | — | — | — | 可（`private_key_jwt`・mTLS。**`client_secret` の認証は断る**。#501） |
@@ -141,18 +141,18 @@
 | **認可コードの寿命の上限（60 秒）**（`REQ-FAPI2-SP-5.3.2.1-11`） | — | — FAPI 1.0 は決めていない | ✅ コードの中身に持たせた期限で断る（`AuthorizationCodeProvider.IsPastOwnLifetime`。`RT-471.1`） | — | — |
 | **署名の alg の既定**（access_token・id_token。FAPI 1.0 Advanced §8.6、`REQ-FAPI2-SP-5.4.1-1.2`） | RS256（OIDC Core 1.0 §2 の既定） | ✅ ES256（`Helper.DefaultSigningAlg`。`IsFapiClient`。`RT-394.1`） | ✅ ES256（同。暗号化した id_token の中の JWS も登録の alg か ES256。`CmnIdToken.SigningAlgForEncrypted`。`RT-355.1`） | RS256 | — 使えない |
 | **id_token を暗号化する（Nested JWT）** | — | — | ✅ RSA の公開鍵を登録していれば（`CheckClientMode` が鍵を読み、`CreateAccessTokenResponse` が JWE にする。`RT-352.1`・`RT-355.1`）。**MPAS が選んだ形で、仕様は求めない** | — | — |
-| **refresh_token を出す** | ✅ | ✅ 出す（引き換えの証明によらず出る。**更新に使えるのは 4.2 の証明だけ**。`FA-1.2`） | ✅ 出す（`RT-239.5`） | — 出さない（更新を使えない。2 節） | — |
+| **refresh_token を出す** | ✅ | ✅ 出す（引き換えの証明によらず出る。**更新に使えるのは 4.2 の証明だけ**。`FA-1.2`） | ✅ 出す（`RT-239.5`） | ✅ 出す（`FA-3.1`。**以前は出さなかった**（更新を使えなかった）。#634） | — |
 
 ### 4.2 refresh_token（`grant_type=refresh_token`）
 
 | 要件 | `normal` | `fapi1` | `fapi2` | `device` | `fapi_ciba` |
 |---|---|---|---|---|---|
-| **更新を許す証明** | — 証明を問わない（`FA-1.2` の対照）。**秘密も鍵も持たない公開クライアント（方法が空か `none`）は、クライアント認証なしに `client_id` だけで受ける**（RFC 6749 §6。`IsPublicClientForRefresh`。#506。`RT-506.1`。秘密を持つクライアントは方法が空でも認証が要る。`RT-506.3`） | ✅ `private_key_jwt`・mTLS だけ（`CheckClientMode`。`FA-1.2`） | ✅ 同左（`RT-239.5`・`FA-6.5`） | — 使えない | — 使えない（CIBA は refresh_token を出さない） |
-| **refresh_token を入れ替えない**（`REQ-FAPI2-SP-5.3.2.1-9`） | — 入れ替える（`RT-367.2`） | — 入れ替える（FAPI 1.0 は決めていない） | ✅ 入れ替えない（`CmnEndpoints.Token.cs` の refresh_token の「発行」。`RT-367.1`） | — | — |
+| **更新を許す証明** | — 証明を問わない（`FA-1.2` の対照）。**秘密も鍵も持たない公開クライアント（方法が空か `none`）は、クライアント認証なしに `client_id` だけで受ける**（RFC 6749 §6。`IsPublicClientForRefresh`。#506。`RT-506.1`。秘密を持つクライアントは方法が空でも認証が要る。`RT-506.3`） | ✅ `private_key_jwt`・mTLS だけ（`CheckClientMode`。`FA-1.2`） | ✅ 同左（`RT-239.5`・`FA-6.5`） | — 証明を問わない（normal と同じ。**秘密を持たない登録は `client_id` だけで受ける**。`RT-634.1`。**以前は使えなかった**。#634） | — 使えない（CIBA は refresh_token を出さない） |
+| **refresh_token を入れ替えない**（`REQ-FAPI2-SP-5.3.2.1-9`） | — 入れ替える（`RT-367.2`） | — 入れ替える（FAPI 1.0 は決めていない） | ✅ 入れ替えない（`CmnEndpoints.Token.cs` の refresh_token の「発行」。`RT-367.1`） | — 入れ替える（`RT-634.1`） | — |
 | **送信者に縛ったトークンだけを出す** | 登録（4.1 と同じ） | ✅（`CheckSenderConstraint`。`RT-499.2`。#499） | ✅（`CheckSenderConstraint`。`RT-429.2`） | — | — |
 | **署名の alg の既定** | RS256 | ✅ ES256（4.1 と同じ） | ✅ ES256（同） | — | — |
 
-- **公開クライアントの refresh_token を DPoP の鍵に縛る**（RFC 9449 §5。公開クライアントは `RT-506.2`、秘密を持つクライアントは縛らない `RT-311.11`）のは、種別ではなく、秘密を持つかどうかで決まる（本書の範囲の外）
+- **公開クライアントの refresh_token を DPoP の鍵に縛る**（RFC 9449 §5。公開クライアントは `RT-506.2`（device の流れは `RT-634.2`）、秘密を持つクライアントは縛らない `RT-311.11`）のは、種別ではなく、秘密を持つかどうかで決まる（本書の範囲の外）
 
 ### 4.3 client_credentials（`grant_type=client_credentials`）
 
@@ -201,6 +201,7 @@
 | **Device を使える種別** | ✅ 使える（`FA-4.1`） | ✅ 使えない（`ClientModePolicy`。`FA-4.1`） | ✅ 使えない（同） | ✅ 使える（同） | ✅ 使えない（同） |
 | **送信者に縛ったトークンだけを出す** | 登録（4.1 と同じ） | — | — | 登録（`tls_client_certificate_bound_access_tokens`。`RT-346.8`） | — |
 | **access_token の種別のクレーム** | ✅ 登録の種別で書く（`CmnEndpoints.Token.cs` の device_code の引き換え。#294） | — | — | ✅ 同左 | — |
+| **refresh_token を出す**（RFC 8628 §3.5 は RFC 6749 §5.1 のとおりで、任意） | ✅ 出す（`RT-294.41`） | — | — | ✅ 出す（`RT-634.1`。**以前は出さなかった**。#634） | — |
 
 ### 5.3 資源（`/userinfo` と、テスト用の資源 `/TestResource`）
 

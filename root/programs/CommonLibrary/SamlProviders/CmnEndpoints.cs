@@ -47,6 +47,8 @@
 //*  2026/12/13  玄人 幸道         要求の Subject を読み、今の利用者と強く一致しなければ Requester のエラー応答にした（SAML Core 3.4.1.4・SAML Profiles §4.1.4.1。#537）
 //*  2026/12/13  玄人 幸道         受けられない NameIDPolicy の形式（知らない形式・encrypted・transient）を unspecified に倒さず、Requester のエラー応答にした（SAML Core 3.4.1.1。#538）
 //*  2026/12/13  玄人 幸道         エラーの応答に 2 段目の状態コードを入れる（受けられない NameIDPolicy は InvalidNameIDPolicy、要求の Subject の不一致は UnknownPrincipal、呼び出し側が渡す NoPassive。SAML Core 3.2.2.2・3.4.1.1・3.4.1.4。OpenTouryo#794。#539）
+//*  2026/12/29  玄人 幸道         返す先（ACS URL）が http・https の絶対 URI でなければ、応答を返さないようにした（自動送信の form の action に擬似スキームを出さない。#625）
+//*  2026/12/31  玄人 幸道         読めない要求（要求の XML が無い）では、応答を作らずに null を返し、例外を起こさないようにした。その操作ログの行を組み立てる UnreadableRequestTrace を足した（#636）
 //**********************************************************************************
 
 #if NETFX
@@ -79,6 +81,45 @@ namespace MultiPurposeAuthSite.SamlProviders
     /// <summary>CmnEndpoints</summary>
     public class CmnEndpoints
     {
+        /// <summary>IdP の役で、読めない要求を受けたときの操作ログの行の先頭（#636）</summary>
+        public const string UnreadableRequestMessage = "The SAML2 request could not be read, so no response is returned.";
+
+        /// <summary>IdP の役で、読めない要求（展開・解析できない、要求の XML が無い）を受けたときの、操作ログの行（#636）</summary>
+        /// <param name="samlRequest">受けた `SAMLRequest` の値（Redirect はクエリの値、POST は本文の値。符号化を戻したもの。無ければ null）</param>
+        /// <returns>操作ログの行</returns>
+        /// <remarks>
+        /// **読めない要求は、応答を返す先（Issuer の登録の ACS URL）が決まらない**ので、SP へ応答を返さず、エラー画面にする。
+        /// **以前は、応答を作る処理（`CreateSamlResponse`）に要求の XML が無いまま入り、`NullReferenceException` を `catch` で受けてエラー画面にしていた**ので、
+        /// 操作ログに「SAML2 のエラー応答を作れなかった」が出て、**本当に作れなかった場合と見分けられなかった**（#636）。
+        ///
+        /// - **E2E が、どの要求の行かを、指紋で引く**（読めない要求には ID が無い。通しでは、同時に走るテストの行が混ざる）
+        /// - **指紋は、受けた値の SHA-256 の先頭 16 文字（16 進）**（`RequestFingerprintOf`）。**値そのものは書かない**（外から来た値。大きさの上限も無い）
+        /// - **文言は地域化しない**（E2E が読む）
+        /// </remarks>
+        public static string UnreadableRequestTrace(string samlRequest)
+        {
+            return CmnEndpoints.UnreadableRequestMessage + " [request: " + CmnEndpoints.RequestFingerprintOf(samlRequest) + "]";
+        }
+
+        /// <summary>受けた `SAMLRequest` の値の指紋（UTF-8 の SHA-256 の先頭 16 文字。小文字の 16 進。#636）</summary>
+        /// <param name="samlRequest">受けた `SAMLRequest` の値（null は空として扱う）</param>
+        /// <returns>指紋</returns>
+        public static string RequestFingerprintOf(string samlRequest)
+        {
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(samlRequest ?? ""));
+                System.Text.StringBuilder sb = new System.Text.StringBuilder();
+
+                for (int i = 0; i < 8; i++)
+                {
+                    sb.Append(hash[i].ToString("x2", System.Globalization.CultureInfo.InvariantCulture));
+                }
+
+                return sb.ToString();
+            }
+        }
+
         /// <summary>VerifySamlRequest</summary>
         /// <param name="queryString">string（Redirect Binding のときのクエリ文字列。POST なら空）</param>
         /// <param name="samlRequest">string（POST Binding のときの SAMLRequest）</param>
@@ -251,6 +292,13 @@ namespace MultiPurposeAuthSite.SamlProviders
             samlResponse = "";
             queryString = "";
 
+            //  **要求の XML が無ければ（読めない要求）、応答を返す先が決まらない**ので、応答しない（null。呼び出し側はエラー画面にする）。
+            //    **以前は、このまま下で `NullReferenceException` になり、呼び出し側の `catch` がエラー画面にしていた**（#636）。
+            if (samlRequest == null || samlNsMgr == null)
+            {
+                return null;
+            }
+
             // DigitalSignX509
             HashAlgorithmName han = hashAlgorithmName ?? HashAlgorithmName.SHA256;
             DigitalSignX509 dsX509 = new DigitalSignX509(CmnServerParams.RsaPfxFilePath, CmnServerParams.RsaPfxPassword, han);
@@ -305,6 +353,17 @@ namespace MultiPurposeAuthSite.SamlProviders
             {
                 // Authorization Codeグラント種別のテスト用のセルフRedirectエンドポイント
                 rtnUrl = Config.OAuth2ClientEndpointsRootURI + Config.Saml2ResponseEndpoint;
+            }
+
+            //  **返す先は、http・https の絶対 URI だけ**（#625）。
+            //    **応答は、返す先を `<form action>` に出して自動で送る画面で返す**（`PostBinding.cshtml`）ので、
+            //    **`javascript:` などの擬似スキームは、送ったところで IdP のオリジンのスクリプトとして動く**。
+            //    **登録の画面は #625 で http・https に絞った**が、**設定ファイルのクライアントと、前からある登録は画面を通らない**ので、ここでも見る。
+            //    **返す先が決まらないものとして扱う**（null。呼び出し側はエラー画面にする）。**OIDC の form_post も同じ**（#433）。
+            if (!UriOperator.TryCreateAbsoluteUri(rtnUrl, out Uri _, Uri.UriSchemeHttp, Uri.UriSchemeHttps))
+            {
+                rtnUrl = "";
+                return null;
             }
 
             // NameIDPolicyFormat

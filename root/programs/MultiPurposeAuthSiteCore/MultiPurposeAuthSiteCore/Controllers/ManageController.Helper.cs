@@ -26,6 +26,7 @@
 //*  2026/12/18  玄人 幸道         時刻を持たないチケットで管理画面の再サインインをしても、チケットを出した時刻を引き継ぐ（CarryOver）ようにした（#568 の別モデルのレビュー）
 //*  2026/12/19  玄人 幸道         再サインインで、パスキーでサインインした印（TwoFactorRequirement.SignedInWithKey）を引き継ぐようにした（#569）
 //*  2026/12/21  玄人 幸道         管理画面の再サインインで、いまのセッションの記録を引き継ぐようにした（#579）
+//*  2026/12/29  玄人 幸道         メールのリンクを、要求の Host ではなく設定のサイトの URL から作る（MailLink。#624）
 //**********************************************************************************
 
 /*
@@ -285,10 +286,19 @@ namespace MultiPurposeAuthSite.Controllers
                 .CreateCustomizedConfirmationData(user.Id, customizedConfirmationJson);
 
             // URLの生成
-            string callbackUrl = this.Url.Action(
-                    "EmailConfirmation", "Manage",
-                    new { userId = user.Id, code = customizedConfirmationJson.Code }, protocol: HttpContext.Request.Scheme
-                );
+            //  **ホストは要求の `Host` ではなく、設定のサイトの URL から作る**（#624。`MailLink`）
+            string callbackUrl = MailLink.Of(
+                this.Url.Action("EmailConfirmation", "Manage", new { userId = user.Id, code = customizedConfirmationJson.Code }),
+                HttpContext.Request.PathBase.Value);
+
+            //  **リンクを作れない（基底の設定が空・読めない）なら、送らない**（要求の `Host` へ戻さない。#624）
+            if (callbackUrl == null)
+            {
+                MailThrottle.ReleaseForDestination(MailThrottle.PurposeEmailChange, newEmail);
+                Logging.MyOperationTrace(string.Format(
+                    "The EmailChange mail to {0} was not sent. (OAuth2AuthorizationServerEndpointsRootURI is not usable)", user.Id));
+                return;
+            }
 
             this.SendMailInBackground(MailThrottle.PurposeEmailChange, user.Id,
                 newEmail, Resources.AccountController.SendEmail_emailconfirm,

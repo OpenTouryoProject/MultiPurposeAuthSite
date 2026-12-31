@@ -32,6 +32,7 @@
 //*  2026/11/15  玄人 幸道         client_assertion を PS256 で署名する（FAPI の登録は RS256 を断るようになった。#395）
 //*  2026/11/24  玄人 幸道         RT-367.1 の認可コードの引き換え は、fapi2 の登録でトークンを取るときに DPoP の証明を添える（fapi2 は送信者の拘束が必須になった。#429）
 //*  2026/12/09  玄人 幸道         RT-367.1 は、認可コードを PAR に預けてから取る（fapi2 は PAR が必須になった。#497）
+//*  2026/12/30  玄人 幸道         fapi2 の refresh_token を取る手順を Fapi2RefreshTokenAsync に切り出し、更新の部品に scope を渡せるようにした（RefreshTokenScopeTests が使う。#632）
 //**********************************************************************************
 
 using System;
@@ -108,11 +109,25 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="tokenEndpoint">広告された token_endpoint（`htu`）</param>
         /// <param name="refreshToken">refresh_token</param>
         /// <param name="es256">true なら EC の鍵、false なら RSA の鍵（**作り直した鍵**）で証明する</param>
+        /// <param name="scope">要求の scope（null なら送らない。#632）</param>
         /// <returns>応答</returns>
-        private static Task<JsonResponse> Fapi2RefreshAsync(
+        internal static Task<JsonResponse> Fapi2RefreshAsync(
             IdPClient client, ClientRegistration reg, string issuer,
-            string tokenEndpoint, string refreshToken, bool es256)
+            string tokenEndpoint, string refreshToken, bool es256, string scope = null)
         {
+            Dictionary<string, string> form = new Dictionary<string, string>()
+            {
+                { "grant_type", "refresh_token" },
+                { "refresh_token", refreshToken },
+                { "client_assertion_type", RefreshTokenRotationTests.JwtBearerAssertionType },
+                { "client_assertion", RefreshTokenRotationTests.ClientAssertion(client, reg.ClientId, issuer) }
+            };
+
+            if (scope != null)
+            {
+                form["scope"] = scope;
+            }
+
             string proof = JwsSigner.SignDPoP(client, new Dictionary<string, object>()
             {
                 { "jti", Guid.NewGuid().ToString("N") },
@@ -121,15 +136,52 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 { "iat", DateTimeOffset.UtcNow.ToUnixTimeSeconds() }
             }, es256);
 
-            return client.PostJsonAsync(client.ToLocalUrl(tokenEndpoint),
-                new Dictionary<string, string>()
-                {
-                    { "grant_type", "refresh_token" },
-                    { "refresh_token", refreshToken },
-                    { "client_assertion_type", RefreshTokenRotationTests.JwtBearerAssertionType },
-                    { "client_assertion", RefreshTokenRotationTests.ClientAssertion(client, reg.ClientId, issuer) }
-                },
+            return client.PostJsonAsync(client.ToLocalUrl(tokenEndpoint), form,
                 new Dictionary<string, string>() { { "DPoP", proof } });
+        }
+
+        /// <summary>
+        /// fapi2 の登録（`TestClient_32`。private_key_jwt）で、PAR・PKCE（S256）・DPoP の証明を添えて、`openid email` の refresh_token を取る
+        /// </summary>
+        /// <param name="client">サインインした IdPClient</param>
+        /// <returns>登録・issuer・広告された token_endpoint・refresh_token</returns>
+        internal static async Task<(ClientRegistration Reg, string Issuer, string TokenEndpoint, string RefreshToken)> Fapi2RefreshTokenAsync(IdPClient client)
+        {
+            ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient_32);
+            string issuer = await client.IssuerAsync();
+
+            //  **PAR に預けてから認可する**（fapi2 は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497）。
+            AuthZResponse authz = await Flows.AuthorizeCodeViaParAsync(client, reg, "PS256", redirectUri: reg.RedirectUri,
+                extra: new Dictionary<string, string>()
+                {
+                    { "code_challenge", RefreshTokenRotationTests.Challenge },
+                    { "code_challenge_method", "S256" }
+                });
+
+            Assert.False(string.IsNullOrEmpty(authz.Code),
+                "前提: 認可コードが取得できること（" + authz.ToString() + "）");
+
+            JsonResponse token = await client.TokenWithDPoPAsync(new Dictionary<string, string>()
+            {
+                { "grant_type", "authorization_code" },
+                { "code", authz.Code },
+                { "code_verifier", RefreshTokenRotationTests.Verifier },
+                { "redirect_uri", reg.RedirectUri },
+                { "client_assertion_type", RefreshTokenRotationTests.JwtBearerAssertionType },
+                { "client_assertion", RefreshTokenRotationTests.ClientAssertion(client, reg.ClientId, issuer) }
+            });
+
+            string refreshToken = token.RefreshToken;
+
+            Assert.False(string.IsNullOrEmpty(refreshToken),
+                "前提: refresh_token が返ること（" + token.ToString() + "）");
+
+            JsonResponse disco = await client.GetJsonAsync("/.well-known/openid-configuration");
+            string tokenEndpoint = disco.String("token_endpoint");
+
+            Assert.False(string.IsNullOrEmpty(tokenEndpoint), "前提: Discovery が token_endpoint を広告していること");
+
+            return (reg, issuer, tokenEndpoint, refreshToken);
         }
 
         /// <summary>access_token の `cnf.jkt`（無ければ空）</summary>
@@ -193,43 +245,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     + "**以前は入れ替えて前のものを使用済みにし、鍵にも縛っていた**ので、適合性テストの refresh-token が落ちた。",
                     "FAPI 2.0 Security Profile §5.3.2.1 / RFC 6749 §6 / RFC 9449 §5 / #367");
 
-                ClientRegistration reg = Flows.InjectedRegistration(client, KnownClients.TestClient_32);
-                string issuer = await client.IssuerAsync();
-
                 r.Target("POST /token（grant_type=refresh_token。client_name=" + KnownClients.TestClient_32 + "。fapi2。private_key_jwt）");
 
                 r.Step("(1) PKCE（S256）と client_assertion で、認可コードを引き換える");
 
-                //  **PAR に預けてから認可する**（fapi2 は、PAR を使わない認可要求を断る。FAPI 2.0 Security Profile §5.3.2.2 の 3。#497）。
-                AuthZResponse authz = await Flows.AuthorizeCodeViaParAsync(client, reg, "PS256", redirectUri: reg.RedirectUri,
-                    extra: new Dictionary<string, string>()
-                    {
-                        { "code_challenge", RefreshTokenRotationTests.Challenge },
-                        { "code_challenge_method", "S256" }
-                    });
-
-                Assert.False(string.IsNullOrEmpty(authz.Code),
-                    "前提: 認可コードが取得できること（" + authz.ToString() + "）");
-
-                JsonResponse token = await client.TokenWithDPoPAsync(new Dictionary<string, string>()
-                {
-                    { "grant_type", "authorization_code" },
-                    { "code", authz.Code },
-                    { "code_verifier", RefreshTokenRotationTests.Verifier },
-                    { "redirect_uri", reg.RedirectUri },
-                    { "client_assertion_type", RefreshTokenRotationTests.JwtBearerAssertionType },
-                    { "client_assertion", RefreshTokenRotationTests.ClientAssertion(client, reg.ClientId, issuer) }
-                });
-
-                string refreshToken = token.RefreshToken;
-
-                Assert.False(string.IsNullOrEmpty(refreshToken),
-                    "前提: refresh_token が返ること（" + token.ToString() + "）");
-
-                JsonResponse disco = await client.GetJsonAsync("/.well-known/openid-configuration");
-                string tokenEndpoint = disco.String("token_endpoint");
-
-                Assert.False(string.IsNullOrEmpty(tokenEndpoint), "前提: Discovery が token_endpoint を広告していること");
+                (ClientRegistration reg, string issuer, string tokenEndpoint, string refreshToken) =
+                    await RefreshTokenRotationTests.Fapi2RefreshTokenAsync(client);
 
                 r.Step("(2) EC の鍵の DPoP の証明を添えて更新する");
 

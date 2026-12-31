@@ -46,6 +46,8 @@
 //*  2026/12/18  玄人 幸道         ROPC で照合に通った古い形のパスワードのハッシュを、今の形に置き換える ReplaceUserPasswordHash を足した（#575）
 //*  2026/12/20  玄人 幸道         出したアクセス トークンの範囲を、scope から読むようにした（#589）
 //*  2026/12/20  玄人 幸道         STS 専用モードでも、refresh_token を利用者の SecurityStamp に結び付ける（#595）
+//*  2026/12/29  玄人 幸道         refresh_token の範囲を、今の登録の範囲で絞る NarrowScopeOfRefreshToken を足した（#627）
+//*  2026/12/30  玄人 幸道         更新の要求の scope を確かめる CheckRequestedScopeOfRefreshToken と、狭める RestrictScopeToRequested を足した（#632）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -685,6 +687,140 @@ namespace MultiPurposeAuthSite.TokenProviders
             return string.IsNullOrEmpty(securityStampHash)
                 || string.Equals(securityStampHash,
                     CmnAccessToken.HashSecurityStamp(user.SecurityStamp), StringComparison.Ordinal);
+        }
+
+        /// <summary>預けた refresh_token の payload の範囲（`scope`）を、今の登録の範囲で絞る（#627）</summary>
+        /// <param name="client_id">client_id</param>
+        /// <param name="payload">預けた payload（`CheckUserOfRefreshToken` を通した後）</param>
+        /// <param name="narrowed">絞った payload（変わらなければ、渡した payload のまま）</param>
+        /// <returns>続けてよければ true。**預けた範囲が空でなく、絞った結果が空なら false**（更新は `invalid_grant`、照会は `active=false`。RFC 6749 §5.2）</returns>
+        /// <remarks>
+        /// **以前は、預けた payload の範囲のままアクセス トークンを作っていた**ので、**登録の範囲を狭めても、
+        /// それより前に出した refresh_token からは、外した範囲のアクセス トークンを作り続けられた**
+        /// （ほかのグラントは、発行のときに `Helper.FilterSupportedScopes(scopes, client_id)` で絞っている）。
+        /// **絞るのは、作るアクセス トークン（と照会の応答）だけ**。**入れ替えて出す新しい refresh_token には、元の範囲を預ける**
+        /// （RFC 6749 §6 : 新しい refresh_token の範囲は、要求の refresh_token の範囲と同じでなければならない）。
+        /// **読み方は、日付の形の文字列を日付に変えない**（`JwtUtil.TryParseObjectAsIs`。#403）。**読めなければ、渡した payload のまま**（後の作成が断る）。
+        /// </remarks>
+        internal static bool NarrowScopeOfRefreshToken(string client_id, string payload, out string narrowed)
+        {
+            narrowed = payload;
+
+            if (string.IsNullOrEmpty(payload))
+            {
+                return true;
+            }
+
+            JObject jobj = JwtUtil.TryParseObjectAsIs(payload);
+
+            if (jobj == null)
+            {
+                return true;
+            }
+
+            List<string> stored = CmnAccessToken.ScopesOf(jobj);
+
+            if (stored.Count == 0)
+            {
+                return true;
+            }
+
+            List<string> kept = new List<string>(Helper.FilterSupportedScopes(stored, client_id));
+
+            if (kept.Count == 0)
+            {
+                return false;
+            }
+
+            string scope = string.Join(" ", kept);
+
+            if (scope != string.Join(" ", stored))
+            {
+                jobj[OAuth2AndOIDCConst.scope] = scope;
+                narrowed = jobj.ToString(Formatting.None);
+            }
+
+            return true;
+        }
+
+        /// <summary>更新の要求の scope が、refresh_token の元の範囲の中にあり、今の登録で絞っても残るか（#632）</summary>
+        /// <param name="client_id">client_id</param>
+        /// <param name="payload">預けた payload（消費せずに読んだもの）</param>
+        /// <param name="requested">要求の scope（空でない）</param>
+        /// <param name="err">エラーを入れる辞書</param>
+        /// <returns>続けてよければ true。**元の範囲の外を含む、または今の登録で絞ると空なら false（`invalid_scope`）**</returns>
+        /// <remarks>
+        /// **RFC 6749 §6 : 求める範囲は、元の範囲に無いものを含んではならない**（MUST NOT）。**含めば `invalid_scope`**（§5.2 : 「exceeds the scope granted by the resource owner」）。
+        /// **比べ方は大文字小文字を区別する**（§3.3 : scope の値は大文字小文字を区別する）。
+        /// **元の範囲の中でも、今の登録に無いものは、ほかのグラントと同じく黙って外す**（§3.3 の MAY。#627 の絞り込みと同じ `Helper.FilterSupportedScopes`）。
+        /// **外すと何も残らないなら `invalid_scope`**（要求を直せば通りうる）。**読めない payload は通す**（後の作成が断る。`NarrowScopeOfRefreshToken` と同じ）。
+        /// </remarks>
+        internal static bool CheckRequestedScopeOfRefreshToken(
+            string client_id, string payload, List<string> requested, Dictionary<string, string> err)
+        {
+            JObject jobj = JwtUtil.TryParseObjectAsIs(payload);
+
+            if (jobj == null)
+            {
+                return true;
+            }
+
+            List<string> stored = CmnAccessToken.ScopesOf(jobj);
+
+            foreach (string s in requested)
+            {
+                if (!stored.Contains(s))
+                {
+                    err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_scope);
+                    err.Add(OAuth2AndOIDCConst.error_description, "The requested scope exceeds the scope of the refresh_token.");
+                    return false;
+                }
+            }
+
+            if (new List<string>(Helper.FilterSupportedScopes(requested, client_id)).Count == 0)
+            {
+                err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_scope);
+                err.Add(OAuth2AndOIDCConst.error_description, "None of the requested scopes is allowed for the client now.");
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>作るアクセス トークンの payload の範囲を、要求の scope に狭める（#632）</summary>
+        /// <param name="payload">作るアクセス トークンの payload（#627 で絞った後）</param>
+        /// <param name="requested">要求の scope（空でない。`CheckRequestedScopeOfRefreshToken` を通したもの）</param>
+        /// <param name="restricted">狭めた payload（変わらなければ、渡した payload のまま）</param>
+        /// <returns>続けてよければ true。**狭めた結果が空なら false**</returns>
+        /// <remarks>
+        /// **並びは、元の範囲の並びのまま**（要求の並びにしない）。**読めない payload は、渡したまま**（後の作成が断る）。
+        /// </remarks>
+        internal static bool RestrictScopeToRequested(string payload, List<string> requested, out string restricted)
+        {
+            restricted = payload;
+
+            JObject jobj = JwtUtil.TryParseObjectAsIs(payload);
+
+            if (jobj == null)
+            {
+                return true;
+            }
+
+            List<string> current = CmnAccessToken.ScopesOf(jobj);
+            List<string> kept = current.FindAll(s => requested.Contains(s));
+
+            if (kept.Count == 0)
+            {
+                return false;
+            }
+
+            if (kept.Count != current.Count)
+            {
+                jobj[OAuth2AndOIDCConst.scope] = string.Join(" ", kept);
+                restricted = jobj.ToString(Formatting.None);
+            }
+
+            return true;
         }
 
         /// <summary>縛られているなら、同じ鍵の証明が在るか（#311 の段階 4）</summary>

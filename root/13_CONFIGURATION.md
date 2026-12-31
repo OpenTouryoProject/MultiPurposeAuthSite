@@ -489,6 +489,14 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN AuthorizationSignedResponseAlg varchar(16
 - **設定で以前の受け方に戻すことはできない**（検証を緩める分岐を作らない。#398 で決めた）
 - 同梱の自己テストのクライアントは、issuer を `aud` にする
 
+### `client_assertion`・JWT Bearer の `assertion` の寿命（#626）
+
+**`exp` が今から 60 分（時計のずれ 10 秒を足す）より先の JWT は断る**（RFC 7523 §3 の MAY。CIBA の署名した要求・FAPI の Request Object と同じ 60 分）。`client_assertion` は `invalid_client`、JWT Bearer グラントの `assertion` は `jti` の有無によらず `invalid_grant`。
+
+- **以前は上限が無く、使い切りの記録（#472・#550）が `exp` まで溜まった**（`jti` の無い JWT Bearer の `assertion` は、`exp` まで何度でも使えた）
+- **寿命の長い `assertion` を作っていたクライアントは、断られるようになる。** 60 分以内（数分）で作り直す
+- **上限は定数で、設定では変えられない**（人の判断）。同梱の自己テストは 30 秒・5 分で作る（JWT Bearer の画面は、以前はアクセス トークンの寿命（既定 360 分）で作っていた）
+
 ### 一覧は 1 か所から作る
 
 **受ける集合は `CmnEndpoints.TokenEndpointAuthSigningAlgs` /
@@ -797,7 +805,7 @@ ALTER TABLE [UserSessions] WITH CHECK ADD CONSTRAINT [FK.UserSessions.Users_User
 | `FAPI1_PrivateKeyJwt_Client` | **FAPI1 の自己テストが使う**（`client_mode` = `fapi1`、**`token_endpoint_auth_method` = `private_key_jwt`**。#341） |
 | `FAPI2_Client` | FAPI2（`client_mode` = `fapi2`。Request Object を使う。旧 `TestClient2`）。**`token_endpoint_auth_method` = `private_key_jwt`**（自己テストの FAPI2 のボタンが使う） |
 | `FAPI2_MTLS_Client` | **自己テストの MTLS のボタンが使う**（`client_mode` = `fapi2`、**`token_endpoint_auth_method` = `tls_client_auth`**。秘密を持たない。#345）。**Subject は `SpRp_ClientCertPfxFilePath` の証明書に合わせる**（`CN=MPAS Test Client`）。**サイトがクライアント証明書を求めていないと使えない**（VS から起動した IIS Express は既定で求めない。E2E の `-Launch` の net10.0 版で測る） |
-| `Device_Client` | Device Authorization Grant（`client_mode` = `device`）。**`client_secret` を持たない**（パブリック クライアント。旧 `TestClient3`） |
+| `Device_Client` | Device Authorization Grant（`client_mode` = `device`）。**`client_secret` を持たない**（パブリック クライアント。旧 `TestClient3`）。**`refresh_token` を受け取り、`client_id` だけで更新できる**（#634。以前は device の登録に refresh_token を出さなかった） |
 | `FAPI_CIBA_Client` | CIBA（`client_mode` = `fapi_ciba`。旧 `TestClient4`）。**`token_endpoint_auth_method` = `private_key_jwt`**（EC の鍵。ES256。fapi_ciba は MTLS か `private_key_jwt` に限る。#501）。自己テストの CIBA のボタンが使う |
 | `RequirePKCE_Client` | **クライアント単位で PKCE を必須**（`require_pkce`。#221。旧 `TestClient6`） |
 | `MVC_Sample` ほか | 絶対 URL の `redirect_uri` を持つサンプル |
@@ -3020,6 +3028,8 @@ OAuth2ClientEndpointsRootURI                クライアント側（自己テス
 **アプリ同梱の自己テスト（FAPI2 / CIBA / Device AuthZ）は、
 サーバ自身がこの URL へ HTTP で折り返す。**
 
+**`OAuth2AuthorizationServerEndpointsRootURI` は、利用者と RP に見せる公開の URL である**（Discovery が広告する口の URL・メールのリンク。下の「メールのリンクも、この値から作る」）。**前段でホスト名を変える配備でも、内部の待ち受け URL を入れない**（コンテナの中から自分を呼ぶ宛先は `OAuth2ContainerizatedAuthSvrEPRootURI` で分ける）。
+
 ```
 POST /Home/Saml2OAuth2Starters
   → サーバが OAuth2AuthorizationServerEndpointsRootURI + /ros へ POST（Request Object の登録）
@@ -3027,6 +3037,19 @@ POST /Home/Saml2OAuth2Starters
 ```
 
 **待ち受け URL と食い違うと、この折り返しが接続不能になり HTTP 500 になる。**
+
+### メールのリンクも、この値から作る（#624）
+
+**パスワードのリセット・メアドの確認（登録）・メアドの変更の確認のメールのリンクは、`OAuth2AuthorizationServerEndpointsRootURI` ＋ アプリの中のパスで作る**（`Util/IdP/MailLink`）。
+**以前は要求の `Host` から作っていた**ので、`Host` を偽った「パスワードの失念」の要求で、**本人に届くリセットのリンクが、偽ったホストを指した**（リセットのトークンが、そのホストへ渡る）。
+
+| | |
+|---|---|
+| リンクのホスト | **この値のホスト**（要求の `Host`・`X-Forwarded-Host` によらない） |
+| 仮想ディレクトリ | この値が含むので、アプリのパス（`PathBase`・`ApplicationPath`）は重ねない |
+| この値が空・使えないとき | **メールを送らず、操作ログに残す**（`… mail to … was not sent. (OAuth2AuthorizationServerEndpointsRootURI is not usable)`）。**要求の `Host` へは戻さない**。使えないのは、http・https の絶対 URI でない、利用者情報・クエリ・フラグメントを持つ値 |
+
+**利用者に見せる名前（公開の URL）を、この値にする。** 要求のホストと違う名前で公開している配備では、リンクのホストがこの値に変わる（Discovery が広告する口の URL と同じになる）。
 
 ### Kestrel（`dotnet run`）で動かす場合
 
@@ -4842,6 +4865,8 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 4. **STS 専用モード**（`EnableSignupProcess` / `EnableEditingOfUserAttribute` /
    `EnableAdministrationOfUsersAndRoles` を**全部 false**）にすると、サインアップ・属性の編集・
    ユーザ管理が無効になる。**利用者は、外のストア（LDAP など）で引く**（#595）。
+   - **`EnableSignupProcess=false` が閉じるのは、サインアップの画面と、外部ログイン（Google・Microsoft・Facebook・Twitter）で初めての利用者を作ること**である（#628。以前は画面だけで、外部ログインは利用者を作っていた）。
+     外部ログインの既存の利用者は、今のままサインインできる。**メアドが一致する既存の利用者には、今のまま外部ログインを足して結び付け、サインインする**（上流が確かめたメアドのとき。`RequireVerifiedEmailForAccountLinking`。#140）。**ID 連携（管理者が登録した上流の OP・IdP）は閉じない** — 上流から初めて来た利用者は、この設定によらず作る（上流ごとに作るかの印と、事前の登録（ID の同期）は、別に決める）
    - **外のストアの実装は、`ExternalUserDirectoryType`** に、`MultiPurposeAuthSite.Data.IExternalUserDirectory` を実装した型の
      アセンブリ修飾名を書く（例：`Contoso.MpasLdap.LdapUserDirectory, Contoso.MpasLdap`。DLL はサイトの bin に置く）。**読めない型なら、起動で止める。**
      **空（雛形）なら、設定の管理者（`AdministratorUID`）だけを返す既定の実装**なので、**サインインできるのは管理者だけ**である（メアドでも利用者名でも。#594）

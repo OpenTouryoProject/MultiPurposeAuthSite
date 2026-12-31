@@ -46,6 +46,7 @@
 //*  2026/12/17  玄人 幸道         未サインインの利用者の誤った認可要求は、redirect_uri へエラーを返す前にサインインの画面へ送るようにした（RFC 9700 §4.11.2。#547）
 //*  2026/12/17  玄人 幸道         秘密を持たないクライアントの認可要求では、記録した同意で同意の画面を飛ばさないようにした（ASVS 5.0.0 10.7.1・RFC 6749 §10.2。#555）
 //*  2026/12/29  玄人 幸道         .NET のコード分析のセキュリティの規則の警告を、理由を書いて抑えた（#602）
+//*  2026/12/30  玄人 幸道         GET の認可要求と同意の送信でも、同じ名前のパラメタが 2 回来たらエラー画面にした（RFC 6749 §3.1。#630）
 //**********************************************************************************
 
 /*
@@ -369,6 +370,15 @@ namespace MultiPurposeAuthSite.Controllers
 
             // code_challenge（PKCE必須かの確認に使う）と request_uri は、クエリ文字列から読む。
             NameValueCollection query = this.AuthZRequestQuery();
+
+            //  **同じ名前のパラメタが 2 回来たら、エラー画面にする**（RFC 6749 §3.1 の MUST NOT。§4.1.2.1 の `invalid_request`。#630）。
+            //    **以前は GET の口だけ断らず、先頭の値で続けていた**（`redirect_uri` を 2 回付けると、登録した値が先なら code を返した）。
+            //    **POST の口（#359）と同じ確かめ**で、**`redirect_uri` を照合する前なので、RP へは返さない。**
+            if (AuthorizeHasDuplicate(query))
+            {
+                return this.AuthorizeErrorResponse(null, null, null, "",
+                    OAuth2AndOIDCConst.invalid_request, "A parameter is included more than once.", null);
+            }
             string code_challenge = query[OAuth2AndOIDCConst.code_challenge];
             string code_challenge_method = query[OAuth2AndOIDCConst.code_challenge_method];
             string request_uri = query[OAuth2AndOIDCConst.request_uri];
@@ -685,7 +695,7 @@ namespace MultiPurposeAuthSite.Controllers
             NameValueCollection merged = this.AuthZRequestQuery();
 
             //  **クエリの中で同じ名前が 2 回来ても断る**（RFC 6749 §3.1。「,」でつないで送り返さない）
-            if (PostAuthorizeHasDuplicate(merged))
+            if (AuthorizeHasDuplicate(merged))
             {
                 return this.AuthorizeErrorResponse(null, null, null, "",
                     OAuth2AndOIDCConst.invalid_request, "A parameter is included more than once.", null);
@@ -781,6 +791,15 @@ namespace MultiPurposeAuthSite.Controllers
 
             // code_challenge（PKCE必須かの確認に使う）と request_uri は、クエリ文字列から読む。
             NameValueCollection query = this.AuthZRequestQuery();
+
+            //  **同じ名前のパラメタが 2 回来たら、エラー画面にする**（RFC 6749 §3.1 の MUST NOT。§4.1.2.1 の `invalid_request`。#630）。
+            //    **以前は GET の口だけ断らず、先頭の値で続けていた**（`redirect_uri` を 2 回付けると、登録した値が先なら code を返した）。
+            //    **POST の口（#359）と同じ確かめ**で、**`redirect_uri` を照合する前なので、RP へは返さない。**
+            if (AuthorizeHasDuplicate(query))
+            {
+                return this.AuthorizeErrorResponse(null, null, null, "",
+                    OAuth2AndOIDCConst.invalid_request, "A parameter is included more than once.", null);
+            }
             string code_challenge = query[OAuth2AndOIDCConst.code_challenge];
             string code_challenge_method = query[OAuth2AndOIDCConst.code_challenge_method];
             string request_uri = query[OAuth2AndOIDCConst.request_uri];
@@ -1653,10 +1672,14 @@ namespace MultiPurposeAuthSite.Controllers
             return (int)Math.Max(0, lineLimit - ("GET ".Length + path.Length + "?".Length + " HTTP/1.1".Length + 2));  //  2 : 改行（CR LF）
         }
 
-        /// <summary>クエリの中に、同じ名前のパラメタが 2 つ以上あるか（#359）</summary>
+        /// <summary>クエリの中に、同じ名前のパラメタが 2 つ以上あるか（#359・#630）</summary>
         /// <param name="query">NameValueCollection</param>
         /// <returns>あれば true（名前の無いパラメタは数えない）</returns>
-        private static bool PostAuthorizeHasDuplicate(NameValueCollection query)
+        /// <remarks>
+        /// **POST の口（#359）・GET の口と同意の送信の口（#630）で使う**（#630 までは POST の口だけで使い、名前は `PostAuthorizeHasDuplicate` だった）。
+        /// **名前の大文字小文字は区別しない**（`NameValueCollection` の既定）ので、`state` と `STATE` も重ねとして断る（POST の口と同じ）。
+        /// </remarks>
+        private static bool AuthorizeHasDuplicate(NameValueCollection query)
         {
             foreach (string key in query.AllKeys)
             {

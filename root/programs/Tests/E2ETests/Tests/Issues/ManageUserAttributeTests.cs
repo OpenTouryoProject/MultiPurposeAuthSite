@@ -31,6 +31,7 @@
 //*  2026/10/10  玄人 幸道         新規（#277 の段階 7）
 //*  2026/10/29  玄人 幸道         RT-294.61（同じメアド・他の利用者のメアドへの変更）を足した（#294）
 //*  2026/10/30  玄人 幸道         RT-294.68（メアドの変更はパスワードを確かめる）を足した（#294）
+//*  2026/12/30  玄人 幸道         RT-629.1（利用者名の変更で、@ を含む利用者名を断る）を足した（#629）
 //**********************************************************************************
 
 using System;
@@ -186,6 +187,90 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 }
 
                 r.Note("**メアドは変えていない。** 利用者名とメアドは別の項目である（#151 の段階 3）。");
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-629.1
+
+        /// <summary>RT-629.1 利用者名の変更で、@ を含む利用者名を断る</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT62901_利用者名の変更でアットマークを含む名前を断る(string targetKey)
+        {
+            using (IdPClient admin = await this.AdminClientAsync(targetKey))
+            {
+                string name1 = ManageUserAttributeTests.UniqueName();
+                string name2 = name1 + "@example.com";
+                string email = name1 + "@example.org";
+                string password = admin.Config.Get("TestUserPWD");
+
+                TestReport r = this.Report("RT-629.1",
+                    "**利用者の管理画面の利用者名の変更で、`@` を含む利用者名は断り、画面に理由を出す。利用者名は変わらず、元の名前でサインインできる**",
+                    "**サインインは `@` を含めばメアドで引くので、`@` を含む利用者名ではサインインできなくなる**（#151）。"
+                    + "**以前はこの画面だけ確かめておらず、変更が通った**（サインアップ・管理者の画面は確かめていた）。",
+                    "#629 / #151");
+
+                r.Target("利用者 " + name1 + " を作り、" + name2 + " に変えようとする");
+
+                await UsersAdmin.SkipIfLockedDownAsync(admin);
+
+                try
+                {
+                    r.Step("(1) 使い捨ての利用者を作る");
+
+                    HttpResponseMessage created = await UsersAdmin.CreateAsync(
+                        admin, name1, email, "User");
+
+                    Assert.True(ManageUserAttributeTests.IsRedirect(created),
+                        "前提: 利用者を作れること");
+
+                    r.Step("(2) 利用者名を @ を含む名前に変えようとする");
+
+                    using (IdPClient user = this.Client(targetKey))
+                    {
+                        Assert.True(await user.TrySignInAsync(name1, password), "前提: 作った利用者でサインインできること");
+
+                        HttpResponseMessage changed = await ManageUserAttributeTests.PostAsync(
+                            user, "/Manage/ChangeUserName",
+                            new Dictionary<string, string>()
+                            {
+                                { "UserNameForEdit", name2 },
+                                { "Password", password }
+                            });
+
+                        string body = await changed.Content.ReadAsStringAsync();
+                        string summary = Html.ErrorSummary(body) ?? "";
+
+                        r.Verify("変更が断られ、画面が出し直される（リダイレクトしない）",
+                            !ManageUserAttributeTests.IsRedirect(changed),
+                            "再表示", ((int)changed.StatusCode).ToString()
+                                + (ManageUserAttributeTests.IsRedirect(changed) ? "（**変更が通った**）" : ""));
+
+                        r.Verify("理由（利用者名に @ は使えない）を出す", summary.Contains("@"),
+                            "@ を挙げた理由", summary.Length == 0 ? "（無し）" : summary);
+
+                        string form = await user.GetStringAsync("/Manage/ChangeUserName");
+
+                        r.VerifyEqual("利用者名は元のまま", name1, Html.FieldValue(form, "UserNameForEdit") ?? "（無し）");
+                    }
+
+                    r.Step("(3) 元の名前でサインインできる");
+
+                    bool withOld = await this.TrySignInAsync(targetKey, name1, password);
+
+                    r.Verify("元の名前でサインインできる", withOld,
+                        "できる", withOld ? "できる" : "**できない**");
+                }
+                finally
+                {
+                    await UsersAdmin.DeleteByUserNameAsync(admin, name1);
+                }
 
                 r.Done();
             }

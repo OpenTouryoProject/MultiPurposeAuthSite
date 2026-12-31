@@ -34,6 +34,7 @@
 //*  2026/12/13  玄人 幸道         Response の Destination を外す WithoutDestination を足した（OpenTouryo#792。#539）
 //*  2026/12/16  玄人 幸道         SubjectConfirmation の Method を替える・知らない条件を足す書き換えを足した（OpenTouryo#798。#573）
 //*  2026/12/18  玄人 幸道         署名の方式（RSA-SHA1 など）を選んで Response を署名し直す版を足した（OpenTouryo#822。#577）
+//*  2026/12/29  玄人 幸道         XML 署名の部品の過去の脆弱性の型（HMAC の鍵の取り違え・DigestValue のコメント・参照が 2 つ・根が 2 つ・知らない鍵）を作る書き換えを足した（#597）
 //**********************************************************************************
 
 using System;
@@ -181,18 +182,188 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
                 signed.ComputeSignature();
 
-                XmlElement signature = (XmlElement)doc.ImportNode(signed.GetXml(), true);
-                XmlElement issuer = target["Issuer", Saml2XmlSigner.UrnAssertion];
-
-                if (issuer != null)
-                {
-                    target.InsertAfter(signature, issuer);
-                }
-                else
-                {
-                    target.PrependChild(signature);
-                }
+                Saml2XmlSigner.Place(doc, target, signed);
             }
+        }
+
+        /// <summary>署名の要素を、署名した要素の Issuer の直後（Issuer が無ければ先頭の子）に置く</summary>
+        /// <param name="doc">XmlDocument</param>
+        /// <param name="target">署名した要素</param>
+        /// <param name="signed">署名を計算した SignedXml</param>
+        private static void Place(XmlDocument doc, XmlElement target, SignedXml signed)
+        {
+            XmlElement signature = (XmlElement)doc.ImportNode(signed.GetXml(), true);
+            XmlElement issuer = target["Issuer", Saml2XmlSigner.UrnAssertion];
+
+            if (issuer != null)
+            {
+                target.InsertAfter(signature, issuer);
+            }
+            else
+            {
+                target.PrependChild(signature);
+            }
+        }
+
+        #endregion
+
+        #region XML 署名の部品の過去の脆弱性の型（#597）
+
+        /// <summary>署名に使う、どこにも登録していない鍵の証明書を作る（RSA 2048 ビット・自己署名。秘密鍵付き）</summary>
+        /// <returns>X509Certificate2（使い終わったら Dispose する）</returns>
+        /// <remarks>
+        /// **攻撃者が自分の鍵で署名し、その証明書を `KeyInfo` に入れた応答**を作るのに使う
+        /// （xml-crypto の GHSA-2xp3-57p7-qf4v・pysaml2 の GHSA-5p3x-r448-pc62。受ける側が `KeyInfo` の鍵で検証すると通る）。
+        /// </remarks>
+        public static X509Certificate2 NewUnregisteredCertificate()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                CertificateRequest req = new CertificateRequest(
+                    "CN=e2e597-unregistered", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+                return req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+            }
+        }
+
+        /// <summary>Response を、HMAC-SHA256 で署名し直す（`KeyInfo` には上流の証明書を入れる）</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <param name="cert">上流の証明書（`KeyInfo` に入れる。**秘密鍵は使わない**）</param>
+        /// <returns>HMAC で署名した応答</returns>
+        /// <remarks>
+        /// **HMAC の鍵は、上流の証明書の PEM**（公開の値なので、誰でも作れる）。
+        /// **受ける側が、署名の方式をメッセージに従って選び、公開鍵の値を HMAC の鍵に使うと通る**（鍵の取り違え。xml-crypto の GHSA-c27r-x354-4m68）。
+        /// </remarks>
+        public static string SignResponseWithHmac(string responseXml, X509Certificate2 cert)
+        {
+            XmlDocument doc = Saml2XmlSigner.Load(Saml2.RemoveXmlSignatures(responseXml));
+            XmlElement target = doc.DocumentElement;
+
+            using (HMACSHA256 hmac = new HMACSHA256(System.Text.Encoding.ASCII.GetBytes(cert.ExportCertificatePem())))
+            {
+                SignedXml signed = new SignedXml(doc);
+                signed.SignedInfo.CanonicalizationMethod = SignedXml.XmlDsigExcC14NTransformUrl;
+
+                Reference reference = new Reference("#" + target.GetAttribute("ID")) { DigestMethod = SignedXml.XmlDsigSHA256Url };
+                reference.AddTransform(new XmlDsigEnvelopedSignatureTransform());
+                reference.AddTransform(new XmlDsigExcC14NTransform());
+                signed.AddReference(reference);
+
+                KeyInfo keyInfo = new KeyInfo();
+                keyInfo.AddClause(new KeyInfoX509Data(cert));
+                signed.KeyInfo = keyInfo;
+
+                signed.ComputeSignature(hmac);
+
+                Saml2XmlSigner.Place(doc, target, signed);
+            }
+
+            return doc.OuterXml;
+        }
+
+        /// <summary>Response を、上流の鍵で、参照（`Reference`）を 2 つ持つ署名で署名し直す（Response と Assertion）</summary>
+        /// <param name="responseXml">応答の XML</param>
+        /// <param name="cert">上流の証明書（秘密鍵付き）</param>
+        /// <returns>参照を 2 つ持つ署名の応答（**署名の値そのものは正しい**）</returns>
+        /// <remarks>
+        /// **SAML の署名は、署名する要素の根の ID を指す参照を 1 つだけ持つ**（SAML Core 5.4.2 の MUST）。
+        /// **参照の数を見ずに、どれか 1 つが合えばよいとすると、署名していない要素を署名したと取り違える**（xml-crypto の GHSA-9p8x-f768-wp2g）。
+        /// </remarks>
+        public static string SignResponseWithTwoReferences(string responseXml, X509Certificate2 cert)
+        {
+            XmlDocument doc = Saml2XmlSigner.Load(Saml2.RemoveXmlSignatures(responseXml));
+            XmlElement target = doc.DocumentElement;
+            XmlElement assertion = (XmlElement)doc.SelectSingleNode("/samlp:Response/saml:Assertion", Saml2XmlSigner.NamespacesOf(doc));
+
+            if (assertion == null || string.IsNullOrEmpty(assertion.GetAttribute("ID")))
+            {
+                throw new InvalidOperationException("応答に、ID の在る Assertion がありません。");
+            }
+
+            using (RSA rsa = cert.GetRSAPrivateKey())
+            {
+                SignedXml signed = new SignedXml(doc) { SigningKey = rsa };
+                signed.SignedInfo.CanonicalizationMethod = SignedXml.XmlDsigExcC14NTransformUrl;
+                signed.SignedInfo.SignatureMethod = SignedXml.XmlDsigRSASHA256Url;
+
+                foreach (string id in new string[] { target.GetAttribute("ID"), assertion.GetAttribute("ID") })
+                {
+                    Reference reference = new Reference("#" + id) { DigestMethod = SignedXml.XmlDsigSHA256Url };
+                    reference.AddTransform(new XmlDsigEnvelopedSignatureTransform());
+                    reference.AddTransform(new XmlDsigExcC14NTransform());
+                    signed.AddReference(reference);
+                }
+
+                KeyInfo keyInfo = new KeyInfo();
+                keyInfo.AddClause(new KeyInfoX509Data(cert));
+                signed.KeyInfo = keyInfo;
+
+                signed.ComputeSignature();
+
+                Saml2XmlSigner.Place(doc, target, signed);
+            }
+
+            return doc.OuterXml;
+        }
+
+        /// <summary>
+        /// Response を署名した応答の中身を書き換え、Response の署名の `DigestValue` を、
+        /// 「書き換えた後のダイジェストを入れたコメント」＋「元のダイジェスト」にする
+        /// </summary>
+        /// <param name="signedResponseXml">Response を署名した応答の XML</param>
+        /// <param name="tamper">中身を書き換える（Response の署名の要素は残す）</param>
+        /// <returns>書き換えた応答（**SignedInfo の正規化（コメントを落とす）は元のまま**なので、署名の値は合ったまま）</returns>
+        /// <remarks>
+        /// **`DigestValue` の最初の子のノードの値を読む実装は、コメントの中の（書き換えた後の）ダイジェストと照らす**ので、
+        /// 書き換えた中身のダイジェストも、SignedInfo の署名も合ってしまう（xml-crypto の GHSA-x3m8-899r-f7c3）。
+        /// **要素の文字列の全体（コメントを除く）を読めば、元のダイジェストと照らすので、書き換えに気付く。**
+        /// </remarks>
+        public static string WithTamperedDigestInComment(string signedResponseXml, Func<string, string> tamper)
+        {
+            XmlDocument doc = Saml2XmlSigner.Load(tamper(signedResponseXml));
+            XmlNamespaceManager ns = Saml2XmlSigner.NamespacesOf(doc);
+            XmlNode digest = doc.SelectSingleNode("/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:DigestValue", ns);
+
+            if (digest == null)
+            {
+                throw new InvalidOperationException("Response の署名の DigestValue がありません。");
+            }
+
+            string original = digest.InnerText;
+
+            //  **書き換えた後の Response のダイジェスト**（enveloped で署名の要素を外し、Exclusive C14N にして SHA-256）。
+            XmlDocument copy = (XmlDocument)doc.Clone();
+            XmlNode signature = copy.SelectSingleNode("/samlp:Response/ds:Signature", Saml2XmlSigner.NamespacesOf(copy));
+            signature.ParentNode.RemoveChild(signature);
+
+            XmlDsigExcC14NTransform c14n = new XmlDsigExcC14NTransform();
+            c14n.LoadInput(copy);
+
+            string tampered;
+
+            using (System.IO.Stream stream = (System.IO.Stream)c14n.GetOutput(typeof(System.IO.Stream)))
+            using (SHA256 sha256 = SHA256.Create())
+            {
+                tampered = Convert.ToBase64String(sha256.ComputeHash(stream));
+            }
+
+            digest.RemoveAll();
+            digest.AppendChild(doc.CreateComment(tampered));
+            digest.AppendChild(doc.CreateTextNode(original));
+
+            return doc.OuterXml;
+        }
+
+        /// <summary>XML の後ろに、2 つ目の根の要素（中身の無い Response）を足す</summary>
+        /// <param name="xml">XML</param>
+        /// <returns>根の要素が 2 つある文字列（**XML の文書としては読めない**）</returns>
+        /// <remarks>
+        /// **根が 2 つの文字列を、読み方によって 1 つ目と 2 つ目のどちらかの根で読む実装は、署名を確かめた根と、値を読む根が分かれうる**
+        /// （node-saml の GHSA-5p8w-2mvw-38pv・passport-saml の GHSA-m974-647v-whv7）。
+        /// </remarks>
+        public static string WithSecondRoot(string xml)
+        {
+            return xml + "<samlp:Response xmlns:samlp=\"" + Saml2XmlSigner.UrnProtocol + "\" ID=\"_e2e597_second_root\" />";
         }
 
         #endregion

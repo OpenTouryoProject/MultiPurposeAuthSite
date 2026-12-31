@@ -23,6 +23,7 @@
 //*  2026/11/03  玄人 幸道         テスト データの作成を AccountController.TestData.cs と Util/Test へ移した（#294）
 //*                                初期化の確認を 1 回に、管理者の作成の失敗を記録、テスト利用者のメアドを example.com に（#294）
 //*  2026/12/19  玄人 幸道         雛形の穴埋めの値（[...]）のままの AdministratorPWD では、管理者を作らない（#567）
+//*  2026/12/29  玄人 幸道         メールのリンクを、要求の Host ではなく設定のサイトの URL から作る（MailLink。#624）
 //**********************************************************************************
 
 /*
@@ -129,9 +130,19 @@ namespace MultiPurposeAuthSite.Controllers
             code = await UserManager.GenerateEmailConfirmationTokenAsync(user.Id);
 
             // URLの生成
-            callbackUrl = this.Url.Action(
-                    "EmailConfirmation", "Account",
-                    new { userId = user.Id, code = code }, protocol: Request.Url.Scheme);
+            //  **ホストは要求の `Host` ではなく、設定のサイトの URL から作る**（#624。`MailLink`）
+            callbackUrl = MailLink.Of(
+                this.Url.Action("EmailConfirmation", "Account", new { userId = user.Id, code = code }),
+                Request.ApplicationPath);
+
+            //  **リンクを作れない（基底の設定が空・読めない）なら、送らない**（要求の `Host` へ戻さない。#624）
+            if (callbackUrl == null)
+            {
+                MailThrottle.Release(MailThrottle.PurposeEmailConfirmation, user.Id);
+                Logging.MyOperationTrace(string.Format(
+                    "The EmailConfirmation mail to {0} was not sent. (OAuth2AuthorizationServerEndpointsRootURI is not usable)", user.Id));
+                return;
+            }
 
             // E-mailの送信
             string subject = GetContentOfLetter.Get("EmailConfirmationTitle", CustomEncode.UTF_8, Resources.AccountController.SendEmail_emailconfirm);
@@ -160,10 +171,19 @@ namespace MultiPurposeAuthSite.Controllers
             code = await UserManager.GeneratePasswordResetTokenAsync(user.Id);
 
             // URLの生成
-            callbackUrl = Url.Action(
-                    "ResetPassword", "Account",
-                    new { userId = user.Id, code = code }, protocol: Request.Url.Scheme
-                );
+            //  **ホストは要求の `Host` ではなく、設定のサイトの URL から作る**（#624。`MailLink`）
+            callbackUrl = MailLink.Of(
+                this.Url.Action("ResetPassword", "Account", new { userId = user.Id, code = code }),
+                Request.ApplicationPath);
+
+            //  **リンクを作れない（基底の設定が空・読めない）なら、送らない**（要求の `Host` へ戻さない。#624）
+            if (callbackUrl == null)
+            {
+                MailThrottle.Release(MailThrottle.PurposePasswordReset, user.Id);
+                Logging.MyOperationTrace(string.Format(
+                    "The PasswordReset mail to {0} was not sent. (OAuth2AuthorizationServerEndpointsRootURI is not usable)", user.Id));
+                return;
+            }
 
             // E-mailの送信
             this.SendMailInBackground(MailThrottle.PurposePasswordReset, user.Id,

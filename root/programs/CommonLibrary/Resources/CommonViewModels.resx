@@ -177,6 +177,9 @@
   <data name="JwkRsaPublickey" xml:space="preserve">
     <value>JWK's RSA public key</value>
   </data>
+  <data name="AcsUrlSchemeErrMsg" xml:space="preserve">
+    <value>The {0} must be http or https absolute URIs (or test_self_saml), separated by spaces.</value>
+  </data>
   <data name="MaxLengthErrMsg" xml:space="preserve">
     <value>The {0} must be at less than or equal to {1} characters long.</value>
   </data>

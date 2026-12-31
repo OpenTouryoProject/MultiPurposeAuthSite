@@ -22,6 +22,7 @@
 //*  2026/10/31  玄人 幸道         client_id は ResolveClientId で引く（利用者名とクライアント名を分けた。#294）
 //*  2026/11/01  玄人 幸道         自己テストの WebAPI の呼び出しを SelfTestWebApi に付け替えた（#321）
 //*  2026/11/17  玄人 幸道         JWT Bearer Token Flow の assertion の aud が issuer になったことをコメントに書いた（#398）
+//*  2026/12/30  玄人 幸道         JWT Bearer の自己テストの assertion の寿命を、アクセス トークンの寿命（既定 360 分）から 5 分にした（寿命の上限 60 分。#626）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -264,7 +265,7 @@ namespace MultiPurposeAuthSite.Controllers
             string response = await SelfTestWebApi.JwtBearerTokenFlowAsync(
                 new Uri(Config.OAuth2AuthorizationServerEndpointsRootURI + Config.OAuth2TokenEndpoint),
                 SelfTestClient.CreateClientAssertion(
-                    iss, Config.OAuth2AccessTokenExpireTimeSpanFromMinutes, Const.SelfTestScopes));
+                    iss, SelfTestClient.JwtBearerAssertionLifetime, Const.SelfTestScopes));
 
             ViewBag.Response = response;
             ViewBag.AccessToken = HomeController.ReadAccessToken(response);

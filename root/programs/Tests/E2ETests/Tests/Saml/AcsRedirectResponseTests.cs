@@ -32,6 +32,7 @@
 //*  2026/12/03  玄人 幸道         RT-453.2（NotBefore が未来の応答を断り、理由を出す）を足した（#453）
 //*  2026/12/13  玄人 幸道         RT-539.1（署名した応答の Destination が違う・無い応答を断り、理由を出す。OpenTouryo#792）を足した（#539）
 //*  2026/12/16  玄人 幸道         RT-573.1（bearer でない Assertion・評価できない条件の付いた Assertion を断り、理由を出す。OpenTouryo#798）を足した（#573）
+//*  2026/12/30  玄人 幸道         RT-635.2・RT-635.3（展開すると上限を超える Redirect の応答を、読めないものとして断る。OpenTouryo#863）を足した（#635）
 //**********************************************************************************
 
 using System;
@@ -67,6 +68,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
     /// | `NotBefore` を未来にして、正しく署名して渡す（RT-453.2） | 受けない。理由に `NotBefore` を出す（OpenTouryo#733） |
     /// | `Destination` を別の ACS にする・外して、正しく署名して渡す（RT-539.1） | 受けない。理由に `Destination` を出す（OpenTouryo#792） |
     /// | 照合する `SubjectConfirmation` を holder-of-key にする・`Conditions` に評価できない条件を足して、正しく署名して渡す（RT-573.1） | 受けない。理由に、bearer でないこと・評価できない条件を出す（OpenTouryo#798） |
+    /// | コメントで、展開した後を上限（256 KB）の内・外の大きさにして、正しく署名して渡す（RT-635.2・自己テスト、RT-635.3・ID 連携） | 内なら受け付ける。外なら受けない。理由は読めないこと（OpenTouryo#863）。**net48 版は、IIS のクエリ文字列の長さの上限で、サイトの前段で先に断ることがある**（そのときは理由を観測） |
     /// </remarks>
     public class AcsRedirectResponseTests : TargetTestBase
     {
@@ -318,6 +320,82 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
             }
         }
 
+        /// <summary>RT-635.2 自己テストの ACS が、展開すると上限を超える Redirect の応答を、読めないものとして断る</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT635_2_自己テストのACSが展開すると上限を超えるRedirectの応答を断る(string targetKey)
+        {
+            using (IdPClient client = await this.SignedInClientAsync(targetKey))
+            using (X509Certificate2 cert = Saml2.LoadIdPCertificate(client))
+            using (RSA rsa = cert.GetRSAPrivateKey())
+            {
+                TestReport r = this.Report("RT-635.2",
+                    "自己テストの ACS が、展開すると上限（256 KB）を超える Redirect Binding の応答を、読めないものとして断る。上限の内の大きさなら受け付ける",
+                    "**Redirect Binding の応答は DEFLATE で縮めて送られ、ACS は署名を確かめる前に展開する**（SAML Bindings §3.4.4.1）。"
+                    + "**OpenTouryo#863 で、Open棟梁 の部品が展開した後の大きさに上限（既定 256 KB）を持ち、超えた応答の理由を `Unreadable` にする。**"
+                    + "**以前は上限が無かった**（ほかの実装の GHSA-92rq-c8cf-prrq の型。#635）。"
+                    + "**IdP の鍵で署名し直した Redirect の応答**（RT-450 の足場）で、根の閉じタグの前のコメントだけで大きさを決める。"
+                    + "**対照に、コメントを足した（16 KB）だけの同じ形の応答を受け付ける**ことを見る（断ったのがコメントのためではないことを示す）。"
+                    + "**net48 版（IIS Express）は、クエリ文字列の長さの上限（既定 2048 バイト）で、部品の上限より先に、サイトの前段で断る**"
+                    + "（応答の Redirect は元から 2 KB 近い）。**そのときは理由を観測にし、断ったことだけを検証する。net10.0 版は、サイトに届いて部品の上限で断ることを検証する**",
+                    "SAML Bindings §3.4.4.1 / OpenTouryo#863 / #635");
+
+                r.Target(client.Target.DisplayName + " GET /Account/AssertionConsumerService");
+
+                r.Step("(1) 対照：コメントを足して、展開すると 16 KB（上限の内）の応答を、IdP の鍵で署名して渡す");
+
+                SelfTestResponse within = await SelfTestPostResponseAsync(client);
+                string withinHtml = await GetHtmlAsync(client, within.AcsUrl, Saml2.ToSignedRedirectResponseQuery(
+                    Saml2.WithPaddingComment(within.Xml, 16 * 1024), rsa, within.RelayState));
+
+                bool accepted = IsNormal(withinHtml) && withinHtml.Contains("✓ 検証できた")
+                    && withinHtml.Contains("✓ 送った要求の ID と一致");
+
+                r.Verify("(1) 受け付ける（NORMAL_END）", accepted,
+                    "受け付ける", accepted ? "受け付けた" : "**受け付けない**（" + Judge(withinHtml) + "）");
+
+                r.Step("(2) 展開すると 512 KB（上限の 2 倍）の応答を、IdP の鍵で署名して渡す");
+
+                SelfTestResponse over = await SelfTestPostResponseAsync(client);
+                string overQuery = Saml2.ToSignedRedirectResponseQuery(
+                    Saml2.WithPaddingComment(over.Xml, 2 * Saml2.MaxInflatedSize), rsa, over.RelayState);
+                HttpResponseMessage overRes = await client.GetAsync(over.AcsUrl + (over.AcsUrl.Contains("?") ? "&" : "?") + overQuery);
+                int overStatus = (int)overRes.StatusCode;
+                string overHtml = System.Net.WebUtility.HtmlDecode(await overRes.Content.ReadAsStringAsync());
+
+                r.Verify("(2) 500 にしない", overStatus != 500, "500 でない", "HTTP " + overStatus);
+                r.Verify("(2) 受けない", !IsNormal(overHtml) && !overHtml.Contains("✓ 検証できた"),
+                    "受けない", IsNormal(overHtml) ? "**受け付けた**" : Judge(overHtml));
+
+                //  **自己テストの判定の画面が返れば、サイトに届いている。**
+                //  **net48 版（IIS Express）の前段で断られると、IIS の 404.15（クエリ文字列が長すぎる）になる。**
+                bool reached = overHtml.Contains("ABNORMAL_END");
+
+                if (reached || !IsQueryTooLongAtIis(targetKey, overStatus, overHtml))
+                {
+                    r.Verify("(2) サイトに届き、ABNORMAL_END", reached, "ABNORMAL_END", Judge(overHtml));
+
+                    bool unreadable = overHtml.Contains("応答を読めなかった")
+                        && !overHtml.Contains("署名または XML（スキーマ）の検証で落ちた");
+
+                    r.Verify("(2) **理由に、読めないことを出す**（「署名が不正」ではない）", unreadable,
+                        "応答を読めなかった",
+                        unreadable ? "応答を読めなかった"
+                            : (overHtml.Contains("署名または XML（スキーマ）の検証で落ちた") ? "**「署名が不正」の理由**" : "理由が違う"));
+                }
+                else
+                {
+                    r.Observe("(2) 断った所（サイトの前段で断ったので、理由は観測）",
+                        "サイトの前段（HTTP " + overStatus + "。クエリ文字列 " + overQuery.Length + " 文字）",
+                        "IIS のクエリ文字列の長さの上限が、部品の上限より先に効く");
+                }
+
+                r.Done();
+            }
+        }
+
         /// <summary>応答の XML の Conditions の NotBefore を書き換える（#453）</summary>
         /// <param name="xml">応答の XML</param>
         /// <param name="notBefore">NotBefore（UTC）</param>
@@ -446,6 +524,74 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
             }
         }
 
+        /// <summary>RT-635.3 ID 連携の ACS が、展開すると上限を超える上流の Redirect の応答を、読めないものとして断る</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT635_3_ID連携のACSが展開すると上限を超えるRedirectの応答を断る(string targetKey)
+        {
+            using (IdPClient probe = this.Client(targetKey))
+            {
+                string upstream = await Saml2Federation.SkipIfNotAvailableAsync(probe);
+
+                TestReport r = this.Report("RT-635.3",
+                    "ID 連携の ACS が、展開すると上限（256 KB）を超える上流の Redirect Binding の応答を、読めないものとして断る（サインインしない）。上限の内の大きさならサインインする",
+                    "**ID 連携の ACS も、Redirect の応答（GET）を受け、署名を確かめる前に展開する**（SAML Bindings §3.4.4.1）。"
+                    + "**OpenTouryo#863 で、Open棟梁 の部品が展開した後の大きさに上限（既定 256 KB）を持ち、超えた応答の理由を `Unreadable` にする。**"
+                    + "**以前は上限が無かった**（ほかの実装の GHSA-92rq-c8cf-prrq の型。#635）。"
+                    + "**上流の POST の応答から、上流の鍵で署名した Redirect の応答を作り直し**（RT-450.2 の足場）、根の閉じタグの前のコメントだけで大きさを決める。"
+                    + "**断った理由は、操作ログの行（#631）で確かめる**（ACS は利用者に共通のエラー画面だけを返す）。"
+                    + "**対照に、コメントを足した（16 KB）だけの同じ形の応答でサインインする**ことを見る。"
+                    + "**net48 版（IIS Express）は、クエリ文字列の長さの上限（既定 2048 バイト）で、部品の上限より先に、サイトの前段で断る**ことがある。"
+                    + "**そのときは理由を観測にし、サインインしないことだけを検証する。net10.0 版は、サイトに届いて `Unreadable` で断ることを検証する**",
+                    "SAML Bindings §3.4.4.1 / OpenTouryo#863 / #635");
+
+                r.Target(probe.Target.DisplayName + " GET " + Saml2Federation.AcsActionPath + " ← 上流 " + upstream);
+
+                r.Step("(1) 対照：コメントを足して、展開すると 16 KB（上限の内）の応答で、サインインする");
+
+                (bool within, string _, bool _) = await this.FederateByRedirectForAsync(targetKey, upstream, (fed, rsa, older) =>
+                    Saml2.ToSignedRedirectResponseQuery(Saml2.WithPaddingComment(Xml(fed), 16 * 1024), rsa, RelayState(fed)));
+
+                r.Verify("(1) サインインする", within, "サインインする", within ? "サインインした" : "**サインインしない**");
+
+                r.Step("(2) 展開すると 512 KB（上限の 2 倍）の応答では、サインインしない");
+
+                (bool over, string requestId, bool queryTooLong) = await this.FederateByRedirectForAsync(targetKey, upstream, (fed, rsa, older) =>
+                    Saml2.ToSignedRedirectResponseQuery(Saml2.WithPaddingComment(Xml(fed), 2 * Saml2.MaxInflatedSize), rsa, RelayState(fed)));
+
+                r.Verify("(2) サインインしない", !over, "サインインしない", over ? "**サインインした**" : "サインインしない");
+
+                Assert.False(string.IsNullOrEmpty(requestId), "前提: 上流の応答に InResponseTo（下流が送った要求の ID）が在ること");
+
+                //  **サイトに届けば、ACS は 200 のエラー画面を返す。**
+                //  **net48 版（IIS Express）の前段で断られると、IIS の 404.15（クエリ文字列が長すぎる）になる。**
+                if (queryTooLong)
+                {
+                    r.Observe("(2) 断った所（サイトの前段で断ったので、理由は観測）", "サイトの前段（IIS の HTTP 404.15）",
+                        "IIS のクエリ文字列の長さの上限が、部品の上限より先に効く");
+                }
+                else
+                {
+
+                    //  **操作ログを読めない配備では、理由の確かめだけを観測に落とす**（#631 の決め。SpRoleResponseTests と同じ）。
+                    SiteLog.Refusal refusal = await SiteLog.IdFederationRefusalAsync(probe.Config, requestId);
+
+                    if (refusal.Readable)
+                    {
+                        r.VerifyEqual("(2) 断った理由（操作ログ）が Unreadable", "Unreadable", refusal.Shown);
+                    }
+                    else
+                    {
+                        r.Observe("(2) 断った理由（操作ログを読めないので観測）", "読めない（" + refusal.WhyUnreadable + "）", "期待する理由は Unreadable");
+                    }
+                }
+
+                r.Done();
+            }
+        }
+
         /// <summary>新しいブラウザで ID 連携を始め、上流の応答を Redirect の応答に作り直して ACS へ GET で渡し、サインインしたかを返す</summary>
         /// <param name="targetKey">core / netfx</param>
         /// <param name="upstream">上流のオリジン</param>
@@ -453,6 +599,20 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
         /// <param name="needOlder">前の開始の応答を先に得るか</param>
         /// <returns>サインインしたか</returns>
         private async Task<bool> FederateByRedirectAsync(
+            string targetKey, string upstream,
+            Func<Saml2FederationResult, RSA, Saml2FederationResult, string> makeQuery, bool needOlder = false)
+        {
+            (bool signedIn, string _, bool _) = await this.FederateByRedirectForAsync(targetKey, upstream, makeQuery, needOlder);
+            return signedIn;
+        }
+
+        /// <summary>`FederateByRedirectAsync` と同じ。今回の開始の要求の ID（上流の応答の `InResponseTo`）と、net48 版の前段で断られたか（IIS の 404.15）も返す（#635）</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <param name="upstream">上流のオリジン</param>
+        /// <param name="makeQuery">クエリを作る（今回の開始の応答・上流の鍵・前の開始の応答）</param>
+        /// <param name="needOlder">前の開始の応答を先に得るか</param>
+        /// <returns>サインインしたか、今回の開始の要求の ID（無ければ空）、net48 版の前段で断られたか</returns>
+        private async Task<(bool signedIn, string requestId, bool queryTooLong)> FederateByRedirectForAsync(
             string targetKey, string upstream,
             Func<Saml2FederationResult, RSA, Saml2FederationResult, string> makeQuery, bool needOlder = false)
         {
@@ -467,9 +627,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
                 string acs = fed.AcsUrl + (fed.AcsUrl.Contains("?") ? "&" : "?") + makeQuery(fed, rsa, older);
 
-                await client.GetAsync(client.ToLocalUrl(acs));
+                HttpResponseMessage acsRes = await client.GetAsync(client.ToLocalUrl(acs));
 
-                return await IdFederation.IsSignedInAsync(client);
+                System.Xml.Linq.XAttribute inResponseTo = System.Xml.Linq.XDocument.Parse(Xml(fed)).Root.Attribute("InResponseTo");
+
+                bool queryTooLong = IsQueryTooLongAtIis(targetKey, (int)acsRes.StatusCode, await acsRes.Content.ReadAsStringAsync());
+
+                return (await IdFederation.IsSignedInAsync(client), (inResponseTo == null) ? "" : inResponseTo.Value, queryTooLong);
             }
         }
 
@@ -510,6 +674,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Saml
 
             //  **net10.0 版の Razor は非 ASCII を数値文字参照で出す**ので、戻してから判定する（WebSsoBindingTests と同じ）。
             return System.Net.WebUtility.HtmlDecode(await res.Content.ReadAsStringAsync());
+        }
+
+        /// <summary>net48 版（IIS Express）の前段が、クエリ文字列の長さの上限で断ったか（#635）</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <param name="status">HTTP の状態コード</param>
+        /// <param name="body">応答の本文</param>
+        /// <returns>IIS の 404.15（Query String Too Long）か</returns>
+        /// <remarks>**404 だけで決めない**（ルートの誤りなど、ほかの 404 と取り違えない）。**IIS の詳しいエラーの画面の 404.15 で見分ける**（ローカルの要求には詳しい画面が出る）。</remarks>
+        private static bool IsQueryTooLongAtIis(string targetKey, int status, string body)
+        {
+            return targetKey == TestEnv.NetFxKey && status == 404 && body != null && body.Contains("404.15");
         }
 
         /// <summary>自己テストの判定が NORMAL_END か</summary>

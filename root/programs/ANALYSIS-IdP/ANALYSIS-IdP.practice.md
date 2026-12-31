@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.practice.md — 品質確保のプラクティスの一覧（確かめ方の一覧）
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その確かめ方（テスト・CI・文書） / 最終更新: 2026-12-21（#557 で作成し、出典の拾い漏れを別のモデルでレビューして 21 行を足し、一部・未の行を #597〜#611 に起票した）。2026-12-29（#602 で 10 節の 3 行を直した）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その確かめ方（テスト・CI・文書） / 最終更新: 2026-12-21（#557 で作成し、出典の拾い漏れを別のモデルでレビューして 21 行を足し、一部・未の行を #597〜#611 に起票した）。2026-12-29（#602 で 10 節の 3 行を直した。#597 で 8 節の 6 行を当てた）
 
 **セキュリティ・認証・認可・ゲートのプロダクトの品質を確かめるプラクティスを、外の出典（規格・RFC・論文・ツールの文書）から 1 行ずつ起こし、それぞれを「当てた」か「当てないと決めた（理由つき）」かで閉じる。**
 本書を**確かめ方の一覧（リリースの関門）**とし、全部の行が「当てた」「当てない」「人が決める」になった時点を、収束の判定の起点とする（#557）。
@@ -163,12 +163,12 @@ XML Signature Best Practices（W3C Working Group Note。2013-04-11）<https://ww
 
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
-| PRC-CVE-KEYCLOAK | Keycloak の advisory を、MPAS の同じ口に当てる | GitHub Advisory Database（`keycloak`。約 500 件） | — | 未 | #597 |
-| PRC-CVE-DUENDE | Duende IdentityServer の advisory を当てる | 同（`Duende.IdentityServer`。2 件） | — | 未 | #597 |
-| PRC-CVE-SPRINGAS | Spring Authorization Server の advisory を当てる | 同（`spring-security-oauth2-authorization-server`。5 件） | — | 未 | #597 |
-| PRC-CVE-NODEOIDC | node-oidc-provider の advisory を当てる | 同（`node-oidc-provider`。9 件） | — | 未 | #597 |
-| PRC-CVE-SAML | SAML の実装の advisory を当てる（解析の差の型が多い） | 同（`Sustainsys.Saml2` 3 件・`ITfoxtec` 0 件・`ruby-saml` 13 件・`python3-saml` 4 件・`xmlseclibs` 9 件・`node-saml` 43 件・`samlify` 3 件。.NET 以外は #557 の別のモデルのレビューで足した） | — | 未 | #597 |
-| PRC-CVE-IDMODEL | .NET の JWT の検証の部品の advisory を当てる（MPAS と同じ .NET で、Open棟梁 の部品と同じ役） | 同（`Microsoft.IdentityModel`。2 件。`OpenIddict` の検索の 1 件は別のパッケージ） | — | 未（#557 の別のモデルのレビューで足した） | #597 |
+| PRC-CVE-KEYCLOAK | Keycloak の advisory を、MPAS の同じ口に当てる | GitHub Advisory Database（`org.keycloak:keycloak-core`・`keycloak-services`・`keycloak-saml-core`。重ねを除いて 187 件。2026-12-29 の検索） | [`ANALYSIS-IdP.cve.md`](ANALYSIS-IdP.cve.md) の 4 節（180 件。当たらない 84・守る 85（うち測らない 23）・当たる 7・当たる（受け入れた）4）。`keycloak-saml-core` の 7 件は 2 節。守る型のうち測るテストが無かったものを `RT-597.5`〜`.9` に足した。脅威は `ANALYSIS-IdP.threat.md` の `THR-CVE-KC-1`〜`9` | 当てた | #597・#624・#625・#626・#627・#628・#630 |
+| PRC-CVE-DUENDE | Duende IdentityServer の advisory を当てる | 同（`Duende.IdentityServer`。2 件） | [`ANALYSIS-IdP.cve.md`](ANALYSIS-IdP.cve.md) の 3 節（守る 2。`RT-597.2`・`RT-597.3` を足した） | 当てた | #597 |
+| PRC-CVE-SPRINGAS | Spring Authorization Server の advisory を当てる | 同（`spring-security-oauth2-authorization-server`。2026-12-29 の検索で 3 件） | [`ANALYSIS-IdP.cve.md`](ANALYSIS-IdP.cve.md) の 3 節（守る 3（うち測らない 1）。`RT-597.4` を足した） | 当てた | #597 |
+| PRC-CVE-NODEOIDC | node-oidc-provider の advisory を当てる | 同（パッケージ `oidc-provider`（npm）。2026-12-29 の検索で 0 件。2026-12-21 の 9 件は語の検索で、ほかのパッケージの advisory だった） | [`ANALYSIS-IdP.cve.md`](ANALYSIS-IdP.cve.md) の 3 節（当てる advisory が無い） | 当てた | #597 |
+| PRC-CVE-SAML | SAML の実装の advisory を当てる（解析の差の型が多い） | 同（`ruby-saml`・`robrichards/xmlseclibs`・node-saml の系統・`samlify`・`Sustainsys.Saml2`・`Kentor.AuthServices`・`org.keycloak:keycloak-saml-core`・`pysaml2`・`xml-crypto`。重ねを除いて 44 件。`ITfoxtec.Identity.Saml2`・`python3-saml` は 0 件。2026-12-29 の検索。`pysaml2`・`xml-crypto`・`Kentor.AuthServices` は #597 で足した） | [`ANALYSIS-IdP.cve.md`](ANALYSIS-IdP.cve.md) の 2 節（当たらない 14・守る 28（うち測らない 2）・当たる 2）。測るテストが無かった 6 つの型を `RT-597.1` に足した。脅威は `THR-CVE-SAML-1`〜`10` | 当てた | #597・OpenTouryo#863 |
+| PRC-CVE-IDMODEL | .NET の JWT の検証の部品の advisory を当てる（MPAS と同じ .NET で、Open棟梁 の部品と同じ役） | 同（`System.IdentityModel.Tokens.Jwt`・`Microsoft.IdentityModel.JsonWebTokens`。同じ 2 件が両方に載る。`Microsoft.IdentityModel.Tokens` は 0 件。`OpenIddict` の検索の 1 件は別のパッケージ。#557 の別のモデルのレビューで足した） | [`ANALYSIS-IdP.cve.md`](ANALYSIS-IdP.cve.md) の 3 節（当たらない 2。MPAS は JWE を受けず、部品の版も修正版より新しい） | 当てた | #597 |
 
 ## 9. テストの技法
 
@@ -203,7 +203,7 @@ XML Signature Best Practices（W3C Working Group Note。2013-04-11）<https://ww
 
 ---
 
-## 12. 集計（2026-12-21。別のモデルのレビューの後。2026-12-29 に #602 の 3 行を直した）
+## 12. 集計（2026-12-21。別のモデルのレビューの後。2026-12-29 に #602 の 3 行と、#597 の 8 節の 6 行を直した）
 
 | 節 | 行 | 当てた | 一部 | 未 | 当てない | 人が決める |
 |---|---:|---:|---:|---:|---:|---:|
@@ -214,11 +214,11 @@ XML Signature Best Practices（W3C Working Group Note。2013-04-11）<https://ww
 | 5. NIST SP 800-63B-4・800-63C-4 | 6 | 0 | 3 | 2 | 0 | 1 |
 | 6. JWT・OAuth の改訂・XML 署名・API | 6 | 1 | 4 | 1 | 0 | 0 |
 | 7. 既知の攻撃の型 | 7 | 0 | 6 | 1 | 0 | 0 |
-| 8. 似た製品の過去の脆弱性 | 6 | 0 | 0 | 6 | 0 | 0 |
+| 8. 似た製品の過去の脆弱性 | 6 | 6 | 0 | 0 | 0 | 0 |
 | 9. テストの技法 | 7 | 1 | 3 | 3 | 0 | 0 |
 | 10. 静的・動的な検査と供給網 | 7 | 5 | 1 | 1 | 0 | 0 |
 | 11. 第三者の検査 | 2 | 0 | 0 | 0 | 0 | 2 |
-| 計 | 92 | 18 | 33 | 23 | 13 | 5 |
+| 計 | 92 | 24 | 33 | 17 | 13 | 5 |
 
 - **出典の候補の拾い漏れは、別のモデル（claude-sonnet-5-5）でレビューした**（#557 の完了の条件）。採った候補で 18 行を足し（作成の時点は 71 行）、`PRC-SAMLSEC-3` の状態を直した。WSTG は、指摘（ASVS への参照だけの「一部」は閉じない）を受けて、ASVS と重なる 9 行を「当てない」にし、抜けていた 3 章（4.1・4.2・4.12）を足した（人の判断。4 節の冒頭）。行を足したら、ここを数え直す
 - 「一部」「未」の 58 行は、#557 で、当てる作業のまとまりごとに 15 件（#597〜#611）を起票した（人の判断）。組み合わせのテストの行は #489 を使う。WSTG の「当てない」の 9 行も、差分の洗い出しの #603 を指す

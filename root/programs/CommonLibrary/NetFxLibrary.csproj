@@ -161,6 +161,7 @@
     <Compile Include="Extensions\Sts\OutboundUrlPolicy.cs" />
     <Compile Include="Extensions\Sts\SectorIdentifierProvider.cs" />
     <Compile Include="Util\IdP\MailThrottle.cs" />
+    <Compile Include="Util\IdP\MailLink.cs" />
     <Compile Include="Extensions\Sts\PollingThrottle.cs" />
     <Compile Include="Util\Sts\RateLimitProvider.cs" />
     <Compile Include="Util\Sts\IdTokenAudience.cs" />
@@ -350,6 +351,7 @@
     <Compile Include="ViewModels\AccountResetPasswordViewModel.cs" />
     <Compile Include="ViewModels\AccountSendCodeViewModel.cs" />
     <Compile Include="ViewModels\AccountVerifyCodeViewModel.cs" />
+    <Compile Include="ViewModels\AcsUrlListAttribute.cs" />
     <Compile Include="ViewModels\BaseViewModel.cs" />
     <Compile Include="ViewModels\ErrorViewModel.cs" />
     <Compile Include="ViewModels\HomeSaml2OAuth2StartersViewModel.cs" />

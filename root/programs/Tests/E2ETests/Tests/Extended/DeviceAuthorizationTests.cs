@@ -37,6 +37,7 @@
 //*  2026/10/29  玄人 幸道         EX-4.3 の refresh_token の観測を、直した実装に合わせた（#294）
 //*  2026/10/30  玄人 幸道         デバイス フローの要求に openid を含める（/userinfo が openid の無いトークンを断るようにしたため。#294）
 //*  2026/11/04  玄人 幸道         クライアント名を改めた（TestClient1〜4・6。TestClient5 は種データの TestClient_36 へ移した）
+//*  2026/12/30  玄人 幸道         EX-4.3 の refresh_token の観測の説明を、device の登録にも発行する形に合わせた（#634）
 //**********************************************************************************
 
 using System;
@@ -296,7 +297,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Extended
                 r.Observe("refresh_token / id_token",
                     "refresh_token=" + (string.IsNullOrEmpty(token.RefreshToken) ? "なし" : "あり")
                     + " / id_token=" + (string.IsNullOrEmpty(token.IdToken) ? "なし" : "あり"),
-                    "**device の登録には refresh_token を発行しない**（ClientModePolicy の表。#224）。"
+                    "**device の登録にも refresh_token を発行する**（ClientModePolicy の表。#634。以前は発行しなかった。#224）。"
                     + "**normal の登録には返す**（以前は生成・保存するだけで返していなかった。RT-294.41）。");
 
                 r.Done();

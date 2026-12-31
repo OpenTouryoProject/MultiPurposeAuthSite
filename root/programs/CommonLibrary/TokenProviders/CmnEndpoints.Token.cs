@@ -58,6 +58,10 @@
 //*  2026/12/18  玄人 幸道         ROPC で、古い形のパスワードのハッシュ（SuccessRehashNeeded）も成功として扱い、今の形に置き換える。E2E 専用の利用者のハッシュを戻すフックを足した（#575）
 //*  2026/12/19  玄人 幸道         ROPC は、2FA を有効にした利用者と、2FA を求める利用者（RequireTwoFactorFor）を断るようにした（OWASP ASVS 5.0.0 6.3.3。#569）
 //*  2026/12/20  玄人 幸道         STS 専用モードの ROPC は、パスワードを外のストアで確かめる（#595）
+//*  2026/12/29  玄人 幸道         refresh_token での更新で、範囲を今の登録の範囲で絞り直し、空になれば invalid_grant で断るようにした（新しい refresh_token には元の範囲を預ける。RFC 6749 §6。#627）
+//*  2026/12/30  玄人 幸道         JWT Bearer の assertion の寿命が 60 分を超えたら、invalid_grant で断るようにした（#626）
+//*  2026/12/30  玄人 幸道         device の登録にも refresh_token を発行する（ClientModePolicy の refresh_token の行に device を足した。#634）
+//*  2026/12/30  玄人 幸道         refresh_token での更新で、要求の scope を読み、元の範囲の中に狭める。外なら消費する前に invalid_scope で断る（RFC 6749 §6。#632）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -401,14 +405,20 @@ namespace MultiPurposeAuthSite.TokenProviders
         /// <param name="client_secret">string</param>
         /// <param name="x509">X509Certificate2</param>
         /// <param name="refresh_token">string</param>
+        /// <param name="scope">要求の scope（RFC 6749 §6 の OPTIONAL。無ければ空。#632）</param>
         /// <param name="dPoPProof">DPoP の証明（#311 の段階 1。無ければ空）</param>
         /// <param name="ret">Dictionary(string, object)（**`expires_in` は数値**。#353）</param>
         /// <param name="err">Dictionary(string, string)</param>
         /// <returns>成否</returns>
+        /// <remarks>
+        /// **要求の `scope` は、作るアクセス トークンの範囲だけを狭める**（#632）。**新しい refresh_token には元の範囲を預ける**（RFC 6749 §6 の MUST）。
+        /// 作る範囲は「元の範囲 ∩ 要求の scope ∩ 今の登録の範囲（#627）」。
+        /// **元の範囲の外を求めたら、または今の登録で絞ると空なら、消費する前に `invalid_scope`**（RFC 6749 §6・§5.2。要求を直して、同じ refresh_token でやり直せる）。
+        /// </remarks>
         public static bool GrantRefreshTokenCredentials(
             string grant_type, string client_id, string client_secret, string clientAssertion,
             X509Certificate2 x509, string dPoPProof,
-            string refresh_token, out Dictionary<string, object> ret, out Dictionary<string, string> err)
+            string refresh_token, string scope, out Dictionary<string, object> ret, out Dictionary<string, string> err)
         {
             ret = null;
 
@@ -517,6 +527,23 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                     #endregion
 
+                    //  **要求の scope を、消費する前に確かめる**（RFC 6749 §6。#632）。
+                    //    **以前は読まず、送られても元の範囲（#627 の後は、今の登録で絞った範囲）のまま作っていた。**
+                    //    **消費（`Receive`）の前に断る** — **要求を直して、同じ refresh_token でやり直せる**（入れ替えで失わない）。
+                    //    **使用済み・存在しないものは確かめずに通し、後の `Receive` が断る**（再利用の検知は変えない。#188）。
+                    List<string> requestedScopes = CmnAccessToken.ScopesOf(scope);
+
+                    if (requestedScopes.Count > 0)
+                    {
+                        string referredPayload = RefreshTokenProvider.Refer(refresh_token);
+
+                        if (!string.IsNullOrEmpty(referredPayload)
+                            && !CmnEndpoints.CheckRequestedScopeOfRefreshToken(client_id, referredPayload, requestedScopes, err))
+                        {
+                            return false;
+                        }
+                    }
+
                     #region 発行
 
                     // **fapi2 の登録は、refresh_token を入れ替えない**（FAPI 2.0 Security Profile §5.3.2.1 の 9。#367）。
@@ -553,6 +580,41 @@ namespace MultiPurposeAuthSite.TokenProviders
                         return false;
                     }
 
+                    //  **範囲を、今の登録の範囲で絞り直す**（#627）。**以前は預けた範囲のままで、登録の範囲を狭めても、外した範囲のアクセス トークンを作れた。**
+                    //    **絞るのは作るアクセス トークンだけ**（`accessPayload`）。**新しい refresh_token には元の範囲を預ける**（RFC 6749 §6 の MUST。下の `tokenPayload`）。
+                    //    **絞った結果が空なら `invalid_grant`**（RFC 6749 §5.2 : refresh_token が無効）。**`invalid_scope` にしない** — **要求に scope は無く**、
+                    //    **消費（`Receive`）の後で断るので、この refresh_token はもう使えない**（新しいものを出さないので、一族はここで終わる。上の利用者の確かめと同じ）。
+                    //    **登録を戻しても戻らない**（`invalid_scope` は、要求を直せば通るように読める）。
+                    string accessPayload = tokenPayload;
+
+                    if (!string.IsNullOrEmpty(tokenPayload)
+                        && !CmnEndpoints.NarrowScopeOfRefreshToken(client_id, tokenPayload, out accessPayload))
+                    {
+                        if (!rotate)
+                        {
+                            RefreshTokenProvider.Delete(refresh_token);
+                        }
+
+                        err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
+                        err.Add(OAuth2AndOIDCConst.error_description, "None of the scopes of the refresh_token is allowed for the client now.");
+                        return false;
+                    }
+
+                    //  **要求の scope で狭める**（#632。上で確かめてある）。**新しい refresh_token には元の範囲を預ける**（`tokenPayload` は狭めない）。
+                    //    **空になるのは、確かめと消費の間に登録が変わったときだけ**（消費した後なので、上の #627 と同じく一族はここで終わる）。
+                    if (!string.IsNullOrEmpty(tokenPayload) && requestedScopes.Count > 0
+                        && !CmnEndpoints.RestrictScopeToRequested(accessPayload, requestedScopes, out accessPayload))
+                    {
+                        if (!rotate)
+                        {
+                            RefreshTokenProvider.Delete(refresh_token);
+                        }
+
+                        err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_scope);
+                        err.Add(OAuth2AndOIDCConst.error_description, "None of the requested scopes is allowed for the client now.");
+                        return false;
+                    }
+
                     if (!string.IsNullOrEmpty(tokenPayload))
                     {
                         // access_token
@@ -563,7 +625,7 @@ namespace MultiPurposeAuthSite.TokenProviders
                         //   normal しか通らなかったので無害だった。** 開いたときの取り残し。
                         //   E2E : FA-6.5（mTLS）/ RT-239.5（private_key_jwt）。
                         string access_token = CmnAccessToken.ProtectFromPayload(
-                            client_id, tokenPayload,
+                            client_id, accessPayload,
                             DateTimeOffset.Now.Add(Config.OAuth2AccessTokenExpireTimeSpanFromMinutes),
                             x509, clientMode, out string aud, out string sub,
                             // **登録された署名 alg で署名する**（#129 の段階 2）
@@ -1223,6 +1285,16 @@ namespace MultiPurposeAuthSite.TokenProviders
                                 //  **assertion を、`jti` が在れば 1 回だけ使わせる**（`client_assertion` と同じ記録。RFC 8725 §2.8。#550）。
                                 //    **以前は記録を見ず、クライアント認証に使った `client_assertion` も、`exp` まで何度でも受けた。**
                                 //    **ほかのすべての確かめを終えてから記録する**（断る要求で `jti` を使い済みにしない）。
+                                //  **寿命は 60 分まで**（RFC 7523 §3 の MAY。#626）。**`jti` の有無によらず、記録の前に断る。**
+                                if (!CmnEndpoints.IsJwtBearerAssertionWithinLifetime(assertion))
+                                {
+                                    Logging.MyOperationTrace(string.Format(
+                                        "The jwt bearer assertion of {0} was refused. (The assertion expires too far in the future)", iss));
+                                    err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
+                                    err.Add(OAuth2AndOIDCConst.error_description, "The assertion expires too far in the future.");
+                                    return false;
+                                }
+
                                 if (!CmnEndpoints.TryUseJwtBearerAssertionOnce(assertion, iss))
                                 {
                                     err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
@@ -1446,7 +1518,7 @@ namespace MultiPurposeAuthSite.TokenProviders
 
                     // refresh_token
                     // **登録種別で refresh_token の経路を使えないなら、発行しない**（#224 の段階 2）。
-                    //   device の登録は refresh_token の経路を使えない（normal の登録は従来どおり発行する）。
+                    //   **device の登録にも発行する**（#634。以前は refresh_token の経路が normal だけで、device の登録には発行しなかった）。
                     //   **登録で `refresh_token` を申告していないクライアントにも、発行しない**
                     //     （RFC 7591 §2 の `grant_types`。#307 の段階 1。**登録が無ければ絞らない**）。
                     string refresh_token = "";

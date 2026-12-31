@@ -67,6 +67,7 @@
 //*  2026/12/15  玄人 幸道         RSA の鍵の JWK の alg が PS256 の normal の TestClient_55 を追加（RFC 8725 §3.1。#552）
 //*  2026/12/17  玄人 幸道         TestClient_54 のコメントを、認可コード・Hybrid も http を断る（#546）に合わせた
 //*  2026/12/17  玄人 幸道         TestClient_54 に、[::1] と localhost のループバックの redirect_uri を足した（#545）
+//*  2026/12/29  玄人 幸道         ACS URL が擬似スキームの SAML2 の SP（TestClient_56）を追加（#625）
 //**********************************************************************************
 
 using System;
@@ -909,6 +910,19 @@ namespace MultiPurposeAuthSite.Util.Test
                 //   （`RT-370.1`・`RT-410.2`。`TestClient` の鍵の alg は RS256）。**写し元は FAPI2_Client**（RSA の鍵の alg が PS256。EC の鍵も持つ）。
                 ClientName = "TestClient_55", ClientId = "e2e0tc55000000000000000000000000",
                 ClientMode = "normal", SourceName = "FAPI2_Client"
+            },
+            new Entry()
+            {
+                // **ACS URL が http・https でない（擬似スキームの）SAML2 の SP**（#625）。
+                //   **管理画面では登録できない値**（`AcsUrlList`）を、ここで入れる（設定ファイルのクライアントや、前からある登録の代わり）。
+                //   **IdP が、この SP に応答（自動送信のフォーム）を返さないことを測る**（`RT-625.2`）。
+                //   写す元は TestClient（`jwk_rsa_publickey` を持つ。要求は署名して送る。#400）。
+                ClientName = "TestClient_56", ClientId = "e2e0sa56000000000000000000000000",
+                ClientMode = "normal", SourceName = "TestClient",
+                Overrides = new Dictionary<string, string>()
+                {
+                    { Const.ClientRedirectUriSaml, "javascript:alert(625)" }
+                }
             }
         };
 

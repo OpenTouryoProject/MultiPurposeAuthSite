@@ -214,6 +214,15 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
+        ///   The {0} must be http or https absolute URIs (or test_self_saml), separated by spaces. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string AcsUrlSchemeErrMsg {
+            get {
+                return ResourceManager.GetString("AcsUrlSchemeErrMsg", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   The {0} must be at less than or equal to {1} characters long. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string MaxLengthErrMsg {

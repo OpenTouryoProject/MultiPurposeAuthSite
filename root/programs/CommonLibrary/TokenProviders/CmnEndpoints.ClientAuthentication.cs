@@ -70,6 +70,8 @@
 //*  2026/12/15  玄人 幸道         1 つの鍵を 1 つの alg でだけ使うようにした（JWK の alg、無ければ登録の alg、それも無ければ既定。IsTheKeyAlg・UnlabeledRsaAlgOf。RFC 8725 §3.1。#552）
 //*  2026/12/17  玄人 幸道         秘密を持たない（身元を確かめられない）クライアントかを返す IsClientWithoutCredentials を足した（#555）
 //*  2026/12/19  玄人 幸道         使った client_assertion と JWT Bearer の assertion の記録を、表 ClientAssertion から汎用の表 UsedOnce（名前の空間 jwt-assertion）へ移した（#587）
+//*  2026/12/30  玄人 幸道         client_assertion・JWT Bearer の assertion の寿命を 60 分までにした（IsWithinAssertionLifetime。RFC 7523 §3。#626）
+//*  2026/12/30  玄人 幸道         IsPublicClientForRefresh の説明を、refresh_token の経路を device の登録にも開いた形に合わせた（#634）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1233,7 +1235,7 @@ namespace MultiPurposeAuthSite.TokenProviders
         ///   **秘密を持つクライアントは、方法が空でも、従来どおり認証が要る**（雛形の `Native_Application` など）
         /// - **公開クライアントの refresh_token は、入れ替え（#188）と DPoP の鍵の縛り（#311）で守る**（RFC 9700 §4.14.2）。
         ///   どちらも既にあり、`IsConfidentialProof` が偽の証明（`None`）で働く
-        /// - **使える登録種別は、`ClientModePolicy` の refresh_token の行で決まる**（`Proof.Any` は normal だけ）。
+        /// - **使える登録種別は、`ClientModePolicy` の refresh_token の行で決まる**（`Proof.Any` は normal と device。device は #634 で足した）。
         ///   **FAPI の登録（fapi1・fapi2）を、この経路で通さないのは、表の並び（`PrivateKeyJwt`・`Mtls` の行だけが FAPI を通す）による。**
         ///   **表に、FAPI を通す `Any`・`None` の行を足すと、資格情報を持たない FAPI の登録が、認証なしに更新できるようになる**
         ///   （そうした登録は、認可コードを PKCE だけで引き換えられない（#500）ので、今は refresh_token を受け取れない）
@@ -1395,6 +1397,40 @@ namespace MultiPurposeAuthSite.TokenProviders
             return CmnEndpoints.ClientAssertionAudiences(endpointUrl).Contains(aud);
         }
 
+        /// <summary>`client_assertion`・JWT Bearer の `assertion` の寿命の上限（秒。#626）</summary>
+        public const long MaxAssertionLifetimeSeconds = 60 * 60;
+
+        /// <summary>寿命の上限に足す、時計のずれの許容幅（秒。Open棟梁 の部品の `nbf` と同じ。OpenTouryo#689）</summary>
+        public const long AssertionClockSkewSeconds = 10;
+
+        /// <summary>`client_assertion`・JWT Bearer の `assertion` の `exp` が、今から上限（60 分）の内か（#626）</summary>
+        /// <param name="exp">`exp`（NumericDate。検証で過ぎていないことを確かめ済み）</param>
+        /// <param name="now">今（UNIX 時間の秒）</param>
+        /// <returns>上限の内なら true</returns>
+        /// <remarks>
+        /// **以前は `exp` に上限が無く、10 年後の `exp` の `client_assertion` も受けた。** **使い切りの記録（`UsedOnceProvider`）は `exp` の後まで持つ**ので、
+        /// **寿命の長い JWT を送るたびに、記録が `exp` まで溜まった**（`jti` の無い JWT Bearer の `assertion` は、`exp` まで何度でも使えた）。
+        /// **RFC 7523 §3 は、`exp` が不当に遠い JWT を断ってよい（MAY）とする。** 上限は、CIBA の署名した要求（#388）・FAPI の Request Object（#336）と同じ 60 分（定数。人の判断）。
+        /// **記録を書く前に確かめる**（長すぎる JWT で `jti` を使い済みにしない）。
+        /// </remarks>
+        public static bool IsWithinAssertionLifetime(decimal exp, long now)
+        {
+            return exp <= now + CmnEndpoints.MaxAssertionLifetimeSeconds + CmnEndpoints.AssertionClockSkewSeconds;
+        }
+
+        /// <summary>JWT Bearer グラントの `assertion` の寿命が、上限（60 分）の内か（#626）</summary>
+        /// <param name="assertion">assertion（検証に通ったもの）</param>
+        /// <returns>上限の内なら true（`exp` が読めなければ false）</returns>
+        /// <remarks>**`jti` の有無によらず確かめる**（`jti` の無い assertion は記録しないので、`exp` まで何度でも使える）。</remarks>
+        internal static bool IsJwtBearerAssertionWithinLifetime(string assertion)
+        {
+            JObject payload = JwtUtil.TryReadPayloadAsIs(assertion);
+
+            //  **`exp` は、部品の検証と同じ読み方で読む**（`TryUseClientAssertionOnce` と同じ）。
+            return CmnJwtToken.TryReadNumericDate(payload?[OAuth2AndOIDCConst.exp], true, out decimal exp)
+                && CmnEndpoints.IsWithinAssertionLifetime(exp, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        }
+
         /// <summary>使った `client_assertion` と JWT Bearer の `assertion` を記録する名前の空間（`UsedOnceProvider`。#587）</summary>
         /// <remarks>**2 つを同じ空間に置く**（互いに流用させない。#550）。</remarks>
         internal const string JwtAssertionKind = "jwt-assertion";
@@ -1427,6 +1463,14 @@ namespace MultiPurposeAuthSite.TokenProviders
             if (!CmnJwtToken.TryReadNumericDate(payload?[OAuth2AndOIDCConst.exp], true, out exp))
             {
                 // 検証に通っていれば、ここには来ない（念のため）。
+                return false;
+            }
+
+            //  **寿命は 60 分まで**（#626。記録を書く前に断る）。
+            if (!CmnEndpoints.IsWithinAssertionLifetime(exp, DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
+            {
+                Logging.MyOperationTrace(string.Format(
+                    "The client authentication of {0} was refused. (The client assertion expires too far in the future)", iss));
                 return false;
             }
 

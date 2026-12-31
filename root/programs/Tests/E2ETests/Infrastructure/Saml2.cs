@@ -35,6 +35,7 @@
 //*  2026/11/17  玄人 幸道         SP の鍵で署名し、Destination を補う SignedRequestQuery を追加（IdP は署名の無い要求を断るようになった。#400）
 //*  2026/12/01  玄人 幸道         POST の応答を、署名した Redirect Binding の応答のクエリに作り直す口と、IdP の署名鍵を読む口を追加（#450）
 //*  2026/12/13  玄人 幸道         応答の 2 段目の状態コード（SecondLevelStatusCode）を読み、その値の定数を足した（SAML Core 3.2.2.2。OpenTouryo#794。#539）
+//*  2026/12/30  玄人 幸道         XML の根の閉じタグの前にコメントを足して、展開した後の大きさを決める口（WithPaddingComment）を追加（OpenTouryo#863。#635）
 //**********************************************************************************
 
 using System;
@@ -164,6 +165,33 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             sb.Append("</samlp:AuthnRequest>");
 
             return sb.ToString();
+        }
+
+        /// <summary>HTTP-Redirect Binding の展開の上限（Open棟梁 の `SAML2Bindings.DefaultMaxInflatedSize`。OpenTouryo#863）</summary>
+        public const int MaxInflatedSize = 262144;
+
+        /// <summary>XML の根の閉じタグの前にコメントを足して、全体を指定の長さ（UTF-8 のバイト数）にする（#635）</summary>
+        /// <param name="xml">XML（ASCII でない文字を含んでよい）</param>
+        /// <param name="totalBytes">足した後の全体のバイト数（元の XML より長いこと）</param>
+        /// <returns>コメントを足した XML</returns>
+        /// <remarks>
+        /// **同じ文字の並びは、DEFLATE でほとんど縮む**（512 KB でも 1 KB に満たない）ので、
+        /// **URL の長さの上限に掛からずに、展開した後の大きさだけを決められる**（展開の上限を測る。OpenTouryo#863）。
+        /// **コメントは要素の値を変えない**ので、読めれば、足す前と同じ要求・応答として扱われる（対照に使う）。
+        /// </remarks>
+        public static string WithPaddingComment(string xml, int totalBytes)
+        {
+            int at = xml.LastIndexOf("</", StringComparison.Ordinal);
+            int padding = totalBytes - Encoding.UTF8.GetByteCount(xml) - "<!---->".Length;
+
+            if (at <= 0 || padding <= 0)
+            {
+                throw new ArgumentException("根の閉じタグが無いか、指定の長さが元の XML より短い。", nameof(totalBytes));
+            }
+
+            string padded = xml.Substring(0, at) + "<!--" + new string('a', padding) + "-->" + xml.Substring(at);
+
+            return padded;
         }
 
         /// <summary>ID を作る（SAML の ID は先頭が英字でなければならない）</summary>
