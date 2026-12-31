@@ -169,6 +169,24 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
+        ///   Accounts with this e-mail domain cannot be created here. Please sign in through the identity provider of your organization (ID federation). に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string SignupOnlyByIdFederation {
+            get {
+                return ResourceManager.GetString("SignupOnlyByIdFederation", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   The password of this account cannot be set here. Please sign in through the identity provider of your organization (ID federation). に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string ResetPasswordOnlyByIdFederation {
+            get {
+                return ResourceManager.GetString("ResetPasswordOnlyByIdFederation", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   The existing account with this e-mail address has not confirmed its e-mail address, so this login was not linked to it. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string ExternalLoginNeedsConfirmedLocalEmail {

@@ -285,6 +285,15 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
+        ///   This account is managed by the identity provider of your organization (ID federation), so this operation is not available here. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string AccountChangeOnlyByIdFederation {
+            get {
+                return ResourceManager.GetString("AccountChangeOnlyByIdFederation", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   The e-mail address cannot be changed to or from a domain that signs in only through ID federation. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string EmailChangeOnlyByIdFederation {

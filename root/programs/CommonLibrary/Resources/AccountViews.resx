@@ -141,6 +141,12 @@
   <data name="ExternalLoginNeedsVerifiedEmail" xml:space="preserve">
     <value>This service did not confirm that your e-mail address is verified, so it was not linked to the existing account. Please sign in with your local account and add this login from "Manage logins".</value>
   </data>
+  <data name="SignupOnlyByIdFederation" xml:space="preserve">
+    <value>Accounts with this e-mail domain cannot be created here. Please sign in through the identity provider of your organization (ID federation).</value>
+  </data>
+  <data name="ResetPasswordOnlyByIdFederation" xml:space="preserve">
+    <value>The password of this account cannot be set here. Please sign in through the identity provider of your organization (ID federation).</value>
+  </data>
   <data name="ExternalLoginNeedsConfirmedLocalEmail" xml:space="preserve">
     <value>The existing account with this e-mail address has not confirmed its e-mail address, so this login was not linked to it. Please confirm the e-mail address of the existing account (or contact the administrator), and then sign in again.</value>
   </data>

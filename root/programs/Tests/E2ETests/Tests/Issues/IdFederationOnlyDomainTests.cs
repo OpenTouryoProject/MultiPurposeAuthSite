@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/31  玄人 幸道         新規（#639）
 //*  2026/12/31  玄人 幸道         ROPC の部品を internal にした（#642 で使う。振る舞いは変えていない）
+//*  2026/12/31  玄人 幸道         RT-639.6 で、パスワードを管理画面で決める代わりに、パスワードを持つ利用者を下流の管理画面で先に作るようにした（#641 でそのドメインの利用者にパスワードを決めさせなくしたため）
 //**********************************************************************************
 
 using System;
@@ -279,14 +280,16 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
             r.Target("POST /Manage/SetPassword・POST /Manage/ChangeEmail（" + TestEnv.Target(targetKey).DisplayName + "）");
 
             string userName = "e2e639m" + Guid.NewGuid().ToString("N").Substring(0, 8);
-            string email = userName + "@" + IdFederationOnlyDomainTests.Domain;
             string password = TestEnv.Target(targetKey).Config.Get("TestUserPWD");
 
+            //  **パスワードを持つ、そのドメインの利用者を、下流の管理画面で先に作る**（設定を足す前にパスワードを決めた利用者に当たる）。
+            //    **#641 で、そのドメインの利用者は、利用者の管理画面でパスワードを決められなくなった**ので、以前の手順（管理画面でパスワードを決める）は使えない。
+            await using (ThrowawayUser local = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_rt6396d_", IdFederationOnlyDomainTests.Domain))
             try
             {
-                r.Step("(1) そのドメインの上流の利用者で、ID 連携でサインインする（下流に作る）");
+                r.Step("(1) パスワードを持つ、そのドメインの利用者を下流の管理画面で作り、上流の同じメアドの利用者から ID 連携でサインインする（メアドで結び付く）");
 
-                await IdFederationProvisioningTests.CreateUserAsync(ContainerTargets.UpstreamKey, userName, email);
+                await IdFederationProvisioningTests.CreateUserAsync(ContainerTargets.UpstreamKey, userName, local.Email);
 
                 using (IdPClient client = this.Client(targetKey))
                 {
@@ -298,21 +301,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     Assert.True(fed.Authorized && await Saml2Federation.IsSignedInAsync(client),
                         "前提: ID 連携でサインインできること");
 
-                    r.Step("(2) 利用者の管理画面で、パスワードを決める");
-
-                    string setHtml = await client.GetStringAsync("/Manage/SetPassword");
-                    HttpResponseMessage set = await client.PostFormAsync("/Manage/SetPassword", new Dictionary<string, string>()
-                    {
-                        { "__RequestVerificationToken", Html.Antiforgery(setHtml) },
-                        { "NewPassword", password },
-                        { "ConfirmPassword", password }
-                    });
-
-                    Assert.True(IdFederationOnlyDomainTests.IsRedirect(set)
-                        && (set.Headers.Location?.ToString() ?? "").Contains("SetPasswordSuccess"),
-                        "前提: パスワードを決められること（HTTP " + (int)set.StatusCode + " " + set.Headers.Location + "）");
-
-                    r.Step("(3) 今のパスワードを入れて、メアドをドメインの外（@example.com）へ変える");
+                    r.Step("(2) 今のパスワードを入れて、メアドをドメインの外（@example.com）へ変える");
 
                     string body = await (await IdFederationOnlyDomainTests.PostChangeEmailAsync(client, userName + "@example.com", password))
                         .Content.ReadAsStringAsync();
@@ -321,7 +310,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         "EmailChangeOnlyByIdFederation の文面", IdFederationOnlyDomainTests.ShowsEmailChangeRefusal(body) ? "出た" : "**出ない（変更を受けた）**");
                 }
 
-                r.Step("(4) ほかのドメインの利用者は、メアドをそのドメインへは変えられず、ほかのドメインへは変えられる（対照）");
+                r.Step("(3) ほかのドメインの利用者は、メアドをそのドメインへは変えられず、ほかのドメインへは変えられる（対照）");
 
                 await using (ThrowawayUser other = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_rt6396_"))
                 using (IdPClient client = this.Client(targetKey))

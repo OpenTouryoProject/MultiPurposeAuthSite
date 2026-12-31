@@ -36,6 +36,7 @@
 //*  2026/12/31  玄人 幸道         ID 連携だけでサインインさせるドメインの利用者の判定（MaySignInWithoutIdFederation・MaySignInByIdFederation）を足した（#639）
 //*  2026/12/31  玄人 幸道         メアドを、ID 連携だけでサインインさせるドメインへ・から変えてよいかの判定（MayChangeEmail）を足した（#639）
 //*  2026/12/31  玄人 幸道         メアドが未確認の既存の利用者には結び付けないようにした（NeedsConfirmedLocalEmail。#642）
+//*  2026/12/31  玄人 幸道         ID 連携でだけ管理する利用者に、下流でアカウントを作る・変える操作をさせない判定（MayManageAccountWithoutIdFederation）を足した（#641）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -190,6 +191,31 @@ namespace MultiPurposeAuthSite.Util.IdP
         public static bool MaySignInWithoutIdFederation(string email, IEnumerable<IdFederationUpstream> upstreams)
         {
             return AccountLink.UpstreamsOnlyFor(email, upstreams).Count == 0;
+        }
+
+        /// <summary>下流で、ID 連携を伴わずにアカウントを作る・変える操作をしてよいか（#641）</summary>
+        /// <param name="email">利用者のメアド（サインアップなら入力したメアド。ほかはローカルの利用者の行の値）</param>
+        /// <returns>してよければ true（メアドのドメインが、どの上流の `email_domains` にも入らない）</returns>
+        /// <remarks>
+        /// **上流の `email_domains` に入るドメインの利用者は、上流で管理する**（#639・#641）。下流では次をさせない：
+        /// サインアップ、パスワードの設定・変更・失念からのリセット、ほかのサインインの手段の追加（パスキー・外部ログイン）、
+        /// 利用者名の変更、アカウントの削除（人の判断）。**メアドの変更は `MayChangeEmail`**（#639）。
+        /// **同意の取り消し・セッションの終わり・個人データの参照・2FA（電話・認証アプリ）の有効化は、させる**（上流の管理を越えない。
+        /// 2FA は単独でサインインに使えない。2FA を求める配備（#569）で、先へ進めなくならないように。人の判断）。
+        /// **判定は `MaySignInWithoutIdFederation` と同じ**（ドメインで決める。利用者が居るかには依らない）。
+        /// </remarks>
+        public static bool MayManageAccountWithoutIdFederation(string email)
+        {
+            return AccountLink.MaySignInWithoutIdFederation(email, IdFederationUpstreams.Configured());
+        }
+
+        /// <summary>下流で、ID 連携を伴わずにアカウントを作る・変える操作をしてよいか（上流の列を渡す版。単体テスト用。#641）</summary>
+        /// <param name="email">利用者のメアド</param>
+        /// <param name="upstreams">上流の列</param>
+        /// <returns>してよければ true</returns>
+        public static bool MayManageAccountWithoutIdFederation(string email, IEnumerable<IdFederationUpstream> upstreams)
+        {
+            return AccountLink.MaySignInWithoutIdFederation(email, upstreams);
         }
 
         /// <summary>利用者が自分のメアドを変えてよいか（#639）</summary>

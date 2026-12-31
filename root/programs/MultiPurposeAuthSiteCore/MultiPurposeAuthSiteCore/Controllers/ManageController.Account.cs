@@ -25,6 +25,7 @@
 //*  2026/11/03  玄人 幸道         画面からの更新も、競合したら読み直して、変えた項目だけを当て直す（#331）
 //*  2026/12/30  玄人 幸道         利用者名の変更で、@ を含む利用者名を断るようにした（UserIdentifier.IsValidUserName。#629）
 //*  2026/12/31  玄人 幸道         ID 連携だけでサインインさせるドメインのメアドへ・からの変更を断るようにした（AccountLink.MayChangeEmail。#639）
+//*  2026/12/31  玄人 幸道         ID 連携の上流で管理する利用者（email_domains）に、ChangeUserName・SetPassword・ChangePassword を断るようにした（#641）
 //**********************************************************************************
 
 /*
@@ -59,6 +60,13 @@ namespace MultiPurposeAuthSite.Controllers
         [HttpGet]
         public async Task<ActionResult> ChangeUserName()
         {
+            // **ID 連携の上流で管理する利用者には、させない**（#641。`email_domains`）。
+            ActionResult refused = await this.RefuseIfOnlyByIdFederationAsync(nameof(ChangeUserName));
+            if (refused != null)
+            {
+                return refused;
+            }
+
             // **利用者名の編集は、常に出せる**（#151 の段階 3）。
             //   以前は「利用者名＝メアド」の配備では出せなかった（メアドの編集で兼ねていた）。
             if (Config.AllowEditingUserName
@@ -85,6 +93,13 @@ namespace MultiPurposeAuthSite.Controllers
         [ValidateAntiForgeryToken]
         public async Task<ActionResult> ChangeUserName(ManageChangeUserNameViewModel model)
         {
+            // **ID 連携の上流で管理する利用者には、させない**（#641。`email_domains`）。
+            ActionResult refused = await this.RefuseIfOnlyByIdFederationAsync(nameof(ChangeUserName));
+            if (refused != null)
+            {
+                return refused;
+            }
+
             ApplicationUser user = null;
 
             // **利用者名の編集は、常に出せる**（#151 の段階 3）。
@@ -202,8 +217,15 @@ namespace MultiPurposeAuthSite.Controllers
         /// </summary>
         /// <returns>ActionResult</returns>
         [HttpGet]
-        public ActionResult SetPassword()
+        public async Task<ActionResult> SetPassword()
         {
+            // **ID 連携の上流で管理する利用者には、させない**（#641。`email_domains`）。
+            ActionResult refused = await this.RefuseIfOnlyByIdFederationAsync(nameof(SetPassword));
+            if (refused != null)
+            {
+                return refused;
+            }
+
             if (Config.EnableEditingOfUserAttribute)
             {
                 return View();
@@ -225,6 +247,13 @@ namespace MultiPurposeAuthSite.Controllers
         [ValidateAntiForgeryToken]
         public async Task<ActionResult> SetPassword(ManageSetPasswordViewModel model)
         {
+            // **ID 連携の上流で管理する利用者には、させない**（#641。`email_domains`）。
+            ActionResult refused = await this.RefuseIfOnlyByIdFederationAsync(nameof(SetPassword));
+            if (refused != null)
+            {
+                return refused;
+            }
+
             if (Config.EnableEditingOfUserAttribute)
             {
                 // ManageSetPasswordViewModelの検証
@@ -281,8 +310,15 @@ namespace MultiPurposeAuthSite.Controllers
         /// </summary>
         /// <returns>ActionResult</returns>
         [HttpGet]
-        public ActionResult ChangePassword()
+        public async Task<ActionResult> ChangePassword()
         {
+            // **ID 連携の上流で管理する利用者には、させない**（#641。`email_domains`）。
+            ActionResult refused = await this.RefuseIfOnlyByIdFederationAsync(nameof(ChangePassword));
+            if (refused != null)
+            {
+                return refused;
+            }
+
             if (Config.EnableEditingOfUserAttribute)
             {
                 return View();
@@ -304,6 +340,13 @@ namespace MultiPurposeAuthSite.Controllers
         [ValidateAntiForgeryToken]
         public async Task<ActionResult> ChangePassword(ManageChangePasswordViewModel model)
         {
+            // **ID 連携の上流で管理する利用者には、させない**（#641。`email_domains`）。
+            ActionResult refused = await this.RefuseIfOnlyByIdFederationAsync(nameof(ChangePassword));
+            if (refused != null)
+            {
+                return refused;
+            }
+
             if (Config.EnableEditingOfUserAttribute)
             {
                 // ManageChangePasswordViewModelの検証

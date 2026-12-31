@@ -29,6 +29,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/31  玄人 幸道         新規作成（#639）
 //*  2026/12/31  玄人 幸道         メアドの変更の判定（MayChangeEmail）を足した（#639）
+//*  2026/12/31  玄人 幸道         アカウントを作る・変える操作の判定（MayManageAccountWithoutIdFederation）を足した（#641）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -103,6 +104,24 @@ namespace MultiPurposeAuthSite.Tests.Unit.IdP
         public void 一覧に入るドメインの利用者はID連携を伴わずにサインインできない(string email, bool expected)
         {
             Assert.Equal(expected, AccountLink.MaySignInWithoutIdFederation(email, IdFederationEmailDomainsTests.Upstreams()));
+        }
+
+        /// <summary>一覧に入るドメインの利用者には、下流でアカウントを作る・変える操作をさせない（判定はサインインと同じ）</summary>
+        /// <param name="email">利用者のメアド</param>
+        /// <param name="expected">させてよいか</param>
+        [Theory]
+        [InlineData("user@corp.example", false)]
+        [InlineData("User@CORP.EXAMPLE", false)]
+        [InlineData("user@sub.corp.example", true)]
+        [InlineData("user@evilcorp.example", true)]
+        [InlineData("user@other.example", true)]
+        [InlineData("no-domain", true)]
+        [InlineData(null, true)]
+        [Basis("設計：AccountLink.MayManageAccountWithoutIdFederation の remarks / #641")]
+        public void 一覧に入るドメインの利用者には下流でアカウントを作る変える操作をさせない(string email, bool expected)
+        {
+            Assert.Equal(expected, AccountLink.MayManageAccountWithoutIdFederation(email, IdFederationEmailDomainsTests.Upstreams()));
+            Assert.True(AccountLink.MayManageAccountWithoutIdFederation(email, null));
         }
 
         /// <summary>無効にした上流の行のドメインも数える（上流を止めても、パスワードで入れるようにならない）</summary>
