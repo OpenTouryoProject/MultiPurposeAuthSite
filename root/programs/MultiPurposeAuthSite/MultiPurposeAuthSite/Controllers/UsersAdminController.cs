@@ -434,7 +434,7 @@ namespace MultiPurposeAuthSite.Controllers
             {
                 Logging.MyOperationTrace(string.Format(
                     "Refused an import of users by {0}({1}), because the list had more than {2} rows.",
-                    adminUser?.Id, adminUser?.UserName, maxRows));
+                    adminUser?.Id, LogSanitizer.Sanitize(adminUser?.UserName ?? ""), maxRows));
 
                 ModelState.AddModelError("", string.Format(Resources.AdminViews.UsersAdminImportTooManyRows, maxRows));
                 return View(model);
@@ -504,7 +504,7 @@ namespace MultiPurposeAuthSite.Controllers
 
             Logging.MyOperationTrace(string.Format(
                 "An import of users by {0}({1}): line {2}, user {3}, {4}.",
-                adminUser?.Id, adminUser?.UserName, row.LineNumber,
+                adminUser?.Id, LogSanitizer.Sanitize(adminUser?.UserName ?? ""), row.LineNumber,
                 LogSanitizer.Sanitize(row.UserName ?? ""), outcome));
 
             return new UsersAdminImportResult()
