@@ -41,6 +41,7 @@
 //*  2026/12/21  玄人 幸道         1 人の利用者が同時に持てるサインインのセッションの数 MaxConcurrentSessionsPerUser を足した（OWASP ASVS 5.0.0 7.1.2。#579）
 //*  2026/12/30  玄人 幸道         EnableSignupProcess が閉じるもの（画面と外部ログイン。ID 連携は閉じない）を説明に書いた（#628）
 //*  2026/12/31  玄人 幸道         利用者の一括取り込みの行の数の上限（UsersImportMaxRows）を足した（#640）
+//*  2026/12/31  玄人 幸道         ExternalUserDirectoryType の説明に、net10.0 で bin の DLL を読む方法を書いた（#643）
 //**********************************************************************************
 
 #if NETCORE
@@ -854,6 +855,9 @@ namespace MultiPurposeAuthSite.Co
         /// <remarks>
         /// **空（既定）なら、設定の管理者だけを返す既定の実装 `AdministratorUserDirectory`**（雛形のテスト用）。
         /// **LDAP などを引く実装を、`IExternalUserDirectory` を実装して作り、DLL をサイトの bin に置いて、ここに型の名前を書く**（レイトバインド。`ExternalUserDirectory`）。
+        /// **net10.0 では、実装を `dotnet publish` した出力（実装の DLL・その `deps.json`・依存の DLL・`runtimes` のフォルダ）を、サイトの bin に写す**
+        /// （サイトの `deps.json` に載らない DLL は、bin から読む。#643。依存は、サイトが持たないものだけを、実装の `deps.json` か bin から引く）。
+        /// **アセンブリ名は英数字と `.`・`_`・`-` だけ**（bin の外を読ませない）。
         /// **読めない型なら、起動で止める。** **STS 専用モードでなければ使わない。**
         /// </remarks>
         public static string ExternalUserDirectoryType

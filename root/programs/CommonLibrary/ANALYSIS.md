@@ -254,7 +254,7 @@ Config.EnableSignupProcess / EnableEditingOfUserAttribute / EnableAdministration
   「効いているつもり」で読まないこと。実際に効いている箇所を grep で確かめてから触る。
 - **STS 専用モードは、利用者の情報のストアを、LDAP などの外のストアに切り替えて運用するためのモード**である（#595）。
   - **外のストアが受け持つのは、利用者が居るか・属性（利用者名・メアド）・パスワードの確かめだけ**（読むだけ）。差し込み口は `Data/IExternalUserDirectory`、
-    **実装は設定 `ExternalUserDirectoryType` に型のアセンブリ修飾名を書いて差し替える**（レイトバインド。`Data/ExternalUserDirectory`。読めない型なら、両版の起動で止める）。
+    **実装は設定 `ExternalUserDirectoryType` に型のアセンブリ修飾名を書いて差し替える**（レイトバインド。`Data/ExternalUserDirectory`。読めない型なら、両版の起動で止める）。**net10.0 は、サイトの `deps.json` に載らない bin の DLL（実装と、その依存）を、パスで読む**（`Type.GetType` だけでは引けず、差し替えた net10.0 版が起動で止まっていた。#643）。
     **空なら、既定の実装 `Data/AdministratorUserDirectory`**（設定の管理者だけを返す。識別子は `AdministratorUID` から決める固定の値。雛形のテスト用）
   - **MPAS の状態**（失敗の数え・ロックアウト・SecurityStamp・2FA・外部ログイン・ロール・クレーム・同意）は、**外のストアの識別子を Id にした MPAS の `Users` の行（影の行）と子の表に持つ**。
     **`FindById`・`FindByName`・`FindByEmail`・外部ログインの `Find` は、外のストアで引いてから影の行を返す**（`CmnUserStore.Shadow`。無ければその場で作り、属性は引くたびに外のストアの値で上書きする）。

@@ -4894,6 +4894,9 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
      外部ログインの既存の利用者は、今のままサインインできる。**メアドが一致する既存の利用者には、今のまま外部ログインを足して結び付け、サインインする**（上流が確かめたメアドのとき。`RequireVerifiedEmailForAccountLinking`。#140）。**ID 連携（管理者が登録した上流の OP・IdP）は閉じない** — 上流から初めて来た利用者は、この設定によらず作る。**上流ごとに作らないなら、上流の登録の `create_users`（単数キーは `IdFederationCreateUsers`）を `false` にし、その上流の利用者は事前に登録（ID の同期）しておく**（#633）
    - **外のストアの実装は、`ExternalUserDirectoryType`** に、`MultiPurposeAuthSite.Data.IExternalUserDirectory` を実装した型の
      アセンブリ修飾名を書く（例：`Contoso.MpasLdap.LdapUserDirectory, Contoso.MpasLdap`。DLL はサイトの bin に置く）。**読めない型なら、起動で止める。**
+     **net10.0 版では、実装を `dotnet publish` した出力（実装の DLL・その `deps.json`・依存の DLL・`runtimes` のフォルダ）を、そのままサイトの bin に写す**（#643）。
+     **サイトの `deps.json` に載らない DLL は、MPAS が bin から読む**（以前は読めず、差し替えた net10.0 版は起動で止まっていた）。**依存は、サイトが持たないものだけを、実装の `deps.json` か bin から引く**（サイトが持つ DLL の版は差し替えない）。
+     **アセンブリ名は英数字と `.`・`_`・`-` だけ**（`../` などで bin の外を読ませない）。net48 版は、.NET Framework が bin から読む
      **空（雛形）なら、設定の管理者（`AdministratorUID`）だけを返す既定の実装**なので、**サインインできるのは管理者だけ**である（メアドでも利用者名でも。#594）
    - **外のストアの利用者は、変わらない識別子（LDAP の `entryUUID` など。38 文字以内）・利用者名・メアドを持つこと**（識別子が `Users.Id` になり、`sub` のもとになる。利用者名とメアドは `Users` で一意）
    - **MPAS の状態（失敗の数え・ロックアウト・SecurityStamp・2FA・同意など）は、MPAS の `Users` の行（影の行）と子の表に書く**（初めてのサインインで行を作る。**利用者ストアの DB は、通常のモードと同じく要る**）。
