@@ -34,6 +34,7 @@
 //*  2026/12/30  玄人 幸道         外部ログインで初めての利用者を作ってよいかの判定（MayCreateUserOnExternalSignIn）を足した（#628）
 //*  2026/12/31  玄人 幸道         ID 連携で初めての利用者を作ってよいかの判定（MayCreateUserOnIdFederation）を足した（#633）
 //*  2026/12/31  玄人 幸道         ID 連携だけでサインインさせるドメインの利用者の判定（MaySignInWithoutIdFederation・MaySignInByIdFederation）を足した（#639）
+//*  2026/12/31  玄人 幸道         メアドを、ID 連携だけでサインインさせるドメインへ・から変えてよいかの判定（MayChangeEmail）を足した（#639）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -175,6 +176,34 @@ namespace MultiPurposeAuthSite.Util.IdP
         public static bool MaySignInWithoutIdFederation(string email, IEnumerable<IdFederationUpstream> upstreams)
         {
             return AccountLink.UpstreamsOnlyFor(email, upstreams).Count == 0;
+        }
+
+        /// <summary>利用者が自分のメアドを変えてよいか（#639）</summary>
+        /// <param name="currentEmail">今のメアド（ローカルの利用者の行の値）</param>
+        /// <param name="newEmail">変更先のメアド</param>
+        /// <returns>変えてよければ true（どちらのドメインも、どの上流の `email_domains` にも入らない）</returns>
+        /// <remarks>
+        /// **今のメアドか変更先のメアドのどちらかが、上流の `email_domains` に入るなら、利用者の管理画面では変えさせない。**
+        /// **ドメインの外へ変えると、ID 連携でだけサインインさせる制限から、本人が自分を外せる**（パスワードを決めてから変えれば、上流で無効にされた後も、パスワードで入れる）。
+        /// **ドメインの中へ変える向きも断る**（そのドメインの利用者は、上流で管理する。下流の画面で名乗らせない）。
+        /// **管理者の編集画面（`UsersAdmin`）には当てない**（管理者の権限で直す）。**要求の口と、確認のリンクの口の両方で見る**（設定を足す前に送ったリンクも断る）。
+        /// </remarks>
+        public static bool MayChangeEmail(string currentEmail, string newEmail)
+        {
+            return AccountLink.MayChangeEmail(currentEmail, newEmail, IdFederationUpstreams.Configured());
+        }
+
+        /// <summary>利用者が自分のメアドを変えてよいか（上流の列を渡す版。単体テスト用。#639）</summary>
+        /// <param name="currentEmail">今のメアド</param>
+        /// <param name="newEmail">変更先のメアド</param>
+        /// <param name="upstreams">上流の列</param>
+        /// <returns>変えてよければ true</returns>
+        public static bool MayChangeEmail(string currentEmail, string newEmail, IEnumerable<IdFederationUpstream> upstreams)
+        {
+            List<IdFederationUpstream> list = new List<IdFederationUpstream>(upstreams ?? new IdFederationUpstream[0]);
+
+            return AccountLink.MaySignInWithoutIdFederation(currentEmail, list)
+                && AccountLink.MaySignInWithoutIdFederation(newEmail, list);
         }
 
         /// <summary>この上流からの ID 連携でサインインしてよいか（#639）</summary>

@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/31  玄人 幸道         新規（#633）
+//*  2026/12/31  玄人 幸道         上流へのサインインと、管理画面で利用者を作る・消す部品を、RT-639 から使えるようにした（#639）
 //**********************************************************************************
 
 using System;
@@ -141,7 +142,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
 
                     r.Step("(1) A を、作らない行（" + syncedKey + "）で連携する");
 
-                    Outcome refused = await this.FederateAsync(protocol, upstream2, userA, syncedKey);
+                    Outcome refused = await IdFederationProvisioningTests.FederateAsync(protocol, upstream2, userA, syncedKey);
 
                     r.Verify("500 にしない", refused.StatusCode != 500, "500 でない", "HTTP " + refused.StatusCode);
                     r.Verify("下流にサインインしない", !refused.SignedIn,
@@ -152,7 +153,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
 
                     r.Step("(2) 対照：B を、作る行（" + openKey + "）で連携する");
 
-                    Outcome created = await this.FederateAsync(protocol, upstream2, userB, openKey);
+                    Outcome created = await IdFederationProvisioningTests.FederateAsync(protocol, upstream2, userB, openKey);
 
                     r.Verify("作る行では、初めての利用者を作ってサインインする", created.SignedIn,
                         "サインインする", created.SignedIn ? "サインインした" : "**サインインしない**（HTTP " + created.StatusCode + "）");
@@ -161,7 +162,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
 
                     await IdFederationProvisioningTests.CreateUserAsync(ContainerTargets.DownstreamKey, provisioned, emailA);
 
-                    Outcome linked = await this.FederateAsync(protocol, upstream2, userA, syncedKey);
+                    Outcome linked = await IdFederationProvisioningTests.FederateAsync(protocol, upstream2, userA, syncedKey);
 
                     r.Verify("事前に登録した利用者は、作らない行でもサインインする", linked.SignedIn,
                         "サインインする", linked.SignedIn ? "サインインした" : "**サインインしない**（HTTP " + linked.StatusCode + "）");
@@ -169,7 +170,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
 
                     r.Step("(4) もう一度 A を、作らない行で連携する（別のブラウザ）");
 
-                    Outcome again = await this.FederateAsync(protocol, upstream2, userA, syncedKey);
+                    Outcome again = await IdFederationProvisioningTests.FederateAsync(protocol, upstream2, userA, syncedKey);
 
                     r.Verify("結び付いた後も、作らない行でサインインする", again.SignedIn,
                         "サインインする", again.SignedIn ? "サインインした" : "**サインインしない**（HTTP " + again.StatusCode + "）");
@@ -192,7 +193,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
         #region 部品
 
         /// <summary>連携の結果</summary>
-        private sealed class Outcome
+        internal sealed class Outcome
         {
             /// <summary>戻りの口の HTTP の状態コード</summary>
             public int StatusCode { get; set; }
@@ -213,7 +214,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
         /// <param name="upstreamUserName">上流 2 の利用者名</param>
         /// <param name="key">下流の上流の行の鍵</param>
         /// <returns>結果</returns>
-        private async Task<Outcome> FederateAsync(string protocol, string upstream2, string upstreamUserName, string key)
+        internal static async Task<Outcome> FederateAsync(string protocol, string upstream2, string upstreamUserName, string key)
         {
             using (IdPClient client = ContainerTargets.Client(ContainerTargets.DownstreamKey))
             {
@@ -260,7 +261,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
         /// <summary>作らない理由の画面か（#628 と同じ文面。英語・日本語のどちらか）</summary>
         /// <param name="body">画面</param>
         /// <returns>そうなら true</returns>
-        private static bool ShowsSignupDisabled(string body)
+        internal static bool ShowsSignupDisabled(string body)
         {
             string text = WebUtility.HtmlDecode(body ?? "");
 
@@ -274,7 +275,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
         /// <param name="userName">上流 2 の利用者名</param>
         /// <returns>サインインできたか</returns>
         /// <remarks>`IdFederation.SignInUpstreamAsync` と同じ送り方で、利用者だけを替える（あちらは種データの利用者に決まっている）。</remarks>
-        private static async Task<bool> SignInUpstreamAsync(IdPClient client, string origin, string userName)
+        internal static async Task<bool> SignInUpstreamAsync(IdPClient client, string origin, string userName)
         {
             HttpResponseMessage get = await client.GetAsync(origin + "/Account/Login");
             string token = Html.Antiforgery(await get.Content.ReadAsStringAsync());
@@ -305,7 +306,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
         /// <param name="userName">利用者名</param>
         /// <param name="email">メアド</param>
         /// <returns>Task</returns>
-        private static async Task CreateUserAsync(string containerKey, string userName, string email)
+        internal static async Task CreateUserAsync(string containerKey, string userName, string email)
         {
             using (IdPClient admin = ContainerTargets.Client(containerKey))
             {
@@ -323,7 +324,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
         /// <param name="containerKey">コンテナの鍵</param>
         /// <param name="userName">利用者名</param>
         /// <returns>Task</returns>
-        private static async Task DeleteUserAsync(string containerKey, string userName)
+        internal static async Task DeleteUserAsync(string containerKey, string userName)
         {
             try
             {
@@ -343,7 +344,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Container
         /// <param name="client">IdPClient（下流）</param>
         /// <param name="syncedKey">作らない行の鍵</param>
         /// <returns>上流 2 のオリジン</returns>
-        private static string SkipIfNotConfigured(IdPClient client, string syncedKey)
+        internal static string SkipIfNotConfigured(IdPClient client, string syncedKey)
         {
             Skip.IfNot(client.Config.Get("IdFederationUpstreams__" + syncedKey + "__create_users") == "false",
                 "下流コンテナに、作らない上流の行がありません（compose の IdFederationUpstreams__" + syncedKey + "__*。#633）。");

@@ -285,6 +285,15 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
+        ///   The e-mail address cannot be changed to or from a domain that signs in only through ID federation. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string EmailChangeOnlyByIdFederation {
+            get {
+                return ResourceManager.GetString("EmailChangeOnlyByIdFederation", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   The e-mail address is the same as the current one. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string EmailNotChanged {

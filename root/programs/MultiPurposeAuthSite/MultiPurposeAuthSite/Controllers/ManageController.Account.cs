@@ -24,6 +24,7 @@
 //*  2026/10/30  玄人 幸道         メアドの変更は、設定によらずパスワードを確かめる（#294）
 //*  2026/11/03  玄人 幸道         画面からの更新も、競合したら読み直して、変えた項目だけを当て直す（#331）
 //*  2026/12/30  玄人 幸道         利用者名の変更で、@ を含む利用者名を断るようにした（UserIdentifier.IsValidUserName。#629）
+//*  2026/12/31  玄人 幸道         ID 連携だけでサインインさせるドメインのメアドへ・からの変更を断るようにした（AccountLink.MayChangeEmail。#639）
 //**********************************************************************************
 
 /*
@@ -421,6 +422,18 @@ namespace MultiPurposeAuthSite.Controllers
                     {
                         // メアドが更新された場合。
 
+                        // **ID 連携でだけサインインさせるドメインのメアドへ・からは、変えさせない**（#639）。
+                        //   **ドメインの外へ変えると、本人が自分を制限から外せる**（AccountLink.MayChangeEmail）。
+                        if (!AccountLink.MayChangeEmail(user.Email, model.Email))
+                        {
+                            Logging.MyOperationTrace(string.Format(
+                                "Rejected a change of the e-mail address of {0}({1}), because the domain of the current or new e-mail address signs in only by an ID federation. (email_domains)",
+                                user.Id, user.UserName));
+
+                            ModelState.AddModelError("", Resources.ManageController.EmailChangeOnlyByIdFederation);
+                            return View(model);
+                        }
+
                         // 既存のメアドかどうかのチェック
                         ApplicationUser anotherUser = await UserManager.FindByEmailAsync(model.Email);
 
@@ -497,7 +510,18 @@ namespace MultiPurposeAuthSite.Controllers
                         string email = CustomizedConfirmationProvider.GetInstance()
                             .CheckCustomizedConfirmationData(userId, code, out bool isExpired);
 
-                        if (!string.IsNullOrWhiteSpace(email))
+                        if (!string.IsNullOrWhiteSpace(email)
+                            && !AccountLink.MayChangeEmail(user.Email, email))
+                        {
+                            // **ID 連携でだけサインインさせるドメインのメアドへ・からは、変えさせない**（#639）。
+                            //   **設定を足す前に送った確認のリンクも、ここで断る**（AccountLink.MayChangeEmail）。
+                            Logging.MyOperationTrace(string.Format(
+                                "Rejected a change of the e-mail address of {0}({1}) by a confirmation link, because the domain of the current or new e-mail address signs in only by an ID federation. (email_domains)",
+                                user.Id, user.UserName));
+
+                            return RedirectToAction("Index", new { Message = EnumManageMessageId.ChangeEmailFailure });
+                        }
+                        else if (!string.IsNullOrWhiteSpace(email))
                         {
                             // **メアドを変えても、利用者名は変えない**（#151 の段階 3）。
                             //   以前は「利用者名＝メアド」だったので、両方を書き換えていた。

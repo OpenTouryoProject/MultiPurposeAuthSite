@@ -28,6 +28,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/31  玄人 幸道         新規作成（#639）
+//*  2026/12/31  玄人 幸道         メアドの変更の判定（MayChangeEmail）を足した（#639）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -60,6 +61,7 @@ namespace MultiPurposeAuthSite.Tests.Unit.IdP
         [InlineData(" Corp.Example ,@x.example\tY.example ", "corp.example x.example y.example")]
         [InlineData("corp.example CORP.example", "corp.example")]
         [InlineData("a@b.example .corp.example corp.example. a/b.example a:b.example ok.example", "ok.example")]
+        [InlineData("*.corp.example corp..example \uFF43orp.example ok.example", "ok.example")]
         [Basis("設計：IdFederationUpstreams.EmailDomains の remarks / #639")]
         public void email_domainsは空白かカンマで区切って列挙できる(string value, string expected)
         {
@@ -141,6 +143,24 @@ namespace MultiPurposeAuthSite.Tests.Unit.IdP
             // どの上流にも書いていないドメインは、以前と同じく、どの上流からでも通す
             Assert.True(AccountLink.MaySignInByIdFederation("user@free.example", other, upstreams));
             Assert.True(AccountLink.MaySignInByIdFederation("user@free.example", null, upstreams));
+        }
+
+        /// <summary>利用者は、メアドを一覧に入るドメインへも、そのドメインからも変えられない（ほかのドメインどうしは変えられる）</summary>
+        /// <param name="current">今のメアド</param>
+        /// <param name="next">変更先のメアド</param>
+        /// <param name="expected">変えてよいか</param>
+        [Theory]
+        [InlineData("user@corp.example", "user@free.example", false)]
+        [InlineData("user@free.example", "user@corp.example", false)]
+        [InlineData("user@Corp.Example", "user2@corp.example", false)]
+        [InlineData("user@free.example", "user@other.free.example", true)]
+        [InlineData("user@free.example", "user@sub.corp.example", true)]
+        [InlineData(null, "user@free.example", true)]
+        [InlineData(null, "user@shared.example", false)]
+        [Basis("設計：AccountLink.MayChangeEmail の remarks / #639")]
+        public void メアドは一覧に入るドメインへもドメインからも変えられない(string current, string next, bool expected)
+        {
+            Assert.Equal(expected, AccountLink.MayChangeEmail(current, next, IdFederationEmailDomainsTests.Upstreams()));
         }
 
         /// <summary>設定の行は、行ごとの email_domains を読む。無効にした行も Configured に入る</summary>

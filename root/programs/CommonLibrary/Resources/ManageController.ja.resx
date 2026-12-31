@@ -189,6 +189,9 @@
   <data name="PasswordNotSet" xml:space="preserve">
     <value>この変更の前に、パスワードを設定して下さい。</value>
   </data>
+  <data name="EmailChangeOnlyByIdFederation" xml:space="preserve">
+    <value>ID 連携でだけサインインするドメインのメール アドレスへ、またはそのドメインから、メール アドレスを変えることはできません。</value>
+  </data>
   <data name="EmailNotChanged" xml:space="preserve">
     <value>現在のメアドと同じです。</value>
   </data>

@@ -664,10 +664,14 @@ namespace MultiPurposeAuthSite.Co
         /// <summary>メアドのドメインとして使える形か（#639）</summary>
         /// <param name="domain">小文字にそろえたドメイン</param>
         /// <returns>使えるなら true</returns>
+        /// <remarks>
+        /// **どのメアドにも一致しない綴りは、読めない値として捨てる**（操作ログに出す）。
+        /// **ワイルドカード（`*.corp.example`）・空のラベル（`corp..example`）・全角の英数記号（`ｃｏｒｐ.example`）は、受けると制限を掛けたつもりで掛からない**（比べ方は完全一致。#639 の別モデルのレビュー）。
+        /// </remarks>
         private static bool IsDomainName(string domain)
         {
             if (string.IsNullOrEmpty(domain) || 253 < domain.Length
-                || domain.StartsWith(".") || domain.EndsWith("."))
+                || domain.StartsWith(".") || domain.EndsWith(".") || domain.Contains(".."))
             {
                 return false;
             }
@@ -675,7 +679,8 @@ namespace MultiPurposeAuthSite.Co
             foreach (char c in domain)
             {
                 if (char.IsWhiteSpace(c) || char.IsControl(c)
-                    || c == '@' || c == '/' || c == '\\' || c == ':')
+                    || c == '@' || c == '/' || c == '\\' || c == ':' || c == '*'
+                    || ('\uFF01' <= c && c <= '\uFF5E'))
                 {
                     return false;
                 }

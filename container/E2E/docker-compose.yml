@@ -660,6 +660,8 @@ services:
       # 2 つ目の上流を、初めて来た利用者を作らない上流として登録した行（#633。`create_users=false`）
       #   **相手・鍵・client_id は upstream2 / upstream2_saml2 と同じで、印だけが違う**（RT-633.* が、印のほかは同じ相手で比べる）。
       #   **事前に登録（ID の同期）した利用者だけが、上流が検証済みと言ったメアドで結び付いてサインインする。**
+      #   **email_domains に e2e639.example を書いてある**（#639）。**そのドメインの利用者は、この 2 行からの ID 連携でだけサインインでき、**
+      #   **upstream2 / upstream2_saml2（同じ上流の別の行）からの ID 連携は断る**（RT-639.4・.5）。**ほかのテストの利用者（@example.com）には効かない。**
       - appSettings__IdFederationUpstreams__upstream2_synced__display_name=Upstream 2 (OIDC, pre-provisioned users only)
       - appSettings__IdFederationUpstreams__upstream2_synced__protocol=oidc
       - appSettings__IdFederationUpstreams__upstream2_synced__issuer=https://upstream2.ssoauth.opentouryo.com
@@ -671,6 +673,7 @@ services:
       - appSettings__IdFederationUpstreams__upstream2_synced__token_endpoint=http://upstream2:8080/token
       - appSettings__IdFederationUpstreams__upstream2_synced__userinfo_endpoint=http://upstream2:8080/userinfo
       - appSettings__IdFederationUpstreams__upstream2_synced__create_users=false
+      - appSettings__IdFederationUpstreams__upstream2_synced__email_domains=e2e639.example
       - appSettings__IdFederationUpstreams__upstream2_synced_saml2__display_name=Upstream 2 (SAML2, pre-provisioned users only)
       - appSettings__IdFederationUpstreams__upstream2_synced_saml2__protocol=saml2
       - appSettings__IdFederationUpstreams__upstream2_synced_saml2__issuer=https://upstream2.ssoauth.opentouryo.com
@@ -680,6 +683,7 @@ services:
       - appSettings__IdFederationUpstreams__upstream2_synced_saml2__cer_file_path=/resource/X509/SHA256RSA_Upstream2.cer
       - appSettings__IdFederationUpstreams__upstream2_synced_saml2__signing_pfx_file_path=/resource/X509/SHA256RSA_Client.pfx
       - appSettings__IdFederationUpstreams__upstream2_synced_saml2__create_users=false
+      - appSettings__IdFederationUpstreams__upstream2_synced_saml2__email_domains=e2e639.example
 
       # ---------------------------------------------------------------- Cookie の名前
       #   **Cookie のスコープにポートは入らない**（RFC 6265 §8.5）。
