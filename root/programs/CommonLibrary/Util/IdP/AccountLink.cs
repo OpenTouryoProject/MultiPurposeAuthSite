@@ -35,6 +35,7 @@
 //*  2026/12/31  玄人 幸道         ID 連携で初めての利用者を作ってよいかの判定（MayCreateUserOnIdFederation）を足した（#633）
 //*  2026/12/31  玄人 幸道         ID 連携だけでサインインさせるドメインの利用者の判定（MaySignInWithoutIdFederation・MaySignInByIdFederation）を足した（#639）
 //*  2026/12/31  玄人 幸道         メアドを、ID 連携だけでサインインさせるドメインへ・から変えてよいかの判定（MayChangeEmail）を足した（#639）
+//*  2026/12/31  玄人 幸道         メアドが未確認の既存の利用者には結び付けないようにした（NeedsConfirmedLocalEmail。#642）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -51,7 +52,10 @@ namespace MultiPurposeAuthSite.Util.IdP
         Ok,
 
         /// <summary>上流が「検証済み」と言っていないメアドでは結び付けない</summary>
-        NeedsVerifiedEmail
+        NeedsVerifiedEmail,
+
+        /// <summary>結び付ける先の既存の利用者のメアドが、未確認なので結び付けない（#642）</summary>
+        NeedsConfirmedLocalEmail
     }
 
     /// <summary>
@@ -86,6 +90,7 @@ namespace MultiPurposeAuthSite.Util.IdP
         /// 上流が返した `email_verified`（クレームの値、または JSON の値を文字列にしたもの）。
         /// **無い場合は null / 空**を渡す（「返さない」と「false」は同じ扱いにする）。
         /// </param>
+        /// <param name="existingEmailConfirmed">結び付ける先の既存の利用者の `EmailConfirmed`（#642）</param>
         /// <returns>AccountLinkCheck</returns>
         /// <remarks>
         /// **引数から `emailIsMatchingKey` を落とした**（#151 の段階 3）。
@@ -93,8 +98,17 @@ namespace MultiPurposeAuthSite.Util.IdP
         /// メアドは一致の確認にしか使っていなかったため、判定の対象外にしていた。
         /// **メアドは常に在って一意になったので、常に鍵である。**
         /// </remarks>
-        public static AccountLinkCheck CheckLinkToExistingUser(string emailVerified)
+        public static AccountLinkCheck CheckLinkToExistingUser(string emailVerified, bool existingEmailConfirmed)
         {
+            // **結び付ける先の既存の利用者のメアドが未確認なら、結び付けない**（#642）。
+            //   **未確認の利用者は、メアドの持ち主が作ったとは限らない**（サインアップは、確認の前に利用者を作り、パスワードを決めさせる）。
+            //   結び付けると、上流の利用者と、未確認の利用者を作った者のパスワードが、同じアカウントを指す。
+            //   **設定（RequireVerifiedEmailForAccountLinking）によらず断る**（人の判断。下流のメアドの確認は、下流が自分で済ませられる）。
+            if (!existingEmailConfirmed)
+            {
+                return AccountLinkCheck.NeedsConfirmedLocalEmail;
+            }
+
             if (!Config.RequireVerifiedEmailForAccountLinking)
             {
                 // 従来どおり（設定で明示的に戻した場合）。

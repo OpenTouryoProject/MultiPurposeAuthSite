@@ -141,6 +141,9 @@
   <data name="ExternalLoginNeedsVerifiedEmail" xml:space="preserve">
     <value>This service did not confirm that your e-mail address is verified, so it was not linked to the existing account. Please sign in with your local account and add this login from "Manage logins".</value>
   </data>
+  <data name="ExternalLoginNeedsConfirmedLocalEmail" xml:space="preserve">
+    <value>The existing account with this e-mail address has not confirmed its e-mail address, so this login was not linked to it. Please confirm the e-mail address of the existing account (or contact the administrator), and then sign in again.</value>
+  </data>
   <data name="ExternalLoginNeedsLocalSignInForTwoFactor" xml:space="preserve">
     <value>This e-mail address belongs to an existing account that uses two-factor authentication, so this service was not linked to it automatically. Please sign in with your local account (with two-factor authentication) and add this login from "Manage logins".</value>
   </data>

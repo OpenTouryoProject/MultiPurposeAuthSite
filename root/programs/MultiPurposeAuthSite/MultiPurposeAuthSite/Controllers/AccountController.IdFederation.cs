@@ -39,6 +39,7 @@
 //*  2026/12/30  玄人 幸道         SAML2 の ID 連携の ACS が断ったときの操作ログに、理由の名前と要求の ID を足した（#631）
 //*  2026/12/31  玄人 幸道         上流の登録が作らないとした上流（create_users=false）からは、初めて来た利用者を作らずに断る（OIDC・SAML2。#633）
 //*  2026/12/31  玄人 幸道         ID 連携だけでサインインさせるドメインの利用者は、そのドメインを書いた上流からの ID 連携でだけサインインさせる（OIDC・SAML2。#639）
+//*  2026/12/31  玄人 幸道         メアドが未確認の既存の利用者には、メアドで自動に結び付けないようにした（#642）
 //**********************************************************************************
 
 /*
@@ -719,9 +720,24 @@ namespace MultiPurposeAuthSite.Controllers
                     {
                         // サインアップ済み → 外部ログイン追加だけで済む
 
+                        AccountLinkCheck linkCheck = AccountLink.CheckLinkToExistingUser(emailVerified, user.EmailConfirmed);
+
+                        // **結び付ける先の利用者のメアドが未確認なら、結び付けない**（#642）。
+                        //   **未確認の利用者は、メアドの持ち主が作ったとは限らない**（サインアップは、確認の前にパスワードを決めさせる）。
+                        if (linkCheck == AccountLinkCheck.NeedsConfirmedLocalEmail)
+                        {
+                            Logging.MyOperationTrace(string.Format(
+                                "Rejected linking an ID federation login to {0}({1}) "
+                                + "because the email address of the existing user is not confirmed.",
+                                user.Id, user.UserName));
+
+                            ViewBag.Reason = Resources.AccountViews.ExternalLoginNeedsConfirmedLocalEmail;
+
+                            return View("ExternalLoginFailure");
+                        }
+
                         // **メアドを鍵にして既存アカウントに結ぶなら、検証済みでなければならない**（#140）。
-                        if (AccountLink.CheckLinkToExistingUser(emailVerified)
-                                == AccountLinkCheck.NeedsVerifiedEmail)
+                        if (linkCheck == AccountLinkCheck.NeedsVerifiedEmail)
                         {
                             // **結び付けない。** 画面に理由を出し、明示的な追加へ誘導する。
                             Logging.MyOperationTrace(string.Format(
@@ -1312,9 +1328,24 @@ namespace MultiPurposeAuthSite.Controllers
             {
                 // サインアップ済み → 外部ログイン追加だけで済む。
 
+                AccountLinkCheck linkCheck = AccountLink.CheckLinkToExistingUser(emailVerified, user.EmailConfirmed);
+
+                // **結び付ける先の利用者のメアドが未確認なら、結び付けない**（#642）。
+                //   **未確認の利用者は、メアドの持ち主が作ったとは限らない**（サインアップは、確認の前にパスワードを決めさせる）。
+                if (linkCheck == AccountLinkCheck.NeedsConfirmedLocalEmail)
+                {
+                    Logging.MyOperationTrace(string.Format(
+                        "Rejected linking a SAML2 ID federation login to {0}({1}) "
+                        + "because the email address of the existing user is not confirmed.",
+                        user.Id, user.UserName));
+
+                    ViewBag.Reason = Resources.AccountViews.ExternalLoginNeedsConfirmedLocalEmail;
+
+                    return View("ExternalLoginFailure");
+                }
+
                 // **メアドを鍵にして既存アカウントに結ぶなら、検証済みでなければならない**（#140）。
-                if (AccountLink.CheckLinkToExistingUser(emailVerified)
-                        == AccountLinkCheck.NeedsVerifiedEmail)
+                if (linkCheck == AccountLinkCheck.NeedsVerifiedEmail)
                 {
                     // **結び付けない。** 画面に理由を出し、明示的な追加へ誘導する。
                     Logging.MyOperationTrace(string.Format(

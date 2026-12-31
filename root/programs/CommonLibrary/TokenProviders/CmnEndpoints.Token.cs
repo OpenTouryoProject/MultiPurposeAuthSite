@@ -63,6 +63,7 @@
 //*  2026/12/30  玄人 幸道         device の登録にも refresh_token を発行する（ClientModePolicy の refresh_token の行に device を足した。#634）
 //*  2026/12/30  玄人 幸道         refresh_token での更新で、要求の scope を読み、元の範囲の中に狭める。外なら消費する前に invalid_scope で断る（RFC 6749 §6。#632）
 //*  2026/12/31  玄人 幸道         ROPC は、ID 連携だけでサインインさせるドメインの利用者を断るようにした（#639）
+//*  2026/12/31  玄人 幸道         ROPC で、メアドが未確認の利用者を断るようにした（#642）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -865,6 +866,23 @@ namespace MultiPurposeAuthSite.TokenProviders
                             {
                                 Logging.MyOperationTrace(string.Format(
                                     "{0}({1}) was refused in the 'resource owner password credentials flow' by {2}, because the two-factor authentication is enabled or required.",
+                                    user.Id, user.UserName, client_id));
+
+                                err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
+                                err.Add(OAuth2AndOIDCConst.error_description,
+                                    ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.access_denied)));
+
+                                return false;
+                            }
+
+                            //  **メアドが未確認の利用者は断る**（#642）。**画面のサインインは、未確認の利用者を入れない**（確認のメールを送り直す）。
+                            //    **未確認の利用者は、メアドの持ち主が作ったとは限らない**（サインアップは、確認の前にパスワードを決めさせる）ので、
+                            //    ROPC だけが入れると、画面と強さがそろわない。
+                            //    **応答は誤パスワードと同じ `invalid_grant`**（#443。理由はログに書く）。**パスワードが合ったときだけ見る。**
+                            if (!user.EmailConfirmed)
+                            {
+                                Logging.MyOperationTrace(string.Format(
+                                    "{0}({1}) was refused in the 'resource owner password credentials flow' by {2}, because the e-mail address is not confirmed.",
                                     user.Id, user.UserName, client_id));
 
                                 err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);

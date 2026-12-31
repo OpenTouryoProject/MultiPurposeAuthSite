@@ -669,10 +669,11 @@ ALTER TABLE [UserSessions] WITH CHECK ADD CONSTRAINT [FK.UserSessions.Users_User
 | 2FA の手段：プッシュの承認 | 登録した端末 | — | 両版 | 承認は 5 分で切れ、1 回取り出すと消え、出したサインインの試みにだけ渡す（#560） |
 | パスキー（WebAuthn） | 認証器 ＋ 利用者の確認（PIN・生体） | **それ自体を多要素として扱う**（2FA を通らない） | net10.0 | 利用者の確認は required（#561）。**ロックアウトの間も通す**（下の「総当たりへの備え」） |
 | ID 連携・外部ログイン | 上流の認証 | **2FA を有効にした利用者には求める**（#562） | 両版 | 再認証を上流へ伝える（#563） |
-| ROPC（`grant_type=password`） | パスワード | **行えないので、2FA を有効にした利用者と、2FA を求める利用者（`RequireTwoFactorFor`）を断る**（`invalid_grant`。#569） | 両版 | **雛形の既定で無効**（`EnableResourceOwnerPasswordCredentialsGrantType`）。ロックアウトは画面と同じ数え |
+| ROPC（`grant_type=password`） | パスワード | **行えないので、2FA を有効にした利用者と、2FA を求める利用者（`RequireTwoFactorFor`）を断る**（`invalid_grant`。#569）。**メアドが未確認の利用者も断る**（画面のサインインとそろえる。#642） | 両版 | **雛形の既定で無効**（`EnableResourceOwnerPasswordCredentialsGrantType`）。ロックアウトは画面と同じ数え |
 
 - **認可エンドポイント・SAML2 の IdP の口は、サインインのセッションに乗る**（上の経路のどれかでサインインした利用者に応じる）
 - **#569 の前は、ROPC が 2FA を有効にした利用者にも、パスワードだけでトークンを出していた。** ROPC を有効にしている配備では、2FA を有効にした利用者は ROPC で入れなくなる
+- **#642 の前は、ROPC がメアドの未確認の利用者にもトークンを出していた**（画面のサインインは入れず、確認のメールを送り直す）。ROPC を有効にしている配備では、メアドの未確認の利用者は ROPC で入れなくなる。**サインアップの途中の利用者のほか、ID 連携・外部ログインで、上流が検証済みと言わなかったメアドで作った利用者（`EmailConfirmedForNewUser`）も当たる**（メアドを確認すれば入れる）
 - **上流の登録の `email_domains`（単数キーは `IdFederationEmailDomains`）に入るドメインのメアドの利用者は、そのドメインを書いた上流からの ID 連携でだけサインインする**（#639）。**パスワード・パスキー・ROPC・外部ログイン（ソーシャル）と、ほかの上流からの ID 連携は断る**（上流の側の認証（2FA・無効化）を、下流の経路で越えさせない）。管理者も例外にしない
 
 #### 2FA を求める — `RequireTwoFactorFor`（#569）
@@ -3712,6 +3713,7 @@ SPRP←(4)←下流IdP←(3)←上流IdP
 | 結果 | **行ごとに、作った・既に在る・作らなかった理由を画面に出し、操作ログに書く** |
 
 > **結び付くには、上流が検証済みと言ったメアドが要る**（`RequireVerifiedEmailForAccountLinking`。#140）。下流のメアドを確認済みにしても、上流の `email_verified` は省けない。
+> **逆に、下流の利用者のメアドが未確認なら結び付かない**（#642）。**取り込んだ利用者は確認済みで作る**ので、結び付く。
 >
 > **取り込んだ利用者はパスワードを持たないが、メアドの持ち主は「パスワードの失念」でパスワードを決められる**（管理画面で 1 人ずつ作った利用者と同じ）。**上流を通らせたいなら、そのドメインを上流の行の `email_domains` に書く**（#639。ID 連携を伴わないサインインを断る）。
 
@@ -4791,7 +4793,7 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | `EnableImplicitGrantType` / `EnableResourceOwnerPasswordCredentialsGrantType` | **`false`**（#220 で変更） | `false` のまま | **OAuth 2.1 で廃止されたフロー。** コードは残してあるので、必要なら `true` に戻せる。**`EnableImplicitGrantType` が `false` なら、access_token をフロント チャネルで返す Hybrid / OIDC の Implicit（`code token` / `code id_token token` / `id_token token`）も断り、広告しない**（#314。`code id_token` は通る） |
 | `RequirePushedAuthorizationRequests` / `RequireSignedRequestObject` | `false` | **任意**（FAPI の配備なら `true`） | **FAPI の要件を、全クライアントに強制する**（#346）。登録の同名の項目とは OR。**`true` にすると、PAR・署名付きの Request Object を使わない既存のクライアントが止まる** |
 | `RequirePkce` / `RequirePkceS256` | `false` | **任意**（下の注意 5） | **OAuth 2.1 に寄せるための締め金**（#220）。既定は従来どおり緩い。`RequirePkceS256` は Discovery の `code_challenge_methods_supported` にも効く（#228） |
-| `RequireVerifiedEmailForAccountLinking` | **`true`**（#140 の段階 1 で追加） | `true` のまま | **外部 ID を既存アカウントに結び付けるとき、上流が `email_verified: true` と言ったメアドだけを鍵にする。** **未設定でも `true`**（他の `Require*` と既定の向きが違う）。`false` にすると従来どおり（上流の言い値で結び付ける）。**Google は `email_verified` を写すようにしたので自動リンクできる。Microsoft Account は示せないので、`/Manage/ManageLogins` での明示的な追加になる** |
+| `RequireVerifiedEmailForAccountLinking` | **`true`**（#140 の段階 1 で追加） | `true` のまま | **外部 ID を既存アカウントに結び付けるとき、上流が `email_verified: true` と言ったメアドだけを鍵にする。** **未設定でも `true`**（他の `Require*` と既定の向きが違う）。`false` にすると従来どおり（上流の言い値で結び付ける）。**結び付ける先の既存の利用者のメアドが未確認なら、この設定によらず結び付けない**（#642。サインアップで作った未確認の利用者は、メアドの持ち主が作ったとは限らない。理由の画面を出す）。**Google は `email_verified` を写すようにしたので自動リンクできる。Microsoft Account は示せないので、`/Manage/ManageLogins` での明示的な追加になる** |
 | `FacebookAuthentication` / `TwitterAuthentication` | `false` | **触らない** | **サポートを取り下げた**（#249）。**`true` にしても有効にならない**（アプリ側の登録をコメント アウトしてある）。**動かないからではなく、維持コストが便益に見合わないため。** キーを残してあるのは戻せるようにするため（`CommonLibrary/ANALYSIS.md` 12 節） |
 | `ServiceDocumentation` | `""`（空） | **任意** | Discovery の `service_documentation`。**空なら出さない**（#228）。文書を公開しているなら、その URL |
 | `AuthRequestPushUri` | `/par` | 既定のまま | PAR（RFC 9126）の口（#229）。独自の `/ros`（`RequestObjectRegUri`）とは別。**改名した**（旧 `PushedAuthorizationRequestEndpoint`。下の 12 節） |

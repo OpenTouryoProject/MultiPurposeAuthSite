@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/31  玄人 幸道         新規（#639）
+//*  2026/12/31  玄人 幸道         ROPC の部品を internal にした（#642 で使う。振る舞いは変えていない）
 //**********************************************************************************
 
 using System;
@@ -428,7 +429,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="client">IdPClient</param>
         /// <param name="grantType">grant_type</param>
         /// <returns>広告していれば true</returns>
-        private static async Task<bool> SupportsGrantTypeAsync(IdPClient client, string grantType)
+        internal static async Task<bool> SupportsGrantTypeAsync(IdPClient client, string grantType)
         {
             try
             {
@@ -447,7 +448,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="userName">利用者名</param>
         /// <param name="password">パスワード</param>
         /// <returns>応答</returns>
-        private static Task<JsonResponse> PasswordGrantAsync(
+        internal static Task<JsonResponse> PasswordGrantAsync(
             IdPClient client, ClientRegistration reg, string userName, string password)
         {
             return client.TokenAsync(new Dictionary<string, string>()

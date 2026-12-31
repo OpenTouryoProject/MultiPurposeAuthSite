@@ -169,6 +169,15 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
+        ///   The existing account with this e-mail address has not confirmed its e-mail address, so this login was not linked to it. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string ExternalLoginNeedsConfirmedLocalEmail {
+            get {
+                return ResourceManager.GetString("ExternalLoginNeedsConfirmedLocalEmail", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   This service did not confirm that your e-mail address is verified, so it was not linked to the existing account. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string ExternalLoginNeedsVerifiedEmail {
