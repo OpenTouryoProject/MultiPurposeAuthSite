@@ -31,6 +31,7 @@
 //*  2017/06/14  西野 大介         新規
 //*  2026/10/25  玄人 幸道         エラー応答を記録する MyOperationTraceForErrorResponse を追加（障害対応のため。#294）
 //*  2026/11/05  玄人 幸道         Basic の復号前の値で通ったクライアントを記録する MyOperationTraceForRawBasicCredentials を追加（#320）
+//*  2026/12/31  玄人 幸道         例外を 1 行に縮める ExceptionSummary を追加（種類・Message・スタック。まれな例外の出どころをログから引くため。#637）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -201,6 +202,49 @@ namespace MultiPurposeAuthSite.Log
         {
             Logging.MyOperationTrace(string.Format(Resources.Diagnostics.LogRawBasicCredentials,
                 LogSanitizer.Sanitize(clientId)));
+        }
+
+        /// <summary>`ExceptionSummary` が書くスタックの長さの上限（文字。#637）</summary>
+        public const int ExceptionStackMaxLength = 2048;
+
+        /// <summary>
+        /// 例外を、操作ログの 1 行に入る形に縮める（種類・`Message`・スタック。#637）
+        /// </summary>
+        /// <param name="ex">例外（null なら空文字）</param>
+        /// <returns>`<種類>[ (inner: <内側の例外の種類>)]: <Message>[ [stack: <スタック>]]`</returns>
+        /// <remarks>
+        /// **まれにしか起きない例外は、起きたときのログだけが手掛かりになる。**
+        /// **以前は `Message` だけを書いていた**ので、`NullReferenceException` などは、どこで起きたかを引けなかった（#636 の各版 1 行）。
+        ///
+        /// | | |
+        /// |---|---|
+        /// | **`Message`** | **要求の値が入りうる**ので、これまでと同じく `LogSanitizer` を通し、`Const.LogDetailMaxLength` で切る |
+        /// | **スタック** | 改行を除くため `LogSanitizer` を通し、`ExceptionStackMaxLength` で切る（**要求の値は入らない**。組んだ機械のソースのパスは入りうる） |
+        /// | **内側の例外** | 種類だけ（`Message` は書かない） |
+        /// </remarks>
+        public static string ExceptionSummary(Exception ex)
+        {
+            if (ex == null)
+            {
+                return "";
+            }
+
+            string summary = ex.GetType().FullName;
+
+            if (ex.InnerException != null)
+            {
+                summary += " (inner: " + ex.InnerException.GetType().FullName + ")";
+            }
+
+            summary += ": " + LogSanitizer.Sanitize(ex.Message, Const.LogDetailMaxLength);
+
+            //  **投げていない例外にはスタックが無い**（`LogSanitizer` は空を `(empty)` にするので、先に見る）。
+            if (!string.IsNullOrEmpty(ex.StackTrace))
+            {
+                summary += " [stack: " + LogSanitizer.Sanitize(ex.StackTrace, Logging.ExceptionStackMaxLength) + "]";
+            }
+
+            return summary;
         }
         #endregion
         
