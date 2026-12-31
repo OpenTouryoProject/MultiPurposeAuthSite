@@ -34,6 +34,7 @@
 //*  2026/11/03  玄人 幸道         読み取りの失敗を握らず投げ直す。デッドロックの犠牲なら読み直す（#331）
 //*  2026/12/20  玄人 幸道         STS 専用モードのテスト用の利用者を 1 か所で作り、利用者名でも引く（#594）
 //*  2026/12/20  玄人 幸道         STS 専用モードでは、外のストア（IExternalUserDirectory）で引いてから影の行を返す（#595）
+//*  2027/01/01  玄人 幸道         net48 版も、利用者名で引くときは正規化した列で比べる（3 方言。#645）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -412,8 +413,10 @@ namespace MultiPurposeAuthSite.Data
                             {
                                 case EnumUserStoreType.SqlServer:
 #if NETFX
+                                    //  **net48 版も、正規化した列で比べる**（#645。net10.0 版と同じ。以前は元の列とそのままの値で比べ、
+                                    //    Oracle・PostgreSQL では大文字小文字を区別した。SQL Server は既定の照合順序に任せていた）
                                     users = cnn.Query<ApplicationUser>(
-                                        "SELECT * FROM [Users] WHERE [UserName] = @userName", new { userName = userName });
+                                        "SELECT * FROM [Users] WHERE [NormalizedUserName] = @userName", new { userName = ApplicationUser.NormalizeKey(userName) });
 #else
                                     users = cnn.Query<ApplicationUser>(
                                         "SELECT * FROM [Users] WHERE [NormalizedUserName] = @userName", new { userName = userName.ToUpperInvariant() });
@@ -423,7 +426,7 @@ namespace MultiPurposeAuthSite.Data
                                 case EnumUserStoreType.ODPManagedDriver:
 #if NETFX
                                     users = cnn.Query<ApplicationUser>(
-                                        "SELECT * FROM \"Users\" WHERE \"UserName\" = :userName", new { userName = userName });
+                                        "SELECT * FROM \"Users\" WHERE \"NormalizedUserName\" = :userName", new { userName = ApplicationUser.NormalizeKey(userName) });
 #else
                                     users = cnn.Query<ApplicationUser>(
                                         "SELECT * FROM \"Users\" WHERE \"NormalizedUserName\" = :userName", new { userName = userName.ToUpperInvariant() });
@@ -433,7 +436,7 @@ namespace MultiPurposeAuthSite.Data
                                 case EnumUserStoreType.PostgreSQL:
 #if NETFX
                                     users = cnn.Query<ApplicationUser>(
-                                        "SELECT * FROM \"users\" WHERE \"username\" = @userName", new { userName = userName });
+                                        "SELECT * FROM \"users\" WHERE \"normalizedusername\" = @userName", new { userName = ApplicationUser.NormalizeKey(userName) });
 #else
                                     users = cnn.Query<ApplicationUser>(
                                         "SELECT * FROM \"users\" WHERE \"normalizedusername\" = @userName", new { userName = userName.ToUpperInvariant() });
