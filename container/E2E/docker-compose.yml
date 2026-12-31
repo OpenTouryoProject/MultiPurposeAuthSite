@@ -598,6 +598,15 @@ services:
       - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000f2__client_name=IdFederationE2ENetFx
       - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000f2__redirect_uri_saml=https://localhost:44302/Account/IDFederationAssertionConsumerService
       - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000f2__jwk_rsa_publickey=eyJrdHkiOiJSU0EiLCJhbGciOiJSUzI1NiIsIm4iOiJybUxucTNjaHNudThrMTFWX2FjSjlFQXhjSFU4dzZCNzRMbU5tMFdGVkVRV1htOXQ4bTZRU2ZkQlR6ZWotMXpFYmV6WllOWVNzSkZDZ283WW4tTjFXY0FEU01neTZYaFliVDhuYmJwUTc5VG1rSV91aVNVdktycnhSaVNtMklUOVJ3WjdWN2Z0VWVibUI5YmJDME9PRFpfVGJMMFpVaE1sV05xMG5BbjBwYnFlYloySmwxWHRMRFRxOVVyeWxBdWVSZ3V2ekU3Mno1Qlh3VTE4S08yeWp5dTRBSkpIOU9aLVNmUktHeVlwU3J3OEdqRFhMNm5ObnA1TU9mTk1veTF4VWVIa0xWXzJaVUgtMktYV3hCVnJQbVhFWDNWbXlwN2VWSWFrV2ZrazNpeG41c2ZDZkxyekZIRmpfMjFlX3RlT1ZRVGVYUUlRcUpxN0FaQ0d1NmlxUVEiLCJlIjoiQVFBQiIsImtpZCI6IkVzSF9xS281eWNLeVU2c2xuaEVZRkN2a2RhWXRWUXhjSmxvX1pac3VJQncifQ
+      # ---------------------------------------------------------------- 下流のコンテナのクライアント（#641）
+      #   **下流のコンテナ（44303）の upstream3_ldap・upstream3_ldap_saml2 の行が使う**（create_users=false・email_domains=e2e641.example。上流から下流までの通し。RT-641.7・.8）。
+      #   **jwk_rsa_publickey は、下流が AuthnRequest に署名する鍵（*_Client.pfx）の公開鍵**（ホストの下流のクライアントと同じ）。
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000da__client_secret=E2E_Ld4pDownstr3am_w8Kq2Zr6Tn5Vb
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000da__redirect_uri_code=https://localhost:44303/Account/IDFederationRedirectEndPoint
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000da__redirect_uri_token=-
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000da__client_name=IdFederationDownstreamContainer
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000da__redirect_uri_saml=https://localhost:44303/Account/IDFederationAssertionConsumerService
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000da__jwk_rsa_publickey=eyJrdHkiOiJSU0EiLCJhbGciOiJSUzI1NiIsIm4iOiJybUxucTNjaHNudThrMTFWX2FjSjlFQXhjSFU4dzZCNzRMbU5tMFdGVkVRV1htOXQ4bTZRU2ZkQlR6ZWotMXpFYmV6WllOWVNzSkZDZ283WW4tTjFXY0FEU01neTZYaFliVDhuYmJwUTc5VG1rSV91aVNVdktycnhSaVNtMklUOVJ3WjdWN2Z0VWVibUI5YmJDME9PRFpfVGJMMFpVaE1sV05xMG5BbjBwYnFlYloySmwxWHRMRFRxOVVyeWxBdWVSZ3V2ekU3Mno1Qlh3VTE4S08yeWp5dTRBSkpIOU9aLVNmUktHeVlwU3J3OEdqRFhMNm5ObnA1TU9mTk1veTF4VWVIa0xWXzJaVUgtMktYV3hCVnJQbVhFWDNWbXlwN2VWSWFrV2ZrazNpeG41c2ZDZkxyekZIRmpfMjFlX3RlT1ZRVGVYUUlRcUpxN0FaQ0d1NmlxUVEiLCJlIjoiQVFBQiIsImtpZCI6IkVzSF9xS281eWNLeVU2c2xuaEVZRkN2a2RhWXRWUXhjSmxvX1pac3VJQncifQ
     volumes:
       # **アプリの設定の土台**（手元の appsettings.json。ほかの IdP と同じ。#340）。
       - type: bind
@@ -828,6 +837,33 @@ services:
       - appSettings__IdFederationUpstreams__upstream2_synced_saml2__sso_endpoint=https://localhost:44304/saml2request
       - appSettings__IdFederationUpstreams__upstream2_synced_saml2__cer_file_path=/resource/X509/SHA256RSA_Upstream2.cer
       - appSettings__IdFederationUpstreams__upstream2_synced_saml2__signing_pfx_file_path=/resource/X509/SHA256RSA_Client.pfx
+
+      # STS 専用モード（LDAP）の上流を、初めて来た利用者を作らない上流として登録した行（#641。上流から下流までの通し。RT-641.7・.8）
+      #   **LDAP の利用者（ldap のサービス）→ stsldap（STS 専用モード）→ この下流** の筋書き。**下流には、管理画面の一括取り込み（#640）で事前に登録した利用者だけが入る**（#633）。
+      #   **鍵は upstream3_* にする**（行は鍵の順（Ordinal）に並び、IdpKey が空の連携は先頭の行へ行く。stsldap_* にすると upstream1 より前になり、CN-5 が stsldap へ連携した）。
+      #   **email_domains は e2e641.example**（ほかのテストが使う e2e639.example と重ねない）。**そのドメインの利用者は、下流でアカウントを作る・変える操作を断られる**（#639・#641）。
+      - appSettings__IdFederationUpstreams__upstream3_ldap__display_name=STS only (LDAP, OIDC, pre-provisioned users only)
+      - appSettings__IdFederationUpstreams__upstream3_ldap__protocol=oidc
+      - appSettings__IdFederationUpstreams__upstream3_ldap__issuer=https://stsldap.ssoauth.opentouryo.com
+      - appSettings__IdFederationUpstreams__upstream3_ldap__client_id=e2e1c0de0000000000000000000000da
+      - appSettings__IdFederationUpstreams__upstream3_ldap__client_secret=E2E_Ld4pDownstr3am_w8Kq2Zr6Tn5Vb
+      - appSettings__IdFederationUpstreams__upstream3_ldap__jwk_set_uri=http://stsldap:8080/jwkcerts
+      - appSettings__IdFederationUpstreams__upstream3_ldap__cer_file_path=/resource/X509/SHA256RSA_Upstream.cer
+      - appSettings__IdFederationUpstreams__upstream3_ldap__authorize_endpoint=https://localhost:44312/authorize
+      - appSettings__IdFederationUpstreams__upstream3_ldap__token_endpoint=http://stsldap:8080/token
+      - appSettings__IdFederationUpstreams__upstream3_ldap__userinfo_endpoint=http://stsldap:8080/userinfo
+      - appSettings__IdFederationUpstreams__upstream3_ldap__create_users=false
+      - appSettings__IdFederationUpstreams__upstream3_ldap__email_domains=e2e641.example
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__display_name=STS only (LDAP, SAML2, pre-provisioned users only)
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__protocol=saml2
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__issuer=https://stsldap.ssoauth.opentouryo.com
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__client_id=e2e1c0de0000000000000000000000da
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__metadata_url=http://stsldap:8080/samlmetadata
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__sso_endpoint=https://localhost:44312/saml2request
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__cer_file_path=/resource/X509/SHA256RSA_Upstream.cer
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__signing_pfx_file_path=/resource/X509/SHA256RSA_Client.pfx
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__create_users=false
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__email_domains=e2e641.example
       - appSettings__IdFederationUpstreams__upstream2_synced_saml2__create_users=false
       - appSettings__IdFederationUpstreams__upstream2_synced_saml2__email_domains=e2e639.example
 

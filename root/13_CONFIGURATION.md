@@ -4900,6 +4900,10 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
      **サイトが持つ DLL は、サイトの版が使われる**ので、**実装はサイトと同じか古い版で組む**（新しい版で組むと読めない）。
      **LDAP の部品（`System.DirectoryServices.Protocols`）は、net10.0 版のサイトが 10.0.x を持つ**（#644。以前は Oracle のデータ プロバイダの推移的依存の 8.0.2 で、Linux では libldap 2.5 を探し、libldap 2.6 だけを持つ Ubuntu 24.04 などでは、LDAP を引く実装が利用者を引くところで落ちていた）。**Linux では、OS に libldap を入れておく**（Ubuntu・Debian なら `libldap2`）
      **空（雛形）なら、設定の管理者（`AdministratorUID`）だけを返す既定の実装**なので、**サインインできるのは管理者だけ**である（メアドでも利用者名でも。#594）
+   - **LDAP で引く実装のサンプルは `root/programs/Samples/LdapUserDirectory`**（net10.0。#641。E2E の `stsldap` が使う。`14_TESTING.md`）。設定は `LdapUserDirectoryServer`（`host:port`）・`LdapUserDirectoryUseSsl`（既定 `true`。**配備では LDAPS にする**）・`LdapUserDirectoryBindDn`・`LdapUserDirectoryBindPassword`（検索に使う DN。**秘密なので環境変数で渡す**）・`LdapUserDirectorySearchBase`。
+     **識別子は `entryUUID`、利用者名は `uid`、メアドは `mail`**（OpenLDAP の `inetOrgPerson`。**AD は `objectGUID`・`sAMAccountName` なので、そのままでは合わない**）。
+     **実装を書くときの決まり**：**フィルタに入れる値は RFC 4515 §3 でエスケープする**、**1 人に決まらなければ居ないとする**（同じメアドの利用者が 2 人いれば、どちらでもない）、**空のパスワードは bind せずに断る**（RFC 4513 §5.1.2 の認証なしの bind を許すサーバでは、空のパスワードの bind が通る）。
+     **MPAS も、空のパスワードを実装へ渡さない**（#641。以前は null だけを断り、ROPC は空のパスワードを渡していた）
    - **外のストアの利用者は、変わらない識別子（LDAP の `entryUUID` など。38 文字以内）・利用者名・メアドを持つこと**（識別子が `Users.Id` になり、`sub` のもとになる。利用者名とメアドは `Users` で一意）
    - **MPAS の状態（失敗の数え・ロックアウト・SecurityStamp・2FA・同意など）は、MPAS の `Users` の行（影の行）と子の表に書く**（初めてのサインインで行を作る。**利用者ストアの DB は、通常のモードと同じく要る**）。
      **パスワードは MPAS に保管しない**（外のストアで確かめる）

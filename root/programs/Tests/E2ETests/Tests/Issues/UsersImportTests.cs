@@ -28,6 +28,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/31  玄人 幸道         新規（#640）
+//*  2026/12/31  玄人 幸道         取り込みの部品を、上流から下流までの通しのテスト（HybridIdpLdapTests）から使えるようにした（#641）
 //**********************************************************************************
 
 using System;
@@ -430,7 +431,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="client">管理者でサインインした IdPClient</param>
         /// <param name="text">一覧</param>
         /// <returns>行の番号ごとの、作ったかと結果の文面</returns>
-        private static async Task<Dictionary<int, (bool Created, string Outcome)>> ImportAsync(IdPClient client, string text)
+        internal static async Task<Dictionary<int, (bool Created, string Outcome)>> ImportAsync(IdPClient client, string text)
         {
             HttpResponseMessage post = await UsersImportTests.PostImportAsync(client, text);
             string body = await post.Content.ReadAsStringAsync();

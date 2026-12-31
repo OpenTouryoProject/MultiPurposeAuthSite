@@ -301,6 +301,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     List<KeyValuePair<string, HttpResponseMessage>> refused = new List<KeyValuePair<string, HttpResponseMessage>>()
                     {
                         new KeyValuePair<string, HttpResponseMessage>("GET /Manage/SetPassword", await client.GetAsync("/Manage/SetPassword")),
+                        new KeyValuePair<string, HttpResponseMessage>("POST /Manage/SetPassword", await client.PostFormAsync("/Manage/SetPassword",
+                            IdFederationManagedAccountTests.Form(token, new Dictionary<string, string>()
+                            {
+                                { "NewPassword", client.Config.Get("TestUserPWD") + "64103" },
+                                { "ConfirmPassword", client.Config.Get("TestUserPWD") + "64103" }
+                            }))),
                         new KeyValuePair<string, HttpResponseMessage>("GET /Manage/ChangePassword", await client.GetAsync("/Manage/ChangePassword")),
                         new KeyValuePair<string, HttpResponseMessage>("POST /Manage/ChangePassword", await client.PostFormAsync("/Manage/ChangePassword",
                             IdFederationManagedAccountTests.Form(token, new Dictionary<string, string>()
@@ -310,6 +316,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                                 { "ConfirmPassword", client.Config.Get("TestUserPWD") + "64103" }
                             }))),
                         new KeyValuePair<string, HttpResponseMessage>("GET /Manage/ChangeUserName", await client.GetAsync("/Manage/ChangeUserName")),
+                        new KeyValuePair<string, HttpResponseMessage>("POST /Manage/ChangeUserName", await client.PostFormAsync("/Manage/ChangeUserName",
+                            IdFederationManagedAccountTests.Form(token, new Dictionary<string, string>()
+                            {
+                                { "UserNameForEdit", "renamed641" + Guid.NewGuid().ToString("N").Substring(0, 8) },
+                                { "Password", client.Config.Get("TestUserPWD") }
+                            }))),
                         new KeyValuePair<string, HttpResponseMessage>("POST /Manage/ExternalLogin", await client.PostFormAsync("/Manage/ExternalLogin",
                             IdFederationManagedAccountTests.Form(token, new Dictionary<string, string>() { { "provider", "Google" } }))),
                         new KeyValuePair<string, HttpResponseMessage>("POST /Manage/DeleteGdprPersonalData", await client.PostFormAsync("/Manage/DeleteGdprPersonalData",
@@ -320,6 +332,13 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     {
                         //  **パスキーのサインインは net10.0 版だけ**（#137）。
                         refused.Add(new KeyValuePair<string, HttpResponseMessage>("GET /Manage/AddWebAuthnData", await client.GetAsync("/Manage/AddWebAuthnData")));
+                        refused.Add(new KeyValuePair<string, HttpResponseMessage>("POST /Manage/AddWebAuthnData", await client.PostFormAsync("/Manage/AddWebAuthnData",
+                            IdFederationManagedAccountTests.Form(token, new Dictionary<string, string>()
+                            {
+                                { "fido2Data", "{}" },
+                                { "sequenceNo", "1" },
+                                { "password", client.Config.Get("TestUserPWD") }
+                            }))));
                     }
 
                     foreach (KeyValuePair<string, HttpResponseMessage> item in refused)

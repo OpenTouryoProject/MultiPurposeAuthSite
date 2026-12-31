@@ -10,7 +10,10 @@
 #   **種の利用者**（ou=people,dc=e2e,dc=example。uid と mail。識別子は slapd が作る entryUUID）
 #     ldapuser1 / ldapuser1@ldap.e2e.example   : ほかのドメインの利用者
 #     ldapuser2 / ldapuser2@ldap.e2e.example   : 同上（フィルタの挿し込み（ldapuser*）で 2 人に当たる）
-#     ldap641   / ldap641@e2e639.example       : 下流の email_domains（e2e639.example）の利用者（#641 の区切り 3）
+#     ldap641   / ldap641@e2e641.example       : 下流のコンテナの stsldap の行の email_domains（e2e641.example）の利用者。下流に事前に登録して連携する（RT-641.7・.8）
+#     ldap641b  / ldap641b@e2e641.example      : 同じドメインで、下流に登録しない利用者（create_users=false の行からは入れない）
+#     ldaptri1〜3 / triple641@ldap.e2e.example : 3 人が持つメアド（検索の上限（2 件）を超える。RT-641.6）
+#     dupuid641（ou=people と ou=extra の 2 人）・triuid641（ou=people・ou=extra・ou=extra2 の 3 人）: 同じ uid を持つ利用者（RT-641.6。ROPC は uid で引く）
 #     ldapdup1・ldapdup2 / shared641@ldap.e2e.example : メアドが同じ 2 人（メアドでは 1 人に決まらないので、どちらにもしない）
 #
 #   **読む権限は、MPAS の DN だけに与える**（匿名では読めない。パスワードは bind の照合にだけ使える）。
@@ -69,7 +72,7 @@ if [ ! -f "$DATA/data.mdb" ]; then
     person() {
         cat <<PERSONEOF
 
-dn: uid=$1,ou=people,$SUFFIX
+dn: uid=$1,${3:+$3,}ou=people,$SUFFIX
 objectClass: inetOrgPerson
 uid: $1
 cn: $1
@@ -103,9 +106,28 @@ userPassword: $(slappasswd -s "$LDAP_SERVICE_PASSWORD")
 SEEDEOF
         person ldapuser1 ldapuser1@ldap.e2e.example
         person ldapuser2 ldapuser2@ldap.e2e.example
-        person ldap641 ldap641@e2e639.example
+        person ldap641 ldap641@e2e641.example
+        person ldap641b ldap641b@e2e641.example
         person ldapdup1 shared641@ldap.e2e.example
         person ldapdup2 shared641@ldap.e2e.example
+        person ldaptri1 triple641@ldap.e2e.example
+        person ldaptri2 triple641@ldap.e2e.example
+        person ldaptri3 triple641@ldap.e2e.example
+        cat <<OUEOF
+
+dn: ou=extra,ou=people,$SUFFIX
+objectClass: organizationalUnit
+ou: extra
+
+dn: ou=extra2,ou=people,$SUFFIX
+objectClass: organizationalUnit
+ou: extra2
+OUEOF
+        person dupuid641 dupuid641a@ldap.e2e.example
+        person dupuid641 dupuid641b@ldap.e2e.example ou=extra
+        person triuid641 triuid641a@ldap.e2e.example
+        person triuid641 triuid641b@ldap.e2e.example ou=extra
+        person triuid641 triuid641c@ldap.e2e.example ou=extra2
     } > /tmp/seed.ldif
 
     slapadd -f "$CONF" -l /tmp/seed.ldif

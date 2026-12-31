@@ -35,6 +35,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Threading.Tasks;
 
 using MultiPurposeAuthSite.Tests.E2E.Infrastructure;
@@ -60,7 +61,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// - **LDAP の利用者のパスワードは、`ldap` のコンテナの環境変数（`LDAP_USER_PASSWORD`）から読む**（テストに書かない。`14_TESTING.md` 9 節）
     /// - **`ldap` は、認証なしの bind（DN と空のパスワード）をわざと許す**（RFC 4513 §5.1.2。許すサーバでも、実装が空のパスワードを断ることを測る）
     /// - **フィルタの挿し込み**：`ldapuser*` はエスケープしなければ 2 人に当たり、`*` は全員に当たる。`ldapuser1)(uid=*` は条件を足して `ldapuser1` に当たる。
-    ///   **実装は値をエスケープし（RFC 4515 §3）、1 人に決まらなければ居ないとする**（2 人が同じメアドを持つ `shared641@ldap.e2e.example` で測る）
+    ///   **実装は値をエスケープし（RFC 4515 §3）、1 人に決まらなければ居ないとする**（2 人が同じメアドを持つ `shared641@ldap.e2e.example`、
+    ///   2 人が同じ uid を持つ `dupuid641` で測る。**3 人に当たる `triple641@ldap.e2e.example`・`triuid641` は、検索の上限（2 件）を超えた分岐**で、500 にしないことも測る）
     /// - **誤ったパスワードは、ロックアウトの数えに入る**（`stsldap` は 15 秒）ので、**`ldapuser2` で送る**（`ldapuser1` のサインインを測るテストと重ねない）
     /// - **ROPC の `username` は利用者名で引く**（通常のモードと同じ。メアドでは引かない）
     /// </remarks>
@@ -207,7 +209,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     new KeyValuePair<string, string>("全員に当たる挿し込み（*）", "*"),
                     new KeyValuePair<string, string>("条件を足す挿し込み（ldapuser1)(uid=*）", "ldapuser1)(uid=*"),
                     new KeyValuePair<string, string>("メアドの挿し込み（*@ldap.e2e.example）", "*@ldap.e2e.example"),
-                    new KeyValuePair<string, string>("2 人が持つメアド（shared641@ldap.e2e.example）", "shared641@ldap.e2e.example")
+                    new KeyValuePair<string, string>("2 人が持つメアド（shared641@ldap.e2e.example）", "shared641@ldap.e2e.example"),
+                    new KeyValuePair<string, string>("3 人が持つメアド（triple641@ldap.e2e.example。検索の上限を超える）", "triple641@ldap.e2e.example"),
+                    new KeyValuePair<string, string>("2 人が持つ uid（dupuid641）", "dupuid641"),
+                    new KeyValuePair<string, string>("3 人が持つ uid（triuid641。検索の上限を超える）", "triuid641")
                 };
 
                 r.Step("(1) サインインの画面で送る（誤ったパスワードの場合だけ、パスワードを変える）");
@@ -221,6 +226,27 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                         r.Verify("画面：" + c.Key + " では入れない", !signedIn,
                             "入れない", signedIn ? "**入れた**" : "入れない");
+                    }
+                }
+
+                r.Step("(1') 検索の上限を超える入力で、サインインの画面が 500 にならない（居ないとして断る）");
+
+                foreach (string over in new[] { "triple641@ldap.e2e.example", "triuid641" })
+                {
+                    using (IdPClient attempt = ContainerTargets.Client(ContainerTargets.StsLdapKey))
+                    {
+                        HttpResponseMessage get = await attempt.GetAsync("/Account/Login");
+                        HttpResponseMessage post = await attempt.PostFormAsync("/Account/Login", new Dictionary<string, string>()
+                        {
+                            { "__RequestVerificationToken", Html.Antiforgery(await get.Content.ReadAsStringAsync()) },
+                            { "Email", over },
+                            { "Password", password },
+                            { "RememberMe", "false" },
+                            { "submitButtonName", "normal_signin" }
+                        });
+
+                        r.Verify("画面：" + over + " は 500 にしない", (int)post.StatusCode != 500,
+                            "500 でない", "HTTP " + (int)post.StatusCode);
                     }
                 }
 
@@ -248,7 +274,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         /// <summary>LDAP の利用者のパスワード（`ldap` のコンテナの環境変数）。読めなければ Skip する</summary>
         /// <returns>パスワード</returns>
-        private static string UserPassword()
+        internal static string UserPassword()
         {
             List<string> env = ContainerTargets.ServiceEnv(LdapUpstreamTests.LdapService);
 

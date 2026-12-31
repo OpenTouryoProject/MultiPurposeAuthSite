@@ -153,9 +153,9 @@
 | 閉じる画面 | — | **利用者の登録・属性の編集（`Manage`）・管理の画面（利用者・ロール・ID 連携の上流・`software_statement` の発行者）**。同意の記録・GDPR の画面は開く（`RT-582.3`） |
 
 - **#595 までは、利用者を引くたびに新しい Id で作り直し、何も保管しなかった**（`sub` が変わる・ロックアウトが効かない・サインアウトでセッションが終わらない）
-- **外のストアの実装（LDAP など）は持たない**（配備で書く）。**引数は外から来た値**なので、実装はフィルタ・DN に入れるならエスケープする（`IExternalUserDirectory` の XML コメント）
+- **外のストアの実装（LDAP など）は、製品には持たない**（配備で書く）。**LDAP のサンプル（`root/programs/Samples/LdapUserDirectory`。#641）を置き、E2E の `stsldap` で使う。** **引数は外から来た値**なので、実装はフィルタ・DN に入れるならエスケープし（サンプルは RFC 4515 §3）、1 人に決まらなければ居ないとする（`IExternalUserDirectory` の XML コメント）。**MPAS は、空のパスワードを実装へ渡さない**（#641。認証なしの bind を許す LDAP サーバ（RFC 4513 §5.1.2）に対して、空のパスワードが通らないように）
 - **既定の実装の識別子は `AdministratorUID` から決まる**ので、`AdministratorUID` を変えると別の利用者になる（`13_CONFIGURATION.md`）
-- 測るテスト：`RT-594.1`・`RT-595.*`・`RT-582.*`（`container/E2E` の `stsonly`。`14_TESTING.md`）
+- 測るテスト：`RT-594.1`・`RT-595.*`・`RT-582.*`（`container/E2E` の `stsonly`。`14_TESTING.md`）、`RT-641.4`〜`.8`（LDAP の利用者を引く `stsldap`。#641）
 
 ---
 

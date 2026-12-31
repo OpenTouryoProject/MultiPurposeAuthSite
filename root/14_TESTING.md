@@ -2829,7 +2829,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **直す前に落ちることを確かめた**：直す前の版に戻すと、メアドのサインインで落ちた。**利用者名の一致だけを外しても、メアドのサインインで落ちた**（サインインの画面は、メアドで引いた利用者の利用者名で `PasswordSignInAsync` を呼ぶので、メアドのサインインも利用者名で引けることに頼る）
 - **相手はコンテナなので、net10.0 版だけ。** **net48 版は E2E では測っていない**（#594 で、net48 版を STS 専用モードの環境変数で起動し、メアドと利用者名でサインインできることを手で確かめた。#595 で、サインアウトの後に写した Cookie が断られることと、ロックアウトが効くことを手で確かめた）
 - **`stsonly` のストアは `mem`。** **DB のストアの STS 専用モードは通しで測っていない**（#595 で、net10.0 版を SQL Server のストアで起動し、影の行が 1 行だけ作られ、サインアウト・ロックアウトが効くことを手で確かめた）
-- **#643 で直す前に落ちることを確かめた**：bin から読む処理を外すと、依存を引く処理を外すと、アセンブリ名の確かめを外すと、それぞれ `ExternalUserDirectoryBinTests` が落ちた。**E2E の `stsonly` は既定の実装で動かす**ので、bin に置いた実装の読み込みは E2E では測っていない（#641 の LDAP の上流で測る）
+- **#643 で直す前に落ちることを確かめた**：bin から読む処理を外すと、依存を引く処理を外すと、アセンブリ名の確かめを外すと、それぞれ `ExternalUserDirectoryBinTests` が落ちた。**E2E の `stsonly` は既定の実装で動かす**ので、bin に置いた実装の読み込みは、#641 の LDAP の上流（`stsldap`。`RT-641.4`〜`.8`）で測る
 - **測っていないもの**：**外のストアから居なくなった利用者が引けなくなること**（既定の実装は設定の管理者を返すだけなので、居なくならない）、**DB のストアで初めて引く要求が同時に来たときに、影の行が 1 行だけになること**（主キーの制約で負けたら読み直す）、**起動で止まること**（`ExternalUserDirectory.Validate`。型の名前の判定は単体テストで測る）
 - **`RT-582.1`・`.2` は、ホストの両版を下流にする**（下流の管理画面で `stsonly` の上流の行を足し、終わったら消す。OIDC の行には、`stsonly` の Discovery の口と `jwks_uri` を書く。**Discovery の URL だけでは、下流は使える上流と見なさない**）。**`stsonly` の管理者は、ホストの下流の管理者と分けてある**（compose。同じメアドだと、連携で下流の管理者に結び付く）
 - **製品のコードは変えていない**（#582 はテストケースの追加）ので、直す前の版に戻す確かめは無い
@@ -4568,6 +4568,24 @@ Remove-Item Env:ForwardedHeadersKnownProxies
 - **サインインできるのは管理者（`AdministratorUID`）だけ**（外のストアの既定の実装 `AdministratorUserDirectory`。種データの利用者は居ない）。**`ContainerTargets.BothContainers` には入れない**
 - **起動は、ほかのコンテナと同じ**（`2_DockerComposeUp.bat`）。**止まっていると `RT-594.1`・`RT-595.*`・`RT-582.*` が Skip になる**
 
+##### LDAP のサーバ（`ldap`）と、STS 専用モード（LDAP）の上流コンテナ（`stsldap`。#641）
+
+**利用者のストアを LDAP に持つ組織の IdP を測るために在る**（`RT-641.4`〜`.8`）。
+
+| | 値 | なぜ |
+|---|---|---|
+| `ldap` | **OpenLDAP**（`container/E2E/ldap`。alpine 3.23）。**ホストへは出さない**（compose の網の中の `ldap:389`）。**データは永続にしない**（作り直すたびに、種の利用者に戻る） | E2E の中で閉じる |
+| 種の利用者 | `ou=people,dc=e2e,dc=example` の `ldapuser1`・`ldapuser2`（`@ldap.e2e.example`）、`ldap641`・`ldap641b`（`@e2e641.example`）、メアドが同じ `ldapdup1`・`ldapdup2`（2 人）と `ldaptri1`〜`3`（3 人）、uid が同じ `dupuid641`（2 人）・`triuid641`（3 人。`ou=extra`・`ou=extra2` に置く）（`ldap/entrypoint.sh`） | 1 人に決まる確かめ・検索の上限を超える場合・ドメインの通しを測る |
+| パスワード | **compose の環境変数**（`LDAP_ADMIN_PASSWORD`・`LDAP_SERVICE_PASSWORD`・`LDAP_USER_PASSWORD`。テスト用の値） | リポジトリのファイルに書かない（9 節） |
+| 読む権限 | **MPAS が検索に使う DN（`cn=mpas,ou=services,dc=e2e,dc=example`）だけ**。パスワードは bind の照合にだけ使える | 匿名では読めない |
+| 認証なしの bind | **わざと許す**（`allow bind_anon_dn`） | 許すサーバでも空のパスワードで入れないことを測る（`RT-641.6`） |
+| ファイル記述子の上限 | **1024**（compose の `ulimits`） | 既定の上限のままでは、slapd が 600 MiB ほどを使った |
+| `stsldap` の URL | **`https://localhost:44312`** | 口はポートで分ける（44310・44311 は `container/Stub`・`container/CTS` が使う） |
+| `stsldap` の外のストア | **`ExternalUserDirectoryType` に LDAP のサンプル**、`LdapUserDirectoryServer=ldap:389`、**`LdapUserDirectoryUseSsl=false`** | compose の網の中なので平文。**配備では LDAPS にする** |
+| `stsldap` のほかの設定 | **`stsonly` の写し**（`IssuerId` は `https://stsldap.ssoauth.opentouryo.com`、`CookieNamePrefix` は `stsldap_`、鍵・ログは `keys-stsldap`・`logs-stsldap`） | 他と分ける |
+| `stsldap` のクライアント | **ホストの両版の下流（`*c1`・`*f2`）と、下流コンテナ（`*da`）** | 下流コンテナの `upstream3_ldap`・`upstream3_ldap_saml2` の行が使う（`RT-641.7`・`.8`） |
+| 上流のイメージ | **`libldap2` を入れる**（`app/Dockerfile`） | Linux の `System.DirectoryServices.Protocols` が使う（#644） |
+
 ##### 2 つ目の上流コンテナ（`upstream2`。#292 の段階 1）
 
 **上流が n 件になったことを測るために在る**（`CN-5.4` 〜 `CN-5.6`）。
@@ -4707,7 +4725,7 @@ GenRsaCertForUpstreamByOpenSSL.bat Upstream2
 
 - **外部ログイン（ソーシャル）は、E2E に相手が無い**ので、判定を単体テスト（`IdFederationEmailDomainsTests`）で測る
 - **net48 版にはパスキーのサインインが無い**（#137）ので、`RT-639.3` は net10.0 版だけ
-- **歯抜け**（実測 2026/12/31）：判定（`AccountLink.MaySignInWithoutIdFederation`・`MaySignInByIdFederation`）を常に通すにすると、`RT-639.1`（両版）・`.3`・`.4`・`.5` が落ち、通す側の `RT-639.2` は通ったまま。下流のイメージも作り直して載せた（上の `RT-633` と同じ）。**メアドの変更の判定（`AccountLink.MayChangeEmail`）を常に通すにすると、`RT-639.6` が両版で落ちる**
+- **歯抜け**（実測 2026/12/31）：判定（`AccountLink.MaySignInWithoutIdFederation`・`MaySignInByIdFederation`）を常に通すにすると、`RT-639.1`（両版）・`.3`・`.4`・`.5` が落ち、通す側の `RT-639.2` は通ったまま。下流のイメージも作り直して載せた（上の `RT-633` と同じ）。**メアドの変更の判定（`AccountLink.MayChangeEmail`）を常に通すにすると、`RT-639.6` が両版で落ちる**（#641 で、`RT-639.6` の手順を、下流の管理画面でパスワードを持つ利用者を先に作り、上流から ID 連携で結び付ける形に変えた後も、同じく両版で落ちる）
 - **確認のリンクの口（`/Manage/EmailConfirmation`）の断りは、E2E で測っていない**（設定を足す前に送ったリンクの場合だけ当たり、通しの中では設定を変えられない）
 
 ##### メアドが未確認の利用者（`RT-642.*`。#642）
@@ -4732,6 +4750,37 @@ GenRsaCertForUpstreamByOpenSSL.bat Upstream2
 | `RT-640.4` | 両版のサイト ← 上流 1 | 上流の利用者と違う利用者名・同じメアドで取り込んだ利用者に、上流からの ID 連携（OIDC）で結び付き、上流の利用者名で新しい利用者を作らない |
 
 - **一覧の読み方と行ごとの確かめの細かい場合は、単体テスト（`UserImportTests`）で測る**
+
+##### 上流で管理する利用者と、LDAP の上流（`RT-641.*`。#641）
+
+**ハイブリッド IdP の通し：LDAP（`ldap`）→ STS 専用モードの上流（`stsldap`）→ 下流**（下の「上流コンテナ」の `ldap`・`stsldap`）。
+**`RT-641.1`〜`.3` は、両版のサイトの単数キーの上流の `e2e639.example`（#639 と同じテスト専用のドメイン）で、`RT-641.7`・`.8` は、下流コンテナの `upstream3_ldap`・`upstream3_ldap_saml2` の行の `e2e641.example` で測る。**
+
+| | 対象 | 測ること |
+|---|---|---|
+| `RT-641.1` | 両版のサイト | そのドメインのメアドでは、サインアップできず、理由が出る（利用者を作らない） |
+| `RT-641.2` | 両版のサイト | そのドメインの利用者には、パスワードの失念でメールを送らない（画面は同じ）。メアドをそのドメインへ変える前に送ったリセットのリンクでも、パスワードを決めさせない |
+| `RT-641.3` | 両版のサイト ← 上流 1 | そのドメインの利用者は、管理画面で、パスワードの設定・変更、利用者名の変更、パスキーの登録（net10.0 版）、外部ログインの追加、アカウントの削除を断られる（画面を開く GET と、送る POST の両方）。同意の一覧・セッションの一覧・2FA の電話の画面は使える。対照に、ほかのドメインの利用者はパスワードを変える画面を開ける |
+| `RT-641.4` | `stsldap` | サインインの画面で、LDAP の利用者が、利用者名（`uid`）でもメアド（`mail`）でも入れ、どちらでも同じ `sub`（UUID の形。LDAP の `entryUUID` から作る）になる |
+| `RT-641.5` | `stsldap` | ROPC で、LDAP のパスワードでトークンが出る。`sub` は 2 回とも同じで、別の LDAP の利用者とは違う |
+| `RT-641.6` | `stsldap` | 誤ったパスワード・居ない利用者・フィルタの挿し込み（`ldapuser*`・`*`・`ldapuser1)(uid=*`・`*@ldap.e2e.example`）・2 人が持つメアドと uid・3 人が持つメアドと uid（検索の上限（2 件）を超える。画面は 500 にしない）・空のパスワードでは、画面でも ROPC でも入れない（RFC 4515 §3・RFC 4513 §5.1.2） |
+| `RT-641.7`・`.8` | 下流コンテナ ← `stsldap` | 下流の一括取り込み（#640）で事前に登録した LDAP の利用者だけが、作らない行（#633）からの ID 連携で入り、メアドで結び付く。同じドメインの登録していない利用者は、作らない理由の画面で断る。入った利用者は、管理画面のパスワードの設定（開くのも送るのも）を断られる。別のブラウザの 2 回目も同じ利用者（`.7` は OIDC、`.8` は SAML2） |
+| `IdFederationEmailDomainsTests`（単体テスト） | — | 下流でアカウントを作る・変える操作の判定（`AccountLink.MayManageAccountWithoutIdFederation`）は、サインインの判定と同じドメインの判定 |
+| `ExternalUserDirectoryTests`（単体テスト） | — | **空のパスワードは、外のストアの実装へ渡さない**（どのパスワードも通す実装でも通さない） |
+
+- **LDAP の利用者は、LDAP のサンプル（`root/programs/Samples/LdapUserDirectory`）で引く**（外のストアの差し込み口 `IExternalUserDirectory`。#595）。**`1_PublishIdP.ps1` がサンプルを発行してサイトの bin に写し**、`stsldap` の設定 `ExternalUserDirectoryType` が読む（#643 の bin から読む処理を、E2E で踏む）
+- **LDAP の利用者のパスワードは、`ldap` のコンテナの環境変数（`LDAP_USER_PASSWORD`）から読む**（テストに書かない。9 節）。**`ldap` か `stsldap` が止まっていると、`RT-641.4`〜`.8` が Skip になる**
+- **`ldap` は、認証なしの bind（DN と空のパスワード）をわざと許す**（OpenLDAP の既定は断る）。**許すサーバでも空のパスワードで入れないこと**を測るため
+- **ROPC の `username` は利用者名で引く**（通常のモードと同じ。メアドでは引かない）ので、**ROPC で 1 人に決まる確かめを測るのは、同じ uid を持つ利用者**（`dupuid641`・`triuid641`。ほかの OU に置く）。メアドの入力は、画面で測る
+- **誤ったパスワードは、`ldapuser2` で送る**（`stsldap` のロックアウトの数えに入る。`ldapuser1` のサインインを測るテストと重ねない）
+- **下流コンテナは `mem` のストアで、テストの間は消えない**ので、`RT-641.7`・`.8` が事前に登録した `ldap641` は残す（2 回目の実行では、取り込みが「既に在る」として飛ばす。観測に残る）
+- **歯抜け**（実測 2026/12/31）：
+  - 区切り 1 の判定（`AccountLink.MayManageAccountWithoutIdFederation`）を常に通すにすると、`RT-641.1`〜`.3` が両版で落ちる
+  - LDAP のサンプルのフィルタの値のエスケープ、1 人に決まる確かめ、空のパスワードの断りを、それぞれ外すと `RT-641.6` が落ちる
+  - **MPAS の入口（`ExternalUserDirectory.CheckPassword`）の空のパスワードの断りを、直す前の判定（`password == null`）に戻すと、`ExternalUserDirectoryTests` が落ちる。入口を直した後は、サンプルの空のパスワードの断りだけを外しても `RT-641.6` は通る**（以前は、ROPC が空のパスワードを実装へ渡していた）
+  - `RT-641.7`・`.8` は、#633・#640・#641 の振る舞いを通しで踏むテストで、新しい判定は無い
+  - **別モデルのレビューで、`RT-641.3` が GET の口に偏っていた**（`SetPassword`・`ChangeUserName`・`AddWebAuthnData` は、POST の断りだけを外しても落ちなかった）ので、POST を足した。**net10.0 版の POST `SetPassword` の断りだけを外すと、`RT-641.3` が net10.0 版で落ちる**
+- **測っていないもの**：**外部ログインの戻り（`/Manage/ExternalLoginCallback`）の断り**（E2E に外部ログインの相手が無い）、**net48 版の STS 専用モードで LDAP を引くこと**（コンテナは net10.0 版だけ）、**LDAPS**（E2E は compose の中の平文の LDAP。サンプルの既定は LDAPS）、**Windows での LDAP の実装**（#644 の現象は Linux だけと見ている）、**LDAP の側で利用者を作り直して `entryUUID` が変わったときの影の行**、**AD**（識別子が `objectGUID`（バイナリ）なので、サンプルは合わない）
 - **歯抜け**（実測 2026/12/31）：行の数の上限の判定と管理のロールの断りを外し、net10.0 版の取り込みの口の認可を外すと、`RT-640.1`（両版）・`.2`（net10.0 版）・`.3`（両版）が落ちる。**`RT-640.4` は通る側**（結び付けは #140 からの振る舞い）で、このときは `.3` が作った 1001 人で一覧が流れて落ちた（判定には関わらない）
 
 ##### 目視の手順（実測 2026/10/08）
