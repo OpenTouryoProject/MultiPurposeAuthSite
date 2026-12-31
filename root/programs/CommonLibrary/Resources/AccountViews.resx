@@ -147,6 +147,9 @@
   <data name="ExternalLoginSignupDisabled" xml:space="preserve">
     <value>This site does not create new accounts by signing in with this service. Ask the administrator to create your account, then sign in again.</value>
   </data>
+  <data name="SignInOnlyByIdFederation" xml:space="preserve">
+    <value>This account signs in only through ID federation with the service designated for its e-mail domain. Sign in with that service.</value>
+  </data>
   <data name="ExternalLoginValueTooLong" xml:space="preserve">
     <value>A value received from this service (e-mail address, user name or identifier) is too long, so no account was created or linked.</value>
   </data>

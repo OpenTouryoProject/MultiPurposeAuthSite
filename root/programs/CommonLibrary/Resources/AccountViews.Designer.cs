@@ -187,6 +187,15 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
+        ///   This account signs in only through ID federation with the service designated for its e-mail domain. Sign in with that service. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string SignInOnlyByIdFederation {
+            get {
+                return ResourceManager.GetString("SignInOnlyByIdFederation", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   A value received from this service (e-mail address, user name or identifier) is too long, so no account was created or linked. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string ExternalLoginValueTooLong {

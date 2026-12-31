@@ -33,10 +33,13 @@
 //*  2026/10/31  玄人 幸道         Extensions/Sts から Util/IdP へ移した（配置の見直し。#294）
 //*  2026/12/30  玄人 幸道         外部ログインで初めての利用者を作ってよいかの判定（MayCreateUserOnExternalSignIn）を足した（#628）
 //*  2026/12/31  玄人 幸道         ID 連携で初めての利用者を作ってよいかの判定（MayCreateUserOnIdFederation）を足した（#633）
+//*  2026/12/31  玄人 幸道         ID 連携だけでサインインさせるドメインの利用者の判定（MaySignInWithoutIdFederation・MaySignInByIdFederation）を足した（#639）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Extensions.Sts;
+
+using System.Collections.Generic;
 
 namespace MultiPurposeAuthSite.Util.IdP
 {
@@ -149,6 +152,113 @@ namespace MultiPurposeAuthSite.Util.IdP
         public static bool MayCreateUserOnIdFederation(IdFederationUpstream upstream)
         {
             return upstream != null && upstream.CreateUsers;
+        }
+
+        /// <summary>ID 連携を伴わずに（パスワード・パスキー・ROPC・外部ログインで）サインインしてよいか（#639）</summary>
+        /// <param name="email">利用者のメアド（ローカルの利用者の行の値）</param>
+        /// <returns>してよければ true（メアドのドメインが、どの上流の `email_domains` にも入らない）</returns>
+        /// <remarks>
+        /// **メアドのドメインが、設定のどこかの上流の `email_domains` に入る利用者は、ID 連携でだけサインインできる**（`IdFederationUpstream.EmailDomains`）。
+        /// **上流の側の認証（2FA・退職による無効化など）を、下流のパスワードで越えさせないため。** **管理者も例外にしない。**
+        /// **使えない・無効にした上流の行のドメインも数える**（上流を止めても、そのドメインの利用者がパスワードで入れるようにならない）。
+        /// メアドが無い・ドメインの無いメアドなら、してよい（どのドメインにも入らない）。
+        /// </remarks>
+        public static bool MaySignInWithoutIdFederation(string email)
+        {
+            return AccountLink.MaySignInWithoutIdFederation(email, IdFederationUpstreams.Configured());
+        }
+
+        /// <summary>ID 連携を伴わずにサインインしてよいか（上流の列を渡す版。単体テスト用。#639）</summary>
+        /// <param name="email">利用者のメアド</param>
+        /// <param name="upstreams">上流の列</param>
+        /// <returns>してよければ true</returns>
+        public static bool MaySignInWithoutIdFederation(string email, IEnumerable<IdFederationUpstream> upstreams)
+        {
+            return AccountLink.UpstreamsOnlyFor(email, upstreams).Count == 0;
+        }
+
+        /// <summary>この上流からの ID 連携でサインインしてよいか（#639）</summary>
+        /// <param name="email">利用者のメアド（上流が返した値と、結び付くローカルの利用者の行の値の、それぞれで呼ぶ）</param>
+        /// <param name="upstream">戻りを受けた上流の登録（分からなければ null）</param>
+        /// <returns>してよければ true</returns>
+        /// <remarks>
+        /// **メアドのドメインがどの上流の `email_domains` にも入らなければ、してよい**（以前と同じ）。
+        /// **入るなら、そのドメインを書いた上流からの ID 連携だけ、してよい** — **ほかの上流（同じメアドを名乗れる上流）からは断る**
+        /// （上流の側の 2FA・無効化を、別の上流で越えさせない）。**上流が分からない（null）なら断る。**
+        /// </remarks>
+        public static bool MaySignInByIdFederation(string email, IdFederationUpstream upstream)
+        {
+            return AccountLink.MaySignInByIdFederation(email, upstream, IdFederationUpstreams.Configured());
+        }
+
+        /// <summary>この上流からの ID 連携でサインインしてよいか（上流の列を渡す版。単体テスト用。#639）</summary>
+        /// <param name="email">利用者のメアド</param>
+        /// <param name="upstream">戻りを受けた上流の登録</param>
+        /// <param name="upstreams">上流の列</param>
+        /// <returns>してよければ true</returns>
+        public static bool MaySignInByIdFederation(
+            string email, IdFederationUpstream upstream, IEnumerable<IdFederationUpstream> upstreams)
+        {
+            List<string> keys = AccountLink.UpstreamsOnlyFor(email, upstreams);
+
+            if (keys.Count == 0)
+            {
+                return true;
+            }
+
+            return upstream != null && keys.Contains(upstream.Key);
+        }
+
+        /// <summary>メアドのドメインを取る（#639）</summary>
+        /// <param name="email">メアド</param>
+        /// <returns>最後の `@` より後ろを小文字にしたもの（無ければ null）</returns>
+        /// <remarks>
+        /// **最後の `@` で分ける**（ローカル部には、引用符で `@` を入れられる。RFC 5321 §4.1.2）。
+        /// **小文字にそろえる**（ドメインは大文字小文字を区別しない。RFC 4343。`email_domains` も小文字にそろえてある）。
+        /// </remarks>
+        public static string EmailDomainOf(string email)
+        {
+            if (string.IsNullOrEmpty(email))
+            {
+                return null;
+            }
+
+            int at = email.LastIndexOf('@');
+
+            if (at < 0)
+            {
+                return null;
+            }
+
+            string domain = email.Substring(at + 1).Trim().ToLowerInvariant();
+
+            return (domain.Length == 0) ? null : domain;
+        }
+
+        /// <summary>メアドのドメインを `email_domains` に書いた上流の鍵（#639）</summary>
+        /// <param name="email">メアド</param>
+        /// <param name="upstreams">上流の列</param>
+        /// <returns>上流の鍵の列（無ければ空の列）</returns>
+        private static List<string> UpstreamsOnlyFor(string email, IEnumerable<IdFederationUpstream> upstreams)
+        {
+            List<string> keys = new List<string>();
+            string domain = AccountLink.EmailDomainOf(email);
+
+            if (domain == null || upstreams == null)
+            {
+                return keys;
+            }
+
+            foreach (IdFederationUpstream upstream in upstreams)
+            {
+                if (upstream != null && upstream.EmailDomains != null
+                    && System.Array.IndexOf(upstream.EmailDomains, domain) >= 0)
+                {
+                    keys.Add(upstream.Key);
+                }
+            }
+
+            return keys;
         }
 
         /// <summary>`email_verified` の値を読む（無い / 読めない は false）</summary>

@@ -35,6 +35,7 @@
 //*  2026/12/19  玄人 幸道         パスキーのサインインに、チケットの印（TwoFactorRequirement.SignedInWithKey）を付けるようにした（2FA を求める利用者の多要素の扱い。#569）
 //*  2026/12/21  玄人 幸道         サインアウトで SecurityStamp を変えず、その端末のセッションだけを終えるようにした（#579）
 //*  2026/12/29  玄人 幸道         .NET のコード分析のセキュリティの規則の警告を、理由を書いて抑えた（#602）
+//*  2026/12/31  玄人 幸道         ID 連携だけでサインインさせるドメインの利用者を、パスワード・パスキーのサインインで断るようにした（#639）
 //**********************************************************************************
 
 /*
@@ -207,6 +208,29 @@ namespace MultiPurposeAuthSite.Controllers
                             // EmailConfirmedになっているか確認する。
                             if (await UserManager.IsEmailConfirmedAsync(user))
                             {
+                                // **ID 連携だけでサインインさせるドメインの利用者は、パスワードでサインインさせない**（#639）。
+                                //   **パスワードが合ったときだけ、理由を出す**（合わなければ今と同じ応答。利用者の有無と、
+                                //   どのドメインが対象かを、パスワード無しで見分けさせない。#294）。
+                                //   **サインインしない照合（CheckPasswordSignInAsync）を使う**ので、断る前にセッションを作らない。
+                                //   失敗の数えとロックアウトは、PasswordSignInAsync と同じに扱う。
+                                if (!AccountLink.MaySignInWithoutIdFederation(user.Email))
+                                {
+                                    AspNetId.SignInResult checkedPassword = await SignInManager.CheckPasswordSignInAsync(
+                                        user, model.Password, lockoutOnFailure: Config.UserLockoutEnabledByDefault);
+
+                                    if (!checkedPassword.Succeeded)
+                                    {
+                                        return VerifySignInStatus(checkedPassword, model, user);
+                                    }
+
+                                    Logging.MyOperationTrace(string.Format(
+                                        "Rejected a password sign-in of {0}({1}) because the domain of the e-mail address signs in only by an ID federation. (email_domains)",
+                                        user.Id, user.UserName));
+
+                                    ModelState.AddModelError("", Resources.AccountViews.SignInOnlyByIdFederation);
+                                    return View(model);
+                                }
+
                                 // EmailConfirmed == true の場合、
                                 // パスワード入力失敗回数でロックアウトするかは、設定（UserLockoutEnabledByDefault）で決める。
                                 // **入力した値ではなく、引いた利用者の利用者名で署名する**（#151）。
@@ -342,10 +366,24 @@ namespace MultiPurposeAuthSite.Controllers
                             Fido2User fido2User = FIDO.DataProvider.GetUserByCredential(clientResponse.RawId);
                             ApplicationUser user = fido2User == null ? null : await UserManager.FindByNameAsync(fido2User.Name);
 
+                            bool refusedOnlyByIdFederation = false;
+
                             if (user == null)
                             {
                                 // 資格情報の持ち主が居ない（削除済みなど）
                                 signInStatus = AspNetId.SignInResult.Failed;
+                            }
+                            // **ID 連携だけでサインインさせるドメインの利用者は、パスキーでサインインさせない**（#639）。
+                            //   assertion の検証を通った後（持ち主が分かってから）に断り、画面に理由を出す（2 段目の結果として返す）。
+                            else if (!AccountLink.MaySignInWithoutIdFederation(user.Email))
+                            {
+                                Logging.MyOperationTrace(string.Format(
+                                    "Rejected a passkey sign-in of {0}({1}) because the domain of the e-mail address signs in only by an ID federation. (email_domains)",
+                                    user.Id, user.UserName));
+
+                                refusedOnlyByIdFederation = true;
+                                temp = FIDO.WebAuthnHelper.ToErrorJson(
+                                    new InvalidOperationException(Resources.AccountViews.SignInOnlyByIdFederation));
                             }
                             // **ロックアウトの間も通す**（#569。脅威の一覧の THR-MPAS-BF-4）。
                             //   ロックアウトは、パスワード（と 2FA のコード）を当てる試みの失敗で掛かる。
@@ -365,7 +403,10 @@ namespace MultiPurposeAuthSite.Controllers
                                 signInStatus = AspNetId.SignInResult.Success;
                             }
 
-                            return VerifySignInStatus(signInStatus, model, user);
+                            if (!refusedOnlyByIdFederation)
+                            {
+                                return VerifySignInStatus(signInStatus, model, user);
+                            }
                         }
                         catch (Exception e)
                         {

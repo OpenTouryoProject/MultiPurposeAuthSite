@@ -39,6 +39,7 @@
 //*  2026/12/29  玄人 幸道         受けるメソッドを GET と POST に明示した（.NET のコード分析の CA5395。#602）
 //*  2026/12/30  玄人 幸道         SAML2 の ID 連携の ACS が断ったときの操作ログに、理由の名前と要求の ID を足した（#631）
 //*  2026/12/31  玄人 幸道         上流の登録が作らないとした上流（create_users=false）からは、初めて来た利用者を作らずに断る（OIDC・SAML2。#633）
+//*  2026/12/31  玄人 幸道         ID 連携だけでサインインさせるドメインの利用者は、そのドメインを書いた上流からの ID 連携でだけサインインさせる（OIDC・SAML2。#639）
 //**********************************************************************************
 
 /*
@@ -644,6 +645,15 @@ namespace MultiPurposeAuthSite.Controllers
                 return View("ExternalLoginFailure");
             }
 
+            // **ID 連携だけでサインインさせるドメインのメアドは、そのドメインを書いた上流からだけ受ける**（#639）。
+            //   **上流が返したメアドで見る**（初めての利用者を作る・メアドで結び付く経路）。結び付いた利用者は、下で利用者の行のメアドでも見る。
+            ActionResult refusedByDomain = this.RefuseIdFederationOnlyByOtherUpstream(email, null);
+
+            if (refusedByDomain != null)
+            {
+                return refusedByDomain;
+            }
+
             if (!string.IsNullOrWhiteSpace(email) && !string.IsNullOrWhiteSpace(name))
             {
                 // クレーム情報（e-mail, name情報）を取得できた。
@@ -653,6 +663,14 @@ namespace MultiPurposeAuthSite.Controllers
 
                 if (user != null)
                 {
+                    // **結び付いた利用者の行のメアドでも見る**（上流が返すメアドが、利用者の行と違うことがある。#639）。
+                    ActionResult refusedLinkedByDomain = this.RefuseIdFederationOnlyByOtherUpstream(user.Email, user);
+
+                    if (refusedLinkedByDomain != null)
+                    {
+                        return refusedLinkedByDomain;
+                    }
+
                     // 既存の外部ログインがある場合。
 
                     // ユーザーが既に外部ログインしている場合は、クレームをRemove, Addで更新し、
@@ -1232,6 +1250,15 @@ namespace MultiPurposeAuthSite.Controllers
                 return View("ExternalLoginFailure");
             }
 
+            // **ID 連携だけでサインインさせるドメインのメアドは、そのドメインを書いた上流からだけ受ける**（#639）。
+            //   **上流が返したメアドで見る**（初めての利用者を作る・メアドで結び付く経路）。結び付いた利用者は、下で利用者の行のメアドでも見る。
+            ActionResult refusedByDomain = this.RefuseIdFederationOnlyByOtherUpstream(email, null);
+
+            if (refusedByDomain != null)
+            {
+                return refusedByDomain;
+            }
+
             Claim nameClaim = new Claim(OAuth2AndOIDCConst.UrnSubjectClaim, federationKey);
             Claim emailClaim = new Claim(OAuth2AndOIDCConst.UrnEmailClaim, email);
 
@@ -1240,6 +1267,14 @@ namespace MultiPurposeAuthSite.Controllers
 
             if (user != null)
             {
+                // **結び付いた利用者の行のメアドでも見る**（上流が返すメアドが、利用者の行と違うことがある。#639）。
+                ActionResult refusedLinkedByDomain = this.RefuseIdFederationOnlyByOtherUpstream(user.Email, user);
+
+                if (refusedLinkedByDomain != null)
+                {
+                    return refusedLinkedByDomain;
+                }
+
                 // 既存の外部ログインがある場合。
                 // **同じ種類の古いクレームを消してから足す**（#294）。
                 idResult = await this.ReplaceClaimAsync(user, emailClaim);
@@ -1536,6 +1571,32 @@ namespace MultiPurposeAuthSite.Controllers
 
         /// <summary>戻りを受けた上流の登録（結び付けで、初めての利用者を作ってよいかを見る。#633）</summary>
         private IdFederationUpstream _idFederationUpstream = null;
+
+        /// <summary>
+        /// ID 連携だけでサインインさせるドメインのメアドを、そのドメインを書いていない上流から受けたら断る（#639）
+        /// </summary>
+        /// <param name="email">メアド（上流が返した値か、結び付いた利用者の行の値）</param>
+        /// <param name="user">結び付いた利用者（まだ分からなければ null。ログに出すだけ）</param>
+        /// <returns>断るなら理由の画面、受けるなら null</returns>
+        /// <remarks>
+        /// **上流の側の認証（2FA・無効化）を、同じメアドを名乗れるほかの上流で越えさせない**（`AccountLink.MaySignInByIdFederation`）。
+        /// **ドメインがどの上流の `email_domains` にも入らなければ、何もしない**（以前と同じ）。
+        /// </remarks>
+        private ActionResult RefuseIdFederationOnlyByOtherUpstream(string email, ApplicationUser user)
+        {
+            if (AccountLink.MaySignInByIdFederation(email, this._idFederationUpstream))
+            {
+                return null;
+            }
+
+            Logging.MyOperationTrace(string.Format(
+                "Rejected an ID federation sign-in {0}by the upstream ({1}) because the domain of the e-mail address signs in only by an ID federation with other upstreams. (email_domains)",
+                user == null ? "" : string.Format("of {0}({1}) ", user.Id, user.UserName),
+                this._idFederationUpstream == null ? "" : this._idFederationUpstream.Key));
+
+            ViewBag.Reason = Resources.AccountViews.SignInOnlyByIdFederation;
+            return View("ExternalLoginFailure");
+        }
 
         /// <summary>サインインの auth_time にする、上流の認証時刻（`DecideIdFederationAuthTime` が決める。無ければ今。#563）</summary>
         private DateTime? _idFederationAuthTime = null;

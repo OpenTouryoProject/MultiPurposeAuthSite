@@ -30,6 +30,7 @@
 //*  2026/12/18  玄人 幸道         E2E 専用の、古い形のパスワードのテスト利用者のフックを足した（#575）
 //*  2026/12/18  玄人 幸道         サインアウト（/Account/Logout）を、偽造防止のトークン付きの POST だけで受け、GET は確認の画面にした（ASVS 5.0.0 3.5.3。#568）
 //*  2026/12/21  玄人 幸道         サインアウトで SecurityStamp を変えず、その端末のセッションだけを終えるようにした（#579）
+//*  2026/12/31  玄人 幸道         ID 連携だけでサインインさせるドメインの利用者を、パスワードのサインインで断るようにした（#639）
 //**********************************************************************************
 
 /*
@@ -185,6 +186,45 @@ namespace MultiPurposeAuthSite.Controllers
                             // EmailConfirmedになっているか確認する。
                             if (await UserManager.IsEmailConfirmedAsync(user.Id))
                             {
+                                // **ID 連携だけでサインインさせるドメインの利用者は、パスワードでサインインさせない**（#639）。
+                                //   **パスワードが合ったときだけ、理由を出す**（合わなければ今と同じ応答。利用者の有無と、
+                                //   どのドメインが対象かを、パスワード無しで見分けさせない。#294）。
+                                //   **サインインせずに照合する**（ASP.NET Identity 2 の SignInManager には、サインインしない照合が無い）。
+                                //   失敗の数えとロックアウトは、PasswordSignInAsync と同じに扱う（ロックアウト中は照合しない・合えば数えを戻す・
+                                //   合わなければ数え、ロックアウトに達したらロックアウトの画面）。
+                                if (!AccountLink.MaySignInWithoutIdFederation(user.Email))
+                                {
+                                    if (await UserManager.IsLockedOutAsync(user.Id))
+                                    {
+                                        return View("Lockout");
+                                    }
+
+                                    if (!await UserManager.CheckPasswordAsync(user, model.Password))
+                                    {
+                                        if (Config.UserLockoutEnabledByDefault)
+                                        {
+                                            await UserManager.AccessFailedAsync(user.Id);
+
+                                            if (await UserManager.IsLockedOutAsync(user.Id))
+                                            {
+                                                return View("Lockout");
+                                            }
+                                        }
+
+                                        ModelState.AddModelError("", Resources.AccountController.Login_Error);
+                                        return View(model);
+                                    }
+
+                                    await UserManager.ResetAccessFailedCountAsync(user.Id);
+
+                                    Logging.MyOperationTrace(string.Format(
+                                        "Rejected a password sign-in of {0}({1}) because the domain of the e-mail address signs in only by an ID federation. (email_domains)",
+                                        user.Id, user.UserName));
+
+                                    ModelState.AddModelError("", Resources.AccountViews.SignInOnlyByIdFederation);
+                                    return View(model);
+                                }
+
                                 // EmailConfirmed == true の場合、
                                 // パスワード入力失敗回数でロックアウトするかは、設定（UserLockoutEnabledByDefault）で決める。
                                 // **入力した値ではなく、引いた利用者の利用者名で署名する**（#151）。

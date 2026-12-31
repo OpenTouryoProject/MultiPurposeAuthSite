@@ -24,6 +24,7 @@
 //*  2026/12/10  玄人 幸道         ID 連携・外部ログインで、外部ログインの行に入らない長さの連携の鍵（sub・NameID・外部ログインの鍵）を、理由の画面で断るようにした（#518）
 //*  2026/12/15  玄人 幸道         ID 連携・外部ログインでも、2FA を有効にした利用者には 2FA を求め、メアドで自動に結び付けないようにした（#562）
 //*  2026/12/30  玄人 幸道         EnableSignupProcess=false のときは、外部ログインで新しい利用者を作らないようにした（#628）
+//*  2026/12/31  玄人 幸道         ID 連携だけでサインインさせるドメインの利用者を、外部ログインでサインインさせない・作らないようにした（#639）
 //**********************************************************************************
 
 /*
@@ -179,6 +180,15 @@ namespace MultiPurposeAuthSite.Controllers
                         return View("ExternalLoginFailure");
                     }
 
+                    // **ID 連携だけでサインインさせるドメインのメアドは、外部ログイン（ソーシャル）で受けない**（#639）。
+                    //   **作る・メアドで結び付く経路は、外部サービスが返したメアドで見る。** 結び付いた利用者は、下で利用者の行のメアドでも見る。
+                    ActionResult refusedByDomain = this.RefuseExternalSignInOnlyByIdFederation(email, null);
+
+                    if (refusedByDomain != null)
+                    {
+                        return refusedByDomain;
+                    }
+
                     if (!string.IsNullOrWhiteSpace(email))
                     {
                         // クレーム情報（e-mail情報）を取得できた（name は無くてよい。#294）。
@@ -188,6 +198,14 @@ namespace MultiPurposeAuthSite.Controllers
 
                         if (user != null)
                         {
+                            // **結び付いた利用者の行のメアドでも見る**（#639）。
+                            ActionResult refusedLinkedByDomain = this.RefuseExternalSignInOnlyByIdFederation(user.Email, user);
+
+                            if (refusedLinkedByDomain != null)
+                            {
+                                return refusedLinkedByDomain;
+                            }
+
                             // 既存の外部ログインがある場合。
 
                             // ユーザーが既に外部ログインしている場合は、クレームをRemove, Addで更新し、
@@ -572,5 +590,28 @@ namespace MultiPurposeAuthSite.Controllers
         }
 
         #endregion
+
+        /// <summary>ID 連携だけでサインインさせるドメインのメアドなら、外部ログイン（ソーシャル）を断る（#639）</summary>
+        /// <param name="email">メアド（外部サービスが返した値か、結び付いた利用者の行の値）</param>
+        /// <param name="user">結び付いた利用者（まだ分からなければ null。ログに出すだけ）</param>
+        /// <returns>断るなら理由の画面、受けるなら null</returns>
+        /// <remarks>
+        /// **外部ログインは、ID 連携の上流ではない**（`AccountLink.MaySignInWithoutIdFederation`）。
+        /// **ドメインがどの上流の `email_domains` にも入らなければ、何もしない**（以前と同じ）。
+        /// </remarks>
+        private ActionResult RefuseExternalSignInOnlyByIdFederation(string email, ApplicationUser user)
+        {
+            if (AccountLink.MaySignInWithoutIdFederation(email))
+            {
+                return null;
+            }
+
+            Logging.MyOperationTrace(string.Format(
+                "Rejected an external sign-in {0}because the domain of the e-mail address signs in only by an ID federation. (email_domains)",
+                user == null ? "" : string.Format("of {0}({1}) ", user.Id, user.UserName)));
+
+            ViewBag.Reason = Resources.AccountViews.SignInOnlyByIdFederation;
+            return View("ExternalLoginFailure");
+        }
     }
 }

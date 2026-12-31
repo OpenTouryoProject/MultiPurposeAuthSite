@@ -32,14 +32,19 @@
 //*  2026/11/06  玄人 幸道         コメントの設定キー SpRp_Isser を、改名後の SpRp_Issuer にした（OpenTouryo#666。#339）
 //*  2026/12/16  玄人 幸道         上流の登録に、認可応答に iss を求めるか（require_authorization_response_iss・単数キー IdFederationRequireAuthorizationResponseIss）を足した（RFC 9207 §2.4。#549）
 //*  2026/12/31  玄人 幸道         上流の登録に、初めて来た利用者を作るか（create_users・単数キー IdFederationCreateUsers）を足した（#633）
+//*  2026/12/31  玄人 幸道         上流の登録に、ID 連携だけでサインインさせるメアドのドメイン（email_domains・単数キー IdFederationEmailDomains）を足した（#639）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.ViewModels;
 using MultiPurposeAuthSite.Util.Sts;
+using MultiPurposeAuthSite.Log;
 
+using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 
 using Touryo.Infrastructure.Framework.Authentication;
+using Touryo.Infrastructure.Public.Log;
 
 namespace MultiPurposeAuthSite.Co
 {
@@ -149,6 +154,27 @@ namespace MultiPurposeAuthSite.Co
         /// **`EnableSignupProcess` はここに効かない**（#628 で、ID 連携は閉じないと決めた）。
         /// </remarks>
         public bool CreateUsers { get; set; } = true;
+
+        /// <summary>
+        /// ID 連携だけでサインインさせる、メアドのドメイン（#639）
+        /// </summary>
+        /// <remarks>
+        /// **メアドのドメインが、どこかの上流のこの一覧に入る利用者は、そのドメインを書いた上流からの ID 連携でだけサインインできる**
+        /// （`AccountLink.MaySignInByIdFederation`）。**パスワード・パスキー・ROPC・外部ログイン（ソーシャル）でのサインインと、ほかの上流からの ID 連携を断る**
+        /// （`AccountLink.MaySignInWithoutIdFederation`）。**上流の側の認証（2FA・無効化）を、下流のパスワードや別の上流で越えさせないため。**
+        /// **管理者も例外にしない**（上流が止まったときの備えは、一覧に入らないメアドの管理者を置くこと）。
+        ///
+        /// | 出どころ | 書き方 |
+        /// |---|---|
+        /// | 設定の行（`IdFederationUpstreams`） | 行の `email_domains` |
+        /// | 単数キーの上流（OIDC・SAML2 の両方） | `IdFederationEmailDomains` |
+        /// | user store の登録（表） | **列が無いので、常に空**（DDL を変えないため。`CreateUsers` と同じ扱い） |
+        ///
+        /// **空白かカンマで区切って、何件でも書ける。** **比べ方は完全一致で、大文字小文字は区別しない**（RFC 4343。サブドメインは、その名前を書き足す）。
+        /// 先頭の `@` は除く。**ドメインとして読めない値は使わず、操作ログに 1 度だけ出す**（`IdFederationUpstreams.EmailDomains`）。
+        /// **空なら何も変わらない**（以前と同じ）。
+        /// </remarks>
+        public string[] EmailDomains { get; set; } = new string[0];
 
         /// <summary>
         /// この上流へ送る `AuthnRequest` に署名する鍵（`.pfx` のパス。SAML2）
@@ -332,6 +358,18 @@ namespace MultiPurposeAuthSite.Co
             return (list.Count == 0) ? null : list[0];
         }
 
+        /// <summary>設定の全行（protocol も使えるかも問わない。user store の行は含めない）</summary>
+        /// <returns>上流の列</returns>
+        /// <remarks>
+        /// **ID 連携だけでサインインさせるドメイン（#639）を引くのに使う。** **使えない・無効にした行も含める**
+        /// （上流を止めても、そのドメインの利用者がパスワードで入れるようにならない）。
+        /// user store の行は `email_domains` の列を持たないので、含めなくても変わらない。
+        /// </remarks>
+        public static List<IdFederationUpstream> Configured()
+        {
+            return IdFederationUpstreams.FromConfig();
+        }
+
         /// <summary>設定の全行（protocol も使えるかも問わない）</summary>
         /// <returns>上流の列</returns>
         private static List<IdFederationUpstream> FromConfig()
@@ -418,6 +456,7 @@ namespace MultiPurposeAuthSite.Co
                 SigningPfxFilePath = row.SigningPfxFilePath,
                 SigningPfxPassword = row.SigningPfxPassword
                 //  **表には `create_users` の列が無い**ので、作る（既定の true。#633）。
+                //  **`email_domains` の列も無い**ので、空（#639）。
             };
         }
 
@@ -454,7 +493,9 @@ namespace MultiPurposeAuthSite.Co
                 RequireAuthorizationResponseIss = IdFederationUpstreams.OptionalBool(
                     IdFederationUpstreams.Value(attributes, "require_authorization_response_iss")),
                 CreateUsers = IdFederationUpstreams.CreateUsers(
-                    IdFederationUpstreams.Value(attributes, "create_users"))
+                    IdFederationUpstreams.Value(attributes, "create_users")),
+                EmailDomains = IdFederationUpstreams.EmailDomains(
+                    IdFederationUpstreams.Value(attributes, "email_domains"))
             };
         }
 
@@ -483,7 +524,8 @@ namespace MultiPurposeAuthSite.Co
                 UserInfoEndpoint = Config.IdFederationUserInfoEndpoint,
                 RequireAuthorizationResponseIss = IdFederationUpstreams.OptionalBool(
                     Config.IdFederationRequireAuthorizationResponseIss),
-                CreateUsers = IdFederationUpstreams.CreateUsers(Config.IdFederationCreateUsers)
+                CreateUsers = IdFederationUpstreams.CreateUsers(Config.IdFederationCreateUsers),
+                EmailDomains = IdFederationUpstreams.EmailDomains(Config.IdFederationEmailDomains)
             };
         }
 
@@ -501,7 +543,8 @@ namespace MultiPurposeAuthSite.Co
                 MetadataUrl = Config.IdFederationSaml2MetadataUrl,
                 CerFilePath = Config.IdFederationSaml2CerFilePath,
                 SsoEndpoint = Config.IdFederationSaml2RequestEndpoint,
-                CreateUsers = IdFederationUpstreams.CreateUsers(Config.IdFederationCreateUsers)
+                CreateUsers = IdFederationUpstreams.CreateUsers(Config.IdFederationCreateUsers),
+                EmailDomains = IdFederationUpstreams.EmailDomains(Config.IdFederationEmailDomains)
             };
         }
 
@@ -568,6 +611,77 @@ namespace MultiPurposeAuthSite.Co
             bool parsed;
 
             return bool.TryParse(value, out parsed) && parsed;
+        }
+
+        /// <summary>読めずに使わなかった `email_domains` の値（操作ログに 1 度だけ出す。#639）</summary>
+        private static readonly ConcurrentDictionary<string, bool> IgnoredEmailDomains = new ConcurrentDictionary<string, bool>();
+
+        /// <summary>`email_domains` を読む（#639）</summary>
+        /// <param name="value">値（空白かカンマで区切った列挙）</param>
+        /// <returns>ドメインの列（小文字。重ねは除く。無ければ空の列）</returns>
+        /// <remarks>
+        /// **前後の空白と、先頭の `@` は除き、小文字にそろえる**（ドメインは大文字小文字を区別しない。RFC 4343）。
+        /// **ドメインとして読めない値（`@`・空白・制御文字・`/`・`\`・`:` を含む、`.` で始まるか終わる、253 文字を超える）は使わない。**
+        /// 使わなかった値は、**操作ログに 1 度だけ出す**（上流の一覧は要求のたびに組み立てるので、毎回は出さない）。
+        /// </remarks>
+        public static string[] EmailDomains(string value)
+        {
+            List<string> ret = new List<string>();
+
+            foreach (string token in (value ?? "").Split(
+                new char[] { ' ', ',', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string domain = token.Trim();
+
+                if (domain.StartsWith("@"))
+                {
+                    domain = domain.Substring(1);
+                }
+
+                domain = domain.ToLowerInvariant();
+
+                if (!IdFederationUpstreams.IsDomainName(domain))
+                {
+                    if (IdFederationUpstreams.IgnoredEmailDomains.TryAdd(token, true))
+                    {
+                        Logging.MyOperationTrace(string.Format(
+                            "Ignored an unreadable value of email_domains ({0}) of the ID federation upstreams.",
+                            LogSanitizer.Sanitize(token)));
+                    }
+
+                    continue;
+                }
+
+                if (!ret.Contains(domain))
+                {
+                    ret.Add(domain);
+                }
+            }
+
+            return ret.ToArray();
+        }
+
+        /// <summary>メアドのドメインとして使える形か（#639）</summary>
+        /// <param name="domain">小文字にそろえたドメイン</param>
+        /// <returns>使えるなら true</returns>
+        private static bool IsDomainName(string domain)
+        {
+            if (string.IsNullOrEmpty(domain) || 253 < domain.Length
+                || domain.StartsWith(".") || domain.EndsWith("."))
+            {
+                return false;
+            }
+
+            foreach (char c in domain)
+            {
+                if (char.IsWhiteSpace(c) || char.IsControl(c)
+                    || c == '@' || c == '/' || c == '\\' || c == ':')
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>enabled を読む（空・未設定は有効）</summary>

@@ -3611,6 +3611,7 @@ SPRP←(4)←下流IdP←(3)←上流IdP
 | `signing_pfx_password` | 上記 `.pfx` のパスワード（**空なら共通設定**。**DB では暗号化して保管する**。#297） | － | ○ |
 | `require_authorization_response_iss` | **認可応答に `iss` を求めるか**（RFC 9207 §2.4。#549）。**`true` なら `iss` の無い応答を断り、`false` なら求めない。空なら上流の discovery の `authorization_response_iss_parameter_supported` で決める**（true なら求める。discovery を読めない・`issuer` が違えば求めない）。読めない値は `true`。**user store の登録（表）には列が無い**ので、表の行は空と同じ | ○ | － |
 | `create_users` | **この上流から初めて来た利用者を作るか**（#633）。**空なら作る**（以前と同じ。`Role_User`・`Role_Admin` も付く）。**`false` なら作らず、理由の画面で断る** — **その上流の利用者は、事前に登録（ID の同期）しておく**。事前に登録した利用者には、初めての ID 連携で、**上流が検証済みと言ったメアド**で結び付く（`RequireVerifiedEmailForAccountLinking`。#140）。一度結び付いた利用者は、印によらずサインインできる。読めない値は `false`（作らない側に倒す）。**`EnableSignupProcess` は効かない**（#628）。**user store の登録（表）には列が無い**ので、表の行は常に作る | ○ | ○ |
+| `email_domains` | **この上流からの ID 連携でだけサインインさせる、メアドのドメイン**（#639）。**空白かカンマで区切って列挙する**（例：`corp.example sub.corp.example`）。**比べ方は完全一致で、大文字小文字は区別しない**（サブドメインは、その名前を書き足す。先頭の `@` は除く）。**そのドメインのメアドの利用者は、パスワードのサインイン・パスキー（net10.0 版）・ROPC・外部ログイン（ソーシャル）でサインインできず、ほかの上流からの ID 連携も断る** — **上流の側の認証（2FA・退職による無効化など）を、下流のパスワードや別の上流で越えさせないため**。パスワードのサインインは、パスワードが合ったときだけ理由を出す（合わなければ今と同じ応答）。ROPC は `invalid_grant`。**管理者も例外にしない**（上流が止まったときに備えるなら、一覧に入らないメアドの管理者を置く）。**無効にした行（`enabled=false`）のドメインも数える**（上流を止めても、パスワードで入れるようにならない）。**空なら何も変わらない**（以前と同じ）。読めない値（`@`・空白などを含む）は使わず、操作ログに出す。**user store の登録（表）には列が無い**ので、表の行には書けない | ○ | ○ |
 
 ```jsonc
 "IdFederationUpstreams": {
@@ -3720,6 +3721,7 @@ SPRP←(4)←下流IdP←(3)←上流IdP
 | `IdFederationOidcCerFilePath` | `…/X509/SHA256RSA_Server.cer` | **上流の `id_token` の署名を検証する証明書**（`.cer` のパス）。**空なら従来どおり** |
 | `IdFederationRequireAuthorizationResponseIss` | （空） | **上流の認可応答に `iss` を求めるか**（RFC 9207 §2.4。#549）。**空なら上流の discovery の `authorization_response_iss_parameter_supported` で決める**（行の `require_authorization_response_iss` と同じ） |
 | `IdFederationCreateUsers` | （空） | **単数キーの上流（OIDC・SAML2 の両方）から初めて来た利用者を作るか**（#633）。**空なら作る。`false` なら作らない**（行の `create_users` と同じ） |
+| `IdFederationEmailDomains` | （空） | **単数キーの上流（OIDC・SAML2 の両方）からの ID 連携でだけサインインさせる、メアドのドメイン**（#639。空白かカンマで区切って列挙）。行の `email_domains` と同じ |
 
 **どれかを書けば、上流の鍵で検証する**（Open棟梁 [#601](https://github.com/OpenTouryoProject/OpenTouryo/issues/601) の版へ、
 **鍵・`iss`・`aud` を渡す**）。

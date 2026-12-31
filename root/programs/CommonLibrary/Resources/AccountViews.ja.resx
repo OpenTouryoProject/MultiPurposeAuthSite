@@ -147,6 +147,9 @@
   <data name="ExternalLoginSignupDisabled" xml:space="preserve">
     <value>このサイトは、この外部サービスでのサインインで新しいアカウントを作りません。管理者にアカウントを作ってもらってから、サインインし直してください。</value>
   </data>
+  <data name="SignInOnlyByIdFederation" xml:space="preserve">
+    <value>このアカウントは、メール アドレスのドメインに決められた外部サービスとの ID 連携でだけサインインできます。その外部サービスでサインインしてください。</value>
+  </data>
   <data name="ExternalLoginValueTooLong" xml:space="preserve">
     <value>この外部サービスから受け取った値（メール アドレス・利用者名・識別子）が長すぎるため、アカウントを作成・結び付けできませんでした。</value>
   </data>

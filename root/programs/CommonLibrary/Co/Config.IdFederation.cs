@@ -32,6 +32,7 @@
 //*  2026/11/06  玄人 幸道         コメントの設定キーを、#339 の後の名前と役割に合わせた（OpenTouryo#666。#339）
 //*  2026/12/16  玄人 幸道         単数キーの上流の IdFederationRequireAuthorizationResponseIss を足した（RFC 9207 §2.4。#549）
 //*  2026/12/31  玄人 幸道         単数キーの上流から初めて来た利用者を作るか（IdFederationCreateUsers）を足した（#633）
+//*  2026/12/31  玄人 幸道         単数キーの上流で、ID 連携だけでサインインさせるメアドのドメイン（IdFederationEmailDomains）を足した（#639）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -191,6 +192,22 @@ namespace MultiPurposeAuthSite.Co
             get
             {
                 return GetConfigParameter.GetConfigValue("IdFederationCreateUsers");
+            }
+        }
+
+        /// <summary>
+        /// IDフェデレーション時に、単数キーの上流（OIDC・SAML2）からの ID 連携でだけサインインさせる、メアドのドメイン（#639）
+        /// </summary>
+        /// <remarks>
+        /// **空白かカンマで区切って、何件でも書ける**（完全一致。大文字小文字は区別しない）。**空なら何も変わらない**（以前と同じ）。
+        /// このドメインのメアドの利用者は、**パスワード・パスキー・ROPC・外部ログインでサインインできず、ほかの上流からの ID 連携も断る**
+        /// （`IdFederationUpstream.EmailDomains`）。複数の上流の登録（`IdFederationUpstreams`）では、行の `email_domains` に書く。
+        /// </remarks>
+        public static string IdFederationEmailDomains
+        {
+            get
+            {
+                return GetConfigParameter.GetConfigValue("IdFederationEmailDomains");
             }
         }
 
