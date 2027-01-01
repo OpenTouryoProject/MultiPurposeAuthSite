@@ -22075,6 +22075,125 @@ JWT のデコードと署名検証は、実装側のコードを使わず独立�
 - 別の利用者名・大文字にしたメアド：サインアップの画面を出し直し、エラーを出す
 - 別の利用者は作られない
 
+## RT-648.1 発行者（`software_statement` の発行者）の管理画面は、`SystemAdmin` でなければ開かず、作れない
+
+| | |
+|---|---|
+| 観点 | **発行者の登録は配備全体のもの**（動的登録で受ける `software_statement` の鍵と、与える上限）なので、**`SystemAdmin` だけが編める**（`UsersAdmin`・`RolesAdmin`・`IdFederationAdmin` と同じ門番）。**雛形のテスト利用者は `User`・`Admin` しか持たない**ので、その利用者で、**一覧・作成の画面が開かないこと**と、**作成の POST で行ができないこと**を測る。**作れないことは、同じ鍵で管理者が作れること**で確かめる（できていれば、管理者の作成は同じ鍵で断られる）。 |
+| 根拠 | OWASP ASVS 5.0.0 8.2.1 / ANALYSIS-IdP.configuration.md 6 節 / #648 |
+| テスト | `RT64801_発行者の管理画面はSystemAdminでなければ開かず作れない` |
+
+**手順**
+
+1. テスト利用者でサインインする（管理者とは別の入れ物）
+1. 一覧と作成の画面を開く
+1. 作成の POST を送る（偽造防止のトークンは、開ける画面から取る）
+1. 管理者が、同じ鍵で作る
+
+**検証（合否を判定する）**
+
+- テスト利用者でサインインできている
+- **一覧が開かない**
+- **作成の画面が開かない**
+- **管理者は同じ鍵で作れる**（テスト利用者の POST で、行ができていない）
+- 管理者の一覧に、その行が在る（管理者なら開け、作れる）
+
+**観測（判定しない）**
+
+- 断り方
+  - **門番は例外を投げる**ので、エラー画面になる（`UsersAdmin` と同じ振る舞い）。
+- POST の応答
+
+## RT-648.2 クライアントの登録の画面は、`User` のロールだけの利用者では開かず、登録も削除もできない
+
+| | |
+|---|---|
+| 観点 | **クライアントの登録の画面は `SystemAdmin`・`Admin` のロールに限る**（`[Authorize(Roles = Const.Role_SystemAdminOrAdmin)]`）。**一覧・作成（GET・POST）・削除のすべてのアクションに門番がある**ので、**`User` のロールだけの使い捨ての利用者**で、**一覧と作成の画面が開かないこと**、**作成の POST で登録ができないこと**（同じ `client_id` で、`Admin` のテスト利用者が作れること）、**削除の POST で、ほかの利用者の登録が消えないこと**を測る。 |
+| 根拠 | OWASP ASVS 5.0.0 8.2.1 / ANALYSIS-IdP.configuration.md 6 節 / #648 |
+| テスト | `RT64802_クライアントの登録の画面はUserのロールだけでは開かず登録も削除もできない` |
+
+**手順**
+
+1. テスト利用者（Admin）が、消されてはならない登録を 1 件作る
+1. User のロールだけの利用者でサインインし、一覧と作成の画面を開く
+1. 作成の POST を送る（client_id を決めて）
+1. 削除の POST を、テスト利用者の登録に送る
+1. テスト利用者が、(3) と同じ client_id で作る
+
+**検証（合否を判定する）**
+
+- **一覧が開かない**
+- **作成の画面が開かない**
+- **テスト利用者の登録が残る**
+- **同じ client_id で作れる**（(3) の POST で、登録ができていない）
+
+**観測（判定しない）**
+
+- 断り方
+  - **ロールの門番**（`[Authorize(Roles = …)]`）は、net10.0 版では拒否の画面へ、net48 版ではサインインの画面へ送る。
+- 作成の POST の応答
+- 削除の POST の応答
+  - **削除は所有者でも照合する**（`GetByOwnerAndClientID`）ので、門番を外しても、ほかの利用者の登録は消えない。**ここで測るのは、門番と所有者の照合の両方を合わせた結果**である。
+
+## RT-648.3 動的登録の `POST`・`PUT` に登録種別（`client_mode`）を足しても、登録種別は `normal` のまま
+
+| | |
+|---|---|
+| 観点 | **登録種別（normal・fapi1・fapi2・fapi_ciba）は、AS がクライアントに課すプロファイル**であり、**RP が自分で選ぶ項目ではない**（RFC 7591 §2 のメタデータにも無い）。**動的登録は `normal` に決め、`PUT` は今の登録種別を変えない**（FAPI の登録に上げるのも下げるのも、管理画面から）。**要求に `client_mode` を足しても、登録の画面で見る登録種別が `normal` のままであること**を測る。 |
+| 根拠 | OWASP ASVS 5.0.0 8.2.3 / RFC 7591 §2 / ANALYSIS-IdP.configuration.md 6 節 / #648 |
+| テスト | `RT64803_動的登録の要求に登録種別を足してもnormalのまま` |
+
+**手順**
+
+1. client_mode=fapi2 を足して登録する
+1. client_mode=fapi2 を足して PUT する
+
+**検証（合否を判定する）**
+
+- 登録できる（知らないメタデータは無視する。RFC 7591 §2）
+- **登録種別は normal**
+- 応答に client_mode を返さない
+- PUT は 200
+- **登録種別は normal のまま**
+
+## RT-648.4 クライアントの登録の画面の POST に、画面に欄の無い項目（所有者・`registration_access_token` のハッシュ・EC の公開鍵）を足しても受けない
+
+| | |
+|---|---|
+| 観点 | **画面は、サインインしている利用者が自分の登録を作る口**であり、**所有者（`OwnerUserId`）はサーバの側で決め**、**`registration_access_token` は動的登録だけが作り**、**EC の公開鍵は動的登録の `jwks` か構成ファイルからだけ入る**（画面に欄が無い。`RT-307.28`）。**以前は、作成の POST に足したハッシュと EC の鍵を、そのまま保管した** — 自分で決めたトークンで、**動的登録を通らずに、その登録の管理の API（RFC 7592）を使えた**（#648）。**`sector_identifier_uri`・`request_uris` は `RT-364.*`・`RT-374.*` が測る。** |
+| 根拠 | OWASP ASVS 5.0.0 8.2.3 / RFC 7592 §2.1・§5 / ANALYSIS-IdP.configuration.md 6 節 / #648 |
+| テスト | `RT64804_登録の画面のPOSTに欄の無い項目を足しても受けない` |
+
+**手順**
+
+1. 作成の POST に、欄の無い 3 項目を足す
+1. 自分で決めたトークンで、管理の API（RFC 7592 の GET）を呼ぶ
+1. EC の鍵で署名した client_assertion で、client_credentials を引き換える
+
+**検証（合否を判定する）**
+
+- **所有者は、サインインしている利用者のまま**（その利用者の一覧に在る）
+- **HTTP の状態は 401**（その登録に、管理のトークンは無い）
+- **error は invalid_client**（EC の鍵は登録されていない）
+- access_token を出さない
+
+## RT-648.5 JWE の鍵の暗号化に、RSA1_5（RSAES-PKCS1-v1_5）を広告しない
+
+| | |
+|---|---|
+| 観点 | **ASVS 5.0.0 の付録 C は、RSA-PKCS#1 v1.5 による鍵の暗号化を禁じる**（Bleichenbacher 型の攻撃。RFC 8725 §3.2 も避けるよう求める）。**MPAS の JWE は id_token の暗号化だけで、鍵の暗号化は RSA-OAEP**（Open棟梁 の `JWE_RsaOaepAesGcm`）、**登録で alg を選べない**ので、**広告する一覧が、暗号化に使う alg の全部**である。**一覧に RSA1_5 が無く、RSA-OAEP だけであること**を測る。 |
+| 根拠 | OWASP ASVS 5.0.0 11.3.1・Appendix C / OIDC Discovery 1.0 §3 / #648 |
+| テスト | `RT64805_JWEの鍵の暗号化にRSA1_5を広告しない` |
+
+**検証（合否を判定する）**
+
+- **`id_token_encryption_alg_values_supported` に RSA1_5 が無い**
+- `id_token_encryption_alg_values_supported` は RSA-OAEP だけ
+- `userinfo_encryption_alg_values_supported` に RSA1_5 が無い
+- `request_object_encryption_alg_values_supported` に RSA1_5 が無い
+- `authorization_encryption_alg_values_supported` に RSA1_5 が無い
+- `introspection_encryption_alg_values_supported` に RSA1_5 が無い
+
 # FA. FAPI（クライアント登録ごとに通る経路）
 
 ## FA-1.1 client_mode=fapi1 のクライアントは、client_secret でも、PKCE(S256) だけ（クライアント認証なし）でも認可コードを引き換えられず、private_key_jwt なら引き換えられる

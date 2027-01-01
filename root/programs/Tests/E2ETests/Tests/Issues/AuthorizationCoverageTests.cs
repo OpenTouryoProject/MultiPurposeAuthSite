@@ -453,7 +453,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 + "**以前は、作成の POST に足したハッシュと EC の鍵を、そのまま保管した** — 自分で決めたトークンで、"
                 + "**動的登録を通らずに、その登録の管理の API（RFC 7592）を使えた**（#648）。"
                 + "**`sector_identifier_uri`・`request_uris` は `RT-364.*`・`RT-374.*` が測る。**",
-                "OWASP ASVS 5.0.0 8.2.3 / RFC 7592 §3 / ANALYSIS-IdP.configuration.md 6 節 / #648");
+                "OWASP ASVS 5.0.0 8.2.3 / RFC 7592 §2.1・§5 / ANALYSIS-IdP.configuration.md 6 節 / #648");
 
             r.Target("POST /Manage/AddSaml2OAuth2Data（OwnerUserId・RegistrationAccessToken・JwkECDsaPublickey を足す）→ 一覧・GET registration_client_uri・POST /token（ES256 の client_assertion）");
 
@@ -467,6 +467,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 Assert.True(AuthorizationCoverageTests.IsRedirect(
                     await UsersAdmin.CreateAsync(admin, victimName, victimName + "@example.com", "User")),
                     "前提: ほかの利用者を作れること");
+
+                string clientId = "";
 
                 try
                 {
@@ -496,6 +498,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                             { "JwkECDsaPublickey", Base64Url.Encode(System.Text.Encoding.UTF8.GetBytes(JwsSigner.PublicEcJwk(owner))) }
                         });
 
+                    clientId = registered.ClientId;
+
                     Assert.False(string.IsNullOrEmpty(registered.ClientId), "前提: 登録できること");
 
                     List<string> ids = await ManageClientRegistration.ListAsync(owner);
@@ -523,11 +527,15 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                     r.VerifyEqual("**error は invalid_client**（EC の鍵は登録されていない）", "invalid_client", token.Error ?? "（無い）");
                     r.Verify("access_token を出さない", string.IsNullOrEmpty(token.AccessToken),
                         "出さない", string.IsNullOrEmpty(token.AccessToken) ? "出さない" : "**出した**");
-
-                    await ManageClientRegistration.RemoveOneAsync(owner, registered.ClientId);
                 }
                 finally
                 {
+                    //  **途中で落ちても、作った登録を残さない**（別モデルのレビューの指摘）。
+                    if (!string.IsNullOrEmpty(clientId))
+                    {
+                        await ManageClientRegistration.RemoveOneAsync(owner, clientId);
+                    }
+
                     await UsersAdmin.DeleteByUserNameAsync(admin, victimName);
                 }
             });

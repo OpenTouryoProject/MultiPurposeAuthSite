@@ -209,7 +209,8 @@
 | 利用者 | `Id`・SecurityStamp・パスワードのハッシュ・ロックアウトの数え | サーバだけ |
 | クライアントの登録 | 所有者（`OwnerUserId`） | サーバだけ（画面はサインインしている利用者、動的登録はトークンの利用者） |
 | クライアントの登録 | 登録種別（`client_mode`） | 画面（`SystemAdmin`・`Admin`）だけ。**動的登録は `normal` に決める**（FAPI の登録は鍵・証明書の登録を要する） |
-| クライアントの登録 | `client_id`・`client_secret`・`registration_access_token` | サーバが作る（画面は作り直しのボタン。`client_secret` は 256 ビットの乱数） |
+| クライアントの登録 | `client_id`・`client_secret`・`registration_access_token` | サーバが作る（画面は作り直しのボタン。`client_secret` は 256 ビットの乱数。**`registration_access_token` は動的登録だけが作り、画面の POST に足しても受けない**。#648） |
+| クライアントの登録 | EC の公開鍵・`sector_identifier_uri`・`request_uris` | 動的登録か構成ファイルだけ（**画面に欄が無く、画面の POST に足しても受けない**。更新は現行の行から持ち越す。#364・#374・#648） |
 | `/userinfo` の応答 | クレーム | トークンの scope の分だけ出す（`profile`・`email`・`phone`・`address`・`roles`。`TC-6.5`） |
 
 - **口・ロール・登録の項目を足したら、この節の表を直す**（8 節）
