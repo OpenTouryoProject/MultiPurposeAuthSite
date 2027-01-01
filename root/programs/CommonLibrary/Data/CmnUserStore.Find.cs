@@ -35,6 +35,7 @@
 //*  2026/12/20  玄人 幸道         STS 専用モードのテスト用の利用者を 1 か所で作り、利用者名でも引く（#594）
 //*  2026/12/20  玄人 幸道         STS 専用モードでは、外のストア（IExternalUserDirectory）で引いてから影の行を返す（#595）
 //*  2027/01/01  玄人 幸道         net48 版も、利用者名で引くときは正規化した列で比べる（3 方言。#645）
+//*  2027/01/02  玄人 幸道         STS 専用モードの影の行の SecurityStamp を、暗号論的な乱数の 160 ビット（RandomToken）で作る（#647）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -136,7 +137,8 @@ namespace MultiPurposeAuthSite.Data
                     user = ApplicationUser.CreateUser(external.UserName, external.Email, external.EmailConfirmed);
                     user.Id = external.Id;
                     //  **SecurityStamp は、行を作るときに決める**（サインアウトで変える。#559）
-                    user.SecurityStamp = Guid.NewGuid().ToString();
+                    //    **暗号論的な乱数の 160 ビット**（#647。以前は UUID 1 つ。Email・SMS の 2FA のコードの鍵にもなる）
+                    user.SecurityStamp = RandomToken.Create();
                     CmnUserStore.CopyAttributes(user, external);
 
                     bool created;

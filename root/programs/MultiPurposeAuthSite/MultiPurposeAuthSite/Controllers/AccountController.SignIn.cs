@@ -31,6 +31,7 @@
 //*  2026/12/18  玄人 幸道         サインアウト（/Account/Logout）を、偽造防止のトークン付きの POST だけで受け、GET は確認の画面にした（ASVS 5.0.0 3.5.3。#568）
 //*  2026/12/21  玄人 幸道         サインアウトで SecurityStamp を変えず、その端末のセッションだけを終えるようにした（#579）
 //*  2026/12/31  玄人 幸道         ID 連携だけでサインインさせるドメインの利用者を、パスワードのサインインで断るようにした（#639）
+//*  2027/01/02  玄人 幸道         OP のセッションの値を、暗号論的な乱数の 160 ビット（RandomToken）で作る（#647）
 //**********************************************************************************
 
 /*
@@ -77,7 +78,7 @@ namespace MultiPurposeAuthSite.Controllers
 
             // **OP のセッションの識別子を作る**（#310）。
             //   **ここがセッションの始まり**である（`sid` はこの値から引く）。
-            this.SetOpSessionCookie(Guid.NewGuid().ToString("N"));
+            this.SetOpSessionCookie(MultiPurposeAuthSite.Util.Sts.RandomToken.Create()); // 暗号論的な乱数の 160 ビット（#647。以前は UUID 1 つ）
         }
 
         #region サインイン

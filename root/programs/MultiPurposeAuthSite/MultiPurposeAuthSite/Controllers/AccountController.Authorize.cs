@@ -46,6 +46,7 @@
 //*  2026/12/17  玄人 幸道         未サインインの利用者の誤った認可要求は、redirect_uri へエラーを返す前にサインインの画面へ送るようにした（RFC 9700 §4.11.2。#547）
 //*  2026/12/17  玄人 幸道         秘密を持たないクライアントの認可要求では、記録した同意で同意の画面を飛ばさないようにした（ASVS 5.0.0 10.7.1・RFC 6749 §10.2。#555）
 //*  2026/12/30  玄人 幸道         GET の認可要求と同意の送信でも、同じ名前のパラメタが 2 回来たらエラー画面にした（RFC 6749 §3.1。#630）
+//*  2027/01/02  玄人 幸道         OP のセッションの値を、暗号論的な乱数の 160 ビット（RandomToken）で作る（#647）
 //**********************************************************************************
 
 /*
@@ -184,7 +185,7 @@ namespace MultiPurposeAuthSite.Controllers
             }
 
             // OpSessionの識別子を作って
-            this.SetOpSessionCookie(Guid.NewGuid().ToString("N"));
+            this.SetOpSessionCookie(MultiPurposeAuthSite.Util.Sts.RandomToken.Create()); // 暗号論的な乱数の 160 ビット（#647。以前は UUID 1 つ）
 
             // 印を付けて、元の URL へ送り返す（ブラウザは Cookie を受け取ってから戻ってくる）
             string url = this.CurrentRequestUrl();
@@ -260,7 +261,7 @@ namespace MultiPurposeAuthSite.Controllers
             // OpSessionIDが無ければ、作ってCookieに置く。
             if (string.IsNullOrEmpty(sessionId))
             {
-                sessionId = Guid.NewGuid().ToString("N");
+                sessionId = MultiPurposeAuthSite.Util.Sts.RandomToken.Create(); // 暗号論的な乱数の 160 ビット（#647。以前は UUID 1 つ）
                 this.SetOpSessionCookie(sessionId);
             }
 

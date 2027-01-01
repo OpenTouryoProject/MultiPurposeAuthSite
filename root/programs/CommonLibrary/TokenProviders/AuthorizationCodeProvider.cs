@@ -43,6 +43,7 @@
 //*  2026/11/23  玄人 幸道         引き換えたコードを消さずに使用済みの印を立て、再利用されたら、そのコードから出したトークンを失効させる。コードに認可の ID を持たせる（RFC 6749 §4.1.2。#421）
 //*  2026/12/07  玄人 幸道         fapi2 の登録に認可エンドポイントで出すコードの寿命を 60 秒以下にし、期限をコードの中身に秒の精度で持たせる（FAPI 2.0 Security Profile §5.3.2.1 の 11。#471）
 //*  2026/12/10  玄人 幸道         Oracle では、認可コードの中身を NCLOB として渡すようにした（列を NCLOB に広げた。#514）
+//*  2027/01/02  玄人 幸道         認可コードを、暗号論的な乱数の 160 ビット（RandomToken）で作る（#647）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -421,7 +422,9 @@ namespace MultiPurposeAuthSite.TokenProviders
         public static string Create(ClaimsIdentity identity, NameValueCollection queryString,
             string client_id, bool viaAuthorizationEndpoint)
         {
-            string code = Guid.NewGuid().ToString("n") + Guid.NewGuid().ToString("n");
+            //  **暗号論的な乱数の 160 ビット**（RFC 6749 §10.10。ほかの参照の値とそろえた。#647）。
+            //    **以前は UUID 2 つ分**（244 ビット）で、強さは足りていたが、ASVS 5.0.0 11.5.1 は UUID を乱数の源と認めない。
+            string code = Util.Sts.RandomToken.Create();
 
             Dictionary<string, string> temp = new Dictionary<string, string>();
 

@@ -40,6 +40,7 @@
 //*  2026/12/31  玄人 幸道         上流の登録が作らないとした上流（create_users=false）からは、初めて来た利用者を作らずに断る（OIDC・SAML2。#633）
 //*  2026/12/31  玄人 幸道         ID 連携だけでサインインさせるドメインの利用者は、そのドメインを書いた上流からの ID 連携でだけサインインさせる（OIDC・SAML2。#639）
 //*  2026/12/31  玄人 幸道         メアドが未確認の既存の利用者には、メアドで自動に結び付けないようにした（#642）
+//*  2027/01/02  玄人 幸道         上流へ送る nonce を、暗号論的な乱数の 160 ビット（RandomToken）で作る（#647）
 //**********************************************************************************
 
 /*
@@ -150,8 +151,9 @@ namespace MultiPurposeAuthSite.Controllers
             // redirect_uri
             string redirect_uri = Config.IdFederationRedirectEndpoint;
 
-            // nonce // 記号は入れない。
-            string nonce = GetPassword.Generate(20, 0);
+            // nonce（**暗号論的な乱数の 160 ビット**。小文字の base32 の 32 文字で、記号は入れない。#647）
+            //  **以前は英数字 20 文字（約 119 ビット）**で、ASVS 5.0.0 11.5.1 の 128 ビットに届かなかった。
+            string nonce = MultiPurposeAuthSite.Util.Sts.RandomToken.Create();
             this.SetIdFederationState(Const.IdFederationSigninNonce, nonce);
 
             // ID連携に必要なscope

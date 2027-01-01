@@ -19,6 +19,7 @@
 //*  2026/10/31  玄人 幸道         コメントの誤りを直した（#294）
 //*  2026/10/31  玄人 幸道         ClientName が利用者名かを持ち、client_id の引き方を分けた（#294）
 //*  2026/12/17  玄人 幸道         自己テストの途中の値の Cookie の名前に、配備の接頭辞と __Host- を掛けた（#566）
+//*  2027/01/02  玄人 幸道         自己テストの RP の nonce を、暗号論的な乱数の 160 ビット（RandomToken）で作る（#647）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -179,7 +180,7 @@ namespace MultiPurposeAuthSite.Controllers
             //this.RedirectUri = Helper.GetInstance().GetClientsRedirectUri(this.ClientName, response_type);
 
             this.State = GetPassword.Generate(10, 0); // 記号は入れない。
-            this.Nonce = GetPassword.Generate(20, 0); // 記号は入れない。
+            this.Nonce = MultiPurposeAuthSite.Util.Sts.RandomToken.Create(); // 記号は入れない（暗号論的な乱数の 160 ビット。以前は英数字 20 文字で約 119 ビット。#647）。
 
             this.CodeVerifier = "";
             this.CodeChallenge = "";
