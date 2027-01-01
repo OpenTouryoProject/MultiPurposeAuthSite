@@ -338,6 +338,9 @@ namespace MultiPurposeAuthSite.Util.Sts
         /// - **Sector ごとに変わる**（pairwise の目的）
         /// - **表に記録済みの sub は変わらない**（`GetOrAddRecorded` は記録した値を返す）。AES の PPID も、記録したものはそのまま使われる
         /// - **秘密（`SaltParameter`）を替えても、記録済みの sub は変わらない**（表が返す）
+        /// - **表に無い AES の PPID は、次に発行するときに HMAC の値に 1 度だけ変わる**（#646 の別モデルのレビュー）。
+        ///   **表（#151 の段階 2）より前に発行したもの**と、**`mem` のストアで起こし直して表が消えたもの**が当たる
+        ///   （AES の PPID も表も develop にだけ在った）。**HMAC の値は決定的**なので、その後に表を失っても、同じ値を記録し直す
         /// </remarks>
         private static string GeneratePPID(string sector, string userId)
         {

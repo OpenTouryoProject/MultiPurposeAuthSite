@@ -230,8 +230,8 @@
 | 署名の鍵（EC） | `EcdsaPfxFilePath`（ES256）・`Ecdsa384PfxFilePath`・`Ecdsa512PfxFilePath` | ES256・ES384・ES512（A） | 出す JWT の署名（FAPI の登録の既定は ES256。#394） | 同上 |
 | 公開する鍵の集まり | `JwkSet.json` | JWK Set | `jwks_uri` で公開し、自分が出したトークンの検証にも使う（`kid` と `alg` で引く） | 要求のたびに読み直さない（#407） |
 | ID 連携の SP・RP の役の署名の鍵 | `SpRp_RsaPfxFilePath`（上流の行の `signing_pfx_file_path` で上流ごとに替えられる） | RSA | 上流へ送る SAML2 の要求・OIDC の `client_assertion` の署名 | — |
-| 利用者ストアの秘密を暗号化する鍵の元 | `UserStoreSecretPassword` | PBKDF2-HMAC-SHA256・10 万回で鍵を導き、AES-CBC（MAC なし。#646） | `Saml2OAuth2Data.ClientSecret`・`IdFederationUpstreams.ClientSecret`・`IdFederationUpstreams.SigningPfxPassword`（`SecretProtector`。#297） | ほかの値の暗号化 |
-| pairwise の `sub` の鍵の元 | `SaltParameter` | SHA-256 で sector ごとの鍵と IV を導き、AES-CBC（MAC なし。#646） | pairwise の `sub`（`PPIDExtension`。#140） | ほかの値の暗号化。**外部ログインの開始の状態（保護した状態の中）で、項目の名前にも使っている**（`ExternalLoginStarter`） |
+| 利用者ストアの秘密を暗号化する鍵の元 | `UserStoreSecretPassword` | PBKDF2-HMAC-SHA256・60 万回で鍵を導き（クライアントの秘密はプロセスで 1 回導いて HKDF、上流の秘密は 1 件ごと）、AES-256-GCM（`enc:v2:`。#646。以前の AES-CBC・10 万回の `enc:v1:` は読むだけ） | `Saml2OAuth2Data.ClientSecret`・`IdFederationUpstreams.ClientSecret`・`IdFederationUpstreams.SigningPfxPassword`（`SecretProtector`。#297） | ほかの値の暗号化 |
+| pairwise の `sub` の鍵の元 | `SaltParameter` | SHA-256 で鍵を導き、HMAC-SHA256（Sector ＋ 利用者 ID。戻せない。#646。以前は AES-CBC） | pairwise の `sub` と SAML2 の persistent の NameID（`PPIDExtension`。#140・#646。発行のときに表に記録し、表で引く） | ほかの値の暗号化。**外部ログインの開始の状態（保護した状態の中）で、項目の名前にも使っている**（`ExternalLoginStarter`） |
 | Cookie・状態の保護の鍵 | net10.0 は `DataProtectionKeyPath`（ASP.NET Core の Data Protection）、net48 は machine key（`Web.config`） | 部品の既定（MAC を付けた AES-CBC） | 認証 Cookie・ID 連携と外部ログインの状態・偽造防止のトークン | — |
 | DPoP の nonce の鍵 | `DPoPNonceSecret`（空なら、起動のたびに作る） | HMAC-SHA256 | DPoP の `nonce`（`CmnDPoP`） | — |
 | 外部ログインのクライアントの秘密 | `MicrosoftAccountAuthenticationClientSecret`・`GoogleAuthenticationClientSecret`・`FacebookAuthenticationClientSecret`・`TwitterAuthenticationClientSecret` | 設定ファイルの値（雛形は無効） | 外部ログインの相手へのクライアント認証 | — |

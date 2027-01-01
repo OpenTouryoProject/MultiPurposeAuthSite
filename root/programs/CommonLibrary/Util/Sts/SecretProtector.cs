@@ -298,8 +298,12 @@ namespace MultiPurposeAuthSite.Util.Sts
         private static readonly byte[] HkdfInfo = Encoding.ASCII.GetBytes("MultiPurposeAuthSite/SecretProtector/enc:v2/secret");
 
         /// <summary>`PerProcess` の PBKDF2 の結果の控え（**捨てない**。パスワードごとに 1 つ）</summary>
-        private static readonly ConcurrentDictionary<string, byte[]> MasterKeyCache
-            = new ConcurrentDictionary<string, byte[]>();
+        /// <remarks>
+        /// **`Lazy` で包む**（#646 の別モデルのレビュー）。**`GetOrAdd` の作る処理は、並行した最初の要求で何度も走りうる**ので、
+        /// 包まないと、起こし直した直後に並行した要求が、それぞれ 60 万回の PBKDF2 を行う（net48 版で 1 回 4 秒）。
+        /// </remarks>
+        private static readonly ConcurrentDictionary<string, Lazy<byte[]>> MasterKeyCache
+            = new ConcurrentDictionary<string, Lazy<byte[]>>();
 
         /// <summary>AAD（形の印 ＋ 導き方）</summary>
         /// <param name="derivation">導き方</param>
@@ -331,9 +335,10 @@ namespace MultiPurposeAuthSite.Util.Sts
             {
                 string cacheKey = SecretProtector.CacheKeyOf(password, SecretProtector.MasterSalt, SecretProtector.KeySize);
 
-                byte[] master = SecretProtector.MasterKeyCache.GetOrAdd(cacheKey, _ =>
+                byte[] master = SecretProtector.MasterKeyCache.GetOrAdd(cacheKey, _ => new Lazy<byte[]>(() =>
                     SecretProtector.DeriveKeyCore(
-                        password, SecretProtector.MasterSalt, SecretProtector.KeySize, SecretProtector.IterationsV2));
+                        password, SecretProtector.MasterSalt, SecretProtector.KeySize, SecretProtector.IterationsV2),
+                    System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
                 return SecretProtector.Hkdf(master, salt, SecretProtector.HkdfInfo, SecretProtector.KeySize);
             }

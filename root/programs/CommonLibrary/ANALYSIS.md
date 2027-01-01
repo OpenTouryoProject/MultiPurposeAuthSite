@@ -535,7 +535,8 @@ JWK Set（`/jwkcerts` が返す `JwkSet.json`）は
 
    **`EncryptString` / `DecryptString` も同じ経路を通るので、対称鍵の API は丸ごと使えない。**
    **上流（OpenTouryo）の不具合。** こちらでは `Util/Sts/PPIDExtension` が
-   **.NET の `Aes` を直接使う**ことで回避している。
+   **.NET の `Aes` を直接使う**ことで回避していた（#646 から、PPID は HMAC で作り、対称鍵の暗号を使わない。
+   利用者ストアの秘密は、Open棟梁 の `AeadA256Gcm` を使う）。
    **例外ではなくプロセスが落ちる**ので、**ログにも 500 にも残らない**（`MpasSite.err.log` にだけ出る）。
 
 4. **`Data/UserStore.cs` と `Data/UserStoreCore.cs` は薄いアダプタ。**

@@ -496,7 +496,7 @@ docker exec mpas-store-sqlserver-1 /opt/mssql-tools18/bin/sqlcmd -S localhost -U
   -Q "SELECT TOP 4 LEFT(ClientSecret, 24), LEN(ClientSecret) FROM Saml2OAuth2Data WHERE ClientSecret IS NOT NULL"
 ```
 
-**実測（2026/10/14）** : **`enc:v1:…`（115 文字）**。
+**実測（2026/10/14）** : **`enc:v1:…`（115 文字）**。**#646 の後に保存した行は `enc:v2:…`**（`13_CONFIGURATION.md`）。
 **`enc:v1:` で始まらない 4 行は、空文字**（public クライアント。暗号化の対象にならない）。
 
 > **表を足した・列を広げたら、DB を作り直すこと**（上の #292 の段階 2 と同じ）。
@@ -569,7 +569,7 @@ docker exec mpas-store-sqlserver-1 /opt/mssql-tools18/bin/sqlcmd -S localhost -U
   -Q "SELECT LEFT(SigningPfxPassword, 12), LEN(SigningPfxPassword) FROM IdFederationUpstreams"
 ```
 
-**`enc:v1:…`（115 文字）** — **`SigningPfxFilePath` は平文**（**パスは秘密ではない**）。
+**`enc:v1:…`（115 文字）** — **`SigningPfxFilePath` は平文**（**パスは秘密ではない**）。**#646 の後に保存した行は `enc:v2:…`**。
 
 **歯抜け（実測 2026/10/14）。**
 
@@ -4832,6 +4832,16 @@ GenRsaCertForUpstreamByOpenSSL.bat Upstream2
 - **以前は、登録の画面の作成の POST が、画面に欄の無い `RegistrationAccessToken`（管理の API のトークンのハッシュ）と `JwkECDsaPublickey` を、フォームの値のまま保管した**（更新は現行の行から持ち越していた）。**#648 で、作成でも受けない**。**`RT-482.1` は EC の鍵を動的登録の `jwks` で入れ、画面で fapi2 に直す形にした**（部品 `DynamicClientRegistration.RegisterOwnedAsync`）ので、**動的登録が閉じた配備では Skip する**
 - **歯抜け**（実測 2027/01/01）：net10.0 版の門番（発行者の管理画面のロールの確かめ、登録の画面の `[Authorize(Roles = …)]`）を外すと `RT-648.1`・`.2` が落ち、作成の POST の門番だけを外しても POST の確かめで落ちる。Discovery に `RSA1_5` を足すと両版の `RT-648.5` が落ちる。動的登録が `client_mode` を読む版では両版の `RT-648.3` が落ちる。登録の画面の直しを外すと両版の `RT-648.4` が（管理の API の GET が 200 になり）落ち、EC の鍵の直しだけを外しても（EC の鍵で認証できて）落ちる
 - **削除の POST は、所有者でも照合する**（`GetByOwnerAndClientID`）ので、門番だけを外しても `RT-648.2` の削除の確かめは通る（門番と所有者の照合を合わせて測る）
+
+##### 利用者ストアの秘密の暗号と、pairwise の sub・persistent の NameID（`RT-646.*`。#646）
+
+| | 対象 | 測ること |
+|---|---|---|
+| `RT-646.1` | 両版のサイト | 管理画面で、`saml:`（SAML2 の persistent の NameID の Sector の接頭辞）で始まる `client_id` の登録は作られない（同じ形で、接頭辞の無い `client_id` は作られる） |
+
+- **利用者ストアの秘密は AES-256-GCM（`enc:v2:`）で書き、MAC の無い AES-CBC（`enc:v1:`）は読むだけにした。** pairwise の `sub` と SAML2 の persistent の NameID は、戻せない HMAC-SHA256 で作って表（`SubjectIdentifier`）に記録し、表でだけ引く（`THR-ASVS-11.3.2`・`11.3.3`・`11.4.4`）
+- **暗号文と作り方は、単体テストで測る**（`SecretProtectorTests`・`PairwiseSubjectTests`。固定の値は .NET の標準の `AesGcm`・`HKDF`・`HMACSHA256` で作った）。**E2E は、暗号化した秘密で認証できること（`RT-297.1`）と、pairwise の `sub` で `/userinfo` が引けること（`PairwiseTests`）を、これまでどおり測る**
+- **歯抜け**（実測 2027/01/01）：net10.0 版の `saml:` の確かめを外すと、net10.0 版の `RT-646.1` が落ちる。`SecretProtector` の AAD を空にした版と HKDF の Expand の番号を変えた版、PPID の区切りの 0x00 を外した版で、別の実装の固定の値を読むテストが落ちる
 
 ##### 目視の手順（実測 2026/10/08）
 
