@@ -21,6 +21,7 @@
 //*  2026/11/03  玄人 幸道         自己テストの受け口を閉じた配備では、折り返し先の既定値を入れない（#294）
 //*  2026/11/12  玄人 幸道         画面の保存で SectorIdentifierUri を持ち越す。Sector の接頭辞（host:）で始まる client_id を作らない（#364）
 //*  2026/11/19  玄人 幸道         画面の保存で RequestUris をフォームから受けず、持ち越すようにした（#374）
+//*  2027/01/01  玄人 幸道         画面の保存で RegistrationAccessToken・JwkECDsaPublickey をフォームから受けないようにした（#648）
 //**********************************************************************************
 
 /*
@@ -230,6 +231,13 @@ namespace MultiPurposeAuthSite.Controllers
 
                             //  **`request_uris` も、フォームから受けない**（#374）。**取りに行く先なので、入るのは動的登録で行き先を確かめた値だけ。** 更新の分岐で持ち越す。
                             model.RequestUris = null;
+
+                            //  **`registration_access_token` のハッシュと EC の公開鍵も、フォームから受けない**（#648。ASVS 5.0.0 8.2.3）。
+                            //    **どちらも画面に欄が無い**（ハッシュは動的登録が作り、EC の鍵は動的登録の `jwks` か構成ファイルから入る。`RT-307.28`）。
+                            //    **以前は、作成の分岐でフォームの値をそのまま保管した** — 自分で決めたトークンのハッシュを送れば、
+                            //    **動的登録を通らずに、その登録の管理の API（RFC 7592）を使えた。** **更新の分岐は、下で現行の行から持ち越す。**
+                            model.RegistrationAccessToken = null;
+                            model.JwkECDsaPublickey = null;
 
                             ManageAddSaml2OAuth2DataViewModel owned
                                 = Sts.Saml2OAuth2DataProvider.GetByOwnerAndClientID(user.Id, model.ClientID);

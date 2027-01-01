@@ -56,6 +56,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
     /// |---|---|
     /// | `RT-648.1` | 発行者の管理画面（`/SoftwareStatementAdmin`）は、`SystemAdmin` でなければ開かず、作れない |
     /// | `RT-648.2` | クライアントの登録の画面（`/Manage/*Saml2OAuth2Data*`）は、`User` のロールだけの利用者では開かず、登録も削除もできない |
+    /// | `RT-648.3` | 動的登録の `POST`・`PUT` に登録種別（`client_mode`）を足しても、`normal` のまま |
+    /// | `RT-648.4` | 登録の画面の POST に、欄の無い項目（所有者・管理のトークンのハッシュ・EC の鍵）を足しても受けない |
     /// | `RT-648.5` | JWE の鍵の暗号化に RSA1_5（RSAES-PKCS1-v1_5）を広告しない |
     ///
     /// **認可の規則は `ANALYSIS-IdP.configuration.md` 6 節。**
@@ -327,6 +329,210 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                 r.Done();
             }
+        }
+
+        #endregion
+
+        #region RT-648.3・.4
+
+        /// <summary>`Admin` のロールの使い捨ての利用者を作り、サインインした IdPClient で本体を回す（終わったら消す）</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <param name="prefix">利用者名の接頭辞</param>
+        /// <param name="body">本体（管理者の IdPClient・使い捨ての利用者の IdPClient）</param>
+        /// <returns>Task</returns>
+        /// <remarks>
+        /// **クライアントの登録の画面は `Admin` 以上でなければ開かない**（`ThrowawayUser` は `User` のロールで作る）。
+        /// **共有のテスト利用者の登録に触らない**ために、登録の持ち主を使い捨てにする。
+        /// </remarks>
+        private async Task WithAdminOwnerAsync(string targetKey, string prefix, Func<IdPClient, IdPClient, Task> body)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                await admin.SignInAsAdministratorAsync();
+                await UsersAdmin.SkipIfLockedDownAsync(admin);
+
+                string name = prefix + Guid.NewGuid().ToString("N").Substring(0, 8);
+
+                Assert.True(AuthorizationCoverageTests.IsRedirect(
+                    await UsersAdmin.CreateAsync(admin, name, name + "@example.com", "Admin")),
+                    "前提: Admin のロールの利用者を作れること");
+
+                try
+                {
+                    using (IdPClient owner = this.Client(targetKey))
+                    {
+                        Assert.True(await owner.TrySignInAsync(name, admin.Config.Get("TestUserPWD")),
+                            "前提: 使い捨ての利用者でサインインできること");
+
+                        await body(admin, owner);
+                    }
+                }
+                finally
+                {
+                    await UsersAdmin.DeleteByUserNameAsync(admin, name);
+                }
+            }
+        }
+
+        /// <summary>登録の画面の、登録種別の値を読む</summary>
+        /// <param name="owner">IdPClient（登録の持ち主）</param>
+        /// <param name="clientId">client_id</param>
+        /// <returns>ClientMode の値</returns>
+        private static async Task<string> ClientModeOnScreenAsync(IdPClient owner, string clientId)
+        {
+            Dictionary<string, string> form = ManageClientRegistration.Harvest(
+                await ManageClientRegistration.OpenEditAsync(owner, clientId));
+
+            return ManageClientRegistration.Value(form, "ClientMode") ?? "（無い）";
+        }
+
+        /// <summary>RT-648.3 動的登録の POST・PUT に登録種別を足しても、normal のまま</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT64803_動的登録の要求に登録種別を足してもnormalのまま(string targetKey)
+        {
+            TestReport r = this.Report("RT-648.3",
+                "動的登録の `POST`・`PUT` に登録種別（`client_mode`）を足しても、登録種別は `normal` のまま",
+                "**登録種別（normal・fapi1・fapi2・fapi_ciba）は、AS がクライアントに課すプロファイル**であり、"
+                + "**RP が自分で選ぶ項目ではない**（RFC 7591 §2 のメタデータにも無い）。"
+                + "**動的登録は `normal` に決め、`PUT` は今の登録種別を変えない**（FAPI の登録に上げるのも下げるのも、管理画面から）。"
+                + "**要求に `client_mode` を足しても、登録の画面で見る登録種別が `normal` のままであること**を測る。",
+                "OWASP ASVS 5.0.0 8.2.3 / RFC 7591 §2 / ANALYSIS-IdP.configuration.md 6 節 / #648");
+
+            r.Target("POST registration_endpoint（client_mode=fapi2）→ PUT registration_client_uri（client_mode=fapi2）→ GET /Manage/AddSaml2OAuth2Data?clientId=…");
+
+            const string redirectUri = "https://rp.e2e.example/rt648/callback";
+
+            await this.WithAdminOwnerAsync(targetKey, "e2e_rt6483_", async (admin, owner) =>
+            {
+                r.Step("(1) client_mode=fapi2 を足して登録する");
+
+                JsonResponse created = await DynamicClientRegistration.RegisterOwnedAsync(owner,
+                    "{\"redirect_uris\":[\"" + redirectUri + "\"],\"client_mode\":\"fapi2\"}");
+
+                r.VerifyEqual("登録できる（知らないメタデータは無視する。RFC 7591 §2）", "201", ((int)created.StatusCode).ToString());
+
+                string clientId = created.String("client_id");
+
+                Assert.False(string.IsNullOrEmpty(clientId), "前提: client_id が返ること");
+
+                r.VerifyEqual("**登録種別は normal**", "normal", await AuthorizationCoverageTests.ClientModeOnScreenAsync(owner, clientId));
+
+                r.Verify("応答に client_mode を返さない",
+                    string.IsNullOrEmpty(created.String("client_mode")),
+                    "返さない", created.String("client_mode") ?? "返さない");
+
+                r.Step("(2) client_mode=fapi2 を足して PUT する");
+
+                JsonResponse updated = await DynamicClientRegistration.UpdateAsync(owner,
+                    created.String("registration_client_uri"), created.String("registration_access_token"),
+                    "{\"client_id\":\"" + clientId + "\",\"redirect_uris\":[\"" + redirectUri + "\"],\"client_mode\":\"fapi2\"}");
+
+                r.VerifyEqual("PUT は 200", "200", ((int)updated.StatusCode).ToString());
+
+                r.VerifyEqual("**登録種別は normal のまま**", "normal", await AuthorizationCoverageTests.ClientModeOnScreenAsync(owner, clientId));
+            });
+
+            r.Done();
+        }
+
+        /// <summary>RT-648.4 クライアントの登録の画面の POST に、欄の無い項目を足しても受けない</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT64804_登録の画面のPOSTに欄の無い項目を足しても受けない(string targetKey)
+        {
+            TestReport r = this.Report("RT-648.4",
+                "クライアントの登録の画面の POST に、画面に欄の無い項目（所有者・`registration_access_token` のハッシュ・EC の公開鍵）を足しても受けない",
+                "**画面は、サインインしている利用者が自分の登録を作る口**であり、"
+                + "**所有者（`OwnerUserId`）はサーバの側で決め**、**`registration_access_token` は動的登録だけが作り**、"
+                + "**EC の公開鍵は動的登録の `jwks` か構成ファイルからだけ入る**（画面に欄が無い。`RT-307.28`）。"
+                + "**以前は、作成の POST に足したハッシュと EC の鍵を、そのまま保管した** — 自分で決めたトークンで、"
+                + "**動的登録を通らずに、その登録の管理の API（RFC 7592）を使えた**（#648）。"
+                + "**`sector_identifier_uri`・`request_uris` は `RT-364.*`・`RT-374.*` が測る。**",
+                "OWASP ASVS 5.0.0 8.2.3 / RFC 7592 §3 / ANALYSIS-IdP.configuration.md 6 節 / #648");
+
+            r.Target("POST /Manage/AddSaml2OAuth2Data（OwnerUserId・RegistrationAccessToken・JwkECDsaPublickey を足す）→ 一覧・GET registration_client_uri・POST /token（ES256 の client_assertion）");
+
+            await this.WithAdminOwnerAsync(targetKey, "e2e_rt6484_", async (admin, owner) =>
+            {
+                string endpoint = await DynamicClientRegistration.SkipIfNotSupportedAsync(owner);
+
+                //  **所有者を偽る先**：ほかの利用者の Id（作って、一覧から引く）。
+                string victimName = "e2e_rt6484v_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+
+                Assert.True(AuthorizationCoverageTests.IsRedirect(
+                    await UsersAdmin.CreateAsync(admin, victimName, victimName + "@example.com", "User")),
+                    "前提: ほかの利用者を作れること");
+
+                try
+                {
+                    string victimId = UsersAdmin.FindId(
+                        await (await UsersAdmin.IndexAsync(admin)).Content.ReadAsStringAsync(), victimName);
+
+                    Assert.False(string.IsNullOrEmpty(victimId), "前提: ほかの利用者の Id を引けること");
+
+                    //  **自分で決めたトークンと、そのハッシュ**（`ClientRegistrationProvider.Hash` と同じ形。SHA-256 の Base64）。
+                    string chosenToken = "e2e-rt648-" + Guid.NewGuid().ToString("N");
+                    string chosenHash;
+
+                    using (System.Security.Cryptography.SHA256 sha256 = System.Security.Cryptography.SHA256.Create())
+                    {
+                        chosenHash = Convert.ToBase64String(sha256.ComputeHash(System.Text.Encoding.UTF8.GetBytes(chosenToken)));
+                    }
+
+                    r.Step("(1) 作成の POST に、欄の無い 3 項目を足す");
+
+                    (string ClientId, string ClientSecret) registered =
+                        await ManageClientRegistration.RegisterWithSecretAsync(owner, new Dictionary<string, string>()
+                        {
+                            { "GrantTypes", "client_credentials" },
+                            { "TokenEndpointAuthMethod", "private_key_jwt" },
+                            { "OwnerUserId", victimId },
+                            { "RegistrationAccessToken", chosenHash },
+                            { "JwkECDsaPublickey", Base64Url.Encode(System.Text.Encoding.UTF8.GetBytes(JwsSigner.PublicEcJwk(owner))) }
+                        });
+
+                    Assert.False(string.IsNullOrEmpty(registered.ClientId), "前提: 登録できること");
+
+                    List<string> ids = await ManageClientRegistration.ListAsync(owner);
+
+                    r.Verify("**所有者は、サインインしている利用者のまま**（その利用者の一覧に在る）", ids.Contains(registered.ClientId),
+                        "在る", ids.Contains(registered.ClientId) ? "在る" : "**無い**（ほかの利用者の物になった）");
+
+                    r.Step("(2) 自分で決めたトークンで、管理の API（RFC 7592 の GET）を呼ぶ");
+
+                    JsonResponse read = await DynamicClientRegistration.ReadAsync(owner,
+                        endpoint.TrimEnd('/') + "/" + registered.ClientId, chosenToken);
+
+                    r.VerifyEqual("**HTTP の状態は 401**（その登録に、管理のトークンは無い）", "401", ((int)read.StatusCode).ToString());
+
+                    r.Step("(3) EC の鍵で署名した client_assertion で、client_credentials を引き換える");
+
+                    JsonResponse token = await owner.TokenAsync(new Dictionary<string, string>()
+                    {
+                        { "grant_type", "client_credentials" },
+                        { "client_id", registered.ClientId },
+                        { "client_assertion_type", IdPClient.JwtBearerClientAssertionType },
+                        { "client_assertion", owner.ClientAssertion(registered.ClientId, "ES256") }
+                    });
+
+                    r.VerifyEqual("**error は invalid_client**（EC の鍵は登録されていない）", "invalid_client", token.Error ?? "（無い）");
+                    r.Verify("access_token を出さない", string.IsNullOrEmpty(token.AccessToken),
+                        "出さない", string.IsNullOrEmpty(token.AccessToken) ? "出さない" : "**出した**");
+
+                    await ManageClientRegistration.RemoveOneAsync(owner, registered.ClientId);
+                }
+                finally
+                {
+                    await UsersAdmin.DeleteByUserNameAsync(admin, victimName);
+                }
+            });
+
+            r.Done();
         }
 
         #endregion
