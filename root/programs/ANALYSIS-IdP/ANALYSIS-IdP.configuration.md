@@ -246,13 +246,13 @@
 | `registration_access_token` | ハッシュで保管する（`ClientRegistrationProvider.Hash`） |
 | 認証アプリ（TOTP）の鍵 | 部品（ASP.NET Identity）が作り、利用者の行（`TotpAuthenticatorKey`）に持つ。コードは HMAC-SHA-1（RFC 6238。付録 C では L。認証アプリの相互運用） |
 | WebAuthn の資格情報の鍵 | 認証器が作り、公開鍵を保管する。受ける alg は部品（Fido2）の既定の一覧（MPAS は指定しない。一覧の中身は確かめていない） |
-| 外へ渡す参照の値（`request_uri`・`refresh_token`・`device_code`） | 160 ビットの暗号論的な乱数（`RandomToken`。#541） |
+| 外へ渡す参照の値（`request_uri`・`refresh_token`・`device_code`・認可コード） | 160 ビットの暗号論的な乱数（`RandomToken`。#541。認可コードは #647 まで UUID 2 つ分） |
 | `client_secret`・`registration_access_token` | 256 ビットの暗号論的な乱数（Open棟梁 の `GetPassword.Base64UrlSecret`） |
 | CIBA の `auth_req_id` | 160 バイトの暗号論的な乱数 |
 | デバイス認可の `user_code` | 英数字 8 文字（人が入れる値。RFC 8628 §6.1） |
-| ID 連携（RP の役）の `state`・`nonce` | 英数字 32 文字・20 文字（`nonce` は約 119 ビット） |
-| 認可コード | UUID 2 つ分（244 ビット） |
-| SecurityStamp・OP のセッションの値・`sid`・セッションの記録の識別子・`jti` | UUID 1 つ（122 ビット。ASVS 11.5.1 の 128 ビットに届かない） |
+| ID 連携（RP の役）の `state`・`nonce` | `state` は英数字 32 文字、`nonce` は 160 ビットの暗号論的な乱数（`RandomToken`。#647 まで英数字 20 文字で約 119 ビット） |
+| SecurityStamp・OP のセッションの値・セッションの記録の識別子 | 160 ビットの暗号論的な乱数（`RandomToken`。#647 まで UUID 1 つ。net48 版の SecurityStamp は、部品が渡す UUID を使わずにストアで書く。net10.0 版の SecurityStamp は部品が 160 ビットの base32 で作る） |
+| `sid`・`jti`・認可の ID（#421） | UUID 1 つ（識別子で、秘密ではない。認可の ID は、再利用の検知でまとめて失効させる鍵） |
 
 ### 7.3 受ける相手の鍵
 
