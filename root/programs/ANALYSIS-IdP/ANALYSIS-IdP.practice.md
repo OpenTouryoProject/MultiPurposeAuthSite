@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.practice.md — 品質確保のプラクティスの一覧（確かめ方の一覧）
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その確かめ方（テスト・CI・文書） / 最終更新: 2026-12-21（#557 で作成し、出典の拾い漏れを別のモデルでレビューして 21 行を足し、一部・未の行を #597〜#611 に起票した）。2026-12-29（#602 で 10 節の 3 行を直した。#597 で 8 節の 6 行を当てた）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その確かめ方（テスト・CI・文書） / 最終更新: 2026-12-21（#557 で作成し、出典の拾い漏れを別のモデルでレビューして 21 行を足し、一部・未の行を #597〜#611 に起票した）。2026-12-29（#602 で 10 節の 3 行を直した。#597 で 8 節の 6 行を当てた）。2027-01-01（#599 で PRC-ASVS-V8・V11 を当て、PRC-ASVS-LEVEL に人の判断を書いた）
 
 **セキュリティ・認証・認可・ゲートのプロダクトの品質を確かめるプラクティスを、外の出典（規格・RFC・論文・ツールの文書）から 1 行ずつ起こし、それぞれを「当てた」か「当てないと決めた（理由つき）」かで閉じる。**
 本書を**確かめ方の一覧（リリースの関門）**とし、全部の行が「当てた」「当てない」「人が決める」になった時点を、収束の判定の起点とする（#557）。
@@ -67,11 +67,11 @@ STRIDE（Microsoft Threat Modeling Tool）<https://learn.microsoft.com/en-us/azu
 ## 3. 検証基準（OWASP ASVS 5.0.0）
 
 原典：OWASP Application Security Verification Standard 5.0.0（2025-05-30）<https://github.com/OWASP/ASVS/tree/v5.0.0/5.0/en>。章は V1〜V17。
-**threat.md 5・6 節は、V3・V6・V7・V9・V10 の L1・L2 の要件を 1 行ずつ持つ**（L3 は書かない）。ほかの章は、要件ごとの行が無い。
+**threat.md 5・6・11 節は、V3・V6・V7・V8・V9・V10・V11 の L1・L2 の要件を 1 行ずつ持つ**（L3 は書かない）。ほかの章は、要件ごとの行が無い。
 
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
-| PRC-ASVS-LEVEL | 目標とする水準（L1・L2・L3）を決める | ASVS 5.0.0 の水準 | threat.md は L1・L2 だけを当てている | 人が決める（L3 まで当てるか。2026-12-21 に人に示し、作業が具体化する中で決めることにした。#599・#600 で L3 の要件に当たったときに決める） | — |
+| PRC-ASVS-LEVEL | 目標とする水準（L1・L2・L3）を決める | ASVS 5.0.0 の水準 | threat.md は L1・L2 だけを当てている | 人が決める（L3 まで当てるか。2026-12-21 に人に示し、作業が具体化する中で決めることにした。**#599 で、V8・V11 も L1・L2 だけにすると人が決めた**（L3 は後から行を足せる）。#600 の章は、L3 の要件に当たったときに決める） | #599 |
 | PRC-ASVS-V1 | 符号化と無害化 | ASVS 5.0.0 V1 Encoding and Sanitization | 個々の Issue：`RT-558.1`（画面のスクリプトの `innerHTML`）、`RT-390.*`（SAML の文字列の置換） | 一部 | #600 |
 | PRC-ASVS-V2 | 入力の検証と業務のロジック | ASVS 5.0.0 V2 Validation and Business Logic | testcase.md 2.4 節（読めない入力の表。#488）、`RT-523.1` | 一部 | #600 |
 | PRC-ASVS-V3 | Web のフロントエンドのセキュリティ | ASVS 5.0.0 V3 Web Frontend Security | threat.md 6 節（`THR-ASVS-3.*`） | 当てた（L1・L2） | #486・#565・#566・#576 |
@@ -79,10 +79,10 @@ STRIDE（Microsoft Threat Modeling Tool）<https://learn.microsoft.com/en-us/azu
 | PRC-ASVS-V5 | ファイルの取り扱い | ASVS 5.0.0 V5 File Handling | — | 当てない（利用者からファイルを受ける口が無い。2026-12-21 に、両版の `IFormFile`・`HttpPostedFile`・`multipart` を grep して確かめた。口を足すなら当てる） | — |
 | PRC-ASVS-V6 | 認証 | ASVS 5.0.0 V6 Authentication | threat.md 6 節（`THR-ASVS-6.*`） | 当てた（L1・L2） | #486・#567・#569・#570 |
 | PRC-ASVS-V7 | セッションの管理 | ASVS 5.0.0 V7 Session Management | threat.md 6 節（`THR-ASVS-7.*`） | 当てた（L1・L2） | #486・#559・#568・#579 |
-| PRC-ASVS-V8 | 認可（機能・データの単位で、利用者・管理者の権限を確かめる） | ASVS 5.0.0 V8 Authorization | 個々の Issue：`RT-544.*`（利用者の関わらないトークン）、`RT-579.4`（ほかの利用者のセッション） | 一部 | #599 |
+| PRC-ASVS-V8 | 認可（機能・データの単位で、利用者・管理者の権限を確かめる） | ASVS 5.0.0 V8 Authorization | threat.md 11 節（`THR-ASVS-8.*`）、認可の規則は configuration.md 6 節 | 当てた（L1・L2） | #599 |
 | PRC-ASVS-V9 | 自己完結型のトークン | ASVS 5.0.0 V9 Self-contained Tokens | threat.md 5 節（`THR-ASVS-9.*`） | 当てた（L1・L2） | #486・#550 |
 | PRC-ASVS-V10 | OAuth と OIDC | ASVS 5.0.0 V10 OAuth and OIDC | threat.md 5 節（`THR-ASVS-10.*`） | 当てた（L1・L2） | #486・#544・#555・#556 |
-| PRC-ASVS-V11 | 暗号（アルゴリズム・鍵の長さ・乱数・定数時間の比較・保管の秘密のハッシュ） | ASVS 5.0.0 V11 Cryptography | 個々の Issue：`RT-477.*`・`RT-482.1`（鍵の長さ）、`RT-541.1`（乱数）、`RT-571.*`（alg ごとの鍵）、`RT-575.*`・単体 `RecoveryCodeHashTests`（ハッシュ） | 一部 | #599 |
+| PRC-ASVS-V11 | 暗号（アルゴリズム・鍵の長さ・乱数・定数時間の比較・保管の秘密のハッシュ） | ASVS 5.0.0 V11 Cryptography | threat.md 11 節（`THR-ASVS-11.*`）、暗号の目録は configuration.md 7 節 | 当てた（L1・L2。11.3.2・11.3.3・11.4.4 は不適合で #646） | #599・#646 |
 | PRC-ASVS-V12 | 安全な通信 | ASVS 5.0.0 V12 Secure Communication | 個々の Issue：`RT-565.*`（HSTS）、`RT-478.*`・`RT-546.1`（http の `redirect_uri`）、OP が外へ出す要求の相手の証明書の失効（#618。要求先の分類ごとに設定で確かめる。既定は確かめない。単体テスト `OutboundCertificateRevocationTests`）。TLS の設定は配備 | 一部 | #600 |
 | PRC-ASVS-V13 | 構成 | ASVS 5.0.0 V13 Configuration | [`ANALYSIS-IdP.configuration.md`](ANALYSIS-IdP.configuration.md)、`13_CONFIGURATION.md`、`RT-567.*`（雛形の穴埋めの値） | 一部 | #600 |
 | PRC-ASVS-V14 | データの保護 | ASVS 5.0.0 V14 Data Protection | 個々の Issue：#564（回復コードの保管）、`RT-596.1`（個人データの削除） | 一部 | #600 |

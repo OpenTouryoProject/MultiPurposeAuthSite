@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.configuration.md — 設定と登録の在りか、独自仕様
 
-対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2026-11-30（#399 で作成）
+対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2027-01-01（#599 で 6 節（認可の規則）・7 節（暗号の目録）を足した。2026-11-30：#399 で作成）
 
 **どの値を、どこで持ち、どこから変えられるか**を、項目の側から引けるように書く。
 設定の手順・既定値・経緯は [`../../13_CONFIGURATION.md`](../../13_CONFIGURATION.md)（一次情報。Issue ごとの経緯の順に並ぶ）にあり、本書はその地図である。
@@ -177,7 +177,98 @@
 
 ---
 
-## 6. 本書の直し方
+## 6. 認可の規則（誰が、どの口で、どの物・項目を扱えるか）
+
+**OWASP ASVS 5.0.0 の 8.1.1・8.1.2 が求める、機能・データ・項目の単位の認可の規則**（#599。脅威の一覧の `THR-ASVS-8.*`）。2027-01-01 に両版のコントローラを読んで書いた。
+**判定はすべてサーバの側で行う。** 画面のメニューの出し分け（`canShowAdminScreen`）は表示だけである。
+
+**ロール**は `SystemAdmin`・`Admin`・`User` の 3 つ（種データ。`13_CONFIGURATION.md` の `admin` の行）。
+
+### 6.1 機能とデータの単位
+
+| 口 | 扱える者（機能の単位） | 閉じる設定 | 扱える物（データの単位） |
+|---|---|---|---|
+| 管理画面 `/UsersAdmin`・`/RolesAdmin`・`/IdFederationAdmin`・`/SoftwareStatementAdmin` | `SystemAdmin` のロールを持つ利用者（全アクションの門番。net10.0 は `AuthorizeAsync`、net48 は `Authorize()`） | `EnableAdministrationOfUsersAndRoles` | 配備全体の物（利用者・ロール・ID 連携の上流・`software_statement` の発行者）。一括取り込みは、管理のロールを付けない（#640） |
+| クライアントの登録の画面 `/Manage/Saml2OAuth2DataList`・`AddSaml2OAuth2Data`・`RemoveSaml2OAuth2Data` | `SystemAdmin` か `Admin` のロールを持つ利用者 | `CanEditSaml2OAuth2Data`・`EnableEditingOfUserAttribute` | **自分が所有者の登録だけ**（所有者で照合する。在るが他人の物と、無い物を撃ち分けない。`RT-277.10`） |
+| 利用者の管理画面 `/Manage/*`（上の行のほか） | サインインした利用者 | 項目ごとの `CanEdit*`・`EnableEditingOfUserAttribute` | **サインインしている利用者の物だけ**（利用者の識別子を受けない。メアドの確認の口 `EmailConfirmation` は受けるが、サインインしている利用者と一致しなければ断る。セッションの終了は、その利用者の記録の中で指紋で引く。`RT-579.4`）。認証の要素とセッションを変える操作は、今のパスワードを確かめる（#568・#579）。ID 連携の上流の `email_domains` の利用者は、パスワードの設定・メアドの変更などを断る（#639・#641） |
+| 動的登録 `/register` | `client_registration` の scope のアクセス トークン | 動的登録の設定（`13_CONFIGURATION.md`） | 作る登録の所有者は、トークンの利用者（client_credentials のトークンなら、そのクライアントの所有者。`RT-307.22`） |
+| 登録の管理 `/register/{client_id}`（RFC 7592） | その登録の `registration_access_token` | 同上 | **その登録だけ**（ほかの登録のトークン・動的登録の scope のトークンでは触れない。`RT-307.12`） |
+| トークンの口 `/token`・`/par`・`/ros`・`/ciba_authz`・`/device_authz`・`/revoke`・`/introspect` | 認証したクライアント（登録種別と経路ごとに許す証明は `ClientModePolicy`。公開クライアントは #506〜#508） | — | **そのクライアントに出した物だけ**（認可コード・`auth_req_id`・`device_code`・失効と照会のトークン。`RT-245.2`・`RT-387.1`・`EX-2.3`） |
+| 資源の口 `/userinfo` | `openid` の scope を持つ、利用者のアクセス トークン（縛りも確かめる） | — | トークンの利用者だけ（クライアントのトークンは利用者に結び付けない。`CmnAccessToken.UserOf`。#544） |
+| 認証デバイスの口 `/SetDeviceToken`・`/ciba_result`・`/2fa_result` | `AuthenticationDeviceClientIds` のクライアントに出した、利用者のアクセス トークン | `AuthenticationDeviceClientIds` | トークンの利用者宛ての要求だけ（`EX-8.4`）。プッシュの 2FA は、通知を出したサインインの試みに結び付ける（#560） |
+| 認可の口 `/authorize`・SAML2 の IdP の口 | サインインした利用者（と同意） | — | サインインしている利用者の Assertion・認可だけ（`id_token_hint`・SAML2 の `Subject` で名指しされた利用者と照らす。#476・#537） |
+| テスト用の口（`TestResource`・`api/values`・種データの口） | — | `IsDebug`・`IsLockedDownTestEndpoints`（両方で閉じる。#425） | — |
+
+### 6.2 項目の単位
+
+| 物 | 項目 | 変えられる者 |
+|---|---|---|
+| 利用者 | 利用者名・メアド | 本人（利用者の管理画面。確認のメールを経る）、`SystemAdmin`（`UsersAdmin`。`[Bind]` で受けるのは `Id`・`Name`・`Email` とロールだけ） |
+| 利用者 | ロール | `SystemAdmin` だけ（`UsersAdmin`・`RolesAdmin`）。一括取り込みは `SystemAdmin`・`Admin` を付けない（#640） |
+| 利用者 | パスワード・2FA・パスキー・電話・外部ログイン | 本人だけ（今のパスワードを確かめる操作がある。#568） |
+| 利用者 | `Id`・SecurityStamp・パスワードのハッシュ・ロックアウトの数え | サーバだけ |
+| クライアントの登録 | 所有者（`OwnerUserId`） | サーバだけ（画面はサインインしている利用者、動的登録はトークンの利用者） |
+| クライアントの登録 | 登録種別（`client_mode`） | 画面（`SystemAdmin`・`Admin`）だけ。**動的登録は `normal` に決める**（FAPI の登録は鍵・証明書の登録を要する） |
+| クライアントの登録 | `client_id`・`client_secret`・`registration_access_token` | サーバが作る（画面は作り直しのボタン。`client_secret` は 256 ビットの乱数） |
+| `/userinfo` の応答 | クレーム | トークンの scope の分だけ出す（`profile`・`email`・`phone`・`address`・`roles`。`TC-6.5`） |
+
+- **口・ロール・登録の項目を足したら、この節の表を直す**（8 節）
+
+---
+
+## 7. 暗号の目録（鍵・alg・証明書と、使う所）
+
+**OWASP ASVS 5.0.0 の 11.1.2 が求める暗号の目録**（#599。脅威の一覧の `THR-ASVS-11.*`）。**鍵の値・パスワードは書かない**（設定のキーの名前だけ）。
+判定の基準は ASVS の付録 C（承認 A・Legacy L・禁止 D）。
+
+### 7.1 この配備が持つ鍵と秘密
+
+| 鍵・秘密 | 設定のキー | 方式 | 使う所 | 使わない所 |
+|---|---|---|---|---|
+| 署名の鍵（RSA。alg ごとに 1 本） | `RsaPfxFilePath`（RS256）・`Rs384PfxFilePath`・`Rs512PfxFilePath`・`Ps256PfxFilePath`・`Ps384PfxFilePath`・`Ps512PfxFilePath`（と各 `*Password`・`*CerFilePath`） | RS256〜RS512（PKCS#1 v1.5。付録 C では D。OIDC Core 1.0 §15.1 が RS256 を求める）・PS256〜PS512（A） | 出す JWT（id_token・アクセス トークン・JARM・ログアウトのトークン）の署名。SAML2 の署名は RS256 の鍵 | **1 つの鍵を 2 つ以上の alg に使わない**（#571。`ProductionCheck` が警告する） |
+| 署名の鍵（EC） | `EcdsaPfxFilePath`（ES256）・`Ecdsa384PfxFilePath`・`Ecdsa512PfxFilePath` | ES256・ES384・ES512（A） | 出す JWT の署名（FAPI の登録の既定は ES256。#394） | 同上 |
+| 公開する鍵の集まり | `JwkSet.json` | JWK Set | `jwks_uri` で公開し、自分が出したトークンの検証にも使う（`kid` と `alg` で引く） | 要求のたびに読み直さない（#407） |
+| ID 連携の SP・RP の役の署名の鍵 | `SpRp_RsaPfxFilePath`（上流の行の `signing_pfx_file_path` で上流ごとに替えられる） | RSA | 上流へ送る SAML2 の要求・OIDC の `client_assertion` の署名 | — |
+| 利用者ストアの秘密を暗号化する鍵の元 | `UserStoreSecretPassword` | PBKDF2-HMAC-SHA256・10 万回で鍵を導き、AES-CBC（MAC なし。#646） | `Saml2OAuth2Data.ClientSecret`・`IdFederationUpstreams.ClientSecret`・`IdFederationUpstreams.SigningPfxPassword`（`SecretProtector`。#297） | ほかの値の暗号化 |
+| pairwise の `sub` の鍵の元 | `SaltParameter` | SHA-256 で sector ごとの鍵と IV を導き、AES-CBC（MAC なし。#646） | pairwise の `sub`（`PPIDExtension`。#140） | ほかの値の暗号化。**外部ログインの開始の状態（保護した状態の中）で、項目の名前にも使っている**（`ExternalLoginStarter`） |
+| Cookie・状態の保護の鍵 | net10.0 は `DataProtectionKeyPath`（ASP.NET Core の Data Protection）、net48 は machine key（`Web.config`） | 部品の既定（MAC を付けた AES-CBC） | 認証 Cookie・ID 連携と外部ログインの状態・偽造防止のトークン | — |
+| DPoP の nonce の鍵 | `DPoPNonceSecret`（空なら、起動のたびに作る） | HMAC-SHA256 | DPoP の `nonce`（`CmnDPoP`） | — |
+| 外部ログインのクライアントの秘密 | `MicrosoftAccountAuthenticationClientSecret`・`GoogleAuthenticationClientSecret`・`FacebookAuthenticationClientSecret`・`TwitterAuthenticationClientSecret` | 設定ファイルの値（雛形は無効） | 外部ログインの相手へのクライアント認証 | — |
+| TLS の証明書・鍵、mTLS のクライアント証明書を確かめる CA | 配備（IIS・Kestrel・前段） | 配備が決める（FAPI の暗号スイートは `13_CONFIGURATION.md`「TLS の暗号スイートを絞る」） | 受ける接続 | — |
+
+### 7.2 保管する値のハッシュと、作る乱数
+
+| 値 | 方式 |
+|---|---|
+| パスワード | PBKDF2-HMAC-SHA512・210,000 回・ソルト 16 バイト（`$pbkdf2-`。#575。`IsDebug` だけ 1,000 回）。古い形（`$2$`・net48 の `$1$`）は照合して置き換える（次のサインインまで残る）。照合は試験用の平文の形（`$0$`）も受ける |
+| 2FA の回復コード | パスワードと同じ PBKDF2（`SecretHasher`。#564） |
+| `registration_access_token` | ハッシュで保管する（`ClientRegistrationProvider.Hash`） |
+| 認証アプリ（TOTP）の鍵 | 部品（ASP.NET Identity）が作り、利用者の行（`TotpAuthenticatorKey`）に持つ。コードは HMAC-SHA-1（RFC 6238。付録 C では L。認証アプリの相互運用） |
+| WebAuthn の資格情報の鍵 | 認証器が作り、公開鍵を保管する。受ける alg は部品（Fido2）の既定の一覧（MPAS は指定しない。一覧の中身は確かめていない） |
+| 外へ渡す参照の値（`request_uri`・`refresh_token`・`device_code`） | 160 ビットの暗号論的な乱数（`RandomToken`。#541） |
+| `client_secret`・`registration_access_token` | 256 ビットの暗号論的な乱数（Open棟梁 の `GetPassword.Base64UrlSecret`） |
+| CIBA の `auth_req_id` | 160 バイトの暗号論的な乱数 |
+| デバイス認可の `user_code` | 英数字 8 文字（人が入れる値。RFC 8628 §6.1） |
+| ID 連携（RP の役）の `state`・`nonce` | 英数字 32 文字・20 文字（`nonce` は約 119 ビット） |
+| 認可コード | UUID 2 つ分（244 ビット） |
+| SecurityStamp・OP のセッションの値・`sid`・セッションの記録の識別子・`jti` | UUID 1 つ（122 ビット。ASVS 11.5.1 の 128 ビットに届かない） |
+
+### 7.3 受ける相手の鍵
+
+| 鍵 | どこから | 確かめ |
+|---|---|---|
+| クライアントの鍵（`client_assertion`・Request Object・CIBA の要求・JWT Bearer） | 登録の `jwks`・`jwks_uri` | 1 つの鍵を 1 つの alg で受ける（#552）。RSA は 2048 ビット以上（#477） |
+| クライアントの暗号化の鍵（id_token の JWE） | 登録の鍵 | RSA-OAEP・A256GCM だけを使う。RSA は 2048 ビット以上（#482） |
+| DPoP の証明の鍵 | 証明のヘッダの `jwk` | 部品が長さを確かめる（OpenTouryo#749。#490） |
+| ID 連携の上流の鍵 | 上流の Discovery・メタデータ・設定の証明書 | 長さは部品が確かめる（OpenTouryo#816。#573）。SAML2 は SHA-1 の署名を受けない（OpenTouryo#822） |
+| `software_statement` の発行者の鍵 | 発行者の登録 | 同上（#554） |
+
+- **鍵・alg・ハッシュを足したら、この節の表を直す**（8 節）
+
+---
+
+## 8. 本書の直し方
 
 - **登録の項目・列・設定のキーを足したら、2.2 の表に行を足す**（構成ファイル・DB・画面・DCR のどこで変えられるか）
+- **口・ロール・登録の項目を足したら 6 節の表を、鍵・alg・ハッシュを足したら 7 節の表を直す**（#599）
 - 手順・既定値・経緯は `13_CONFIGURATION.md` に書き、本書には書かない（二重に持たない）
