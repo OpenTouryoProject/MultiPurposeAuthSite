@@ -42,6 +42,7 @@
 //*  2026/12/30  玄人 幸道         EnableSignupProcess が閉じるもの（画面と外部ログイン。ID 連携は閉じない）を説明に書いた（#628）
 //*  2026/12/31  玄人 幸道         利用者の一括取り込みの行の数の上限（UsersImportMaxRows）を足した（#640）
 //*  2026/12/31  玄人 幸道         ExternalUserDirectoryType の説明に、net10.0 で bin の DLL を読む方法を書いた（#643）
+//*  2027/01/02  玄人 幸道         UserStoreSecretPassword の説明に、SigningPfxPassword の列と値の前提を足した（#649）
 //**********************************************************************************
 
 #if NETCORE
@@ -895,6 +896,12 @@ namespace MultiPurposeAuthSite.Co
         /// |---|---|
         /// | `Saml2OAuth2Data` | `ClientSecret`（**クライアント認証で照合し、画面で再表示する**） |
         /// | `IdFederationUpstreams` | `ClientSecret`（**上流へ送る**） |
+        /// | `IdFederationUpstreams` | `SigningPfxPassword`（**`.pfx` を開くために使う**。#292 の段階 4-b） |
+        ///
+        /// **値は、暗号論的な乱数で作った 128 ビット以上（base64 で 22 文字以上）にし、配備ごとに別の値にする**（#649）。
+        /// **鍵は PBKDF2 で導くが、守りの強さはこの値の推測されにくさで決まる**（クライアントの秘密の列は、導出の salt が固定。#646）。
+        /// **値を替えると、それまでに暗号化した行を読めなくなる。**
+        /// 本番らしい構成（`mem` でないストア）で、空・短い・雛形の値なら、起動時に警告する（`ProductionCheck.ServerSecretWarnings`）。
         ///
         /// **`DataProtectionKeyPath`（#251）とは別物**である
         /// （あちらは Cookie とトークンの保護で、**枠組みが使う**）。

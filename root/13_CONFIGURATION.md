@@ -3213,7 +3213,7 @@ E2E テストは、**実行時にアプリ自身の構成ファイルから読�
 | `IdFederationUpstreams.ClientSecret`・`SigningPfxPassword` | **1 件ごと**（`PerSecret`。1 件ごとの salt） | **保存のたび**と、**起こし直した後にその上流を初めて使うとき** | 上流は数件で、保存も稀 |
 
 - **PBKDF2 の 60 万回は、net48 版で 1 回 4 秒、net10.0 版で 0.6 秒かかる**（実測 2027/01/01）。1 件ごとでは、この時間が件数だけ掛かる
-- **プロセスで 1 回の PBKDF2 の salt は固定**（用途の名前）なので、**同じパスワードを使う配備どうしを、まとめて総当たりされうる**（1 件ごとの salt なら、されない）。**パスワードは、推測されにくい値にする**
+- **プロセスで 1 回の PBKDF2 の salt は固定**（用途の名前）なので、**同じパスワードを使う配備どうしを、まとめて総当たりされうる**（1 件ごとの salt なら、されない）。**パスワードは、暗号論的な乱数で作った 128 ビット以上の値にする**（下の「サーバの秘密の値の作り方」。#649）
 - **読むときは、暗号文の中の印（導き方の 1 バイト。AAD にも入れる）に従う**ので、導き方の違う行が混ざっても読める
 
 **実測（2026/10/14。SQL Server。#646 の前）** : `Saml2OAuth2Data.ClientSecret` は
@@ -3256,6 +3256,39 @@ E2E テストは、**実行時にアプリ自身の構成ファイルから読�
 > **印が無い値は、そのまま返す**ので、**鍵を後から設定した配備では、
 > 書き直した行から順に暗号文になる。**
 > **まとめて変換する道具は、別途である。**
+
+### pairwise の `sub` と persistent の NameID を作る鍵 — `SaltParameter`
+
+| 設定キー | |
+|---|---|
+| **`SaltParameter`** | **pairwise の `sub`・SAML2 の persistent の NameID の HMAC-SHA256 の鍵の元**（`PPIDExtension`。#646）。ほかに、net48 版の外部ログインの追加で、偽造防止の値を置く名前に使う（こちらは名前で、秘密ではない） |
+
+- **推測されると、ほかのサイトが同じ pairwise の `sub` を作れる**（利用者とクライアントの組から作る値なので、Sector ごとに分ける目的が崩れる）
+- **値を替えても、出した `sub`・NameID は変わらない**（表 `SubjectIdentifier` に記録した値を返す。#646）。変わるのは、記録の無い組に新しく出す値である
+- 雛形の値は `[Please set a random string for each site.]` である。**そのまま使わない**
+
+### サーバの秘密の値の作り方（`UserStoreSecretPassword`・`SaltParameter`。#649）
+
+**どちらも、暗号論的な乱数で作った 128 ビット以上の値にし、配備ごとに別の値にする。** 文書・雛形・サンプルの値を使わない。
+
+- **128 ビットは、base64 で 22 文字**（パディングを除く）。下の 1 行は 256 ビット（base64 で 44 文字）を作る
+- **`UserStoreSecretPassword` は、鍵を PBKDF2（60 万回）で導くが、守りの強さはこの値の推測されにくさで決まる。** クライアントの秘密の列は導出の salt が固定（上の表）なので、**同じ値を使う配備どうしは、まとめて総当たりされうる**。乱数で 128 ビット以上なら、salt の有無によらず総当たりは成り立たない（配備ごとの salt を持たせる設定は、この理由で作っていない。#649）
+- **`UserStoreSecretPassword` を替えると、それまでに暗号化した行を読めなくなる**（読み替える道具は無い）。替えるなら、秘密を登録し直す
+- **本番では、設定ファイルに直接書かない**（環境変数・秘密の管理機構から渡す。上の節）
+
+```powershell
+# Windows PowerShell 5.1・PowerShell 7 の両方で動く（暗号論的な乱数の 32 バイトを base64 にする）
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+```
+
+**起動時に確かめる**（`ProductionCheck.ServerSecretWarnings`。`UserStoreType` が `mem` でないときだけ。**起動は止めない**。11 節「起動時の自動確認」）。
+
+| 警告 | いつ |
+|---|---|
+| `UserStoreSecretPassword` が空（**秘密を平文で保管する**） | 空のとき（暗号化しない従来の振る舞いで、誤りではないが知らせる） |
+| 短いか雛形の値（**推測されうる**） | `UserStoreSecretPassword`（空でないとき）・`SaltParameter`（空を含む）が 22 文字より短いか、雛形の穴埋めの値のまま |
+
+**長さだけでは、乱数で作ったかは分からない**（22 文字の単語の並びも通る）。確かめは、短い値と雛形の値を拾うためのものである。
 
 ## 7. `UserStoreType`
 
@@ -4825,6 +4858,7 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | `EnableDebugTraceLog` | `true` | `false` | 冗長なトレースを止める（**改名した**。旧 `EnabeDebugTraceLog`。下の 12 節） |
 | `TestUserPWD` | `[password of TestUser]` | **空にする** | 空なら、テスト利用者（`super_tanaka@example.com` / `tanaka@example.com`）を**作らない** |
 | `TestUserSuffix` | `""`（空） | **E2E が渡す。手で設定しない** | **テスト利用者の名前に付ける接尾辞**（#260）。空なら `super_tanaka` / `tanaka`。**E2E は 2 つのサイトを同時に立てる**ので、**DB ストアでは同じ利用者の行を書き換え合う。**`test.ps1` がサイトごとに `_core` / `_netfx` を渡して分ける。**初期化済みの DB でも、居なければ作る**ので、接尾辞を変えても DB を作り直さなくてよい |
+| `UserStoreSecretPassword` / `SaltParameter` | `""`（空） / `[Please set a random string for each site.]` | **暗号論的な乱数で作った 128 ビット以上の値を、配備ごとに**（#649） | **利用者ストアの秘密を暗号化する鍵の元と、pairwise の `sub` の HMAC の鍵の元**（6 節「サーバの秘密の値の作り方」）。空・短い・雛形の値なら起動時に警告する |
 | `AdministratorUID` / `AdministratorPWD` | `[Please fill in this input item.]` | 実運用の値 | **`IsDebug` に関係なく作られる**（下の注意 2）。既定のまま出さない |
 | `IsLockedDownTestEndpoints` | `false` | `true` | **テスト用の口をまとめて閉じる。** 自己テスト画面（`/Home/Saml2OAuth2Starters`）、テスト用のリダイレクト先、`/TestHybridFlow`、**テスト用の資源 `/TestResource`**（**`IsDebug` でなければ、このキーによらず閉じる**。キー `TestResourceWebAPI`。`openid` を求めない、アクセス トークンで守った口。適合性テストの FAPI 2.0 の `openid` の無いプランが呼ぶ。#425）、`api/Values`（net10.0）、**Back-Channel Logout の受け口と受信箱**（`/Account/BackChannelLogoutClient` / `/Account/BackChannelLogoutBox`。#310 の段階 2）、**Front-Channel Logout の受け口と受信箱**（`/Account/FrontChannelLogoutClient` / `/Account/FrontChannelLogoutBox`。#310 の段階 3）。**`/Ping` は閉じない**（下の注意 3） |
 | `EnableImplicitGrantType` / `EnableResourceOwnerPasswordCredentialsGrantType` | **`false`**（#220 で変更） | `false` のまま | **OAuth 2.1 で廃止されたフロー。** コードは残してあるので、必要なら `true` に戻せる。**`EnableImplicitGrantType` が `false` なら、access_token をフロント チャネルで返す Hybrid / OIDC の Implicit（`code token` / `code id_token token` / `id_token token`）も断り、広告しない**（#314。`code id_token` は通る） |

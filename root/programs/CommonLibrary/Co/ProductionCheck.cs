@@ -22,6 +22,7 @@
 //*  2026/10/04  玄人 幸道         CorsAllowedOrigins の * を警告（#265）
 //*  2026/11/06  玄人 幸道         Open棟梁 で改名したキー（SpRp_Isser）と、自分の証明書を SpRp_*CerFilePath で読んでいることを警告（#339）
 //*  2026/12/16  玄人 幸道         同じ署名の鍵を 2 つ以上の alg に設定していたら警告するようにした（#571）
+//*  2027/01/02  玄人 幸道         UserStoreSecretPassword・SaltParameter が空・短い・雛形の値なら警告するようにした（#649）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Data;
@@ -50,6 +51,19 @@ namespace MultiPurposeAuthSite.Co
     {
         /// <summary>雛形（_appsettings.json / _app.config）の、未設定を表す値</summary>
         private const string NotFilledIn = "[Please fill in this input item.]";
+
+        /// <summary>雛形の `SaltParameter` の値（ほかの穴埋めの値と文面が違う）</summary>
+        private const string SaltParameterNotFilledIn = "[Please set a random string for each site.]";
+
+        /// <summary>
+        /// サーバの秘密とする設定値（`UserStoreSecretPassword`・`SaltParameter`）の、長さの下限（文字数。#649）
+        /// </summary>
+        /// <remarks>
+        /// **暗号論的な乱数で作った 128 ビットを base64 で書くと 22 文字**（パディングを除く）である。
+        /// **長さだけでは、乱数で作ったかは分からない**（22 文字の単語の並びも通る）。**短い値と雛形の値を拾う**ための下限である。
+        /// 作り方は 13_CONFIGURATION.md の「サーバの秘密の値の作り方」。
+        /// </remarks>
+        public const int MinLengthOfServerSecret = 22;
 
         /// <summary>
         /// 開発向けの設定が残っていないかを確かめ、OPERATION ログに警告を出す。
@@ -181,6 +195,10 @@ namespace MultiPurposeAuthSite.Co
                     {
                         warnings.Add(string.Format(Resources.Diagnostics.CheckLoosePkce, string.Join(" / ", loosePkce)));
                     }
+
+                    // **サーバの秘密とする設定値が、推測されにくい値か**（#649）。
+                    warnings.AddRange(ProductionCheck.ServerSecretWarnings(
+                        Config.UserStoreSecretPassword, Config.SaltParameter));
                 }
 
                 foreach (string warning in warnings)
@@ -195,6 +213,56 @@ namespace MultiPurposeAuthSite.Co
             }
 
             return warnings;
+        }
+
+        /// <summary>
+        /// サーバの秘密とする設定値（`UserStoreSecretPassword`・`SaltParameter`）を確かめ、警告の一覧を返す（#649）。
+        /// </summary>
+        /// <param name="userStoreSecretPassword">`UserStoreSecretPassword` の値</param>
+        /// <param name="saltParameter">`SaltParameter` の値</param>
+        /// <returns>警告の一覧（無ければ空）。ログには出さない（`WarnIfRisky` が出す）</returns>
+        /// <remarks>
+        /// **設定を読まずに、値を渡して判定する**（単体テストで測るため。`ProductionCheckTests`）。
+        ///
+        /// | 設定キー | 使い道 | 警告 |
+        /// |---|---|---|
+        /// | `UserStoreSecretPassword` | 利用者ストアに置く秘密を暗号化する鍵の元（`SecretProtector`。#297・#646） | **空なら、秘密を平文で保管する**ことを知らせる。空でなく、短い（`MinLengthOfServerSecret` 未満）か雛形の値なら、推測されうることを知らせる |
+        /// | `SaltParameter` | pairwise の `sub`・SAML2 の persistent の NameID の HMAC の鍵の元（`PPIDExtension`。#646） | 短い（空を含む）か雛形の値なら、推測されうることを知らせる（**ほかのサイトが同じ `sub` を作れる**） |
+        ///
+        /// **`UserStoreSecretPassword` の空は、誤りではない**（暗号化しない従来の振る舞い）ので、短い値とは別の文面にする。
+        /// </remarks>
+        public static List<string> ServerSecretWarnings(string userStoreSecretPassword, string saltParameter)
+        {
+            List<string> warnings = new List<string>();
+
+            if (string.IsNullOrEmpty(userStoreSecretPassword))
+            {
+                warnings.Add(Resources.Diagnostics.CheckUserStoreSecretPasswordEmpty);
+            }
+            else if (ProductionCheck.IsWeakServerSecret(userStoreSecretPassword))
+            {
+                warnings.Add(string.Format(Resources.Diagnostics.CheckServerSecretWeak,
+                    "UserStoreSecretPassword", ProductionCheck.MinLengthOfServerSecret));
+            }
+
+            if (ProductionCheck.IsWeakServerSecret(saltParameter))
+            {
+                warnings.Add(string.Format(Resources.Diagnostics.CheckServerSecretWeak,
+                    "SaltParameter", ProductionCheck.MinLengthOfServerSecret));
+            }
+
+            return warnings;
+        }
+
+        /// <summary>サーバの秘密とする値が、短い（空を含む）か雛形の値か</summary>
+        /// <param name="value">値</param>
+        /// <returns>短いか雛形の値なら true</returns>
+        private static bool IsWeakServerSecret(string value)
+        {
+            return string.IsNullOrWhiteSpace(value)
+                || value.Length < ProductionCheck.MinLengthOfServerSecret
+                || value == ProductionCheck.NotFilledIn
+                || value == ProductionCheck.SaltParameterNotFilledIn;
         }
     }
 }
