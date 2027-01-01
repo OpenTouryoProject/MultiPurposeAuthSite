@@ -22,6 +22,7 @@
 //*  2026/11/12  玄人 幸道         画面の保存で SectorIdentifierUri を持ち越す。Sector の接頭辞（host:）で始まる client_id を作らない（#364）
 //*  2026/11/19  玄人 幸道         画面の保存で RequestUris をフォームから受けず、持ち越すようにした（#374）
 //*  2027/01/01  玄人 幸道         画面の保存で RegistrationAccessToken・JwkECDsaPublickey をフォームから受けないようにした（#648）
+//*  2027/01/01  玄人 幸道         SAML2 の Sector の接頭辞（saml:）で始まる client_id も作らない（#646）
 //**********************************************************************************
 
 /*
@@ -305,9 +306,10 @@ namespace MultiPurposeAuthSite.Controllers
                             }
                             else if (!string.IsNullOrEmpty(model.ClientID)
                                 && (Helper.GetInstance().HasClient(model.ClientID)
-                                    || model.ClientID.StartsWith(Const.SectorHostPrefix, StringComparison.OrdinalIgnoreCase)))
+                                    || model.ClientID.StartsWith(Const.SectorHostPrefix, StringComparison.OrdinalIgnoreCase)
+                                    || model.ClientID.StartsWith(Const.SectorSamlPrefix, StringComparison.OrdinalIgnoreCase)))
                             {
-                                //  **Sector の接頭辞（`host:`）で始まる `client_id` も作らない**（#364）。
+                                //  **Sector の接頭辞（`host:`・`saml:`）で始まる `client_id` も作らない**（#364・#646）。
                                 //    **pairwise の Sector は `client_id` か `host:` ＋ `sector_identifier_uri` のホスト名**なので、
                                 //    **その形の `client_id` を許すと、別の RP の Sector と同じになり、同じ `sub` を得られる。**
                                 //    **使えない `client_id` として、同じ文言で断る**（撃ち分けない）。

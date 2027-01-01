@@ -77,6 +77,7 @@
 //*  2026/12/09  玄人 幸道         署名した Request Object を /ros に預けて認可コードを取る AuthorizeCodeViaRosAsync と、PAR に Request Object で預ける指定を足した（fapi1 は署名した Request Object が必須になった。#498）
 //*  2026/12/15  玄人 幸道         TestClient_55（RSA の鍵の alg が PS256 の normal）を追加し、TestClient4_5 の写し元を FAPI2_Client にした（RFC 8725 §3.1。#552）
 //*  2026/12/29  玄人 幸道         TestClient_56（ACS URL が擬似スキームの SAML2 の SP）を追加（#625）
+//*  2027/01/01  玄人 幸道         pairwise の説明を、表で引く形にした（#646）
 //**********************************************************************************
 
 using System;
@@ -277,7 +278,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// </summary>
         /// <remarks>
         /// **sub が PPID（クライアントごとに違う値）になる。**
-        /// **PPID は OP だけが戻せる**ので、`/userinfo` は従来どおりクレームを返せる。
+        /// **OP は発行した PPID を表に記録して引く**ので、`/userinfo` は従来どおりクレームを返せる（#646 からは戻せない HMAC）。
         /// 以前は戻せず、**`sub` だけを返していた**（#140 の段階 2 で直した）。
         /// </remarks>
         public const string TestClient_5 = "TestClient_5";
