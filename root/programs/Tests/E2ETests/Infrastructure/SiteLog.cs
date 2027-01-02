@@ -33,6 +33,7 @@
 //*  2027/01/02  玄人 幸道         ID 連携の上流の口がリダイレクトし、部品が辿った応答を断った行を、上流の鍵で引き、部品の文言で理由を見分ける口（RedirectedIdFederationAsync）を足した（#658）
 //*  2027/01/02  玄人 幸道         その口を、応答を読めなかった行も引く IdFederationResponseRefusalAsync にした（#653。共有の HttpClient がリダイレクトを追わなくなった）
 //*  2027/01/02  玄人 幸道         外の値の改行で、操作ログに偽の行が入ったかを読む口（ForgedLineAsync）を足した（#657）
+//*  2027/01/02  玄人 幸道         認証の失敗の行を、利用者と理由で引く AuthenticationFailureAsync を追加（行を引く鍵を複数にした。#654）
 //**********************************************************************************
 
 using System;
@@ -69,6 +70,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
     {
         /// <summary>ID 連携の ACS が断ったときの行の先頭（`CmnSaml2Response.IdFederationNotAcceptedTrace`）</summary>
         public const string IdFederationNotAccepted = "The SAML2 ID federation was not accepted.";
+
+        /// <summary>認証の失敗の行の目印（`Logging.AuthenticationFailedMarker` と同じ文言。#654）</summary>
+        public const string AuthenticationFailed = "Authentication failed [";
 
         /// <summary>IdP の役が読めない要求を断ったときの行の先頭（`SamlProviders.CmnEndpoints.UnreadableRequestTrace`。#636）</summary>
         public const string Saml2RequestUnreadable = "The SAML2 request could not be read, so no response is returned.";
@@ -226,6 +230,38 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 : new Refusal() { Readable = false, WhyUnreadable = "操作ログのファイルが無いか、開けない" });
         }
 
+        /// <summary>
+        /// 認証の失敗の行（`Logging.MyAuthenticationFailureTrace`）を、利用者で引き、`手段/理由` を返す（#654）。
+        /// </summary>
+        /// <param name="config">テスト対象のサイトの構成ファイル</param>
+        /// <param name="userName">居る利用者の利用者名（`user: {Id}({名前}),` で引く）か、居ない利用者の入れた値（`entered: "…"` で引く）</param>
+        /// <param name="known">居る利用者か</param>
+        /// <param name="reason">この理由の行だけを引く（null なら最後の行）</param>
+        /// <returns>読んだ結果（行が在れば `Code` は `手段/理由`、無ければ null）</returns>
+        /// <remarks>**名前はこの回だけの値にする**（並べて走るほかのテストの行と混ざらない）。</remarks>
+        public static async Task<Refusal> AuthenticationFailureAsync(AppConfig config, string userName, bool known, string reason = null)
+        {
+            List<string> keys = new List<string>()
+            {
+                known ? "(" + userName + "), " : "user: (unknown), entered: \"" + userName + "\""
+            };
+
+            if (reason != null)
+            {
+                keys.Add("reason: " + reason + ", user: ");
+            }
+
+            Refusal found = await SiteLog.FindLineAsync(config, SiteLog.AuthenticationFailed, keys.ToArray());
+
+            if (found.Code != null)
+            {
+                Match m = new Regex(@"\[method: ([a-z0-9_]+), reason: ([a-z_]+),").Match(found.Code);
+                found.Code = m.Success ? m.Groups[1].Value + "/" + m.Groups[2].Value : "（手段と理由が読めない行）";
+            }
+
+            return found;
+        }
+
         /// <summary>受けた `SAMLRequest` の値の指紋（UTF-8 の SHA-256 の先頭 16 文字。小文字の 16 進。`CmnEndpoints.RequestFingerprintOf` と同じ。#636）</summary>
         /// <param name="samlRequest">値（null は空）</param>
         /// <returns>指紋</returns>
@@ -242,9 +278,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <summary>操作ログから、目印と鍵の両方を含む最後の行を探す（書かれるまで少し待つ）</summary>
         /// <param name="config">テスト対象のサイトの構成ファイル</param>
         /// <param name="marker">行の目印（行の先頭の文言）</param>
-        /// <param name="key">どの要求の行かを決める鍵</param>
+        /// <param name="keys">どの要求の行かを決める鍵（**すべてを含む行**を探す。#654 で複数にした）</param>
         /// <returns>読んだ結果（**行が在れば `Code` に行そのものを入れて返す**。呼ぶ側が理由の名前に変える）</returns>
-        private static async Task<Refusal> FindLineAsync(AppConfig config, string marker, string key)
+        private static async Task<Refusal> FindLineAsync(AppConfig config, string marker, params string[] keys)
         {
             string why;
             List<string> files = SiteLog.OperationLogFiles(config, out why);
@@ -271,7 +307,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
                     anyRead = true;
 
-                    string line = text.Split('\n').LastOrDefault(l => l.Contains(marker) && l.Contains(key));
+                    string line = text.Split('\n').LastOrDefault(l => l.Contains(marker) && keys.All(k => l.Contains(k)));
 
                     if (line != null)
                     {

@@ -64,6 +64,7 @@
 //*  2026/12/30  玄人 幸道         refresh_token での更新で、要求の scope を読み、元の範囲の中に狭める。外なら消費する前に invalid_scope で断る（RFC 6749 §6。#632）
 //*  2026/12/31  玄人 幸道         ROPC は、ID 連携だけでサインインさせるドメインの利用者を断るようにした（#639）
 //*  2026/12/31  玄人 幸道         ROPC で、メアドが未確認の利用者を断るようにした（#642）
+//*  2027/01/02  玄人 幸道         ROPC の失敗（居ない利用者・パスワードの誤り・ロックアウト）を操作ログに残す（OWASP ASVS 5.0.0 16.3.1。#654）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -819,6 +820,9 @@ namespace MultiPurposeAuthSite.TokenProviders
                         //    （**断っていること自体を教えない**）。
                         if (CmnEndpoints.IsUserLockedOut(user))
                         {
+                            Logging.MyAuthenticationFailureTrace(Logging.AuthMethod.Ropc,
+                                Logging.AuthFailureReason.LockedOut, user.Id, user.UserName, null, client_id); // #654
+
                             err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
                             err.Add(OAuth2AndOIDCConst.error_description,
                                 ErrorDescriptions.Of(nameof(Resources.ApplicationOAuthBearerTokenProvider.access_denied)));
@@ -884,6 +888,9 @@ namespace MultiPurposeAuthSite.TokenProviders
                                 Logging.MyOperationTrace(string.Format(
                                     "{0}({1}) was refused in the 'resource owner password credentials flow' by {2}, because the e-mail address is not confirmed.",
                                     user.Id, user.UserName, client_id));
+
+                                Logging.MyAuthenticationFailureTrace(Logging.AuthMethod.Ropc,
+                                    Logging.AuthFailureReason.EmailNotConfirmed, user.Id, user.UserName, null, client_id); // #654
 
                                 err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
                                 err.Add(OAuth2AndOIDCConst.error_description,
@@ -966,7 +973,12 @@ namespace MultiPurposeAuthSite.TokenProviders
                         {
                             //  **失敗を 1 回数える**（#305 の段階 4）。
                             //    **上限に達したら、一定時間断る。**
-                            CmnEndpoints.RecordUserAccessFailed(user);
+                            bool lockoutStarted = CmnEndpoints.RecordUserAccessFailed(user);
+
+                            //  **認証の失敗を残す**（OWASP ASVS 5.0.0 16.3.1。#654。以前は残さなかった）
+                            Logging.MyAuthenticationFailureTrace(Logging.AuthMethod.Ropc,
+                                lockoutStarted ? Logging.AuthFailureReason.LockoutStarted : Logging.AuthFailureReason.WrongPassword,
+                                user.Id, user.UserName, null, client_id);
 
                             // パスワードが一致しない場合（RFC 6749 §5.2 の invalid_grant。#443）。
                             err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);
@@ -979,6 +991,9 @@ namespace MultiPurposeAuthSite.TokenProviders
                         //   **パスワードの照合と同じだけ時間を掛ける**（#294）。
                         //   **掛けないと、応答の速さで利用者が居るかどうかが分かる**（応答の文面は揃えてある。TC-4.2）。
                         CmnEndpoints.VerifyDummyPassword(password);
+
+                        Logging.MyAuthenticationFailureTrace(Logging.AuthMethod.Ropc,
+                            Logging.AuthFailureReason.UnknownUser, null, null, username, client_id); // #654
 
                         //   **応答も、パスワードの誤りと同じ `invalid_grant`**（RFC 6749 §5.2。#443）。
                         err.Add(OAuth2AndOIDCConst.error, OAuth2AndOIDCConst.invalid_grant);

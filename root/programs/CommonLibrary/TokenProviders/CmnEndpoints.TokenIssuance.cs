@@ -48,6 +48,7 @@
 //*  2026/12/20  玄人 幸道         STS 専用モードでも、refresh_token を利用者の SecurityStamp に結び付ける（#595）
 //*  2026/12/29  玄人 幸道         refresh_token の範囲を、今の登録の範囲で絞る NarrowScopeOfRefreshToken を足した（#627）
 //*  2026/12/30  玄人 幸道         更新の要求の scope を確かめる CheckRequestedScopeOfRefreshToken と、狭める RestrictScopeToRequested を足した（#632）
+//*  2027/01/02  玄人 幸道         RecordUserAccessFailed が、この失敗で断り始めたかを返すようにした（認証の失敗の行の理由。#654）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -115,17 +116,20 @@ namespace MultiPurposeAuthSite.TokenProviders
 
         /// <summary>パスワードの失敗を 1 回数える（上限に達したら断り始める）</summary>
         /// <param name="user">ApplicationUser</param>
+        /// <returns>**この失敗で断り始めたか**（認証の失敗の行の理由を決める。#654）</returns>
         /// <remarks>
         /// **`UserManager.AccessFailedAsync` と同じ段取り**にしてある
         /// （**上限に達したら期限を入れ、回数は 0 に戻す**）。
         /// **`CmnUserStore` の設定子は、物に書かない**ので、**`Update` で書く。**
         /// </remarks>
-        private static void RecordUserAccessFailed(ApplicationUser user)
+        private static bool RecordUserAccessFailed(ApplicationUser user)
         {
             if (!CmnEndpoints.UserLockoutEnabled(user))
             {
-                return;
+                return false;
             }
+
+            bool started = false;
 
             CmnEndpoints.RetryOnUserConflict(user, (current) =>
             {
@@ -143,6 +147,8 @@ namespace MultiPurposeAuthSite.TokenProviders
                 CmnUserStore.Update(current);
 
                 //  **断り始めた 1 回だけ、ログに残す**（書けてから。競合したらやり直すため）。
+                started = lockedOut; // やり直したら、最後に書けた回の値
+
                 if (lockedOut)
                 {
                     Logging.MyOperationTrace(string.Format(
@@ -150,6 +156,8 @@ namespace MultiPurposeAuthSite.TokenProviders
                         current.Id, current.UserName));
                 }
             });
+
+            return started;
         }
 
         /// <summary>利用者の更新を、競合したら読み直してやり直す（#316）</summary>

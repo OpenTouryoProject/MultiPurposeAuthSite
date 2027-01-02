@@ -31,6 +31,7 @@
 //*  2026/10/16  玄人 幸道         新規（#305 の段階 2）
 //*  2026/10/31  玄人 幸道         Extensions/Sts から Util/Sts へ移した（配置の見直し。#294）
 //*  2026/11/03  玄人 幸道         失敗の数えを、読んだ値が変わっていないときだけ書く形にした（同時の失敗が少なく数えられ、主キーの違反にもなった。#331）
+//*  2027/01/02  玄人 幸道         送信元（SourceIp）を、認証の失敗の行（Logging.MyAuthenticationFailureTrace）からも使えるようにした（#654）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -620,7 +621,7 @@ namespace MultiPurposeAuthSite.Util.Sts
         ///
         /// **取れなければ空を返す**（要求の外から呼ばれたときのため）。
         /// </remarks>
-        private static string SourceIp()
+        internal static string SourceIp()
         {
             try
             {

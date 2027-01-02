@@ -32,6 +32,7 @@
 //*  2026/12/21  玄人 幸道         サインアウトで SecurityStamp を変えず、その端末のセッションだけを終えるようにした（#579）
 //*  2026/12/31  玄人 幸道         ID 連携だけでサインインさせるドメインの利用者を、パスワードのサインインで断るようにした（#639）
 //*  2027/01/02  玄人 幸道         OP のセッションの値を、暗号論的な乱数の 160 ビット（RandomToken）で作る（#647）
+//*  2027/01/02  玄人 幸道         サインインの失敗（居ない利用者・パスワードの誤り・ロックアウト・未確認のメアド）を操作ログに残す（OWASP ASVS 5.0.0 16.3.1。#654）
 //**********************************************************************************
 
 /*
@@ -179,6 +180,10 @@ namespace MultiPurposeAuthSite.Controllers
 
                         if (user == null)
                         {
+                            // **ログでは、居ない利用者だと分かるように書く**（画面は同じ文言。#654）
+                            Logging.MyAuthenticationFailureTrace(
+                                Logging.AuthMethod.Password, Logging.AuthFailureReason.UnknownUser, null, null, uid);
+
                             // メッセージを設定
                             ModelState.AddModelError("", Resources.AccountController.Login_Error);
                         }
@@ -193,10 +198,14 @@ namespace MultiPurposeAuthSite.Controllers
                                 //   **サインインせずに照合する**（ASP.NET Identity 2 の SignInManager には、サインインしない照合が無い）。
                                 //   失敗の数えとロックアウトは、PasswordSignInAsync と同じに扱う（ロックアウト中は照合しない・合えば数えを戻す・
                                 //   合わなければ数え、ロックアウトに達したらロックアウトの画面）。
+                                bool wasLockedOut = await UserManager.IsLockedOutAsync(user.Id); // 失敗の行の理由を決める（#654）
+
                                 if (!AccountLink.MaySignInWithoutIdFederation(user.Email))
                                 {
-                                    if (await UserManager.IsLockedOutAsync(user.Id))
+                                    if (wasLockedOut)
                                     {
+                                        Logging.MyAuthenticationFailureTrace(
+                                            Logging.AuthMethod.Password, Logging.AuthFailureReason.LockedOut, user.Id, user.UserName, null);
                                         return View("Lockout");
                                     }
 
@@ -208,10 +217,14 @@ namespace MultiPurposeAuthSite.Controllers
 
                                             if (await UserManager.IsLockedOutAsync(user.Id))
                                             {
+                                                Logging.MyAuthenticationFailureTrace(
+                                                    Logging.AuthMethod.Password, Logging.AuthFailureReason.LockoutStarted, user.Id, user.UserName, null);
                                                 return View("Lockout");
                                             }
                                         }
 
+                                        Logging.MyAuthenticationFailureTrace(
+                                            Logging.AuthMethod.Password, Logging.AuthFailureReason.WrongPassword, user.Id, user.UserName, null);
                                         ModelState.AddModelError("", Resources.AccountController.Login_Error);
                                         return View(model);
                                     }
@@ -236,7 +249,7 @@ namespace MultiPurposeAuthSite.Controllers
                                     isPersistent: model.RememberMe,                     // アカウント記憶
                                     shouldLockout: Config.UserLockoutEnabledByDefault); // ロックアウト
 
-                                return VerifySignInStatus(signInStatus, model, user);
+                                return VerifySignInStatus(signInStatus, model, user, wasLockedOut);
                             }
                             else
                             {
@@ -247,10 +260,15 @@ namespace MultiPurposeAuthSite.Controllers
                                 //   **失敗回数とロックアウトは、PasswordSignInAsync と同じに扱う。**
                                 if (await UserManager.IsLockedOutAsync(user.Id))
                                 {
+                                    Logging.MyAuthenticationFailureTrace(
+                                        Logging.AuthMethod.Password, Logging.AuthFailureReason.LockedOut, user.Id, user.UserName, null);
                                     return View("Lockout");
                                 }
                                 else if (await UserManager.CheckPasswordAsync(user, model.Password))
                                 {
+                                    Logging.MyAuthenticationFailureTrace(
+                                        Logging.AuthMethod.Password, Logging.AuthFailureReason.EmailNotConfirmed, user.Id, user.UserName, null);
+
                                     // メアド検証用のメールを送信して、
                                     await this.SendConfirmEmail(user);
 
@@ -263,6 +281,11 @@ namespace MultiPurposeAuthSite.Controllers
                                     {
                                         await UserManager.AccessFailedAsync(user.Id);
                                     }
+
+                                    Logging.MyAuthenticationFailureTrace(Logging.AuthMethod.Password,
+                                        await UserManager.IsLockedOutAsync(user.Id)
+                                            ? Logging.AuthFailureReason.LockoutStarted : Logging.AuthFailureReason.WrongPassword,
+                                        user.Id, user.UserName, null);
 
                                     // メッセージを設定
                                     ModelState.AddModelError("", Resources.AccountController.Login_Error);
@@ -315,8 +338,10 @@ namespace MultiPurposeAuthSite.Controllers
         /// <param name="signInStatus">SignInStatus</param>
         /// <param name="model">AccountLoginViewModel</param>
         /// <param name="user">ApplicationUser</param>
+        /// <param name="wasLockedOut">試みの前からロックアウトされていたか（失敗の行の理由を決める。#654）</param>
         /// <returns>ActionResult</returns>
-        private ActionResult VerifySignInStatus(SignInStatus signInStatus, AccountLoginViewModel model, ApplicationUser user)
+        private ActionResult VerifySignInStatus(SignInStatus signInStatus, AccountLoginViewModel model, ApplicationUser user,
+            bool wasLockedOut)
         {
             // SignInStatus
             switch (signInStatus)
@@ -339,6 +364,10 @@ namespace MultiPurposeAuthSite.Controllers
 
                 case SignInStatus.LockedOut:
                     // ロックアウト
+                    // **この失敗で掛かったか、前から掛かっていたかを分けて残す**（#654）
+                    Logging.MyAuthenticationFailureTrace(Logging.AuthMethod.Password,
+                        wasLockedOut ? Logging.AuthFailureReason.LockedOut : Logging.AuthFailureReason.LockoutStarted,
+                        user.Id, user.UserName, null);
                     return View("Lockout");
 
                 case SignInStatus.RequiresVerification:
@@ -356,6 +385,8 @@ namespace MultiPurposeAuthSite.Controllers
                 // サインイン失敗
 
                 default:
+                    Logging.MyAuthenticationFailureTrace(
+                        Logging.AuthMethod.Password, Logging.AuthFailureReason.WrongPassword, user.Id, user.UserName, null);
                     // その他
                     // "無効なログイン試行です。"
                     ModelState.AddModelError("", Resources.AccountController.Login_Error);

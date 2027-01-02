@@ -33,10 +33,12 @@
 //*  2026/11/05  玄人 幸道         Basic の復号前の値で通ったクライアントを記録する MyOperationTraceForRawBasicCredentials を追加（#320）
 //*  2026/12/31  玄人 幸道         例外を 1 行に縮める ExceptionSummary を追加（種類・Message・スタック。まれな例外の出どころをログから引くため。#637）
 //*  2027/01/02  玄人 幸道         MyOperationTrace で、行の全体の改行・制御文字を符号化する（ToOperationLine。ログの偽造。#657）
+//*  2027/01/02  玄人 幸道         認証の失敗を OPERATION に記録する MyAuthenticationFailureTrace を追加（OWASP ASVS 5.0.0 16.3.1。#654）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
 using MultiPurposeAuthSite.Data;
+using MultiPurposeAuthSite.Util.Sts;
 
 using System;
 using System.Collections.Generic;
@@ -174,6 +176,77 @@ namespace MultiPurposeAuthSite.Log
                 LogIF.DebugLog("OPERATION", log);
             }
         }
+
+        #region 認証の失敗（#654）
+
+        /// <summary>認証の失敗の行の目印（行の頭の文言。E2E もこれで引く）</summary>
+        public const string AuthenticationFailedMarker = "Authentication failed";
+
+        /// <summary>認証の手段（行の `method`）</summary>
+        public static class AuthMethod
+        {
+            /// <summary>サインインの画面のパスワード</summary>
+            public const string Password = "password";
+            /// <summary>サインインの画面のパスキー（WebAuthn）</summary>
+            public const string Passkey = "passkey";
+            /// <summary>トークン エンドポイントの ROPC（`grant_type=password`）</summary>
+            public const string Ropc = "ropc";
+        }
+
+        /// <summary>失敗の理由（行の `reason`）</summary>
+        public static class AuthFailureReason
+        {
+            /// <summary>入れた利用者名・メアドの利用者が居ない</summary>
+            public const string UnknownUser = "unknown_user";
+            /// <summary>パスワード（資格情報）が合わない</summary>
+            public const string WrongPassword = "wrong_password";
+            /// <summary>この失敗で、ロックアウトが掛かった</summary>
+            public const string LockoutStarted = "lockout_started";
+            /// <summary>ロックアウトの間の試み（資格情報は確かめない）</summary>
+            public const string LockedOut = "locked_out";
+            /// <summary>資格情報は合ったが、メアドが未確認</summary>
+            public const string EmailNotConfirmed = "email_not_confirmed";
+            /// <summary>パスキーの assertion が通らない（署名・challenge・利用者の確認など）</summary>
+            public const string InvalidAssertion = "invalid_assertion";
+            /// <summary>パスキーの資格情報の持ち主が居ない（削除済みなど）</summary>
+            public const string UnknownCredential = "unknown_credential";
+        }
+
+        /// <summary>認証の失敗を、OPERATION に 1 行で記録する（#654）</summary>
+        /// <param name="method">手段（<see cref="AuthMethod"/>）</param>
+        /// <param name="reason">理由（<see cref="AuthFailureReason"/>）</param>
+        /// <param name="userId">利用者の Id（利用者が居なければ null）</param>
+        /// <param name="userName">利用者名（利用者が居なければ null）</param>
+        /// <param name="entered">入れた利用者名・メアド（利用者が居ないときだけ書く。null なら書かない）</param>
+        /// <param name="clientId">クライアント（ROPC のときだけ。null なら書かない）</param>
+        /// <remarks>
+        /// **OWASP ASVS 5.0.0 16.3.1 は、認証の操作の成功と失敗を記録することを求める**（L2）。
+        /// **以前は成功（`has signed in.`）だけを書き、失敗とロックアウトは画面を返すだけだった**ので、
+        /// 総当たり・パスワードの吹き付けが起きても、ログから気付けなかった。
+        ///
+        /// - 行：`Authentication failed [method: password, reason: wrong_password, user: {Id}({UserName}), from: {送信元}]`
+        /// - **利用者が居ないときは、入れた値を 64 文字で切って書く**（`user: (unknown), entered: "…"`。人の判断。
+        ///   狙われた名前が分からないと、吹き付けを見分けにくいため。誤って利用者名の欄にパスワードを入れたときは、
+        ///   その先頭 64 文字まで残る）
+        /// - **パスワード・コードの値は書かない**
+        /// - **画面の応答は変えない**（居ない利用者と居る利用者を、画面では見分けさせない。#294・#570。ログでは見分ける）
+        /// - 送信元は、レート制限・失敗の数えと同じ値（`AuthFailureProvider.SourceIp`）
+        /// </remarks>
+        public static void MyAuthenticationFailureTrace(
+            string method, string reason, string userId, string userName, string entered, string clientId = null)
+        {
+            string who = string.IsNullOrEmpty(userId)
+                ? "(unknown)" + (entered == null ? "" : ", entered: \"" + LogSanitizer.Sanitize(entered, 64) + "\"")
+                : userId + "(" + userName + ")";
+
+            Logging.MyOperationTrace(string.Format(
+                "{0} [method: {1}, reason: {2}, user: {3}{4}, from: {5}]",
+                Logging.AuthenticationFailedMarker, method, reason, who,
+                string.IsNullOrEmpty(clientId) ? "" : ", client: " + LogSanitizer.Sanitize(clientId),
+                AuthFailureProvider.SourceIp()));
+        }
+
+        #endregion
 
         /// <summary>エンドポイントが返したエラー応答を、OPERATION に記録する</summary>
         /// <param name="path">要求のパス</param>
