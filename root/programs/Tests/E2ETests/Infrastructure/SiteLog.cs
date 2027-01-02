@@ -32,6 +32,7 @@
 //*  2026/12/31  玄人 幸道         IdP の役が読めない要求を断った行を、受けた値の指紋で引く口（UnreadableSaml2RequestAsync）を足し、行を探す処理を FindLineAsync に分けた（#636）
 //*  2027/01/02  玄人 幸道         ID 連携の上流の口がリダイレクトし、部品が辿った応答を断った行を、上流の鍵で引き、部品の文言で理由を見分ける口（RedirectedIdFederationAsync）を足した（#658）
 //*  2027/01/02  玄人 幸道         その口を、応答を読めなかった行も引く IdFederationResponseRefusalAsync にした（#653。共有の HttpClient がリダイレクトを追わなくなった）
+//*  2027/01/02  玄人 幸道         外の値の改行で、操作ログに偽の行が入ったかを読む口（ForgedLineAsync）を足した（#657）
 //**********************************************************************************
 
 using System;
@@ -178,6 +179,51 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             }
 
             return found;
+        }
+
+        /// <summary>
+        /// 操作ログに、外の値の改行で分かれた偽の行が在るかを読む（#657）
+        /// </summary>
+        /// <param name="config">テスト対象のサイトの構成ファイル</param>
+        /// <param name="forgedMarker">偽の行にだけ現れる文字列（値の改行の後ろに入れたもの）</param>
+        /// <param name="realPart">本物の行に現れる文字列（値の改行の前にあるもの）</param>
+        /// <returns>読んだ結果（**`forgedMarker` を含み、`realPart` を含まない行が在れば `Code` は `Forged`**。無ければ null）</returns>
+        /// <remarks>
+        /// **行が分かれていなければ、`forgedMarker` は本物の行の中（`realPart` と同じ行）にしか現れない。**
+        /// 行は応答の前に書かれるので、待たずに読む（無いことを確かめるため）。
+        /// </remarks>
+        public static Task<Refusal> ForgedLineAsync(AppConfig config, string forgedMarker, string realPart)
+        {
+            string why;
+            List<string> files = SiteLog.OperationLogFiles(config, out why);
+
+            if (files == null)
+            {
+                return Task.FromResult(new Refusal() { Readable = false, WhyUnreadable = why });
+            }
+
+            bool anyRead = false;
+
+            foreach (string file in files)
+            {
+                string text = SiteLog.ReadShared(file);
+
+                if (text == null)
+                {
+                    continue;
+                }
+
+                anyRead = true;
+
+                if (text.Split('\n').Any(l => l.Contains(forgedMarker) && !l.Contains(realPart)))
+                {
+                    return Task.FromResult(new Refusal() { Readable = true, Code = "Forged" });
+                }
+            }
+
+            return Task.FromResult(anyRead
+                ? new Refusal() { Readable = true, Code = null }
+                : new Refusal() { Readable = false, WhyUnreadable = "操作ログのファイルが無いか、開けない" });
         }
 
         /// <summary>受けた `SAMLRequest` の値の指紋（UTF-8 の SHA-256 の先頭 16 文字。小文字の 16 進。`CmnEndpoints.RequestFingerprintOf` と同じ。#636）</summary>

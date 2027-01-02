@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/02  玄人 幸道         新規（#257）
+//*  2027/01/02  玄人 幸道         利用者名の一部で利用者を消す DeleteContainingAsync を足した（制御文字を含む名前の後片付け。#657）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -196,6 +197,44 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             }
 
             return await client.PostFormAsync("/UsersAdmin/Edit/" + id, form);
+        }
+
+        /// <summary>利用者名に `part` を含む利用者を、すべて削除する（後片付け。#657）</summary>
+        /// <param name="client">IdPClient</param>
+        /// <param name="part">利用者名の一部（この回だけの値）</param>
+        /// <returns>削除した数</returns>
+        /// <remarks>
+        /// **制御文字を含む利用者名**は、一覧の HTML の上で元の名前と同じ形にならないので、`DeleteByUserNameAsync` では引けない。
+        /// **直す前の版**（#657）では作られるので、一部で引いて消す。
+        /// </remarks>
+        public static async Task<int> DeleteContainingAsync(IdPClient client, string part)
+        {
+            HttpResponseMessage index = await UsersAdmin.IndexAsync(client);
+            string indexBody = await index.Content.ReadAsStringAsync();
+            int deleted = 0;
+
+            foreach (Match m in UsersAdmin.RowRegex.Matches(indexBody ?? ""))
+            {
+                if (!WebUtility.HtmlDecode(m.Groups["name"].Value).Contains(part))
+                {
+                    continue;
+                }
+
+                string id = m.Groups["id"].Value;
+                HttpResponseMessage get = await client.GetAsync("/UsersAdmin/Delete/" + id);
+                string body = await get.Content.ReadAsStringAsync();
+
+                HttpResponseMessage post = await client.PostFormAsync("/UsersAdmin/Delete/" + id,
+                    new Dictionary<string, string>() { { "__RequestVerificationToken", Html.Antiforgery(body) } });
+
+                if (post.StatusCode == HttpStatusCode.Found || post.StatusCode == HttpStatusCode.Redirect
+                    || post.StatusCode == HttpStatusCode.SeeOther)
+                {
+                    deleted++;
+                }
+            }
+
+            return deleted;
         }
 
         /// <summary>利用者を、利用者名を指定して削除する（後片付け）</summary>

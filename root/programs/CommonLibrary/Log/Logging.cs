@@ -32,6 +32,7 @@
 //*  2026/10/25  玄人 幸道         エラー応答を記録する MyOperationTraceForErrorResponse を追加（障害対応のため。#294）
 //*  2026/11/05  玄人 幸道         Basic の復号前の値で通ったクライアントを記録する MyOperationTraceForRawBasicCredentials を追加（#320）
 //*  2026/12/31  玄人 幸道         例外を 1 行に縮める ExceptionSummary を追加（種類・Message・スタック。まれな例外の出どころをログから引くため。#637）
+//*  2027/01/02  玄人 幸道         MyOperationTrace で、行の全体の改行・制御文字を符号化する（ToOperationLine。ログの偽造。#657）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -136,10 +137,30 @@ namespace MultiPurposeAuthSite.Log
         #endregion
 
         #region OPERATION
+        /// <summary>
+        /// 操作ログ（OPERATION）に書く行を、1 行に保つ（#657）
+        /// </summary>
+        /// <param name="log">書く行</param>
+        /// <returns>改行・制御文字（タブを除く）・U+2028・U+2029 を %XX にした行（ほかの文字と , と % は変えない。null・空はそのまま）</returns>
+        /// <remarks>
+        /// **操作ログの行は、利用者名などの外の値を `string.Format` でそのまま埋める**（呼ぶ箇所は多い）。
+        /// **以前は符号化していなかった**ので、改行を含む利用者名で、行の頭から始まる偽の行を足せた（ログの偽造。CWE-117。OWASP ASVS 5.0.0 16.4.1）。
+        /// **値ごとではなく、書き出しの口でまとめて符号化する**（人の判断。呼ぶ箇所の足し忘れで、再び分かれないため）。
+        /// 符号化は Open棟梁 の `LogSanitizer.EncodeTrailingField`（OpenTouryo#860）。**制御文字を含まない行は変わらない。**
+        /// 複数行を書きたい値（例外の `ToString()`）は、呼ぶ側で <see cref="ExceptionSummary"/> に縮める。
+        /// </remarks>
+        public static string ToOperationLine(string log)
+        {
+            return LogSanitizer.EncodeTrailingField(log);
+        }
+
         /// <summary>MyOperationTrace</summary>
         /// <param name="log">string</param>
+        /// <remarks>**行は <see cref="ToOperationLine"/> で 1 行に保つ**（#657）。</remarks>
         public static void MyOperationTrace(string log)
         {
+            log = Logging.ToOperationLine(log);
+
             if (Config.IsDebug)
             {
                 // デバッグ時

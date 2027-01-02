@@ -274,7 +274,7 @@
     <value>作成しませんでした：引用符を使わずに、2 列か 3 列で書いてください。</value>
   </data>
   <data name="UsersAdminImportInvalidUserName" xml:space="preserve">
-    <value>作成しませんでした：利用者名が空か、@ を含むか、長すぎます。</value>
+    <value>作成しませんでした：利用者名が空か、@ か制御文字を含むか、長すぎます。</value>
   </data>
   <data name="UsersAdminImportInvalidEmail" xml:space="preserve">
     <value>作成しませんでした：メアドの形が誤りか、長すぎます。</value>

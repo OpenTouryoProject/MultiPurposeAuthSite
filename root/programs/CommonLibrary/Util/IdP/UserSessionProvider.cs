@@ -31,6 +31,7 @@
 //*  2026/12/21  玄人 幸道         新規（#579。サインインしたセッションをサーバの側で記録し、その端末のセッションだけを終えられるようにする）
 //*  2026/12/21  玄人 幸道         一覧の画面の読み方・手がかり・1 つを終える・ほかを消す、同時に持てる数の上限を足した（#579 の区切り 2）
 //*  2027/01/02  玄人 幸道         セッションの記録の識別子を、暗号論的な乱数の 160 ビット（RandomToken）で作る（#647）
+//*  2027/01/02  玄人 幸道         例外を操作ログに書くとき、ToString()（複数行）ではなく Logging.ExceptionSummary（1 行）で書く（操作ログは行を 1 行に保つ。#657）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -201,7 +202,7 @@ namespace MultiPurposeAuthSite.Util.IdP
             catch (Exception ex)
             {
                 //  **記録できなければ、識別子を書かない**（次の要求で断られる）。理由はログに残す。
-                Logging.MyOperationTrace("The sign-in session could not be recorded: " + ex.ToString());
+                Logging.MyOperationTrace("The sign-in session could not be recorded: " + Logging.ExceptionSummary(ex));
                 UserSessionProvider.SweepIfNeeded();
                 return;
             }
@@ -467,7 +468,7 @@ namespace MultiPurposeAuthSite.Util.IdP
             }
             catch (Exception ex)
             {
-                Logging.MyOperationTrace("The number of the sign-in sessions could not be limited: " + ex.ToString());
+                Logging.MyOperationTrace("The number of the sign-in sessions could not be limited: " + Logging.ExceptionSummary(ex));
             }
         }
 

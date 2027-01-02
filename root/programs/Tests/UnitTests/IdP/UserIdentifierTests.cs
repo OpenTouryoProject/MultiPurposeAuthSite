@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/10  玄人 幸道         新規作成（#516）
 //*  2026/12/10  玄人 幸道         連携の鍵の長さ（IsWithinMaxLengthOfProviderKey）の境目を足した（#518）
+//*  2027/01/02  玄人 幸道         制御文字を含む利用者名を使えないこと（IsValidUserName・NewUserNameFromExternal）を足した（#657）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -114,6 +115,76 @@ namespace MultiPurposeAuthSite.Tests.Unit.IdP
             Assert.False(UserIdentifier.IsWithinMaxLengthOfProviderKey(new string('k', Const.MaxLengthOfProviderKey + 1)));
             Assert.True(UserIdentifier.IsWithinMaxLengthOfProviderKey(null));
             Assert.True(UserIdentifier.IsWithinMaxLengthOfProviderKey(""));
+        }
+
+        /// <summary>制御文字（C0・DEL・C1・U+2028・U+2029）を含む利用者名は使えない</summary>
+        /// <param name="kind">含める文字の種類（テストの名前に出す）</param>
+        [Theory]
+        [Basis("OWASP ASVS 5.0.0 2.2.1・16.4.1 / #657（設計：UserIdentifier.IsValidUserName の remarks）")]
+        [InlineData("CRLF")]
+        [InlineData("LF")]
+        [InlineData("CR")]
+        [InlineData("TAB")]
+        [InlineData("NUL")]
+        [InlineData("DEL")]
+        [InlineData("NEL")]
+        [InlineData("C1_END")]
+        [InlineData("LS")]
+        [InlineData("PS")]
+        public void 制御文字を含む利用者名は使えない(string kind)
+        {
+            string name = "alice" + UserIdentifierTests.ControlOf(kind) + "[2027-01-02 00:00:00,000] forged";
+
+            Assert.True(UserIdentifier.ContainsControlCharacter(name));
+            Assert.False(UserIdentifier.IsValidUserName(name));
+        }
+
+        /// <summary>制御文字を含まない利用者名は、これまでどおり使える（空白・日本語・記号・制御文字の境目の外の文字）</summary>
+        /// <param name="name">利用者名</param>
+        [Theory]
+        [Basis("#657（設計：UserIdentifier.ContainsControlCharacter の remarks。C0・DEL・C1・U+2028・U+2029 の外は変えない）")]
+        [InlineData("alice")]
+        [InlineData("山田 太郎")]
+        [InlineData("a-b_c.d+e")]
+        [InlineData("a\u00A0b")]
+        [InlineData("a\u007Eb")]
+        [InlineData("a\u2027b")]
+        [InlineData("a\u202Ab")]
+        public void 制御文字を含まない利用者名は使える(string name)
+        {
+            Assert.False(UserIdentifier.ContainsControlCharacter(name));
+            Assert.True(UserIdentifier.IsValidUserName(name));
+        }
+
+        /// <summary>外部：上流の名前が制御文字を含めばメアドの前半を使い、メアドの前半も含めば作らない（null）</summary>
+        [Fact]
+        [Basis("#657（設計：UserIdentifier.NewUserNameFromExternal の remarks）")]
+        public void 外部の名前とメアドの前半が制御文字を含めば使わない()
+        {
+            Assert.Equal("alice", UserIdentifier.NewUserNameFromExternal("bob\r\nforged", "alice@example.com"));
+            Assert.Null(UserIdentifier.NewUserNameFromExternal(null, "ali\nce@example.com"));
+            Assert.Null(UserIdentifier.NewUserNameFromExternal("bob\tx", "ali\u2028ce@example.com"));
+        }
+
+        /// <summary>種類の名前から、含める制御文字を引く</summary>
+        /// <param name="kind">種類</param>
+        /// <returns>制御文字</returns>
+        private static string ControlOf(string kind)
+        {
+            switch (kind)
+            {
+                case "CRLF": return "\r\n";
+                case "LF": return "\n";
+                case "CR": return "\r";
+                case "TAB": return "\t";
+                case "NUL": return "\u0000";
+                case "DEL": return "\u007F";
+                case "NEL": return "\u0085";
+                case "C1_END": return "\u009F";
+                case "LS": return "\u2028";
+                case "PS": return "\u2029";
+                default: throw new System.ArgumentException(kind);
+            }
         }
     }
 }

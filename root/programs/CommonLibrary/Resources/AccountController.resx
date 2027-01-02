@@ -127,7 +127,7 @@
     <value>E-Mail Confirmation is needed !</value>
   </data>
   <data name="Register_InvalidUserName" xml:space="preserve">
-    <value>The user name must not contain &quot;@&quot; (use the e-mail address field instead).</value>
+    <value>The user name must not contain &quot;@&quot; (use the e-mail address field instead) or control characters (such as line breaks and tabs).</value>
   </data>
   <data name="Login_Error" xml:space="preserve">
     <value>Invalid Sign-in attempt.</value>

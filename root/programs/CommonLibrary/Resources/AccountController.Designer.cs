@@ -97,7 +97,7 @@ namespace MultiPurposeAuthSite.Resources {
         }
 
         /// <summary>
-        ///   The user name must not contain &quot;@&quot; (use the e-mail address field instead). に類似しているローカライズされた文字列を検索します。
+        ///   The user name must not contain &quot;@&quot; (use the e-mail address field instead) or control characters (such as line breaks and tabs). に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string Register_InvalidUserName {
             get {

@@ -31,6 +31,7 @@
 //*  2026/10/24  玄人 幸道         新規（Const から移した。#294）
 //*  2026/12/10  玄人 幸道         MaxLengthOfUserName・MaxLengthOfEmail で、外部から受けた名前とメアドの長さを見る NewUserNameFromExternal・IsWithinMaxLengthOfEmail を足した（#516）
 //*  2026/12/10  玄人 幸道         外部から受けた連携の鍵の長さを見る IsWithinMaxLengthOfProviderKey を足した（#518）
+//*  2027/01/02  玄人 幸道         利用者名に制御文字（C0・DEL・C1・U+2028・U+2029）を認めないようにし、外部の名前がメアドの @ より前になるときも確かめるようにした（ログの偽造。#657）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -75,12 +76,46 @@ namespace MultiPurposeAuthSite.Util.IdP
         /// **`@` を含む利用者名を認めない。**
         /// 認めると、**サインインの入力がメアドなのか利用者名なのか決まらない。**
         ///
+        /// **制御文字（<see cref="ContainsControlCharacter"/>）を含む利用者名を認めない**（#657。OWASP ASVS 5.0.0 2.2.1・16.4.1）。
+        /// **以前は認めていた**ので、改行を含む利用者名でサインアップすると、その利用者名を書く操作ログの行が分かれ、偽の行を足せた（ログの偽造。CWE-117）。
+        /// 操作ログは書き出しの口（<c>Logging.MyOperationTrace</c>）でも符号化する（既にいる利用者の名前でも行を分けない）。
+        ///
         /// **新しく作る・変えるときだけ掛ける。**
         /// **既存の利用者名（以前の「利用者名＝メアド」）は、そのまま使い続けられる。**
         /// </remarks>
         public static bool IsValidUserName(string userName)
         {
-            return !string.IsNullOrWhiteSpace(userName) && !userName.Contains("@");
+            return !string.IsNullOrWhiteSpace(userName)
+                && !userName.Contains("@")
+                && !UserIdentifier.ContainsControlCharacter(userName);
+        }
+
+        /// <summary>
+        /// 制御文字を含むか（#657）
+        /// </summary>
+        /// <param name="value">値</param>
+        /// <returns>含むなら true（null・空は false）</returns>
+        /// <remarks>
+        /// **C0（U+0000〜U+001F。CR・LF・タブを含む）・DEL（U+007F）・C1（U+0080〜U+009F。NEL を含む）と、
+        /// 行の区切り（U+2028）・段落の区切り（U+2029）。**
+        /// ログを見る道具によっては、U+2028・U+2029 でも行が分かれるので、Open棟梁 の <c>LogSanitizer</c> が符号化する文字にそろえた。
+        /// </remarks>
+        public static bool ContainsControlCharacter(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return false;
+            }
+
+            foreach (char c in value)
+            {
+                if (c <= '\u001F' || ('\u007F' <= c && c <= '\u009F') || c == '\u2028' || c == '\u2029')
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -121,6 +156,7 @@ namespace MultiPurposeAuthSite.Util.IdP
         /// **長さは、画面（サインアップ・管理者の作成）と同じ上限にそろえる**（#516）。
         /// 画面を通らない経路で、画面では作れない長さの名前を作らないため（表示が崩れる）。
         /// 上流の名前が長すぎれば使わず、メアドの「@」より前も長すぎれば、作らない（null）。
+        /// **メアドの「@」より前が制御文字を含むときも、作らない（null）**（#657。画面と同じく、制御文字を含む名前を作らない）。
         /// </remarks>
         public static string NewUserNameFromExternal(string preferredUserName, string email)
         {
@@ -131,6 +167,11 @@ namespace MultiPurposeAuthSite.Util.IdP
             }
 
             string fromEmail = UserIdentifier.UserNameFromEmail(email);
+
+            if (UserIdentifier.ContainsControlCharacter(fromEmail))
+            {
+                return null;
+            }
 
             if (string.IsNullOrEmpty(fromEmail) || fromEmail.Length <= Const.MaxLengthOfUserName)
             {

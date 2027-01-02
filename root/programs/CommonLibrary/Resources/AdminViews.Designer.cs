@@ -538,7 +538,7 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
-        ///   Not created: the user name is empty, contains @, or is too long. に類似しているローカライズされた文字列を検索します。
+        ///   Not created: the user name is empty, contains @ or control characters, or is too long. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string UsersAdminImportInvalidUserName {
             get {

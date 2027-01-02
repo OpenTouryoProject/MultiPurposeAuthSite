@@ -26,6 +26,7 @@
 //*  2026/12/18  玄人 幸道         認証 Cookie の確かめで、サインインのセッションの絶対の上限を確かめ、サインインのときに時刻を書くようにした（AuthCookieAbsoluteExpiresFromHours。OWASP ASVS 5.0.0 7.3.2。#568）
 //*  2026/12/21  玄人 幸道         サインインしたセッションを記録し、記録の無いチケットを断り、サインアウトでその端末の記録だけを消すようにした（#579）
 //*  2027/01/01  玄人 幸道         外部ログインの handler を CommonLibrary（OutboundCertificateRevocation）で作り、相手の証明書の失効を設定で確かめる（#618）
+//*  2027/01/02  玄人 幸道         例外を操作ログに書くとき、ToString()（複数行）ではなく Logging.ExceptionSummary（1 行）で書く（操作ログは行を 1 行に保つ。#657）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -247,7 +248,7 @@ namespace MultiPurposeAuthSite
                             catch (Exception ex)
                             {
                                 //  **消せなくても、サインアウトは続ける**（Cookie は消す。記録は掃除で消える）。
-                                Logging.MyOperationTrace("The sign-in session could not be ended on sign-out: " + ex.ToString());
+                                Logging.MyOperationTrace("The sign-in session could not be ended on sign-out: " + Logging.ExceptionSummary(ex));
                             }
                         }
                     },
@@ -470,7 +471,7 @@ namespace MultiPurposeAuthSite
                             catch (Exception ex)
                             {
                                 Logging.MyOperationTrace(
-                                    "Failed to copy email_verified from Google: " + ex.ToString());
+                                    "Failed to copy email_verified from Google: " + Logging.ExceptionSummary(ex));
                             }
 
                             return Task.FromResult(0);

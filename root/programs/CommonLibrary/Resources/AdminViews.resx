@@ -277,7 +277,7 @@
     <value>Not created: write 2 or 3 columns without quotation marks.</value>
   </data>
   <data name="UsersAdminImportInvalidUserName" xml:space="preserve">
-    <value>Not created: the user name is empty, contains @, or is too long.</value>
+    <value>Not created: the user name is empty, contains @ or control characters, or is too long.</value>
   </data>
   <data name="UsersAdminImportInvalidEmail" xml:space="preserve">
     <value>Not created: the e-mail address is invalid or too long.</value>
