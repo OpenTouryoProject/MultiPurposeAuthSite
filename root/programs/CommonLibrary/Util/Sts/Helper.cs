@@ -64,6 +64,7 @@
 //*  2026/11/18  玄人 幸道         共有の HttpClient のプロキシの組を、設定（ProxyForIdFederation）で選ぶようにした（#406）
 //*  2026/12/29  玄人 幸道         .NET のコード分析のセキュリティの規則の警告を、理由を書いて抑えた（#602）
 //*  2027/01/01  玄人 幸道         共有の HttpClient で、相手の証明書の失効を確かめるかを、設定 CheckCertificateRevocationForIdFederation で選ぶ（#618）
+//*  2027/01/02  玄人 幸道         共有の HttpClient で、リダイレクトを追わない（AllowAutoRedirect = false。OWASP ASVS 5.0.0 15.3.2。#653）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -221,6 +222,9 @@ namespace MultiPurposeAuthSite.Util.Sts
             {
                 Proxy = proxy,
                 UseProxy = CreateProxy.UsesProxy(proxyType), // None は OS の既定のプロキシも使わない（#406）
+                //  **リダイレクトを追わない**（OWASP ASVS 5.0.0 15.3.2。#653。以前は既定の true で、307・308 なら要求の本文（client_secret・認可コード）ごと転送の先へ送り直した）。
+                //    **3xx の応答は、そのまま受ける**（取得の失敗として扱う）。
+                AllowAutoRedirect = false,
                 //ClientCertificateOptions = ClientCertificateOption.Automatic
             };
 
@@ -238,6 +242,9 @@ namespace MultiPurposeAuthSite.Util.Sts
             {
                 Proxy = proxy,
                 UseProxy = CreateProxy.UsesProxy(proxyType), // None は OS の既定のプロキシも使わない（#406）
+                //  **リダイレクトを追わない**（OWASP ASVS 5.0.0 15.3.2。#653。以前は既定の true で、307・308 なら要求の本文（client_secret・認可コード）ごと転送の先へ送り直した）。
+                //    **3xx の応答は、そのまま受ける**（取得の失敗として扱う）。
+                AllowAutoRedirect = false,
                 //ClientCertificateOptions = ClientCertificateOption.Automatic
             };
 

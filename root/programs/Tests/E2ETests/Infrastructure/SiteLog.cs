@@ -31,6 +31,7 @@
 //*  2026/12/30  玄人 幸道         新規（サイトが断った理由を、操作ログから読む。#631）
 //*  2026/12/31  玄人 幸道         IdP の役が読めない要求を断った行を、受けた値の指紋で引く口（UnreadableSaml2RequestAsync）を足し、行を探す処理を FindLineAsync に分けた（#636）
 //*  2027/01/02  玄人 幸道         ID 連携の上流の口がリダイレクトし、部品が辿った応答を断った行を、上流の鍵で引き、部品の文言で理由を見分ける口（RedirectedIdFederationAsync）を足した（#658）
+//*  2027/01/02  玄人 幸道         その口を、応答を読めなかった行も引く IdFederationResponseRefusalAsync にした（#653。共有の HttpClient がリダイレクトを追わなくなった）
 //**********************************************************************************
 
 using System;
@@ -73,6 +74,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
         /// <summary>ID 連携（OIDC）の上流への要求を、部品が `InvalidOperationException` で断った行の目印（両版の `AccountController.IdFederation.cs`。#658）</summary>
         public const string IdFederationFrameworkRefused = "of the ID federation was refused by the framework (InvalidOperationException)";
+
+        /// <summary>ID 連携（OIDC）の上流の Token・UserInfo の応答を読めなかった行の目印（両版の `AccountController.IdFederation.cs`。#653）</summary>
+        public const string IdFederationResponseUnreadable = "response of the ID federation could not be read";
 
         /// <summary>部品（OpenTouryo#889 の `OAuth2AndOIDCClient`）が、辿った応答を断ったときの例外の文言の先頭（#658）</summary>
         public const string FollowedRedirect = "The HttpClient followed a redirect from the endpoint URL.";
@@ -140,18 +144,33 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         }
 
         /// <summary>
-        /// ID 連携（OIDC）の上流の Token・UserInfo の口がリダイレクトし、Open棟梁 の部品が辿った応答を断った行を、上流の鍵で引く（#658）。
+        /// ID 連携（OIDC）の上流の Token・UserInfo の口の応答を、下流が断った行を、上流の鍵で引く（#658・#653）。
         /// </summary>
         /// <param name="config">テスト対象のサイトの構成ファイル</param>
         /// <param name="upstreamKey">上流の行の鍵</param>
-        /// <returns>読んだ結果（行が在れば、部品の文言が辿った応答の拒否なら `Code` は `Redirected`、ほかの文言なら `Other`。無ければ null）</returns>
+        /// <returns>読んだ結果（行が在れば `Code` は、応答を読めなかったなら `Unreadable`、部品が辿った応答を断ったなら `Redirected`、部品のほかの例外なら `Other`。無ければ null）</returns>
         /// <remarks>
         /// 書式は両版の `AccountController.IdFederation.cs` の `InvalidOperationException` の `catch`（変えるなら、両方を直す）。
         /// **同じ型の例外は、リダイレクトのほかでも出る**ので、行の目印だけで決めず、**部品の文言（`FollowedRedirect`）まで照らす**（部品の文言が変わったら、ここを直す）。
+        /// **#653 で共有の HttpClient がリダイレクトを追わなくなったので、3xx は「読めない応答」（`Unreadable`）になる。**
         /// </remarks>
-        public static async Task<Refusal> RedirectedIdFederationAsync(AppConfig config, string upstreamKey)
+        public static async Task<Refusal> IdFederationResponseRefusalAsync(AppConfig config, string upstreamKey)
         {
-            Refusal found = await SiteLog.FindLineAsync(config, SiteLog.IdFederationFrameworkRefused, "[upstream: " + upstreamKey + "]");
+            string key = "[upstream: " + upstreamKey + "]";
+            Refusal found = await SiteLog.FindLineAsync(config, SiteLog.IdFederationResponseUnreadable, key);
+
+            if (found.Code != null)
+            {
+                found.Code = "Unreadable";
+                return found;
+            }
+
+            if (!found.Readable)
+            {
+                return found;
+            }
+
+            found = await SiteLog.FindLineAsync(config, SiteLog.IdFederationFrameworkRefused, key);
 
             if (found.Code != null)
             {

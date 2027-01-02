@@ -1804,7 +1804,7 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN RequestUris varchar(2000) NULL;
 
 | 分類 | 例 | HttpClient | プロキシの組（設定。既定） | クライアント証明書 | リダイレクト | 時間・大きさ（#375） | 行き先の制限（#376） |
 |---|---|---|---|---|---|---|---|
-| **ID 連携の上流・自己テスト** | 上流のトークン・UserInfo・Discovery・`jwks_uri`・SAML のメタデータ、自分自身（`localhost`）の口 | 共有（`Helper`） | `ProxyForIdFederation`（`Intranet`） | **持つ**（OP がクライアントとして使う） | 追う | 30 秒・1MB | なし（運用者が設定する宛先） |
+| **ID 連携の上流・自己テスト** | 上流のトークン・UserInfo・Discovery・`jwks_uri`・SAML のメタデータ、自分自身（`localhost`）の口 | 共有（`Helper`） | `ProxyForIdFederation`（`Intranet`） | **持つ**（OP がクライアントとして使う） | **追わない**（#653。以前は追った） | 30 秒・1MB | なし（運用者が設定する宛先） |
 | **RP が登録した URL**（動的登録） | `sector_identifier_uri`・`jwks_uri`（#405。以前は上の共有の HttpClient で、組も `ProxyForIdFederation`）・外部の `request_uri` | 専用（`OutboundUrlPolicy`） | `ProxyForClientRegisteredUrls`（`Intranet`） | 持たない | **追わない** | 30 秒・1MB（`sector_identifier_uri` は 10 秒・64KB） | **あり**（内部のアドレスを断る） |
 | **Back-Channel Logout** | RP の `backchannel_logout_uri` への POST | 専用（`BackChannelLogout`） | `ProxyForBackChannelLogout`（`Intranet`） | **持たない**（RP は `logout_token` の署名で OP を確かめる。以前は持っていた） | **追わない**（以前は追った） | 10 秒・1MB | なし（運用者が登録する宛先。動的登録では変えられない。#310） |
 | **外部ログイン** | Google・Microsoft のトークン・ユーザー情報 | 認証の部品の handler | `ProxyForExternalLogin`（`Internet`） | 持たない | 部品の既定 | 部品の既定 | なし |
@@ -1823,6 +1823,13 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN RequestUris varchar(2000) NULL;
 > - **Back-Channel Logout は、OP のクライアント証明書を出さず、リダイレクトを追わない**
 > - **外部ログイン（net48 版）は、`UseInternetProxy=false` のとき、直接ではなく OS の既定のプロキシを使う**（直接つなぐなら `ProxyForExternalLogin=None`）
 > - **外部ログイン（net10.0 版）は、`UseInternetProxy=true` のとき、設定のプロキシを使う**（以前は設定を見ず OS の既定）
+
+> **ID 連携の上流・自己テストの共有の HttpClient も、リダイレクトを追わない**（#653。OWASP ASVS 5.0.0 15.3.2）。
+> **以前は追い、307・308 なら要求の本文（`client_secret`・認可コード）ごと転送の先へ送り直した。** OP のクライアント証明書も、その先で出しえた。
+> Open棟梁 の部品は、OpenTouryo#889 から、追った応答を使わずに断るが、送り直しそのものは、HttpClient を作る側でしか止められない。
+> - **上流の URL を移したときは、登録（設定・管理画面）の URL を、転送の後のものに直す**
+> - 上流が 3xx を返すと：Token・UserInfo の口は、エラーの画面になる（操作ログに `... response of the ID federation could not be read [upstream: <鍵>].`）。Discovery は「分からない」になり、`iss` の無い認可応答も受ける（上流が止まっているときと同じ。#549）。**上流の Discovery の URL が転送する配備（http から https への転送など）では、以前は追って取れた `authorization_response_iss_parameter_supported` が取れなくなり、RFC 9207 §2.4 の `iss` の強制が黙って効かなくなる。** 上流が `iss` を返すなら、上流の登録の `require_authorization_response_iss`（単数キーは `IdFederationRequireAuthorizationResponseIss`）を `true` にして、Discovery に頼らずに求める。`jwks_uri`・SAML のメタデータは、取れない扱いになる（OpenTouryo#888 と同じ）
+> - 自己テストの口（`localhost`）も追わない
 
 ### OP が外へ出す要求で、相手の証明書の失効を確かめるか — `CheckCertificateRevocationFor*`（#618）
 

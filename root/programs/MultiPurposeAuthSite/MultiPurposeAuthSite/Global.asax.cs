@@ -33,6 +33,7 @@
 //*  2026/12/17  玄人 幸道         X-Frame-Options を付ける箇所のコメントを、SecurityHeadersModule に直した（#565）
 //*  2026/12/19  玄人 幸道         サインインの画面の POST を、送信元ごとの別の上限で数える（RateLimitSignInPerIpPermits。#569）
 //*  2026/12/20  玄人 幸道         STS 専用モードの外のストアの実装を、起動の時に作って確かめる（#595）
+//*  2027/01/02  玄人 幸道         起動のときの HttpClient も、リダイレクトを追わない（OWASP ASVS 5.0.0 15.3.2。#653）
 //**********************************************************************************
 
 // System
@@ -101,7 +102,11 @@ namespace MultiPurposeAuthSite
             //
             //   **Helper が後から自分のクライアントで上書きするのは、net10.0 版と同じ。**
             //   **時間と大きさの上限を掛ける**（#375。既定の値。`Helper` が設定の値で作り直す）。
-            OAuth2AndOIDCClient.HttpClient = MultiPurposeAuthSite.Network.OutboundHttpLimits.ApplyDefaults(new HttpClient());
+            //   **リダイレクトを追わない**（OWASP ASVS 5.0.0 15.3.2。#653。`Helper` が作り直す HttpClient と同じ）。
+            //   **失効の確かめは既定（確かめない）**：設定を読む前なので。`Helper` が設定（`CheckCertificateRevocationForIdFederation`。#618）で作り直す。
+            OAuth2AndOIDCClient.HttpClient = MultiPurposeAuthSite.Network.OutboundHttpLimits.ApplyDefaults(new HttpClient(
+                MultiPurposeAuthSite.Network.OutboundCertificateRevocation.Apply(
+                    new HttpClientHandler() { AllowAutoRedirect = false }, false)));
 
             //  **共有の HttpClient を、ここで作っておく**（`Helper` の初期化。#406）。
             //    **ID 連携は `Helper` を通らない**ので、以前は、起動のときに裏で動く `JwksUriWarmUp` が `Helper` に触れるまで、

@@ -42,6 +42,7 @@
 //*  2026/12/31  玄人 幸道         メアドが未確認の既存の利用者には、メアドで自動に結び付けないようにした（#642）
 //*  2027/01/02  玄人 幸道         上流へ送る nonce を、暗号論的な乱数の 160 ビット（RandomToken）で作る（#647）
 //*  2027/01/02  玄人 幸道         上流の Token・UserInfo の口がリダイレクトし、Open棟梁 の部品が辿った応答を断ったとき（InvalidOperationException）、500 にせずエラーの画面を出す（OpenTouryo#889。#658）
+//*  2027/01/02  玄人 幸道         上流の Token・UserInfo の応答が読めない（リダイレクトを追わないので 3xx の空の本文など）とき、500 にせずエラーの画面を出す（#653）
 //**********************************************************************************
 
 /*
@@ -315,7 +316,7 @@ namespace MultiPurposeAuthSite.Controllers
                     //  **Open棟梁 の部品は、https（かループバックの http）でない口へは送らず、`ArgumentException` で断る**（OpenTouryo#806）。
                     //    **上流の設定の誤りなので、500 にせず、理由を残してエラーの画面にする**（#577。設定 `OAuth2AndOidcRequireHttps=false` で外せる）。
                     //  **上流がリダイレクトした応答を部品が辿ったときも、`InvalidOperationException` で断る**（OpenTouryo#889）。
-                    //    **同じく 500 にせず、理由を残してエラーの画面にする**（#658。辿らないようにするのは #653）。
+                    //    **同じく 500 にせず、理由を残してエラーの画面にする**（#658）。**#653 で共有の HttpClient が追わなくなったので、ふつうは通らない**（備えとして残す）。
                     try
                     {
                         model.Response = await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
@@ -340,7 +341,24 @@ namespace MultiPurposeAuthSite.Controllers
                         return View("Error");
                     }
 
-                    dic = JsonConvert.DeserializeObject<Dictionary<string, string>>(model.Response);
+                    //  **読めない応答（空・JSON のオブジェクトでない）は、500 にせず、理由を残してエラーの画面にする**（#653）。
+                    //    **共有の HttpClient はリダイレクトを追わない**ので、上流が 3xx を返すと、部品はその本文（多くは空）を返す。
+                    try
+                    {
+                        dic = JsonConvert.DeserializeObject<Dictionary<string, string>>(model.Response ?? "");
+                    }
+                    catch (JsonException)
+                    {
+                        dic = null;
+                    }
+
+                    if (dic == null)
+                    {
+                        Logging.MyOperationTrace(
+                            "The token response of the ID federation could not be read [upstream: " + upstream.Key + "].");
+
+                        return View("Error");
+                    }
 
                     #endregion
 
@@ -514,7 +532,23 @@ namespace MultiPurposeAuthSite.Controllers
                     }
 
                     // クレーム情報（ID情報とe-mail, name情報）を抽出
-                    jobj = (JObject)JsonConvert.DeserializeObject(response);
+                    //  **読めない応答（空・JSON のオブジェクトでない）は、500 にせず、理由を残してエラーの画面にする**（#653。Token の応答と同じ）。
+                    try
+                    {
+                        jobj = JsonConvert.DeserializeObject(response ?? "") as JObject;
+                    }
+                    catch (JsonException)
+                    {
+                        jobj = null;
+                    }
+
+                    if (jobj == null)
+                    {
+                        Logging.MyOperationTrace(
+                            "The userinfo response of the ID federation could not be read [upstream: " + upstream.Key + "].");
+
+                        return View("Error");
+                    }
 
                     // **連携キーは (issuer, sub)**（#140）。
                     //   `sub` は OIDC の標準なので、**どの OP とも連携できる。**

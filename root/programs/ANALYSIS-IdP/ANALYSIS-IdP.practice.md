@@ -141,7 +141,7 @@ XML Signature Best Practices（W3C Working Group Note。2013-04-11）<https://ww
 | PRC-OAUTH21 | OAuth 2.1 の草案で、MUST に変わったものと廃止したもの（Implicit・ROPC）に照らす | draft-ietf-oauth-v2-1-18 | 21 群（`Tests/E2ETests/Tests/OAuth21/`。残るものと廃止したものの既定）、`RT-506.*`・`RT-508.*`（公開クライアント） | 一部（草案の節ごとの行が無い。RFC として出たら版を直す）（#557 の別のモデルのレビューで足した） | #607 |
 | PRC-RFC10017 | ブラウザで動くアプリ（SPA）を相手にする認可サーバの側の要件に照らす | RFC 10017 | `RT-506.*`・`RT-507.*`・`RT-508.*`（秘密を持たないクライアントの更新・PAR・失効）、`RT-555.1`（同意を飛ばさない） | 一部（節ごとの行が無い）（#557 の別のモデルのレビューで足した） | #607 |
 | PRC-XMLDSIG-BP | XML 署名の実装の落とし穴（署名した要素だけを使う・変換の制限・外部の参照・DTD）に照らす | XML Signature Best Practices | 部品の側は OpenTouryo#753・OpenTouryo#770。MPAS の側は `RT-484.*`・`RT-485.1`・`RT-529.*` | 一部（節ごとの行が無い）（#557 の別のモデルのレビューで足した） | #605 |
-| PRC-OWASP-API | API の上位 10 の弱点（オブジェクトの単位の認可・認証・資源の消費・機能の単位の認可・SSRF・構成・外の API の消費など）に照らす | OWASP API Security Top 10 2023（API1〜API10） | threat.md 15 節（API1〜API10 と脅威の行の対応の表） | 当てた（対応の表。API2・API4・API6 は #650、API7・API10 は #653、API8 は #651・#652 の不適合の行に結び付く） | #600・#650・#651・#652・#653 |
+| PRC-OWASP-API | API の上位 10 の弱点（オブジェクトの単位の認可・認証・資源の消費・機能の単位の認可・SSRF・構成・外の API の消費など）に照らす | OWASP API Security Top 10 2023（API1〜API10） | threat.md 15 節（API1〜API10 と脅威の行の対応の表） | 当てた（対応の表。API2・API4・API6 は #650、API8 は #651・#652 の不適合の行に結び付く。API7・API10 の #653 は直した） | #600・#650・#651・#652・#653 |
 
 ## 7. 既知の攻撃の型（研究）
 
