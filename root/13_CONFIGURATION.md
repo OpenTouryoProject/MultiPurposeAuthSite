@@ -4923,6 +4923,60 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | `.well-known/openid-configuration` | HTTP 200 で、`issuer` が本番の URL（5 節） |
 | `ACCESS` / `OPERATION` ログ | 冗長なトレースが出ていない（`EnableDebugTraceLog`） |
 
+### 配備で決めるもの — 通信・秘密・公開するもの（OWASP ASVS 5.0.0 V4・V12・V13。#600）
+
+**アプリのコードと設定では決まらず、配備（OS・TLS の終端・前段・DB・ネットワーク）で決める要件**を、ここにまとめる。脅威の一覧（`ANALYSIS-IdP.threat.md` 13 節）の「測らない（配備）」の行が、ここを指す。
+
+#### TLS（V12）
+
+| 要件 | 配備ですること | MPAS の側 |
+|---|---|---|
+| TLS の版（12.1.1） | **TLS 1.2 と 1.3 だけを有効にし、1.3 を優先する**（OS・Kestrel・IIS・前段の TLS の終端） | 決めない（OS の既定による） |
+| 暗号スイート（12.1.2） | **BCP 195 が勧めるものだけ**（上の「TLS の暗号スイートを絞る」。#369） | 決めない |
+| 外に向けた口（12.2.1・12.2.2） | **すべての口を TLS で受け、公に信頼される証明書を使う**。HTTP で受けるなら、画面の口だけを HTTPS へリダイレクトする（API の口は #652） | HSTS を付ける（#565）。RP の `redirect_uri` の暗号化しないスキームを断る（#478・#546） |
+| mTLS のクライアント証明書（12.1.3） | **信頼できる発行元だけを受け付ける**（8 節「クライアント証明書（mTLS）を受け付ける」。発行元と失効の検証は TLS の層） | 証明書の Subject と登録の `tls_client_auth_subject_dn` を照らす |
+| 後ろの接続（12.3.1・12.3.3・12.3.4） | **DB・セッションのストア・SMTP・LDAP も、暗号化した接続にする**（下の表）。内部の CA・自己署名の証明書を使うなら、その CA・証明書だけを信頼させる | RP が登録した URL（`jwks_uri` など）と Back-Channel Logout には https を求める（#376） |
+| TLS の相手の確かめ（12.3.2） | — | **相手の証明書を確かめる**（.NET の既定。確かめを外す処理を置かない）。失効の確かめは設定で選ぶ（`CheckCertificateRevocationFor*`。#618） |
+
+**アプリが受ける・出す接続**（13.1.1。HTTP で外へ出す要求の詳しい分類は、「OP が外へ出す要求の分類と、分類ごとのプロキシ」（#406））。
+
+| 相手 | 向き | 設定 | 暗号化の仕方（配備） |
+|---|---|---|---|
+| 利用者のブラウザ・RP・資源サーバ | 受ける | サイトのバインド | TLS（上の表） |
+| 利用者ストアの DB（SQL Server・Oracle・PostgreSQL） | 出す | `connectionStrings` の `ConnectionString_SQL`・`_ODP`・`_NPS`（`UserStoreType` で選ぶ） | 接続文字列で暗号化を求める（SQL Server の `Encrypt=True`・PostgreSQL の `SSL Mode=Require`・Oracle の TCPS） |
+| セッションのストア（net10.0。SQL Server・Redis） | 出す | `SessionStoreConnectionString`（`SessionStoreType`） | 同上（Redis は `ssl=true`） |
+| ASP.NET State Service（net48） | 出す | Web.config の `sessionState` | 同じ機械に置く（暗号化の仕組みが無い） |
+| SMTP | 出す | `SmtpHostName`・`SmtpPortNo`・`SmtpSSL` | **`SmtpSSL=true`** |
+| LDAP（STS 専用モードのサンプル） | 出す | `Samples/LdapUserDirectory` の設定 | LDAPS か StartTLS |
+| ID 連携の上流・外部ログイン・RP の URL・FCM・SMS | 出す | 「OP が外へ出す要求の分類と、分類ごとのプロキシ」（#406）の表 | https |
+
+#### 後ろの接続の認証と権限（13.2.1〜13.2.3）
+
+- **DB のアカウントは、このアプリ専用にし、データの読み書き（DML）の権限だけを渡す。** アプリは実行の間に DDL を流さない（表は配備のときに、別のアカウントで作る）
+- **雛形・既定の資格情報（`sa`・`postgres` とその既定のパスワードなど）を使わない**
+- 使える DB なら、パスワードの代わりに、統合認証・マネージド ID・証明書で認証する
+
+#### 外への要求の許可の一覧（13.2.4・13.2.5）
+
+- **アプリの側**：RP が登録した URL へは、https と行き先のアドレス（内部のアドレスを断る）を確かめる（#376）。ID 連携の上流は、運用者が設定したものだけ
+- **配備の側**：出ていく要求を、前段のファイアウォール・プロキシ（`ProxyFor*`。#406）で、要る宛先だけに絞る。RP が登録した URL は宛先を決められないので、インターネットの宛先だけに出す組にする
+
+#### 秘密の管理（13.3.1・13.3.2）
+
+- **秘密（接続文字列・`UserStoreSecretPassword`・`SaltParameter`・鍵の pfx とそのパスワード・上流の秘密・SMTP の資格情報）を、設定ファイルに書かずに、秘密の管理の仕組み（キーの保管庫・環境変数）から渡す**（6 節）
+- 秘密を読めるのは、サイトを動かすアカウントだけにする（ファイル・保管庫の権限）
+- 雛形・ソース・ビルドの成果物には、秘密を入れていない（雛形は穴埋めの値か空）
+
+#### 公開しないもの（13.4.1〜13.4.5）
+
+| 要件 | 配備ですること | 確かめた結果（2027-01-02。両版の E2E のサイト。#600） |
+|---|---|---|
+| ソースの管理の情報（13.4.1） | **`.git` などを配備に含めない**（発行の成果物だけを置く） | `/.git/config`・`/.git/` は 404 |
+| デバッグ（13.4.2） | **`IsDebug=false`**（起動時の自動確認が警告する）。net48 は本番の変換（`Web.Release.config`）で `compilation debug` を外し、net10.0 は `ASPNETCORE_ENVIRONMENT` を `Development` にしない（開発者向けの例外の画面を出さない） | — |
+| ディレクトリの一覧（13.4.3） | 一覧を出さない（IIS の `directoryBrowse` を有効にしない） | net10.0 は 404、net48 は 403 |
+| TRACE（13.4.4） | 受けない | net10.0 は 405、net48 は 404（Web.config で `TRACEVerbHandler` を外している） |
+| 文書・監視の口（13.4.5） | テスト用の口を閉じる（`IsLockedDownTestEndpoints`。上の「起動したあとの確かめ方」） | Swagger・health・metrics の口は無い（404） |
+
 ### キーを改名した（`IsLockedDownRedirectEndpoint` → `IsLockedDownTestEndpoints`）
 
 閉じる対象がリダイレクト先だけではなくなったため、名前を実態に合わせた（#219）。
