@@ -264,6 +264,7 @@
     <Compile Include="Util\IdP\ExternalLoginStarter.cs" />
     <Compile Include="Util\IdP\CheckRole.cs" />
     <Compile Include="Util\IdP\UserIdentifier.cs" />
+    <Compile Include="Util\IdP\UserImport.cs" />
     <Compile Include="Util\IdP\CustomizedConfirmationProvider.cs" />
     <Compile Include="Util\Sts\PPIDExtension.cs" />
     <Compile Include="Util\Sts\OnlySts.cs" />
@@ -339,6 +340,7 @@
       <DesignTime>True</DesignTime>
     </Compile>
     <Compile Include="Network\CreateProxy.cs" />
+    <Compile Include="Network\OutboundCertificateRevocation.cs" />
     <Compile Include="Network\OutboundHttpLimits.cs" />
     <Compile Include="Data\DataAccess.cs" />
     <Compile Include="Util\IdP\GetContentOfLetter.cs" />
@@ -348,6 +350,7 @@
     <Compile Include="ViewModels\AccountForgotPasswordViewModel.cs" />
     <Compile Include="ViewModels\AccountLoginViewModel.cs" />
     <Compile Include="ViewModels\AccountRegisterViewModel.cs" />
+    <Compile Include="ViewModels\UsersAdminImportViewModel.cs" />
     <Compile Include="ViewModels\AccountResetPasswordViewModel.cs" />
     <Compile Include="ViewModels\AccountSendCodeViewModel.cs" />
     <Compile Include="ViewModels\AccountVerifyCodeViewModel.cs" />

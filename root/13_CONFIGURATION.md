@@ -669,10 +669,12 @@ ALTER TABLE [UserSessions] WITH CHECK ADD CONSTRAINT [FK.UserSessions.Users_User
 | 2FA の手段：プッシュの承認 | 登録した端末 | — | 両版 | 承認は 5 分で切れ、1 回取り出すと消え、出したサインインの試みにだけ渡す（#560） |
 | パスキー（WebAuthn） | 認証器 ＋ 利用者の確認（PIN・生体） | **それ自体を多要素として扱う**（2FA を通らない） | net10.0 | 利用者の確認は required（#561）。**ロックアウトの間も通す**（下の「総当たりへの備え」） |
 | ID 連携・外部ログイン | 上流の認証 | **2FA を有効にした利用者には求める**（#562） | 両版 | 再認証を上流へ伝える（#563） |
-| ROPC（`grant_type=password`） | パスワード | **行えないので、2FA を有効にした利用者と、2FA を求める利用者（`RequireTwoFactorFor`）を断る**（`invalid_grant`。#569） | 両版 | **雛形の既定で無効**（`EnableResourceOwnerPasswordCredentialsGrantType`）。ロックアウトは画面と同じ数え |
+| ROPC（`grant_type=password`） | パスワード | **行えないので、2FA を有効にした利用者と、2FA を求める利用者（`RequireTwoFactorFor`）を断る**（`invalid_grant`。#569）。**メアドが未確認の利用者も断る**（画面のサインインとそろえる。#642） | 両版 | **雛形の既定で無効**（`EnableResourceOwnerPasswordCredentialsGrantType`）。ロックアウトは画面と同じ数え |
 
 - **認可エンドポイント・SAML2 の IdP の口は、サインインのセッションに乗る**（上の経路のどれかでサインインした利用者に応じる）
 - **#569 の前は、ROPC が 2FA を有効にした利用者にも、パスワードだけでトークンを出していた。** ROPC を有効にしている配備では、2FA を有効にした利用者は ROPC で入れなくなる
+- **#642 の前は、ROPC がメアドの未確認の利用者にもトークンを出していた**（画面のサインインは入れず、確認のメールを送り直す）。ROPC を有効にしている配備では、メアドの未確認の利用者は ROPC で入れなくなる。**サインアップの途中の利用者のほか、ID 連携・外部ログインで、上流が検証済みと言わなかったメアドで作った利用者（`EmailConfirmedForNewUser`）も当たる**（メアドを確認すれば入れる）
+- **上流の登録の `email_domains`（単数キーは `IdFederationEmailDomains`）に入るドメインのメアドの利用者は、そのドメインを書いた上流からの ID 連携でだけサインインする**（#639）。**パスワード・パスキー・ROPC・外部ログイン（ソーシャル）と、ほかの上流からの ID 連携は断る**（上流の側の認証（2FA・無効化）を、下流の経路で越えさせない）。管理者も例外にしない
 
 #### 2FA を求める — `RequireTwoFactorFor`（#569）
 
@@ -1802,7 +1804,7 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN RequestUris varchar(2000) NULL;
 
 | 分類 | 例 | HttpClient | プロキシの組（設定。既定） | クライアント証明書 | リダイレクト | 時間・大きさ（#375） | 行き先の制限（#376） |
 |---|---|---|---|---|---|---|---|
-| **ID 連携の上流・自己テスト** | 上流のトークン・UserInfo・Discovery・`jwks_uri`・SAML のメタデータ、自分自身（`localhost`）の口 | 共有（`Helper`） | `ProxyForIdFederation`（`Intranet`） | **持つ**（OP がクライアントとして使う） | 追う | 30 秒・1MB | なし（運用者が設定する宛先） |
+| **ID 連携の上流・自己テスト** | 上流のトークン・UserInfo・Discovery・`jwks_uri`・SAML のメタデータ、自分自身（`localhost`）の口 | 共有（`Helper`） | `ProxyForIdFederation`（`Intranet`） | **持つ**（OP がクライアントとして使う） | **追わない**（#653。以前は追った） | 30 秒・1MB | なし（運用者が設定する宛先） |
 | **RP が登録した URL**（動的登録） | `sector_identifier_uri`・`jwks_uri`（#405。以前は上の共有の HttpClient で、組も `ProxyForIdFederation`）・外部の `request_uri` | 専用（`OutboundUrlPolicy`） | `ProxyForClientRegisteredUrls`（`Intranet`） | 持たない | **追わない** | 30 秒・1MB（`sector_identifier_uri` は 10 秒・64KB） | **あり**（内部のアドレスを断る） |
 | **Back-Channel Logout** | RP の `backchannel_logout_uri` への POST | 専用（`BackChannelLogout`） | `ProxyForBackChannelLogout`（`Intranet`） | **持たない**（RP は `logout_token` の署名で OP を確かめる。以前は持っていた） | **追わない**（以前は追った） | 10 秒・1MB | なし（運用者が登録する宛先。動的登録では変えられない。#310） |
 | **外部ログイン** | Google・Microsoft のトークン・ユーザー情報 | 認証の部品の handler | `ProxyForExternalLogin`（`Internet`） | 持たない | 部品の既定 | 部品の既定 | なし |
@@ -1821,6 +1823,34 @@ ALTER TABLE Saml2OAuth2Data ADD COLUMN RequestUris varchar(2000) NULL;
 > - **Back-Channel Logout は、OP のクライアント証明書を出さず、リダイレクトを追わない**
 > - **外部ログイン（net48 版）は、`UseInternetProxy=false` のとき、直接ではなく OS の既定のプロキシを使う**（直接つなぐなら `ProxyForExternalLogin=None`）
 > - **外部ログイン（net10.0 版）は、`UseInternetProxy=true` のとき、設定のプロキシを使う**（以前は設定を見ず OS の既定）
+
+> **ID 連携の上流・自己テストの共有の HttpClient も、リダイレクトを追わない**（#653。OWASP ASVS 5.0.0 15.3.2）。
+> **以前は追い、307・308 なら要求の本文（`client_secret`・認可コード）ごと転送の先へ送り直した。** OP のクライアント証明書も、その先で出しえた。
+> Open棟梁 の部品は、OpenTouryo#889 から、追った応答を使わずに断るが、送り直しそのものは、HttpClient を作る側でしか止められない。
+> - **上流の URL を移したときは、登録（設定・管理画面）の URL を、転送の後のものに直す**
+> - 上流が 3xx を返すと：Token・UserInfo の口は、エラーの画面になる（操作ログに `... response of the ID federation could not be read [upstream: <鍵>].`）。Discovery は「分からない」になり、`iss` の無い認可応答も受ける（上流が止まっているときと同じ。#549）。**上流の Discovery の URL が転送する配備（http から https への転送など）では、以前は追って取れた `authorization_response_iss_parameter_supported` が取れなくなり、RFC 9207 §2.4 の `iss` の強制が黙って効かなくなる。** 上流が `iss` を返すなら、上流の登録の `require_authorization_response_iss`（単数キーは `IdFederationRequireAuthorizationResponseIss`）を `true` にして、Discovery に頼らずに求める。`jwks_uri`・SAML のメタデータは、取れない扱いになる（OpenTouryo#888 と同じ）
+> - 自己テストの口（`localhost`）も追わない
+
+### OP が外へ出す要求で、相手の証明書の失効を確かめるか — `CheckCertificateRevocationFor*`（#618）
+
+**要求先の分類ごとに（上の表と同じ分類）、相手の TLS の証明書の失効（CRL・OCSP）を確かめるかを選べる。**
+**以前は、どの HttpClient も確かめていなかった**（.NET の既定）。失効した証明書を持つ相手（鍵が漏れた RP・上流）にも、つないで送った。
+
+| 分類 | 設定（既定は空＝確かめない） |
+|---|---|
+| ID 連携の上流・自己テスト（共有の HttpClient） | `CheckCertificateRevocationForIdFederation` |
+| RP が登録した URL（`jwks_uri`・`sector_identifier_uri`・外部の `request_uri`） | `CheckCertificateRevocationForClientRegisteredUrls` |
+| Back-Channel Logout | `CheckCertificateRevocationForBackChannelLogout` |
+| 外部ログイン（Google・Microsoft。使われていない `WebAPIHelper` も） | `CheckCertificateRevocationForExternalLogin` |
+
+- **値は `true` だけが確かめる**（大文字小文字・前後の空白を問わない）。**空・`false`・読めない値は確かめない**（既定。以前の振る舞い）
+- **確かめると、次の相手には繋がらない**
+  - **失効した証明書の相手**（`AuthenticationException`。net10.0 は理由に `Revoked` が出る。両版で確かめた）
+  - **失効の状態が分からない相手**（CRL・OCSP に届かない網、失効の情報を出さない社内の CA の証明書）。**入れる前に、相手の証明書の CRL・OCSP に、OP のサーバから届くかを確かめる**（推測。.NET の既定の振る舞い）
+- **自己署名の証明書（localhost の開発用の証明書など、それ自体がルートの証明書）は、確かめても繋がる**（ルートは失効を確かめない。E2E の上流で確かめた）
+- **インターネットの宛先（RP が登録した URL・Back-Channel Logout・外部ログイン）には、入れることを勧める**。社内の CA の上流・自己テストは、CRL・OCSP に届くなら入れる
+- **失効の問い合わせの分の時間は、要求の上限（`OutboundHttpTimeoutSeconds`。#375）の中で使う**
+- **メール・SMS・FCM には効かない**（それぞれの部品の既定）。**起動の直後に一時的に使う HttpClient にも掛けない**（設定を読む前。すぐに共有の HttpClient に置き換わる）
 
 ### `redirect_uri` の記号
 
@@ -3170,16 +3200,32 @@ E2E テストは、**実行時にアプリ自身の構成ファイルから読�
 
 **だからハッシュは取れない。** **対称鍵で暗号化する。**
 
-| | |
-|---|---|
-| 暗号 | **AES-CBC（PKCS7）** ＋ **PBKDF2(SHA-256, 10 万回)** |
-| 形 | **`enc:v1:` ＋ base64(salt 16 ＋ IV 16 ＋ 暗号文)** |
-| salt / IV | **1 件ごとに作る**（**同じ秘密でも、毎回違う暗号文になる**） |
-| 印 | **先頭の `enc:v1:`**（**暗号文か平文かを、見れば分かる**） |
-| 実装 | `Util/Sts/SecretProtector`。**保存と読み出しの境目は Provider の 2 か所だけ** |
+| | 書く形（`enc:v2:`。#646） | 読むだけの形（`enc:v1:`。#297） |
+|---|---|---|
+| 暗号 | **AES-256-GCM**（タグ 128 ビット。Open棟梁 の `AeadA256Gcm`。**改ざんを確かめる**） | AES-CBC（PKCS7）。**改ざんを確かめない** |
+| 鍵の導出 | **PBKDF2(SHA-256, 60 万回)**。単位は列ごとに決めてある（下の表） | PBKDF2(SHA-256, 10 万回)。1 件ごと |
+| 形 | **`enc:v2:` ＋ base64(導き方 1 ＋ salt 16 ＋ nonce 12 ＋ 暗号文 ＋ タグ 16)** | `enc:v1:` ＋ base64(salt 16 ＋ IV 16 ＋ 暗号文) |
+| salt / nonce（IV） | **1 件ごとに作る**（**同じ秘密でも、毎回違う暗号文になる**） | 同じ |
+| 印 | **先頭の `enc:v2:`・`enc:v1:`**（**暗号文か平文か、どの形かを、見れば分かる**） | |
+| 実装 | `Util/Sts/SecretProtector`。**保存と読み出しの境目は Provider の 2 か所だけ** | |
 
-**実測（2026/10/14。SQL Server）** : `Saml2OAuth2Data.ClientSecret` は
+**`enc:v1:` の行は読めるまま残し、次に保存したときに `enc:v2:` で書き直す**（#646。一括で書き直す道具は無い）。
+**書き直すまでの行は、改ざんを確かめられない**（OWASP ASVS 5.0.0 11.3.3。MAC の無い CBC だったため）。
+
+**鍵の導き方は、列ごとに決めてある**（#646。設定では選ばない。`SecretProtector.Protect` のオーバーロード）：
+
+| 列 | 導き方 | PBKDF2 が走るとき | 理由 |
+|---|---|---|---|
+| `Saml2OAuth2Data.ClientSecret` | **プロセスで 1 回**（`PerProcess`。既定）。1 件ごとの鍵は、その結果と 1 件ごとの salt から **HKDF-SHA256**（RFC 5869） | **起動後に初めて秘密を扱うとき 1 回** | 登録が多く、**クライアント認証のたびに読む** |
+| `IdFederationUpstreams.ClientSecret`・`SigningPfxPassword` | **1 件ごと**（`PerSecret`。1 件ごとの salt） | **保存のたび**と、**起こし直した後にその上流を初めて使うとき** | 上流は数件で、保存も稀 |
+
+- **PBKDF2 の 60 万回は、net48 版で 1 回 4 秒、net10.0 版で 0.6 秒かかる**（実測 2027/01/01）。1 件ごとでは、この時間が件数だけ掛かる
+- **プロセスで 1 回の PBKDF2 の salt は固定**（用途の名前）なので、**同じパスワードを使う配備どうしを、まとめて総当たりされうる**（1 件ごとの salt なら、されない）。**パスワードは、暗号論的な乱数で作った 128 ビット以上の値にする**（下の「サーバの秘密の値の作り方」。#649）
+- **読むときは、暗号文の中の印（導き方の 1 バイト。AAD にも入れる）に従う**ので、導き方の違う行が混ざっても読める
+
+**実測（2026/10/14。SQL Server。#646 の前）** : `Saml2OAuth2Data.ClientSecret` は
 **`enc:v1:…`（115 文字）**で入っている（**平文に見える 4 行は空文字** ＝ public クライアント）。
+**#646 の後に保存した行は `enc:v2:…`** で入る（平文 43 文字の `client_secret` なら 127 文字。512 の列に入る平文は 333 バイトまで）。
 
 > **列は 512 に広げた**（3 方言とも）。**暗号文は平文より長くなる。**
 
@@ -3217,6 +3263,39 @@ E2E テストは、**実行時にアプリ自身の構成ファイルから読�
 > **印が無い値は、そのまま返す**ので、**鍵を後から設定した配備では、
 > 書き直した行から順に暗号文になる。**
 > **まとめて変換する道具は、別途である。**
+
+### pairwise の `sub` と persistent の NameID を作る鍵 — `SaltParameter`
+
+| 設定キー | |
+|---|---|
+| **`SaltParameter`** | **pairwise の `sub`・SAML2 の persistent の NameID の HMAC-SHA256 の鍵の元**（`PPIDExtension`。#646）。ほかに、net48 版の外部ログインの追加で、偽造防止の値を置く名前に使う（こちらは名前で、秘密ではない） |
+
+- **推測されると、ほかのサイトが同じ pairwise の `sub` を作れる**（利用者とクライアントの組から作る値なので、Sector ごとに分ける目的が崩れる）
+- **値を替えても、出した `sub`・NameID は変わらない**（表 `SubjectIdentifier` に記録した値を返す。#646）。変わるのは、記録の無い組に新しく出す値である
+- 雛形の値は `[Please set a random string for each site.]` である。**そのまま使わない**
+
+### サーバの秘密の値の作り方（`UserStoreSecretPassword`・`SaltParameter`。#649）
+
+**どちらも、暗号論的な乱数で作った 128 ビット以上の値にし、配備ごとに別の値にする。** 文書・雛形・サンプルの値を使わない。
+
+- **128 ビットは、base64 で 22 文字**（パディングを除く）。下の 1 行は 256 ビット（base64 で 44 文字）を作る
+- **`UserStoreSecretPassword` は、鍵を PBKDF2（60 万回）で導くが、守りの強さはこの値の推測されにくさで決まる。** クライアントの秘密の列は導出の salt が固定（上の表）なので、**同じ値を使う配備どうしは、まとめて総当たりされうる**。乱数で 128 ビット以上なら、salt の有無によらず総当たりは成り立たない（配備ごとの salt を持たせる設定は、この理由で作っていない。#649）
+- **`UserStoreSecretPassword` を替えると、それまでに暗号化した行を読めなくなる**（読み替える道具は無い）。替えるなら、秘密を登録し直す
+- **本番では、設定ファイルに直接書かない**（環境変数・秘密の管理機構から渡す。上の節）
+
+```powershell
+# Windows PowerShell 5.1・PowerShell 7 の両方で動く（暗号論的な乱数の 32 バイトを base64 にする）
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+```
+
+**起動時に確かめる**（`ProductionCheck.ServerSecretWarnings`。`UserStoreType` が `mem` でないときだけ。**起動は止めない**。11 節「起動時の自動確認」）。
+
+| 警告 | いつ |
+|---|---|
+| `UserStoreSecretPassword` が空（**秘密を平文で保管する**） | 空のとき（暗号化しない従来の振る舞いで、誤りではないが知らせる） |
+| 短いか雛形の値（**推測されうる**） | `UserStoreSecretPassword`（空でないとき）・`SaltParameter`（空を含む）が 22 文字より短いか、雛形の穴埋めの値のまま |
+
+**長さだけでは、乱数で作ったかは分からない**（22 文字の単語の並びも通る）。確かめは、短い値と雛形の値を拾うためのものである。
 
 ## 7. `UserStoreType`
 
@@ -3610,6 +3689,8 @@ SPRP←(4)←下流IdP←(3)←上流IdP
 | **`signing_pfx_file_path`** | **この上流へ送る `AuthnRequest` に署名する鍵**（#292 の段階 4-a。**空なら共通設定**） | － | ○ |
 | `signing_pfx_password` | 上記 `.pfx` のパスワード（**空なら共通設定**。**DB では暗号化して保管する**。#297） | － | ○ |
 | `require_authorization_response_iss` | **認可応答に `iss` を求めるか**（RFC 9207 §2.4。#549）。**`true` なら `iss` の無い応答を断り、`false` なら求めない。空なら上流の discovery の `authorization_response_iss_parameter_supported` で決める**（true なら求める。discovery を読めない・`issuer` が違えば求めない）。読めない値は `true`。**user store の登録（表）には列が無い**ので、表の行は空と同じ | ○ | － |
+| `create_users` | **この上流から初めて来た利用者を作るか**（#633）。**空なら作る**（以前と同じ。`Role_User`・`Role_Admin` も付く）。**`false` なら作らず、理由の画面で断る** — **その上流の利用者は、事前に登録（ID の同期）しておく**。事前に登録した利用者には、初めての ID 連携で、**上流が検証済みと言ったメアド**で結び付く（`RequireVerifiedEmailForAccountLinking`。#140）。一度結び付いた利用者は、印によらずサインインできる。読めない値は `false`（作らない側に倒す）。**`EnableSignupProcess` は効かない**（#628）。**user store の登録（表）には列が無い**ので、表の行は常に作る | ○ | ○ |
+| `email_domains` | **この上流からの ID 連携でだけサインインさせる、メアドのドメイン**（#639）。**空白かカンマで区切って列挙する**（例：`corp.example sub.corp.example`）。**比べ方は完全一致で、大文字小文字は区別しない**（サブドメインは、その名前を書き足す。先頭の `@` は除く）。**そのドメインのメアドの利用者は、パスワードのサインイン・パスキー（net10.0 版）・ROPC・外部ログイン（ソーシャル）でサインインできず、ほかの上流からの ID 連携も断る** — **上流の側の認証（2FA・退職による無効化など）を、下流のパスワードや別の上流で越えさせないため**。パスワードのサインインは、パスワードが合ったときだけ理由を出す（合わなければ今と同じ応答）。ROPC は `invalid_grant`。**管理者も例外にしない**（上流が止まったときに備えるなら、一覧に入らないメアドの管理者を置く）。**無効にした行（`enabled=false`）のドメインも数える**（上流を止めても、パスワードで入れるようにならない）。**そのドメインの利用者は、利用者の管理画面で、メアドをドメインの外へ変えられない**（ほかのドメインの利用者も、そのドメインへは変えられない。管理者の編集画面は除く）。**断るのはサインインとメアドの変更のときだけ**で、**設定を足す前のサインインのセッション・発行したトークンは、期限まで使える**（すぐに止めるなら、その利用者のセッションを終える）。**空なら何も変わらない**（以前と同じ）。読めない値（`@`・空白・ワイルドカードの `*`・空のラベル `..`・全角の英数記号などを含む）は使わず、操作ログに出す（**ワイルドカードは使えない**。サブドメインは名前を書き足す）。**user store の登録（表）には列が無い**ので、表の行には書けない | ○ | ○ |
 
 ```jsonc
 "IdFederationUpstreams": {
@@ -3694,6 +3775,25 @@ SPRP←(4)←下流IdP←(3)←上流IdP
 **2FA を有効にした利用者には、メアドで自動に結び付けない**（#562。理由の画面を出し、パスワードと 2FA でサインインしてから [ログインの管理] で足してもらう）。**結び付いた後の ID 連携・外部ログインのサインインでも、2FA を求める**（上流の `amr`・`acr` では省かない。設定で変えられない）。
 **測定は `CN-5.6`**（#292 の段階 1）。
 
+#### 利用者を事前に登録する（一括取り込み。#640）
+
+**`create_users=false` の上流**（#633）**は、事前に登録した利用者にだけ結び付く。** 登録は、管理画面の **[一括取り込み]（`/UsersAdmin/Import`）** で行う。
+
+| | |
+|---|---|
+| 認可 | **`UsersAdmin` と同じ**（`EnableAdministrationOfUsersAndRoles` ＋ `SystemAdmin`） |
+| 一覧の形 | **1 行に 1 人ずつ `利用者名,メアド[,ロール]`** を貼る。ロールが複数なら `;` で区切る（**空なら `User`**）。**最初の行の 1 列目が `UserName` なら、見出しとして飛ばす**。引用符は使えない |
+| 作る利用者 | **メアドを確認済みにし、パスワードを持たせずに作る**（上流からの ID 連携で入る）。**`SystemAdmin`・`Admin` は付けられない**（その行は作らない） |
+| 行ごとの確かめ | **通った行だけを作る。** 利用者名（`@` を含まない・64 文字まで）・メアド（形・256 文字まで）・ロール（在るもの）を見る。**同じ利用者名かメアドが一覧の中で重なる行は、どれも作らない** |
+| 既に在る利用者 | **同じ利用者名か同じメアドの利用者が在れば、飛ばして変えない**（もう一度取り込んでも同じ結果になる）。**一覧に無い利用者には触れない**（無効化・削除はしない） |
+| 上限 | **`UsersImportMaxRows`**（既定 1000 行）。**超えたら、何も作らない** |
+| 結果 | **行ごとに、作った・既に在る・作らなかった理由を画面に出し、操作ログに書く** |
+
+> **結び付くには、上流が検証済みと言ったメアドが要る**（`RequireVerifiedEmailForAccountLinking`。#140）。下流のメアドを確認済みにしても、上流の `email_verified` は省けない。
+> **逆に、下流の利用者のメアドが未確認なら結び付かない**（#642）。**取り込んだ利用者は確認済みで作る**ので、結び付く。
+>
+> **取り込んだ利用者はパスワードを持たないが、メアドの持ち主は「パスワードの失念」でパスワードを決められる**（管理画面で 1 人ずつ作った利用者と同じ）。**上流を通らせたいなら、そのドメインを上流の行の `email_domains` に書く**（#639。ID 連携を伴わないサインインを断る）。
+
 #### 上流の口は https に置く（#577）
 
 **Open棟梁 の部品は、上流の Token・UserInfo の口へ、https（かループバックの http）でなければ送らない。上流の鍵（`jwks_uri`・discovery）と SAML2 のメタデータも、https でなければ取らない**（OpenTouryo#806・#811。資格情報・トークンを暗号化しない接続で送らない）。
@@ -3718,6 +3818,8 @@ SPRP←(4)←下流IdP←(3)←上流IdP
 | `IdFederationOidcDiscoveryUrl` | `https://localhost:44301/.well-known/openid-configuration` | **上流の discovery**。**空なら `IdFederationAuthorizeEndpoint` の基底から組み立てる** |
 | `IdFederationOidcCerFilePath` | `…/X509/SHA256RSA_Server.cer` | **上流の `id_token` の署名を検証する証明書**（`.cer` のパス）。**空なら従来どおり** |
 | `IdFederationRequireAuthorizationResponseIss` | （空） | **上流の認可応答に `iss` を求めるか**（RFC 9207 §2.4。#549）。**空なら上流の discovery の `authorization_response_iss_parameter_supported` で決める**（行の `require_authorization_response_iss` と同じ） |
+| `IdFederationCreateUsers` | （空） | **単数キーの上流（OIDC・SAML2 の両方）から初めて来た利用者を作るか**（#633）。**空なら作る。`false` なら作らない**（行の `create_users` と同じ） |
+| `IdFederationEmailDomains` | （空） | **単数キーの上流（OIDC・SAML2 の両方）からの ID 連携でだけサインインさせる、メアドのドメイン**（#639。空白かカンマで区切って列挙）。行の `email_domains` と同じ |
 
 **どれかを書けば、上流の鍵で検証する**（Open棟梁 [#601](https://github.com/OpenTouryoProject/OpenTouryo/issues/601) の版へ、
 **鍵・`iss`・`aud` を渡す**）。
@@ -4763,12 +4865,13 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | `EnableDebugTraceLog` | `true` | `false` | 冗長なトレースを止める（**改名した**。旧 `EnabeDebugTraceLog`。下の 12 節） |
 | `TestUserPWD` | `[password of TestUser]` | **空にする** | 空なら、テスト利用者（`super_tanaka@example.com` / `tanaka@example.com`）を**作らない** |
 | `TestUserSuffix` | `""`（空） | **E2E が渡す。手で設定しない** | **テスト利用者の名前に付ける接尾辞**（#260）。空なら `super_tanaka` / `tanaka`。**E2E は 2 つのサイトを同時に立てる**ので、**DB ストアでは同じ利用者の行を書き換え合う。**`test.ps1` がサイトごとに `_core` / `_netfx` を渡して分ける。**初期化済みの DB でも、居なければ作る**ので、接尾辞を変えても DB を作り直さなくてよい |
+| `UserStoreSecretPassword` / `SaltParameter` | `""`（空） / `[Please set a random string for each site.]` | **暗号論的な乱数で作った 128 ビット以上の値を、配備ごとに**（#649） | **利用者ストアの秘密を暗号化する鍵の元と、pairwise の `sub` の HMAC の鍵の元**（6 節「サーバの秘密の値の作り方」）。空・短い・雛形の値なら起動時に警告する |
 | `AdministratorUID` / `AdministratorPWD` | `[Please fill in this input item.]` | 実運用の値 | **`IsDebug` に関係なく作られる**（下の注意 2）。既定のまま出さない |
 | `IsLockedDownTestEndpoints` | `false` | `true` | **テスト用の口をまとめて閉じる。** 自己テスト画面（`/Home/Saml2OAuth2Starters`）、テスト用のリダイレクト先、`/TestHybridFlow`、**テスト用の資源 `/TestResource`**（**`IsDebug` でなければ、このキーによらず閉じる**。キー `TestResourceWebAPI`。`openid` を求めない、アクセス トークンで守った口。適合性テストの FAPI 2.0 の `openid` の無いプランが呼ぶ。#425）、`api/Values`（net10.0）、**Back-Channel Logout の受け口と受信箱**（`/Account/BackChannelLogoutClient` / `/Account/BackChannelLogoutBox`。#310 の段階 2）、**Front-Channel Logout の受け口と受信箱**（`/Account/FrontChannelLogoutClient` / `/Account/FrontChannelLogoutBox`。#310 の段階 3）。**`/Ping` は閉じない**（下の注意 3） |
 | `EnableImplicitGrantType` / `EnableResourceOwnerPasswordCredentialsGrantType` | **`false`**（#220 で変更） | `false` のまま | **OAuth 2.1 で廃止されたフロー。** コードは残してあるので、必要なら `true` に戻せる。**`EnableImplicitGrantType` が `false` なら、access_token をフロント チャネルで返す Hybrid / OIDC の Implicit（`code token` / `code id_token token` / `id_token token`）も断り、広告しない**（#314。`code id_token` は通る） |
 | `RequirePushedAuthorizationRequests` / `RequireSignedRequestObject` | `false` | **任意**（FAPI の配備なら `true`） | **FAPI の要件を、全クライアントに強制する**（#346）。登録の同名の項目とは OR。**`true` にすると、PAR・署名付きの Request Object を使わない既存のクライアントが止まる** |
 | `RequirePkce` / `RequirePkceS256` | `false` | **任意**（下の注意 5） | **OAuth 2.1 に寄せるための締め金**（#220）。既定は従来どおり緩い。`RequirePkceS256` は Discovery の `code_challenge_methods_supported` にも効く（#228） |
-| `RequireVerifiedEmailForAccountLinking` | **`true`**（#140 の段階 1 で追加） | `true` のまま | **外部 ID を既存アカウントに結び付けるとき、上流が `email_verified: true` と言ったメアドだけを鍵にする。** **未設定でも `true`**（他の `Require*` と既定の向きが違う）。`false` にすると従来どおり（上流の言い値で結び付ける）。**Google は `email_verified` を写すようにしたので自動リンクできる。Microsoft Account は示せないので、`/Manage/ManageLogins` での明示的な追加になる** |
+| `RequireVerifiedEmailForAccountLinking` | **`true`**（#140 の段階 1 で追加） | `true` のまま | **外部 ID を既存アカウントに結び付けるとき、上流が `email_verified: true` と言ったメアドだけを鍵にする。** **未設定でも `true`**（他の `Require*` と既定の向きが違う）。`false` にすると従来どおり（上流の言い値で結び付ける）。**結び付ける先の既存の利用者のメアドが未確認なら、この設定によらず結び付けない**（#642。サインアップで作った未確認の利用者は、メアドの持ち主が作ったとは限らない。理由の画面を出す）。**Google は `email_verified` を写すようにしたので自動リンクできる。Microsoft Account は示せないので、`/Manage/ManageLogins` での明示的な追加になる** |
 | `FacebookAuthentication` / `TwitterAuthentication` | `false` | **触らない** | **サポートを取り下げた**（#249）。**`true` にしても有効にならない**（アプリ側の登録をコメント アウトしてある）。**動かないからではなく、維持コストが便益に見合わないため。** キーを残してあるのは戻せるようにするため（`CommonLibrary/ANALYSIS.md` 12 節） |
 | `ServiceDocumentation` | `""`（空） | **任意** | Discovery の `service_documentation`。**空なら出さない**（#228）。文書を公開しているなら、その URL |
 | `AuthRequestPushUri` | `/par` | 既定のまま | PAR（RFC 9126）の口（#229）。独自の `/ros`（`RequestObjectRegUri`）とは別。**改名した**（旧 `PushedAuthorizationRequestEndpoint`。下の 12 節） |
@@ -4827,6 +4930,77 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | `.well-known/openid-configuration` | HTTP 200 で、`issuer` が本番の URL（5 節） |
 | `ACCESS` / `OPERATION` ログ | 冗長なトレースが出ていない（`EnableDebugTraceLog`） |
 
+### 配備で決めるもの — 通信・秘密・公開するもの（OWASP ASVS 5.0.0 V4・V12・V13。#600）
+
+**アプリのコードと設定では決まらず、配備（OS・TLS の終端・前段・DB・ネットワーク）で決める要件**を、ここにまとめる。脅威の一覧（`ANALYSIS-IdP.threat.md` 13 節）の「測らない（配備）」の行が、ここを指す。
+
+#### TLS（V12）
+
+| 要件 | 配備ですること | MPAS の側 |
+|---|---|---|
+| TLS の版（12.1.1） | **TLS 1.2 と 1.3 だけを有効にし、1.3 を優先する**（OS・Kestrel・IIS・前段の TLS の終端） | 決めない（OS の既定による） |
+| 暗号スイート（12.1.2） | **BCP 195 が勧めるものだけ**（上の「TLS の暗号スイートを絞る」。#369） | 決めない |
+| 外に向けた口（12.2.1・12.2.2） | **すべての口を TLS で受け、公に信頼される証明書を使う**。HTTP で受けるなら、画面の口だけを HTTPS へリダイレクトする（API の口は #652） | HSTS を付ける（#565）。RP の `redirect_uri` の暗号化しないスキームを断る（#478・#546） |
+| mTLS のクライアント証明書（12.1.3） | **信頼できる発行元だけを受け付ける**（8 節「クライアント証明書（mTLS）を受け付ける」。発行元と失効の検証は TLS の層） | 証明書の Subject と登録の `tls_client_auth_subject_dn` を照らす |
+| 後ろの接続（12.3.1・12.3.3・12.3.4） | **DB・セッションのストア・SMTP・LDAP も、暗号化した接続にする**（下の表）。内部の CA・自己署名の証明書を使うなら、その CA・証明書だけを信頼させる | RP が登録した URL（`jwks_uri` など）と Back-Channel Logout には https を求める（#376） |
+| TLS の相手の確かめ（12.3.2） | — | **相手の証明書を確かめる**（.NET の既定。確かめを外す処理を置かない）。失効の確かめは設定で選ぶ（`CheckCertificateRevocationFor*`。#618） |
+
+**アプリが受ける・出す接続**（13.1.1。HTTP で外へ出す要求の詳しい分類は、「OP が外へ出す要求の分類と、分類ごとのプロキシ」（#406））。
+
+| 相手 | 向き | 設定 | 暗号化の仕方（配備） |
+|---|---|---|---|
+| 利用者のブラウザ・RP・資源サーバ | 受ける | サイトのバインド | TLS（上の表） |
+| 利用者ストアの DB（SQL Server・Oracle・PostgreSQL） | 出す | `connectionStrings` の `ConnectionString_SQL`・`_ODP`・`_NPS`（`UserStoreType` で選ぶ） | 接続文字列で暗号化を求める（SQL Server の `Encrypt=True`・PostgreSQL の `SSL Mode=Require`・Oracle の TCPS） |
+| セッションのストア（net10.0。SQL Server・Redis） | 出す | `SessionStoreConnectionString`（`SessionStoreType`） | 同上（Redis は `ssl=true`） |
+| ASP.NET State Service（net48） | 出す | Web.config の `sessionState` | 同じ機械に置く（暗号化の仕組みが無い） |
+| SMTP | 出す | `SmtpHostName`・`SmtpPortNo`・`SmtpSSL` | **`SmtpSSL=true`** |
+| LDAP（STS 専用モードのサンプル） | 出す | `Samples/LdapUserDirectory` の設定 | LDAPS か StartTLS |
+| ID 連携の上流・外部ログイン・RP の URL・FCM・SMS | 出す | 「OP が外へ出す要求の分類と、分類ごとのプロキシ」（#406）の表 | https |
+
+#### 後ろの接続の認証と権限（13.2.1〜13.2.3）
+
+- **DB のアカウントは、このアプリ専用にし、データの読み書き（DML）の権限だけを渡す。** アプリは実行の間に DDL を流さない（表は配備のときに、別のアカウントで作る）
+- **雛形・既定の資格情報（`sa`・`postgres` とその既定のパスワードなど）を使わない**
+- 使える DB なら、パスワードの代わりに、統合認証・マネージド ID・証明書で認証する
+
+#### 外への要求の許可の一覧（13.2.4・13.2.5）
+
+- **アプリの側**：RP が登録した URL へは、https と行き先のアドレス（内部のアドレスを断る）を確かめる（#376）。ID 連携の上流は、運用者が設定したものだけ
+- **配備の側**：出ていく要求を、前段のファイアウォール・プロキシ（`ProxyFor*`。#406）で、要る宛先だけに絞る。RP が登録した URL は宛先を決められないので、インターネットの宛先だけに出す組にする
+
+#### 秘密の管理（13.3.1・13.3.2）
+
+- **秘密（接続文字列・`UserStoreSecretPassword`・`SaltParameter`・鍵の pfx とそのパスワード・上流の秘密・SMTP の資格情報）を、設定ファイルに書かずに、秘密の管理の仕組み（キーの保管庫・環境変数）から渡す**（6 節）
+- 秘密を読めるのは、サイトを動かすアカウントだけにする（ファイル・保管庫の権限）
+- 雛形・ソース・ビルドの成果物には、秘密を入れていない（雛形は穴埋めの値か空）
+
+#### 公開しないもの（13.4.1〜13.4.5）
+
+| 要件 | 配備ですること | 確かめた結果（2027-01-02。両版の E2E のサイト。#600） |
+|---|---|---|
+| ソースの管理の情報（13.4.1） | **`.git` などを配備に含めない**（発行の成果物だけを置く） | `/.git/config`・`/.git/` は 404 |
+| デバッグ（13.4.2） | **`IsDebug=false`**（起動時の自動確認が警告する）。net48 は本番の変換（`Web.Release.config`）で `compilation debug` を外し、net10.0 は `ASPNETCORE_ENVIRONMENT` を `Development` にしない（開発者向けの例外の画面を出さない） | — |
+| ディレクトリの一覧（13.4.3） | 一覧を出さない（IIS の `directoryBrowse` を有効にしない） | net10.0 は 404、net48 は 403 |
+| TRACE（13.4.4） | 受けない | net10.0 は 405、net48 は 404（Web.config で `TRACEVerbHandler` を外している） |
+| 文書・監視の口（13.4.5） | テスト用の口を閉じる（`IsLockedDownTestEndpoints`。上の「起動したあとの確かめ方」） | Swagger・health・metrics の口は無い（404） |
+
+### ログの目録（OWASP ASVS 5.0.0 V16。#600）
+
+**アプリが書くログは、log4net の 3 つのロガーだけである**（16.1.1・16.2.3）。設定のファイルは `FxLog4NetConfFile`（net48 版は `app.config`、net10.0 版は `appsettings.json`。雛形は `root/files/resource/MultiPurposeAuthSite/Log` の `SampleLogConf.xml`・`SampleLogConf.Core.xml`）。
+出し先・形式・ファイルの分け方は、このファイルの appender で決まる。**配備で出し先を足す（収集の仕組みへ送る）なら、この表に書き足す。**
+
+| ロガー | 書く層 | 書く事象 | 行の形 | 雛形のファイル |
+|---|---|---|---|---|
+| `ACCESS` | Open棟梁 の net10.0 版のフィルタ（`MyMVCCoreFilterAttribute`）・net48 版の基底のコントローラ | 画面・API のアクションの入りと出（処理の時間）と例外（`OnException`。レベルは ERROR）。利用者の名前と送信元を列に書く（列の値は `LogSanitizer.EncodeField` で符号化する）。資源サーバの口は、利用者をトークンから決める（#613） | `[時刻],[レベル],[スレッド],` に続けて `,` で区切った列 | `ACCESS`（net48）・`ACCESS_Core`（net10.0） |
+| `OPERATION` | MPAS（`Logging.MyOperationTrace`） | セキュリティの事象：サインイン・サインアップ・サインアウト・利用者の変更の成功、OAuth の口のエラー応答、レート制限と送信元ごとの上限で断ったこと、読めない要求、設定の確認（起動のとき。#649）など | `[時刻],[レベル],[スレッド],` に続けて本文 | `OPERATION`・`OPERATION_Core` |
+| `SQLTRACE` | MPAS のストア（`Logging.MySQLLogForEx`・`MyDebugSQLTrace`） | DB の例外（いつも）と、呼んだ処理の名前と引数の名前（`EnableDebugTraceLog` のときだけ。値は書かない） | 同上 | `SQLTRACE`・`SQLTRACE_Core` |
+
+- **書かないもの**：パスワード・秘密・トークン・コードの値（トークン・`state`・`nonce` は `LogSanitizer.Describe` で長さだけ。脅威の一覧の `THR-ASVS-16.2.5`）
+- **時刻**：雛形は時差の無いローカル時刻（**UTC か時差付きにするのは #655**）。機械の時刻を NTP で合わせるのは配備
+- **ファイルの分け方と保持**：雛形は日ごとにファイルを分け（`RollingStyle=date`）、**古いファイルを消さない**。保持の期間と消し方は配備で決める
+- **権限と送り先**（16.4.2・16.4.3）：ログのフォルダは、サイトを動かすアカウントだけが書け、読むのは運用者だけにする。アプリが破られてもログを残すには、配備の道具で別の機械へ送る（appender を差し替えるか、ファイルを収集する）
+- **知られている抜け**：サインイン・2FA と認可の失敗を残さない（#654）、操作ログの行が利用者名を符号化しない（#657）
+
 ### キーを改名した（`IsLockedDownRedirectEndpoint` → `IsLockedDownTestEndpoints`）
 
 閉じる対象がリダイレクト先だけではなくなったため、名前を実態に合わせた（#219）。
@@ -4866,10 +5040,19 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
    `EnableAdministrationOfUsersAndRoles` を**全部 false**）にすると、サインアップ・属性の編集・
    ユーザ管理が無効になる。**利用者は、外のストア（LDAP など）で引く**（#595）。
    - **`EnableSignupProcess=false` が閉じるのは、サインアップの画面と、外部ログイン（Google・Microsoft・Facebook・Twitter）で初めての利用者を作ること**である（#628。以前は画面だけで、外部ログインは利用者を作っていた）。
-     外部ログインの既存の利用者は、今のままサインインできる。**メアドが一致する既存の利用者には、今のまま外部ログインを足して結び付け、サインインする**（上流が確かめたメアドのとき。`RequireVerifiedEmailForAccountLinking`。#140）。**ID 連携（管理者が登録した上流の OP・IdP）は閉じない** — 上流から初めて来た利用者は、この設定によらず作る（上流ごとに作るかの印と、事前の登録（ID の同期）は、別に決める）
+     外部ログインの既存の利用者は、今のままサインインできる。**メアドが一致する既存の利用者には、今のまま外部ログインを足して結び付け、サインインする**（上流が確かめたメアドのとき。`RequireVerifiedEmailForAccountLinking`。#140）。**ID 連携（管理者が登録した上流の OP・IdP）は閉じない** — 上流から初めて来た利用者は、この設定によらず作る。**上流ごとに作らないなら、上流の登録の `create_users`（単数キーは `IdFederationCreateUsers`）を `false` にし、その上流の利用者は事前に登録（ID の同期）しておく**（#633）
    - **外のストアの実装は、`ExternalUserDirectoryType`** に、`MultiPurposeAuthSite.Data.IExternalUserDirectory` を実装した型の
      アセンブリ修飾名を書く（例：`Contoso.MpasLdap.LdapUserDirectory, Contoso.MpasLdap`。DLL はサイトの bin に置く）。**読めない型なら、起動で止める。**
+     **net10.0 版では、実装を `dotnet publish` した出力（実装の DLL・その `deps.json`・依存の DLL・`runtimes` のフォルダ）を、そのままサイトの bin に写す**（#643）。
+     **サイトの `deps.json` に載らない DLL は、MPAS が bin から読む**（以前は読めず、差し替えた net10.0 版は起動で止まっていた）。**依存は、サイトが持たないものだけを、実装の `deps.json` か bin から引く**（サイトが持つ DLL の版は差し替えない）。
+     **アセンブリ名は英数字と `.`・`_`・`-` だけ**（`../` などで bin の外を読ませない）。net48 版は、.NET Framework が bin から読む。
+     **サイトが持つ DLL は、サイトの版が使われる**ので、**実装はサイトと同じか古い版で組む**（新しい版で組むと読めない）。
+     **LDAP の部品（`System.DirectoryServices.Protocols`）は、net10.0 版のサイトが 10.0.x を持つ**（#644。以前は Oracle のデータ プロバイダの推移的依存の 8.0.2 で、Linux では libldap 2.5 を探し、libldap 2.6 だけを持つ Ubuntu 24.04 などでは、LDAP を引く実装が利用者を引くところで落ちていた）。**Linux では、OS に libldap を入れておく**（Ubuntu・Debian なら `libldap2`）
      **空（雛形）なら、設定の管理者（`AdministratorUID`）だけを返す既定の実装**なので、**サインインできるのは管理者だけ**である（メアドでも利用者名でも。#594）
+   - **LDAP で引く実装のサンプルは `root/programs/Samples/LdapUserDirectory`**（net10.0。#641。E2E の `stsldap` が使う。`14_TESTING.md`）。設定は `LdapUserDirectoryServer`（`host:port`）・`LdapUserDirectoryUseSsl`（既定 `true`。**配備では LDAPS にする**）・`LdapUserDirectoryBindDn`・`LdapUserDirectoryBindPassword`（検索に使う DN。**秘密なので環境変数で渡す**）・`LdapUserDirectorySearchBase`。
+     **識別子は `entryUUID`、利用者名は `uid`、メアドは `mail`**（OpenLDAP の `inetOrgPerson`。**AD は `objectGUID`・`sAMAccountName` なので、そのままでは合わない**）。
+     **実装を書くときの決まり**：**フィルタに入れる値は RFC 4515 §3 でエスケープする**、**1 人に決まらなければ居ないとする**（同じメアドの利用者が 2 人いれば、どちらでもない）、**空のパスワードは bind せずに断る**（RFC 4513 §5.1.2 の認証なしの bind を許すサーバでは、空のパスワードの bind が通る）。
+     **MPAS も、空のパスワードを実装へ渡さない**（#641。以前は null だけを断り、ROPC は空のパスワードを渡していた）
    - **外のストアの利用者は、変わらない識別子（LDAP の `entryUUID` など。38 文字以内）・利用者名・メアドを持つこと**（識別子が `Users.Id` になり、`sub` のもとになる。利用者名とメアドは `Users` で一意）
    - **MPAS の状態（失敗の数え・ロックアウト・SecurityStamp・2FA・同意など）は、MPAS の `Users` の行（影の行）と子の表に書く**（初めてのサインインで行を作る。**利用者ストアの DB は、通常のモードと同じく要る**）。
      **パスワードは MPAS に保管しない**（外のストアで確かめる）

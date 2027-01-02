@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2017/04/24  西野 大介         新規
 //*  2026/10/30  玄人 幸道         使われていない UpdateRoles を削除（#294）
+//*  2027/01/02  玄人 幸道         SecurityStamp を、部品の UUID ではなく暗号論的な乱数の 160 ビット（RandomToken）で書く（#647）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Entity;
@@ -338,11 +339,20 @@ namespace MultiPurposeAuthSite.Data
 
         /// <summary>セキュリティスタンプを設定</summary>
         /// <param name="user">ApplicationUser</param>
-        /// <param name="stamp">string</param>
+        /// <param name="stamp">string（**使わない**。下の remarks）</param>
         /// <returns>－</returns>
+        /// <remarks>
+        /// **渡された値を使わず、暗号論的な乱数の 160 ビット（`RandomToken`）を書く**（OWASP ASVS 5.0.0 11.5.1。#647）。
+        /// **ASP.NET Identity 2 の部品は、利用者の作成・パスワードの変更・2FA の変更・`UpdateSecurityStampAsync` などで、
+        /// private の `NewSecurityStamp`（`Guid.NewGuid()`。乱数は 122 ビット）で値を作り、ここに渡す**（2.2.4 の DLL で確かめた）。
+        /// 作り方を差し替える口は部品に無く、**部品のどの経路もここを通る**ので、ここで値を決める。
+        /// **部品は渡した値を控えない**（`UpdateSecurityStampInternal` は値を作ってここに渡すだけ。2.2.4 の DLL で確かめた。
+        /// 使うときは `GetSecurityStampAsync` で読む）ので、別の値を書いても食い違わない。
+        /// net10.0 版の部品（ASP.NET Core Identity）は 160 ビットの base32 で作るので、net10.0 版のストアは渡された値を使う。
+        /// </remarks>
         public Task SetSecurityStampAsync(ApplicationUser user, string stamp)
         {
-            CmnUserStore.SetSecurityStamp(user, stamp);
+            CmnUserStore.SetSecurityStamp(user, Util.Sts.RandomToken.Create());
             return Task.FromResult(0);
         }
 

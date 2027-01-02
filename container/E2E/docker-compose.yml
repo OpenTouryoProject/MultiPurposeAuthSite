@@ -5,6 +5,7 @@
 #   上流 IdP 2  : https://localhost:44304
 #   下流 IdP    : https://localhost:44303
 #   JWK Set     : http://localhost:44305
+#   STS 専用（LDAP）: https://localhost:44312（利用者は ldap のサービスの LDAP から引く。#641）
 #
 #   **E2E 用の UserStore（DB）は ..\Store\ に在る**（#318 で分けた。もとは同じ store\docker-compose.yml）。
 #   **どの IdP も UserStoreType は mem** なので、DB は要らない。
@@ -471,6 +472,160 @@ services:
       timeout: 5s
       retries: 30
 
+  # ------------------------------------------------------------------ LDAP のサーバ（#641）
+  #   **STS 専用モードの上流（stsldap）が、利用者を引く LDAP**（OpenLDAP。ldap/Dockerfile・ldap/entrypoint.sh）。
+  #   **ホストへは出さない**（compose の中の網だけで使う）。**データは永続にしない**（作り直すたびに、種の利用者に戻る）。
+  #   **パスワードは、ここで決めるテスト用の値**（E2E のテストは、稼働中のコンテナの環境変数から読む。`14_TESTING.md` 9 節）。
+  ldap:
+    build: ./ldap
+    # **自動で復帰させない**（頭の「メモリの節約」）。
+    restart: "no"
+    # **ファイル記述子の上限を絞る**（slapd は上限に合わせて接続の表を取るので、既定の上限（100 万）のままでは 600 MiB ほどを使った）。
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 1024
+    environment:
+      - LDAP_ADMIN_PASSWORD=E2E_Ldap_Adm1n_k7Pz
+      - LDAP_SERVICE_PASSWORD=E2E_Ldap_Svc_r4Tq8w
+      - LDAP_USER_PASSWORD=E2E_Ldap_Us3r_m2Xc9v
+    healthcheck:
+      test: ["CMD-SHELL", "ldapwhoami -x -H ldap://localhost -D cn=mpas,ou=services,dc=e2e,dc=example -w \"$$LDAP_SERVICE_PASSWORD\""]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # ------------------------------------------------------------------ STS 専用モードの上流（LDAP の外のストア。#641）
+  #   **stsonly と同じ STS 専用モードの上流で、利用者を、既定の実装（設定の管理者だけ）ではなく LDAP から引く**（#595 の差し込み口。#643 で bin から読めるようにした）。
+  #   **利用者は LDAP の種の利用者**（ldap/entrypoint.sh）。**パスワードは LDAP の bind で確かめる**（MPAS はハッシュを持たない。状態は影の行に持つ）。
+  #   **下流はホストの両版**（stsonly と同じクライアント `*c1`・`*f2` を、こちらにも登録する）。
+  stsldap:
+    build: ./app
+    # **自動で復帰させない**（頭の「メモリの節約」）。
+    restart: "no"
+    depends_on:
+      ldap:
+        condition: service_healthy
+    ports:
+      - 44312:8081
+    env_file:
+      - ../Common/mpas-common.env
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      # **サインインの画面の送信元ごとの上限は外す**（#569。ほかの上流と同じ理由）。
+      - appSettings__RateLimitSignInPerIpPermits=0
+      # **ロックアウトの時間を短くする**（#595。RT-595.2 は管理者をロックアウトさせ、解けるまで待ってから終える。
+      #   **利用者は管理者 1 人だけ**なので、雛形の 300 秒では、同じコンテナのほかのテストが待たされる）。
+      - appSettings__DefaultAccountLockoutTimeSpanFromSeconds=15
+      # **ROPC を開ける**（RT-582.4 が、外のストアのパスワードを ROPC で確かめる。#595 で直した経路）。
+      #   **雛形の既定は無効**（#220）。土台の appsettings.json は、CI では雛形から作るので、ここで開けないと CI だけ unsupported_grant_type になる。
+      - appSettings__EnableResourceOwnerPasswordCredentialsGrantType=true
+      # **管理者を、ホストの下流（土台の appsettings.json の管理者）と分ける**（#582）。
+      #   **同じメアドだと、ID 連携で下流の管理者に結び付く**（下流は、上流が確かめたメアドで既存の利用者に結び付ける）。
+      #   **ここで決めるテスト用の値**（配備の値ではない。RT-594・RT-595 は、この値をコンテナの設定から読む）。
+      - appSettings__AdministratorUID=stsldap-admin@stsldap.e2e.example
+      - appSettings__AdministratorPWD=E2E_StsLdap_t5Rk2Wm9Qy
+      - ASPNETCORE_HTTPS_PORTS=8081
+      - Kestrel__Certificates__Default__Path=/https/aspnetapp.pfx
+      - Kestrel__Certificates__Default__Password=${CERT_PASSWORD}
+
+      # ---------------------------------------------------------------- STS 専用モード
+      #   **3 つとも false で STS 専用モードになる**（1 つでも true なら通常のモード）。
+      - appSettings__EnableSignupProcess=false
+      - appSettings__EnableEditingOfUserAttribute=false
+      - appSettings__EnableAdministrationOfUsersAndRoles=false
+
+      # ---------------------------------------------------------------- 外のストア（LDAP。#641）
+      #   **LDAP のサンプル（root/programs/Samples/LdapUserDirectory）で、ldap のサービスから利用者を引く**（1_PublishIdP.ps1 が bin に置く。#643）。
+      #   **compose の中の網なので、平文の LDAP で繋ぐ**（LdapUserDirectoryUseSsl=false。**配備では LDAPS にする**）。
+      #   **検索の DN のパスワードは、ldap のサービスの LDAP_SERVICE_PASSWORD と同じ値**（ここで決めるテスト用の値）。
+      - appSettings__ExternalUserDirectoryType=MultiPurposeAuthSite.Samples.LdapUserDirectory.LdapUserDirectory, MultiPurposeAuthSite.Samples.LdapUserDirectory
+      - appSettings__LdapUserDirectoryServer=ldap:389
+      - appSettings__LdapUserDirectoryUseSsl=false
+      - appSettings__LdapUserDirectoryBindDn=cn=mpas,ou=services,dc=e2e,dc=example
+      - appSettings__LdapUserDirectoryBindPassword=E2E_Ldap_Svc_r4Tq8w
+      - appSettings__LdapUserDirectorySearchBase=ou=people,dc=e2e,dc=example
+
+      # ---------------------------------------------------------------- 署名鍵
+      #   **1 つ目の上流と同じ鍵**（下流は、テストが足す上流の行の証明書で id_token を確かめる）。
+      #   **RS256 でない RSA の鍵は使わない**（空にする。upstream2 と同じ理由）。
+      - appSettings__RsaPfxFilePath=/resource/X509/SHA256RSA_Upstream.pfx
+      - appSettings__RsaCerFilePath=/resource/X509/SHA256RSA_Upstream.cer
+      - appSettings__SpRp_RsaCerFilePath=/resource/X509/SHA256RSA_Upstream.cer
+      - appSettings__Rs384PfxFilePath=
+      - appSettings__Rs384CerFilePath=
+      - appSettings__Rs512PfxFilePath=
+      - appSettings__Rs512CerFilePath=
+      - appSettings__Ps256PfxFilePath=
+      - appSettings__Ps256CerFilePath=
+      - appSettings__Ps384PfxFilePath=
+      - appSettings__Ps384CerFilePath=
+      - appSettings__Ps512PfxFilePath=
+      - appSettings__Ps512CerFilePath=
+      - appSettings__JwkSetFilePath=/resource/MultiPurposeAuthSite/JwkSet_Upstream.json
+
+      - appSettings__UserStoreType=mem
+      # **自分の URL**（口はポートで分ける）
+      - appSettings__OAuth2AuthorizationServerEndpointsRootURI=https://localhost:44312
+      - appSettings__DataProtectionKeyPath=/keys
+      - appSettings__IsLockedDownTestEndpoints=false
+      - appSettings__OAuth2ContainerizatedAuthSvrEPRootURI=http://localhost:8080
+
+      # **名乗る iss を、ほかの上流・下流と分ける**（連携キーは `(iss, sub)`。#281 と同じ理由）。
+      - appSettings__IssuerId=https://stsldap.ssoauth.opentouryo.com
+
+      # **Cookie の名前をほかの IdP と分ける**（ポートでは分かれない。RFC 6265 §8.5）
+      - appSettings__AuthCookieName=.MultiPurposeAuthSite
+      - appSettings__CookieNamePrefix=stsldap_
+      #   Open棟梁 の SessionTimeOut も名前で分ける（雛形は __Host-。OpenTouryo#831・#577）
+      - appSettings__FxCookieNamePrefix=__Host-stsldap_
+      - sessionState__SessionCookieName=MultiPurposeAuthSiteSession
+
+      # **利用者名を下流へ渡す**（1 つ目の上流と同じ。#151 の段階 4）
+      - appSettings__UserClaimsMapping__preferred_username=user:UserName
+
+      # ---------------------------------------------------------------- ホストの下流（両版）のクライアント
+      #   **1 つ目の上流と同じ client_id・秘密・折り返し口**（下流の折り返し口は、上流によらず 1 つ。`IdFederationRedirectEndpoint`）。
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000c1__client_secret=E2E_dY3kQ8pR6tW1vZ4xA7bN0mS5jL2hG9fC
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000c1__redirect_uri_code=https://localhost:44300/Account/IDFederationRedirectEndPoint
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000c1__redirect_uri_token=-
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000c1__client_name=IdFederationE2ECore
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000c1__redirect_uri_saml=https://localhost:44300/Account/IDFederationAssertionConsumerService
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000c1__jwk_rsa_publickey=eyJrdHkiOiJSU0EiLCJhbGciOiJSUzI1NiIsIm4iOiJybUxucTNjaHNudThrMTFWX2FjSjlFQXhjSFU4dzZCNzRMbU5tMFdGVkVRV1htOXQ4bTZRU2ZkQlR6ZWotMXpFYmV6WllOWVNzSkZDZ283WW4tTjFXY0FEU01neTZYaFliVDhuYmJwUTc5VG1rSV91aVNVdktycnhSaVNtMklUOVJ3WjdWN2Z0VWVibUI5YmJDME9PRFpfVGJMMFpVaE1sV05xMG5BbjBwYnFlYloySmwxWHRMRFRxOVVyeWxBdWVSZ3V2ekU3Mno1Qlh3VTE4S08yeWp5dTRBSkpIOU9aLVNmUktHeVlwU3J3OEdqRFhMNm5ObnA1TU9mTk1veTF4VWVIa0xWXzJaVUgtMktYV3hCVnJQbVhFWDNWbXlwN2VWSWFrV2ZrazNpeG41c2ZDZkxyekZIRmpfMjFlX3RlT1ZRVGVYUUlRcUpxN0FaQ0d1NmlxUVEiLCJlIjoiQVFBQiIsImtpZCI6IkVzSF9xS281eWNLeVU2c2xuaEVZRkN2a2RhWXRWUXhjSmxvX1pac3VJQncifQ
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000f2__client_secret=E2E_qP7wE2rT5yU8iO1pA4sD6fG9hJ3kL0zX
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000f2__redirect_uri_code=https://localhost:44302/Account/IDFederationRedirectEndPoint
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000f2__redirect_uri_token=-
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000f2__client_name=IdFederationE2ENetFx
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000f2__redirect_uri_saml=https://localhost:44302/Account/IDFederationAssertionConsumerService
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000f2__jwk_rsa_publickey=eyJrdHkiOiJSU0EiLCJhbGciOiJSUzI1NiIsIm4iOiJybUxucTNjaHNudThrMTFWX2FjSjlFQXhjSFU4dzZCNzRMbU5tMFdGVkVRV1htOXQ4bTZRU2ZkQlR6ZWotMXpFYmV6WllOWVNzSkZDZ283WW4tTjFXY0FEU01neTZYaFliVDhuYmJwUTc5VG1rSV91aVNVdktycnhSaVNtMklUOVJ3WjdWN2Z0VWVibUI5YmJDME9PRFpfVGJMMFpVaE1sV05xMG5BbjBwYnFlYloySmwxWHRMRFRxOVVyeWxBdWVSZ3V2ekU3Mno1Qlh3VTE4S08yeWp5dTRBSkpIOU9aLVNmUktHeVlwU3J3OEdqRFhMNm5ObnA1TU9mTk1veTF4VWVIa0xWXzJaVUgtMktYV3hCVnJQbVhFWDNWbXlwN2VWSWFrV2ZrazNpeG41c2ZDZkxyekZIRmpfMjFlX3RlT1ZRVGVYUUlRcUpxN0FaQ0d1NmlxUVEiLCJlIjoiQVFBQiIsImtpZCI6IkVzSF9xS281eWNLeVU2c2xuaEVZRkN2a2RhWXRWUXhjSmxvX1pac3VJQncifQ
+      # ---------------------------------------------------------------- 下流のコンテナのクライアント（#641）
+      #   **下流のコンテナ（44303）の upstream3_ldap・upstream3_ldap_saml2 の行が使う**（create_users=false・email_domains=e2e641.example。上流から下流までの通し。RT-641.7・.8）。
+      #   **jwk_rsa_publickey は、下流が AuthnRequest に署名する鍵（*_Client.pfx）の公開鍵**（ホストの下流のクライアントと同じ）。
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000da__client_secret=E2E_Ld4pDownstr3am_w8Kq2Zr6Tn5Vb
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000da__redirect_uri_code=https://localhost:44303/Account/IDFederationRedirectEndPoint
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000da__redirect_uri_token=-
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000da__client_name=IdFederationDownstreamContainer
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000da__redirect_uri_saml=https://localhost:44303/Account/IDFederationAssertionConsumerService
+      - appSettings__OAuth2ClientsInformation__e2e1c0de0000000000000000000000da__jwk_rsa_publickey=eyJrdHkiOiJSU0EiLCJhbGciOiJSUzI1NiIsIm4iOiJybUxucTNjaHNudThrMTFWX2FjSjlFQXhjSFU4dzZCNzRMbU5tMFdGVkVRV1htOXQ4bTZRU2ZkQlR6ZWotMXpFYmV6WllOWVNzSkZDZ283WW4tTjFXY0FEU01neTZYaFliVDhuYmJwUTc5VG1rSV91aVNVdktycnhSaVNtMklUOVJ3WjdWN2Z0VWVibUI5YmJDME9PRFpfVGJMMFpVaE1sV05xMG5BbjBwYnFlYloySmwxWHRMRFRxOVVyeWxBdWVSZ3V2ekU3Mno1Qlh3VTE4S08yeWp5dTRBSkpIOU9aLVNmUktHeVlwU3J3OEdqRFhMNm5ObnA1TU9mTk1veTF4VWVIa0xWXzJaVUgtMktYV3hCVnJQbVhFWDNWbXlwN2VWSWFrV2ZrazNpeG41c2ZDZkxyekZIRmpfMjFlX3RlT1ZRVGVYUUlRcUpxN0FaQ0d1NmlxUVEiLCJlIjoiQVFBQiIsImtpZCI6IkVzSF9xS281eWNLeVU2c2xuaEVZRkN2a2RhWXRWUXhjSmxvX1pac3VJQncifQ
+    volumes:
+      # **アプリの設定の土台**（手元の appsettings.json。ほかの IdP と同じ。#340）。
+      - type: bind
+        source: ../../root/programs/MultiPurposeAuthSiteCore/MultiPurposeAuthSiteCore/appsettings.json
+        target: /app/appsettings.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./cert:/https:ro
+      # **鍵の置き場とログは、ほかの IdP と分ける**（#279 / #281 と同じ理由）
+      - ./keys-stsldap:/keys
+      - ${E2E_RESOURCE_DIR:-C:/root/files/resource}:/resource:ro
+      - ./logs-stsldap:/app/logs
+    healthcheck:
+      test: ["CMD", "dotnet", "--info"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
   # ------------------------------------------------------------------ 下流の IdP（#281）
   #   **上流と同じイメージを、別の設定で建てる。**
   #   これで**コンテナ 2 つだけでハイブリッド IdP 構成が取れる**。
@@ -656,6 +811,61 @@ services:
       #   （**上流 2 に登録した jwk_rsa_publickey は、この鍵の公開鍵**である）。
       #   **別の鍵を指すと、上流が AuthnRequest を弾く**（歯抜け。root/14_TESTING.md）。
       - appSettings__IdFederationUpstreams__upstream2_saml2__signing_pfx_file_path=/resource/X509/SHA256RSA_Client.pfx
+
+      # 2 つ目の上流を、初めて来た利用者を作らない上流として登録した行（#633。`create_users=false`）
+      #   **相手・鍵・client_id は upstream2 / upstream2_saml2 と同じで、印だけが違う**（RT-633.* が、印のほかは同じ相手で比べる）。
+      #   **事前に登録（ID の同期）した利用者だけが、上流が検証済みと言ったメアドで結び付いてサインインする。**
+      #   **email_domains に e2e639.example を書いてある**（#639）。**そのドメインの利用者は、この 2 行からの ID 連携でだけサインインでき、**
+      #   **upstream2 / upstream2_saml2（同じ上流の別の行）からの ID 連携は断る**（RT-639.4・.5）。**ほかのテストの利用者（@example.com）には効かない。**
+      - appSettings__IdFederationUpstreams__upstream2_synced__display_name=Upstream 2 (OIDC, pre-provisioned users only)
+      - appSettings__IdFederationUpstreams__upstream2_synced__protocol=oidc
+      - appSettings__IdFederationUpstreams__upstream2_synced__issuer=https://upstream2.ssoauth.opentouryo.com
+      - appSettings__IdFederationUpstreams__upstream2_synced__client_id=e2e1c0de0000000000000000000000d9
+      - appSettings__IdFederationUpstreams__upstream2_synced__client_secret=E2E_9ZqaH3JcvlzJyoYP0ir97LRRaI1k5A4a
+      - appSettings__IdFederationUpstreams__upstream2_synced__jwk_set_uri=http://upstream2:8080/jwkcerts
+      - appSettings__IdFederationUpstreams__upstream2_synced__cer_file_path=/resource/X509/SHA256RSA_Upstream2.cer
+      - appSettings__IdFederationUpstreams__upstream2_synced__authorize_endpoint=https://localhost:44304/authorize
+      - appSettings__IdFederationUpstreams__upstream2_synced__token_endpoint=http://upstream2:8080/token
+      - appSettings__IdFederationUpstreams__upstream2_synced__userinfo_endpoint=http://upstream2:8080/userinfo
+      - appSettings__IdFederationUpstreams__upstream2_synced__create_users=false
+      - appSettings__IdFederationUpstreams__upstream2_synced__email_domains=e2e639.example
+      - appSettings__IdFederationUpstreams__upstream2_synced_saml2__display_name=Upstream 2 (SAML2, pre-provisioned users only)
+      - appSettings__IdFederationUpstreams__upstream2_synced_saml2__protocol=saml2
+      - appSettings__IdFederationUpstreams__upstream2_synced_saml2__issuer=https://upstream2.ssoauth.opentouryo.com
+      - appSettings__IdFederationUpstreams__upstream2_synced_saml2__client_id=e2e1c0de0000000000000000000000d9
+      - appSettings__IdFederationUpstreams__upstream2_synced_saml2__metadata_url=http://upstream2:8080/samlmetadata
+      - appSettings__IdFederationUpstreams__upstream2_synced_saml2__sso_endpoint=https://localhost:44304/saml2request
+      - appSettings__IdFederationUpstreams__upstream2_synced_saml2__cer_file_path=/resource/X509/SHA256RSA_Upstream2.cer
+      - appSettings__IdFederationUpstreams__upstream2_synced_saml2__signing_pfx_file_path=/resource/X509/SHA256RSA_Client.pfx
+
+      # STS 専用モード（LDAP）の上流を、初めて来た利用者を作らない上流として登録した行（#641。上流から下流までの通し。RT-641.7・.8）
+      #   **LDAP の利用者（ldap のサービス）→ stsldap（STS 専用モード）→ この下流** の筋書き。**下流には、管理画面の一括取り込み（#640）で事前に登録した利用者だけが入る**（#633）。
+      #   **鍵は upstream3_* にする**（行は鍵の順（Ordinal）に並び、IdpKey が空の連携は先頭の行へ行く。stsldap_* にすると upstream1 より前になり、CN-5 が stsldap へ連携した）。
+      #   **email_domains は e2e641.example**（ほかのテストが使う e2e639.example と重ねない）。**そのドメインの利用者は、下流でアカウントを作る・変える操作を断られる**（#639・#641）。
+      - appSettings__IdFederationUpstreams__upstream3_ldap__display_name=STS only (LDAP, OIDC, pre-provisioned users only)
+      - appSettings__IdFederationUpstreams__upstream3_ldap__protocol=oidc
+      - appSettings__IdFederationUpstreams__upstream3_ldap__issuer=https://stsldap.ssoauth.opentouryo.com
+      - appSettings__IdFederationUpstreams__upstream3_ldap__client_id=e2e1c0de0000000000000000000000da
+      - appSettings__IdFederationUpstreams__upstream3_ldap__client_secret=E2E_Ld4pDownstr3am_w8Kq2Zr6Tn5Vb
+      - appSettings__IdFederationUpstreams__upstream3_ldap__jwk_set_uri=http://stsldap:8080/jwkcerts
+      - appSettings__IdFederationUpstreams__upstream3_ldap__cer_file_path=/resource/X509/SHA256RSA_Upstream.cer
+      - appSettings__IdFederationUpstreams__upstream3_ldap__authorize_endpoint=https://localhost:44312/authorize
+      - appSettings__IdFederationUpstreams__upstream3_ldap__token_endpoint=http://stsldap:8080/token
+      - appSettings__IdFederationUpstreams__upstream3_ldap__userinfo_endpoint=http://stsldap:8080/userinfo
+      - appSettings__IdFederationUpstreams__upstream3_ldap__create_users=false
+      - appSettings__IdFederationUpstreams__upstream3_ldap__email_domains=e2e641.example
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__display_name=STS only (LDAP, SAML2, pre-provisioned users only)
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__protocol=saml2
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__issuer=https://stsldap.ssoauth.opentouryo.com
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__client_id=e2e1c0de0000000000000000000000da
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__metadata_url=http://stsldap:8080/samlmetadata
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__sso_endpoint=https://localhost:44312/saml2request
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__cer_file_path=/resource/X509/SHA256RSA_Upstream.cer
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__signing_pfx_file_path=/resource/X509/SHA256RSA_Client.pfx
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__create_users=false
+      - appSettings__IdFederationUpstreams__upstream3_ldap_saml2__email_domains=e2e641.example
+      - appSettings__IdFederationUpstreams__upstream2_synced_saml2__create_users=false
+      - appSettings__IdFederationUpstreams__upstream2_synced_saml2__email_domains=e2e639.example
 
       # ---------------------------------------------------------------- Cookie の名前
       #   **Cookie のスコープにポートは入らない**（RFC 6265 §8.5）。

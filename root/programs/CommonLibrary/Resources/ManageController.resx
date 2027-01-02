@@ -189,6 +189,12 @@
   <data name="PasswordNotSet" xml:space="preserve">
     <value>Set a password before making this change.</value>
   </data>
+  <data name="AccountChangeOnlyByIdFederation" xml:space="preserve">
+    <value>This account is managed by the identity provider of your organization (ID federation), so this operation is not available here.</value>
+  </data>
+  <data name="EmailChangeOnlyByIdFederation" xml:space="preserve">
+    <value>The e-mail address cannot be changed to or from a domain that signs in only through ID federation.</value>
+  </data>
   <data name="EmailNotChanged" xml:space="preserve">
     <value>The e-mail address is the same as the current one.</value>
   </data>

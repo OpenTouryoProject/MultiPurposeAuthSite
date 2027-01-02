@@ -71,6 +71,13 @@
     "ProxyForBackChannelLogout": "",
     "ProxyForExternalLogin": "",
 
+    // 要求先の分類ごとに（上と同じ分類）、相手の TLS の証明書の失効を確かめるか（#618）。true だけが確かめる。
+    //   空なら確かめない（以前の振る舞い）。確かめると、失効した証明書と、失効の状態が分からない証明書（CRL・OCSP に届かない網、失効の情報を出さない社内の CA）の相手には繋がらない。
+    "CheckCertificateRevocationForIdFederation": "",
+    "CheckCertificateRevocationForClientRegisteredUrls": "",
+    "CheckCertificateRevocationForBackChannelLogout": "",
+    "CheckCertificateRevocationForExternalLogin": "",
+
     // [CORS]
     // **CORS で追加して許可するオリジン**（任意。#265）。**空でよい。**
     //   既定では、**構成ファイルの public クライアントの redirect_uri_* からオリジンを導く。**
@@ -225,6 +232,10 @@
     "EnableEditingOfUserAttribute": "true",
     // ユーザ・ロール管理
     "EnableAdministrationOfUsersAndRoles": "true",
+    // 利用者の一括取り込み（/UsersAdmin/Import）で、一度に取り込む行の数の上限（#640）。
+    //   ID 連携の上流の利用者を、下流に事前に登録する（create_users=false の上流は、事前に登録した利用者にだけ結び付く。#633）。
+    //   空・読めない値・0 以下なら 1000。超えたら、何も作らない。
+    "UsersImportMaxRows": "1000",
     // STS 専用モード（上の 3 つを false）で、利用者を引く外のストア（LDAP など）の実装（#595）。
     //   IExternalUserDirectory を実装した型のアセンブリ修飾名（例：Contoso.MpasLdap.LdapUserDirectory, Contoso.MpasLdap）。
     //   空なら、設定の管理者（AdministratorUID・AdministratorPWD）だけを返す既定の実装（雛形のテスト用）。
@@ -801,6 +812,11 @@
     //
     //   **鍵は短い識別子**（画面の導線の値・Session に控える値・ログに出る値）。
     //   **protocol は oidc / saml2。** **enabled は空なら有効。**
+    //   **create_users は、この上流から初めて来た利用者を作るか**（空なら作る。false なら作らず、事前に登録（ID の同期）した利用者だけが、
+    //   上流が検証済みと言ったメアドで結び付いてサインインする。読めない値は false。管理画面の行は常に作る。#633）。
+    //   **email_domains は、この上流からの ID 連携でだけサインインさせるメアドのドメイン**（空白かカンマで区切って列挙。完全一致で、
+    //   大文字小文字は区別しない。そのドメインの利用者は、パスワード・パスキー・ROPC・外部ログインでサインインできず、
+    //   ほかの上流からの ID 連携も断る。管理者も例外にしない。空なら何も変わらない。管理画面の行には書けない。#639）。
     //   **issuer は、期待する iss（OIDC）/ entityID（SAML2）** — **メタデータの照合に使う。**
     //   **折り返し口（IdFederationRedirectEndpoint / …Saml2ResponseEndpoint）は共通設定のまま**
     //   （**自分の URL なので相手ごとに変わらない**。全ての上流に同じ 1 本を登録する）。
@@ -831,6 +847,14 @@
     //     }
     //   },
     // "IdFederationUpstreams": {},
+
+    // [単数キー（上流 IdP の登録 1 件。互換） / OIDC・SAML2 の両方]
+    // 上流から初めて来た利用者を作るか（空なら作る。false なら作らず、事前に登録（ID の同期）した利用者だけがサインインする。
+    //   読めない値は false。複数の上流は行の create_users。#633）
+    // "IdFederationCreateUsers": "",
+    // 上流からの ID 連携でだけサインインさせるメアドのドメイン（空白かカンマで区切って列挙。空なら何も変わらない。
+    //   複数の上流は行の email_domains。#639）
+    // "IdFederationEmailDomains": "",
 
     // [単数キー（上流 IdP の登録 1 件。互換） / OIDC]
     // **IdFederationUpstreams を書くと、この節は読まれない**（下位互換）。

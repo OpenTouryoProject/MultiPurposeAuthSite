@@ -32,6 +32,7 @@
 //*  2026/10/14  玄人 幸道         ClientSecretを暗号化して保管（#297）
 //*  2026/10/31  玄人 幸道         Extensions/Sts から Util/IdP へ移した（配置の見直し。#294）
 //*  2026/11/03  玄人 幸道         列の幅を超える値は、引かずに「無い」とする（Oracle で 500 になっていた。#331）
+//*  2027/01/01  玄人 幸道         上流の秘密は、鍵を 1 件ごとに PBKDF2 で導く形で暗号化する（SecretKeyDerivation.PerSecret。#646）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -270,8 +271,9 @@ namespace MultiPurposeAuthSite.Util.IdP
             if (copy != null)
             {
                 //  **秘密は 2 つある**（#292 の段階 4-b で `.pfx` のパスワードが増えた）。
-                copy.ClientSecret = SecretProtector.Protect(copy.ClientSecret);
-                copy.SigningPfxPassword = SecretProtector.Protect(copy.SigningPfxPassword);
+                //  **上流は数件で、保存も稀なので、鍵は 1 件ごとに PBKDF2 で導く**（#646。同じパスワードの配備どうしを、まとめて総当たりされない）。
+                copy.ClientSecret = SecretProtector.Protect(copy.ClientSecret, SecretKeyDerivation.PerSecret);
+                copy.SigningPfxPassword = SecretProtector.Protect(copy.SigningPfxPassword, SecretKeyDerivation.PerSecret);
             }
 
             return copy;

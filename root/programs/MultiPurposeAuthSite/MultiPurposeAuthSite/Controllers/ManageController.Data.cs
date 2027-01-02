@@ -17,6 +17,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/29  玄人 幸道         新規（ManageController.cs から partial に分割。#294）
 //*  2026/11/03  玄人 幸道         画面からの更新も、競合したら読み直して、変えた項目だけを当て直す（#331）
+//*  2026/12/31  玄人 幸道         ID 連携の上流で管理する利用者（email_domains）に、DeleteGdprPersonalData を断るようにした（#641）
 //**********************************************************************************
 
 /*
@@ -278,6 +279,13 @@ namespace MultiPurposeAuthSite.Controllers
         [ValidateAntiForgeryToken]
         public async Task<ActionResult> DeleteGdprPersonalData()
         {
+            // **ID 連携の上流で管理する利用者には、させない**（#641。`email_domains`）。
+            ActionResult refused = await this.RefuseIfOnlyByIdFederationAsync(nameof(DeleteGdprPersonalData));
+            if (refused != null)
+            {
+                return refused;
+            }
+
             if (Config.CanUseGdprFunction)
             //&& Config.EnableEditingOfUserAttribute)
             {

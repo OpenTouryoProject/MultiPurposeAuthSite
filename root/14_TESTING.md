@@ -496,7 +496,7 @@ docker exec mpas-store-sqlserver-1 /opt/mssql-tools18/bin/sqlcmd -S localhost -U
   -Q "SELECT TOP 4 LEFT(ClientSecret, 24), LEN(ClientSecret) FROM Saml2OAuth2Data WHERE ClientSecret IS NOT NULL"
 ```
 
-**実測（2026/10/14）** : **`enc:v1:…`（115 文字）**。
+**実測（2026/10/14）** : **`enc:v1:…`（115 文字）**。**#646 の後に保存した行は `enc:v2:…`**（`13_CONFIGURATION.md`）。
 **`enc:v1:` で始まらない 4 行は、空文字**（public クライアント。暗号化の対象にならない）。
 
 > **表を足した・列を広げたら、DB を作り直すこと**（上の #292 の段階 2 と同じ）。
@@ -569,7 +569,7 @@ docker exec mpas-store-sqlserver-1 /opt/mssql-tools18/bin/sqlcmd -S localhost -U
   -Q "SELECT LEFT(SigningPfxPassword, 12), LEN(SigningPfxPassword) FROM IdFederationUpstreams"
 ```
 
-**`enc:v1:…`（115 文字）** — **`SigningPfxFilePath` は平文**（**パスは秘密ではない**）。
+**`enc:v1:…`（115 文字）** — **`SigningPfxFilePath` は平文**（**パスは秘密ではない**）。**#646 の後に保存した行は `enc:v2:…`**。
 
 **歯抜け（実測 2026/10/14）。**
 
@@ -1415,6 +1415,28 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **時間の上限（30 秒）** | 応答を遅らせる足場が要る（静的配信のコンテナは遅らせられない）。HttpClient の `Timeout` に入ることは単体テストで測った |
 | **ID 連携の上流・SAML のメタデータの上限** | 同じ HttpClient なので、`jwks_uri` で測った |
 | **起動のときの HttpClient（既定の値）** | `Helper` が作り直す前の短い間だけ使う。`ApplyDefaults` を単体テストで測った |
+
+
+##### OP が外へ出す要求で、相手の証明書の失効を確かめるかを選べる（#618）
+
+| | 測ること |
+|---|---|
+| 単体テスト `OutboundCertificateRevocationTests` | 設定の値は `true` だけが確かめる（空・`false`・読めない値は確かめない）。**設定が無ければ、どの分類の HttpClient も確かめない**（以前の振る舞い）。**ある分類の設定を `true` にすると、その分類の HttpClient（共有の HttpClient・`OutboundUrlPolicy`・`BackChannelLogout`・外部ログインの handler・`WebAPIHelper`）だけが確かめる**（handler は reflection で取り出す） |
+| 既存の E2E（ID 連携・Back-Channel Logout・動的登録） | 既定（確かめない）のまま、両版で今までどおり届くこと |
+
+- **手で確かめたこと**（2027/01/01）
+  - **失効した証明書を出す公開の検査用のサイト（`revoked.badssl.com`）は、確かめる設定の handler で断られる**（net48（Windows PowerShell 5.1。`HttpClientHandler` と、外部ログイン・共有の HttpClient が使う `WebRequestHandler` の両方）・.NET（PowerShell 7）とも。`AuthenticationException`。.NET は理由に `Revoked` が出る）。**確かめない設定と、ふつうの証明書のサイト（`badssl.com`）は 200**
+  - **手元の設定を `CheckCertificateRevocationForIdFederation=true` にしても、`RT-140.4`（ID 連携でサインインできる）は両版で通る**（E2E の上流の証明書は自己署名で、ルートは失効を確かめない）
+- **歯抜け**（2027/01/01）：5 つの HttpClient のどれか 1 つで、設定を当てる行を外す（確かめない値にする）と、単体テストが落ちる（net10.0 の分岐）
+
+###### 測っていないこと
+
+| | なぜ |
+|---|---|
+| **確かめる設定で、失効した証明書の相手を、サイトが断ること** | OS が信頼する CA と、その CA が出す CRL・OCSP の足場が要る。handler の振る舞いは手で確かめ、サイトが handler に設定を掛けることは単体テストで測った |
+| **net48 の分岐（`OutboundUrlPolicy` の net48 の handler・外部ログインと共有の HttpClient の `WebRequestHandler`）に設定が掛かること** | 単体テストは net10.0 だけ（net48 の単体テストの仕組みが無い）。net48 の handler の設定が効くことは手で確かめた |
+| **失効の状態が分からない相手（CRL・OCSP に届かない網）に繋がらないこと** | 外へ出られない網の足場が要る（推測。.NET の既定の振る舞い） |
+| **Linux（CI の `e2e-linux`）での失効の確かめ** | 既定は確かめないので、通しの振る舞いは変わらない。Linux で確かめる設定にしたときは測っていない |
 
 ##### 動的登録で取りに行く URL の行き先を、アドレスでも絞る（`RT-376.*`。#376）
 
@@ -2818,6 +2840,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 | **`RT-596.1`** | **GDPR の個人データの削除は 500 にならず、MPAS が持つ分（影の行と子の表）を消してサインアウトする。削除の前に写した Cookie と refresh_token は断られ、外のストアの利用者は残るのでサインインし直せ、同意を求め直し、`sub` は変わらない**（#596） |
 | **`RT-579.6`** | **`/Manage/Sessions` が開き、外のストアのパスワードを確かめて、ほかのブラウザのセッションを 1 つ終えられる**（OWASP ASVS 5.0.0 7.5.2。#579。影の行はパスワードのハッシュを持たないので、`HasPassword` は STS 専用モードでは真を返す） |
 | **`ExternalUserDirectoryTests`**（単体テスト） | **実装は型の名前から作り、空なら既定の実装、読めない型・実装していない型なら例外**（黙って既定に倒さない）。**既定の実装の識別子は変わらず、利用者名・メアド・Id のどれで引いても同じ利用者で、設定のパスワードだけを通す。`Users` の列に入らない利用者は使わない** |
+| **`ExternalUserDirectoryBinTests`**（単体テスト。#643） | **テストの `deps.json` に載らない DLL（テストの中で作る）の実装を、型の名前で作れ、その依存も同じフォルダから引く。bin の外を指すアセンブリ名（`../`・`sub/../../`・絶対パス）・在らない DLL・実装していない型は、読まずに例外で止める**（bin の外には、読めてしまう実装を置いて確かめる） |
 | **`MemoryStoreListTests`**（単体テスト。`AddIfAbsent`） | **同時に呼んでも、同じものは 1 つだけ足す**（mem で影の行を 2 つ作らない） |
 
 - **STS 専用モード**は、`EnableSignupProcess`・`EnableEditingOfUserAttribute`・`EnableAdministrationOfUsersAndRoles` を 3 つとも false にした配備（`Util/Sts/OnlySts`）。**利用者は外のストア（`IExternalUserDirectory`。設定 `ExternalUserDirectoryType`）で引く。** **雛形の既定の実装（`AdministratorUserDirectory`）は設定の管理者だけを返す**ので、**サインインできるのは管理者だけ**
@@ -2828,6 +2851,7 @@ Remove-Item Env:\appSettings__OAuth2ClientsInformation__e2e309warm__jwks_uri
 - **直す前に落ちることを確かめた**：直す前の版に戻すと、メアドのサインインで落ちた。**利用者名の一致だけを外しても、メアドのサインインで落ちた**（サインインの画面は、メアドで引いた利用者の利用者名で `PasswordSignInAsync` を呼ぶので、メアドのサインインも利用者名で引けることに頼る）
 - **相手はコンテナなので、net10.0 版だけ。** **net48 版は E2E では測っていない**（#594 で、net48 版を STS 専用モードの環境変数で起動し、メアドと利用者名でサインインできることを手で確かめた。#595 で、サインアウトの後に写した Cookie が断られることと、ロックアウトが効くことを手で確かめた）
 - **`stsonly` のストアは `mem`。** **DB のストアの STS 専用モードは通しで測っていない**（#595 で、net10.0 版を SQL Server のストアで起動し、影の行が 1 行だけ作られ、サインアウト・ロックアウトが効くことを手で確かめた）
+- **#643 で直す前に落ちることを確かめた**：bin から読む処理を外すと、依存を引く処理を外すと、アセンブリ名の確かめを外すと、それぞれ `ExternalUserDirectoryBinTests` が落ちた。**E2E の `stsonly` は既定の実装で動かす**ので、bin に置いた実装の読み込みは、#641 の LDAP の上流（`stsldap`。`RT-641.4`〜`.8`）で測る
 - **測っていないもの**：**外のストアから居なくなった利用者が引けなくなること**（既定の実装は設定の管理者を返すだけなので、居なくならない）、**DB のストアで初めて引く要求が同時に来たときに、影の行が 1 行だけになること**（主キーの制約で負けたら読み直す）、**起動で止まること**（`ExternalUserDirectory.Validate`。型の名前の判定は単体テストで測る）
 - **`RT-582.1`・`.2` は、ホストの両版を下流にする**（下流の管理画面で `stsonly` の上流の行を足し、終わったら消す。OIDC の行には、`stsonly` の Discovery の口と `jwks_uri` を書く。**Discovery の URL だけでは、下流は使える上流と見なさない**）。**`stsonly` の管理者は、ホストの下流の管理者と分けてある**（compose。同じメアドだと、連携で下流の管理者に結び付く）
 - **製品のコードは変えていない**（#582 はテストケースの追加）ので、直す前の版に戻す確かめは無い
@@ -4566,6 +4590,24 @@ Remove-Item Env:ForwardedHeadersKnownProxies
 - **サインインできるのは管理者（`AdministratorUID`）だけ**（外のストアの既定の実装 `AdministratorUserDirectory`。種データの利用者は居ない）。**`ContainerTargets.BothContainers` には入れない**
 - **起動は、ほかのコンテナと同じ**（`2_DockerComposeUp.bat`）。**止まっていると `RT-594.1`・`RT-595.*`・`RT-582.*` が Skip になる**
 
+##### LDAP のサーバ（`ldap`）と、STS 専用モード（LDAP）の上流コンテナ（`stsldap`。#641）
+
+**利用者のストアを LDAP に持つ組織の IdP を測るために在る**（`RT-641.4`〜`.8`）。
+
+| | 値 | なぜ |
+|---|---|---|
+| `ldap` | **OpenLDAP**（`container/E2E/ldap`。alpine 3.23）。**ホストへは出さない**（compose の網の中の `ldap:389`）。**データは永続にしない**（作り直すたびに、種の利用者に戻る） | E2E の中で閉じる |
+| 種の利用者 | `ou=people,dc=e2e,dc=example` の `ldapuser1`・`ldapuser2`（`@ldap.e2e.example`）、`ldap641`・`ldap641b`（`@e2e641.example`）、メアドが同じ `ldapdup1`・`ldapdup2`（2 人）と `ldaptri1`〜`3`（3 人）、uid が同じ `dupuid641`（2 人）・`triuid641`（3 人。`ou=extra`・`ou=extra2` に置く）（`ldap/entrypoint.sh`） | 1 人に決まる確かめ・検索の上限を超える場合・ドメインの通しを測る |
+| パスワード | **compose の環境変数**（`LDAP_ADMIN_PASSWORD`・`LDAP_SERVICE_PASSWORD`・`LDAP_USER_PASSWORD`。テスト用の値） | リポジトリのファイルに書かない（9 節） |
+| 読む権限 | **MPAS が検索に使う DN（`cn=mpas,ou=services,dc=e2e,dc=example`）だけ**。パスワードは bind の照合にだけ使える | 匿名では読めない |
+| 認証なしの bind | **わざと許す**（`allow bind_anon_dn`） | 許すサーバでも空のパスワードで入れないことを測る（`RT-641.6`） |
+| ファイル記述子の上限 | **1024**（compose の `ulimits`） | 既定の上限のままでは、slapd が 600 MiB ほどを使った |
+| `stsldap` の URL | **`https://localhost:44312`** | 口はポートで分ける（44310・44311 は `container/Stub`・`container/CTS` が使う） |
+| `stsldap` の外のストア | **`ExternalUserDirectoryType` に LDAP のサンプル**、`LdapUserDirectoryServer=ldap:389`、**`LdapUserDirectoryUseSsl=false`** | compose の網の中なので平文。**配備では LDAPS にする** |
+| `stsldap` のほかの設定 | **`stsonly` の写し**（`IssuerId` は `https://stsldap.ssoauth.opentouryo.com`、`CookieNamePrefix` は `stsldap_`、鍵・ログは `keys-stsldap`・`logs-stsldap`） | 他と分ける |
+| `stsldap` のクライアント | **ホストの両版の下流（`*c1`・`*f2`）と、下流コンテナ（`*da`）** | 下流コンテナの `upstream3_ldap`・`upstream3_ldap_saml2` の行が使う（`RT-641.7`・`.8`） |
+| 上流のイメージ | **`libldap2` を入れる**（`app/Dockerfile`） | Linux の `System.DirectoryServices.Protocols` が使う（#644） |
+
 ##### 2 つ目の上流コンテナ（`upstream2`。#292 の段階 1）
 
 **上流が n 件になったことを測るために在る**（`CN-5.4` 〜 `CN-5.6`）。
@@ -4672,6 +4714,146 @@ GenRsaCertForUpstreamByOpenSSL.bat Upstream2
 | `issuer` を上流 1 の値に | **`CN-5.4` / `CN-5.6` が落ちる**（`id_token` の `iss` が合わず、サインインできない）。**`CN-5.5` は通ったまま**（SAML2 は別の行） |
 | `client_id` を上流 1 の値に | **`CN-5.4` / `CN-5.6` が落ちる**（**上流 2 に未登録**なので `code` が返らない）。**`CN-5.5` は通ったまま** |
 | `IdpKey` を送らない | **上流 1 へ行く**（既定の選び方。**`CN-5.1` がその経路**である） |
+
+##### 初めての利用者を作らない上流（`RT-633.1`・`.2`。#633）
+
+**下流コンテナに、上流 2 を指す「作らない」行（`upstream2_synced`・`upstream2_synced_saml2`。`create_users=false`）を足してある。**
+**相手・鍵・`client_id` は `upstream2`・`upstream2_saml2` と同じで、印だけが違う**ので、結果の違いは印から来る。
+**上流の利用者は、テストのたびに上流 2 の管理画面で作る**（管理画面で作る利用者はメアドが確認済みなので、上流は `email_verified` を true で返す）。
+
+| | 測ること |
+|---|---|
+| (1) | 下流に居ない利用者を、作らない行で連携すると、サインインせず、理由の画面（#628 と同じ文面）になる |
+| (2) | 対照：下流に居ない別の利用者を、作る行で連携すると、作ってサインインする |
+| (3) | 下流の管理画面で同じメアドの利用者を事前に作ると、作らない行でも、その利用者に結び付いてサインインする |
+| (4) | 結び付いた後も、作らない行でサインインする |
+
+- **下流コンテナは net10.0 版なので、E2E で測るのは net10.0 版だけ**（人の判断）。**両版のサイトの E2E は上流を単数キーで持ち**、そこで印を立てると、ほかの ID 連携のテストが利用者を作れない。
+  **net48 版は、`test.ps1` に一時的に `IdFederationCreateUsers=false` を足して両版で回し、操作ログに、作らずに断った行（OIDC の `default`・SAML2 の `default_saml2`）が出ることを手で確かめた**（2026/12/31）
+- **歯抜け**（実測 2026/12/31）：判定（`AccountLink.MayCreateUserOnIdFederation`）を常に作るにすると、`RT-633.1`・`.2` は (1) の「下流にサインインしない」で落ちる。**下流のイメージを作り直さないと、直す前の版が載らない**（`docker compose restart` では古いイメージのまま。`up -d --build` で作り直す）
+
+##### ID 連携だけでサインインさせるドメイン（`RT-639.*`。#639）
+
+**テスト専用のドメイン `e2e639.example` を、両版のサイトの単数キーの上流（`IdFederationEmailDomains`。`test.ps1`）と、下流コンテナの作らない行（`upstream2_synced`・`upstream2_synced_saml2` の `email_domains`）に書いてある。**
+**ほかのテストの利用者（`@example.com`）には効かない。** 利用者はテストのたびに管理画面で作って消す。
+
+| | 対象 | 測ること |
+|---|---|---|
+| `RT-639.1` | 両版のサイト | そのドメインの利用者は、正しいパスワードでもサインインせず、理由が出る。誤ったパスワードには理由を出さない。ROPC は `invalid_grant`。対照に、ほかのドメインの利用者は同じパスワード（と ROPC）で入れる |
+| `RT-639.2` | 両版のサイト ← 上流 1 | そのドメインの上流の利用者は、ドメインを書いた上流（単数キー）からの ID 連携（OIDC・SAML2）で入れる |
+| `RT-639.3` | net10.0 版のサイト（ブラウザ） | パスキーを登録してからメアドをそのドメインに変えると、同じパスキーでサインインせず、理由が出る（対照に、変える前は入れる） |
+| `RT-639.6` | 両版のサイト ← 上流 1 | そのドメインの上流の利用者で ID 連携でサインインし、利用者の管理画面でパスワードを決めても、メアドをドメインの外へ変えられない。ほかのドメインの利用者は、メアドをそのドメインへは変えられず、ほかのドメインへは変えられる（対照） |
+| `RT-639.4`・`.5` | 下流コンテナ ← 上流 2 | そのドメインの利用者は、ドメインを書いていない行（`upstream2`・`upstream2_saml2`）からの ID 連携では、作るところでも結び付いた後でも断り、ドメインを書いた行からは入れる（`.4` は OIDC、`.5` は SAML2） |
+
+- **外部ログイン（ソーシャル）は、E2E に相手が無い**ので、判定を単体テスト（`IdFederationEmailDomainsTests`）で測る
+- **net48 版にはパスキーのサインインが無い**（#137）ので、`RT-639.3` は net10.0 版だけ
+- **歯抜け**（実測 2026/12/31）：判定（`AccountLink.MaySignInWithoutIdFederation`・`MaySignInByIdFederation`）を常に通すにすると、`RT-639.1`（両版）・`.3`・`.4`・`.5` が落ち、通す側の `RT-639.2` は通ったまま。下流のイメージも作り直して載せた（上の `RT-633` と同じ）。**メアドの変更の判定（`AccountLink.MayChangeEmail`）を常に通すにすると、`RT-639.6` が両版で落ちる**（#641 で、`RT-639.6` の手順を、下流の管理画面でパスワードを持つ利用者を先に作り、上流から ID 連携で結び付ける形に変えた後も、同じく両版で落ちる）
+- **確認のリンクの口（`/Manage/EmailConfirmation`）の断りは、E2E で測っていない**（設定を足す前に送ったリンクの場合だけ当たり、通しの中では設定を変えられない）
+
+##### メアドが未確認の利用者（`RT-642.*`。#642）
+
+| | 対象 | 測ること |
+|---|---|---|
+| `RT-642.1` | 両版のサイト ← 上流 1 | 上流の利用者と同じメアドで下流にサインアップした（メアドが未確認の）利用者には、ID 連携（OIDC・SAML2）で結び付けず、理由の画面を出す。上流の利用者の名前で別の利用者も作らない |
+| `RT-642.2` | 両版のサイト | ROPC は、サインアップした（メアドが未確認の）利用者を、正しいパスワードでも `invalid_grant` で断る |
+
+- **外部ログイン（ソーシャル）は、E2E に相手が無い**ので、判定を単体テスト（`AccountLinkConfirmedEmailTests`）で測る
+- **歯抜け**（実測 2026/12/31）：判定（`AccountLink.CheckLinkToExistingUser` の確認済みの判定と、ROPC の確認済みの判定）を外すと、`RT-642.1`・`.2` が両版で落ちる（結び付いてサインインし、ROPC はトークンを出す）
+
+##### 利用者の一括取り込み（`RT-640.*`。#640）
+
+**管理画面の [一括取り込み]（`/UsersAdmin/Import`）で、ID 連携の上流の利用者を事前に登録する。** 利用者はテストのたびに名前を変えて作り、消す（メアドのドメインはテスト専用の `e2e640.example`）。
+
+| | 対象 | 測ること |
+|---|---|---|
+| `RT-640.1` | 両版のサイト | 通った行だけを作る（ロールは空なら User、パスワードは無いのでサインインできない）。`@` を含む利用者名・管理のロール・一覧の中で重なる行は作らない。既に在る利用者（利用者名か、大文字小文字だけ違うメアドが一致）は飛ばしてメアドを変えない。同じ一覧を取り込み直しても何も作らない |
+| `RT-640.2` | 両版のサイト | SystemAdmin でない利用者は、画面を開けず、偽造防止のトークンを付けて送っても作らない |
+| `RT-640.3` | 両版のサイト | 行の数が上限（雛形の既定 1000）を超えた一覧（1001 行）では、どの行も作らず、理由を出す |
+| `RT-640.4` | 両版のサイト ← 上流 1 | 上流の利用者と違う利用者名・同じメアドで取り込んだ利用者に、上流からの ID 連携（OIDC）で結び付き、上流の利用者名で新しい利用者を作らない |
+
+- **一覧の読み方と行ごとの確かめの細かい場合は、単体テスト（`UserImportTests`）で測る**
+
+##### 上流で管理する利用者と、LDAP の上流（`RT-641.*`。#641）
+
+**ハイブリッド IdP の通し：LDAP（`ldap`）→ STS 専用モードの上流（`stsldap`）→ 下流**（下の「上流コンテナ」の `ldap`・`stsldap`）。
+**`RT-641.1`〜`.3` は、両版のサイトの単数キーの上流の `e2e639.example`（#639 と同じテスト専用のドメイン）で、`RT-641.7`・`.8` は、下流コンテナの `upstream3_ldap`・`upstream3_ldap_saml2` の行の `e2e641.example` で測る。**
+
+| | 対象 | 測ること |
+|---|---|---|
+| `RT-641.1` | 両版のサイト | そのドメインのメアドでは、サインアップできず、理由が出る（利用者を作らない） |
+| `RT-641.2` | 両版のサイト | そのドメインの利用者には、パスワードの失念でメールを送らない（画面は同じ）。メアドをそのドメインへ変える前に送ったリセットのリンクでも、パスワードを決めさせない |
+| `RT-641.3` | 両版のサイト ← 上流 1 | そのドメインの利用者は、管理画面で、パスワードの設定・変更、利用者名の変更、パスキーの登録（net10.0 版）、外部ログインの追加、アカウントの削除を断られる（画面を開く GET と、送る POST の両方）。同意の一覧・セッションの一覧・2FA の電話の画面は使える。対照に、ほかのドメインの利用者はパスワードを変える画面を開ける |
+| `RT-641.4` | `stsldap` | サインインの画面で、LDAP の利用者が、利用者名（`uid`）でもメアド（`mail`）でも入れ、どちらでも同じ `sub`（UUID の形。LDAP の `entryUUID` から作る）になる |
+| `RT-641.5` | `stsldap` | ROPC で、LDAP のパスワードでトークンが出る。`sub` は 2 回とも同じで、別の LDAP の利用者とは違う |
+| `RT-641.6` | `stsldap` | 誤ったパスワード・居ない利用者・フィルタの挿し込み（`ldapuser*`・`*`・`ldapuser1)(uid=*`・`*@ldap.e2e.example`）・2 人が持つメアドと uid・3 人が持つメアドと uid（検索の上限（2 件）を超える。画面は 500 にしない）・空のパスワードでは、画面でも ROPC でも入れない（RFC 4515 §3・RFC 4513 §5.1.2） |
+| `RT-641.7`・`.8` | 下流コンテナ ← `stsldap` | 下流の一括取り込み（#640）で事前に登録した LDAP の利用者だけが、作らない行（#633）からの ID 連携で入り、メアドで結び付く。同じドメインの登録していない利用者は、作らない理由の画面で断る。入った利用者は、管理画面のパスワードの設定（開くのも送るのも）を断られる。別のブラウザの 2 回目も同じ利用者（`.7` は OIDC、`.8` は SAML2） |
+| `IdFederationEmailDomainsTests`（単体テスト） | — | 下流でアカウントを作る・変える操作の判定（`AccountLink.MayManageAccountWithoutIdFederation`）は、サインインの判定と同じドメインの判定 |
+| `ExternalUserDirectoryTests`（単体テスト） | — | **空のパスワードは、外のストアの実装へ渡さない**（どのパスワードも通す実装でも通さない） |
+
+- **LDAP の利用者は、LDAP のサンプル（`root/programs/Samples/LdapUserDirectory`）で引く**（外のストアの差し込み口 `IExternalUserDirectory`。#595）。**`1_PublishIdP.ps1` がサンプルを発行してサイトの bin に写し**、`stsldap` の設定 `ExternalUserDirectoryType` が読む（#643 の bin から読む処理を、E2E で踏む）
+- **LDAP の利用者のパスワードは、`ldap` のコンテナの環境変数（`LDAP_USER_PASSWORD`）から読む**（テストに書かない。9 節）。**`ldap` か `stsldap` が止まっていると、`RT-641.4`〜`.8` が Skip になる**
+- **`ldap` は、認証なしの bind（DN と空のパスワード）をわざと許す**（OpenLDAP の既定は断る）。**許すサーバでも空のパスワードで入れないこと**を測るため
+- **ROPC の `username` は利用者名で引く**（通常のモードと同じ。メアドでは引かない）ので、**ROPC で 1 人に決まる確かめを測るのは、同じ uid を持つ利用者**（`dupuid641`・`triuid641`。ほかの OU に置く）。メアドの入力は、画面で測る
+- **誤ったパスワードは、`ldapuser2` で送る**（`stsldap` のロックアウトの数えに入る。`ldapuser1` のサインインを測るテストと重ねない）
+- **下流コンテナは `mem` のストアで、テストの間は消えない**ので、`RT-641.7`・`.8` が事前に登録した `ldap641` は残す（2 回目の実行では、取り込みが「既に在る」として飛ばす。観測に残る）
+- **歯抜け**（実測 2026/12/31）：
+  - 区切り 1 の判定（`AccountLink.MayManageAccountWithoutIdFederation`）を常に通すにすると、`RT-641.1`〜`.3` が両版で落ちる
+  - LDAP のサンプルのフィルタの値のエスケープ、1 人に決まる確かめ、空のパスワードの断りを、それぞれ外すと `RT-641.6` が落ちる
+  - **MPAS の入口（`ExternalUserDirectory.CheckPassword`）の空のパスワードの断りを、直す前の判定（`password == null`）に戻すと、`ExternalUserDirectoryTests` が落ちる。入口を直した後は、サンプルの空のパスワードの断りだけを外しても `RT-641.6` は通る**（以前は、ROPC が空のパスワードを実装へ渡していた）
+  - `RT-641.7`・`.8` は、#633・#640・#641 の振る舞いを通しで踏むテストで、新しい判定は無い
+  - **別モデルのレビューで、`RT-641.3` が GET の口に偏っていた**（`SetPassword`・`ChangeUserName`・`AddWebAuthnData` は、POST の断りだけを外しても落ちなかった）ので、POST を足した。**net10.0 版の POST `SetPassword` の断りだけを外すと、`RT-641.3` が net10.0 版で落ちる**
+- **測っていないもの**：**外部ログインの戻り（`/Manage/ExternalLoginCallback`）の断り**（E2E に外部ログインの相手が無い）、**net48 版の STS 専用モードで LDAP を引くこと**（コンテナは net10.0 版だけ）、**LDAPS**（E2E は compose の中の平文の LDAP。サンプルの既定は LDAPS）、**Windows での LDAP の実装**（#644 の現象は Linux だけと見ている）、**LDAP の側で利用者を作り直して `entryUUID` が変わったときの影の行**、**AD**（識別子が `objectGUID`（バイナリ）なので、サンプルは合わない）
+
+##### 利用者名とメアドは、大文字小文字を区別せずに引く（`RT-645.*`。#645）
+
+| | 対象 | 測ること |
+|---|---|---|
+| `RT-645.1` | 両版のサイト | 登録と大文字小文字の違う利用者名でも、メアドでも、サインインの画面で入れる（対照に、登録のとおりの利用者名でも入れる） |
+| `RT-645.2` | 両版のサイト | 大文字小文字だけ違う利用者名・メアドでのサインアップは、画面にエラーを出し、利用者を作らない（エラーの画面にしない） |
+| `NormalizeKeyTests`（単体テスト） | — | net48 版が作る正規化した値（`ApplicationUser.NormalizeKey`）は、ASP.NET Core Identity の既定（`UpperInvariantLookupNormalizer`）と同じ値になる（トルコ語の文化でも） |
+
+- **以前は、net48 版だけ、利用者名・メアドを元の列とそのままの値で比べた**ので、**Oracle のストアでは大文字小文字を区別し**、引けない利用者を作りに行って、正規化した列の一意制約で落ちた（`ORA-00001`。一括取り込みの `RT-640.1` で見つけた）。**SQL Server は既定の照合順序に任せていた**（区別する照合順序の DB では同じことが起きた）。**#645 で、net48 版も 3 方言とも正規化した列で比べる**（net10.0 版と同じ）
+- **`mem` と SQL Server のストアの通しでは、直す前も通る。Oracle のストアの net48 版で測る**（直す前は `RT-645.1`・`.2`・`RT-640.1` が net48 版で落ち、net10.0 版は通った。実測 2027/01/01）
+- **net48 版は PostgreSQL を使えない**（Npgsql の参照が `#if NETCORE`。`test.ps1`）ので、`npg` では net48 版の分が Skip になる
+- **歯抜け**（実測 2027/01/01）：`NormalizeKey` を以前の形（文化に依る `ToUpper()`）にすると、`NormalizeKeyTests` が落ちる（トルコ語の文化の `i`、正規化していない結合文字）
+- **歯抜け**（実測 2026/12/31）：行の数の上限の判定と管理のロールの断りを外し、net10.0 版の取り込みの口の認可を外すと、`RT-640.1`（両版）・`.2`（net10.0 版）・`.3`（両版）が落ちる。**`RT-640.4` は通る側**（結び付けは #140 からの振る舞い）で、このときは `.3` が作った 1001 人で一覧が流れて落ちた（判定には関わらない）
+
+##### 画面と登録の認可・鍵の暗号化の alg（`RT-648.*`。#648）
+
+| | 対象 | 測ること |
+|---|---|---|
+| `RT-648.1` | 両版のサイト | 発行者の管理画面（`/SoftwareStatementAdmin`）は、`SystemAdmin` を持たないテスト利用者では一覧・作成の画面が開かず、作成の POST で行ができない（同じ鍵で管理者が作れる） |
+| `RT-648.2` | 両版のサイト | クライアントの登録の画面は、`User` のロールだけの使い捨ての利用者では一覧・作成の画面が開かず、作成の POST で登録ができず（同じ `client_id` で `Admin` のテスト利用者が作れる）、削除の POST でほかの利用者の登録が消えない |
+| `RT-648.3` | 両版のサイト | 動的登録の `POST`・`PUT` に `client_mode=fapi2` を足しても、登録種別は `normal` のまま（登録の画面で見る） |
+| `RT-648.4` | 両版のサイト | 登録の画面の POST に、欄の無い項目（`OwnerUserId`・`RegistrationAccessToken`・`JwkECDsaPublickey`）を足しても、所有者は自分のままで、足したトークンで管理の API（RFC 7592）は 401 になり、足した EC の鍵では認証できない |
+| `RT-648.5` | 両版のサイト | Discovery の `id_token_encryption_alg_values_supported` は `RSA-OAEP` だけで、暗号化の alg の一覧のどれにも `RSA1_5` が無い |
+
+- **#599 で、両版のコントローラを読んで確かめただけで、テストで測っていなかった認可**を測る（`THR-ASVS-8.2.1`・`8.2.3`・`11.3.1`）
+- **以前は、登録の画面の作成の POST が、画面に欄の無い `RegistrationAccessToken`（管理の API のトークンのハッシュ）と `JwkECDsaPublickey` を、フォームの値のまま保管した**（更新は現行の行から持ち越していた）。**#648 で、作成でも受けない**。**`RT-482.1` は EC の鍵を動的登録の `jwks` で入れ、画面で fapi2 に直す形にした**（部品 `DynamicClientRegistration.RegisterOwnedAsync`）ので、**動的登録が閉じた配備では Skip する**
+- **歯抜け**（実測 2027/01/01）：net10.0 版の門番（発行者の管理画面のロールの確かめ、登録の画面の `[Authorize(Roles = …)]`）を外すと `RT-648.1`・`.2` が落ち、作成の POST の門番だけを外しても POST の確かめで落ちる。Discovery に `RSA1_5` を足すと両版の `RT-648.5` が落ちる。動的登録が `client_mode` を読む版では両版の `RT-648.3` が落ちる。登録の画面の直しを外すと両版の `RT-648.4` が（管理の API の GET が 200 になり）落ち、EC の鍵の直しだけを外しても（EC の鍵で認証できて）落ちる
+- **削除の POST は、所有者でも照合する**（`GetByOwnerAndClientID`）ので、門番だけを外しても `RT-648.2` の削除の確かめは通る（門番と所有者の照合を合わせて測る）
+
+##### 利用者ストアの秘密の暗号と、pairwise の sub・persistent の NameID（`RT-646.*`。#646）
+
+| | 対象 | 測ること |
+|---|---|---|
+| `RT-646.1` | 両版のサイト | 管理画面で、`saml:`（SAML2 の persistent の NameID の Sector の接頭辞）で始まる `client_id` の登録は作られない（同じ形で、接頭辞の無い `client_id` は作られる） |
+
+- **利用者ストアの秘密は AES-256-GCM（`enc:v2:`）で書き、MAC の無い AES-CBC（`enc:v1:`）は読むだけにした。** pairwise の `sub` と SAML2 の persistent の NameID は、戻せない HMAC-SHA256 で作って表（`SubjectIdentifier`）に記録し、表でだけ引く（`THR-ASVS-11.3.2`・`11.3.3`・`11.4.4`）
+- **暗号文と作り方は、単体テストで測る**（`SecretProtectorTests`・`PairwiseSubjectTests`。固定の値は .NET の標準の `AesGcm`・`HKDF`・`HMACSHA256` で作った）。**E2E は、暗号化した秘密で認証できること（`RT-297.1`）と、pairwise の `sub` で `/userinfo` が引けること（`PairwiseTests`）を、これまでどおり測る**
+- **歯抜け**（実測 2027/01/01）：net10.0 版の `saml:` の確かめを外すと、net10.0 版の `RT-646.1` が落ちる。`SecretProtector` の AAD を空にした版と HKDF の Expand の番号を変えた版、PPID の区切りの 0x00 を外した版で、別の実装の固定の値を読むテストが落ちる
+
+##### 推測できないはずの値を、暗号論的な乱数の 160 ビットで作る（`RT-647.*`。#647）
+
+| | 対象 | 測ること |
+|---|---|---|
+| `RT-647.1` | 両版のサイト | OP のセッションの値（Cookie `op_session`）と認可コードが、160 ビットを表す小文字の base32（32 文字）である |
+| `RT-647.2` | 両版のサイト（ID 連携の上流のコンテナ） | ID 連携（RP の役）で上流の認可要求に付ける `nonce` が、同じ形である（上流が止まっていれば Skip する） |
+
+- **OWASP ASVS 5.0.0 11.5.1 は、推測できないはずの値を暗号論的な乱数から 128 ビット以上で作ることを求め、UUID を認めない**（`THR-ASVS-11.5.1`）。**以前は、認可コードが UUID 2 つ分、OP のセッションの値・セッションの記録の識別子・SecurityStamp（net48 版と STS 専用モードの影の行）が UUID 1 つ、上流へ送る `nonce`（と自己テストの RP の `nonce`）が英数字 20 文字（約 119 ビット）だった**
+- **net48 版の SecurityStamp は、部品（ASP.NET Identity 2）が `Guid.NewGuid()` で作ってストアに渡す**ので、ストアの `SetSecurityStampAsync` で渡された値を使わずに `RandomToken` を書く
+- **乱数の質は外から測れない**ので、値の形で作り方を確かめる（`RT-541.1` と同じ）。**セッションの記録の識別子と SecurityStamp は外から見えないので、形を測っていない**（働くことは、セッションの一覧・サインアウト・2FA・STS 専用モードの E2E が測る）
+- **歯抜け**（実測 2027/01/02）：直す前の内容に戻すと両版の `RT-647.1`・`.2` が落ち、OP のセッションの値だけを戻しても両版の `RT-647.1` が落ちる
 
 ##### 目視の手順（実測 2026/10/08）
 

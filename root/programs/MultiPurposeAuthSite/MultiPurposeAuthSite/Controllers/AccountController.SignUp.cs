@@ -18,6 +18,7 @@
 //*  2026/10/25  玄人 幸道         新規（AccountController.cs から partial に分割。#294）
 //*  2026/10/28  玄人 幸道         確認待ちの利用者を作り直さない、パスワードの失念で存在を明かさない、
 //*                                利用者が居ないときはエラー画面、リセットの code を確かめてから表示（#294）
+//*  2026/12/31  玄人 幸道         ID 連携の上流で管理するドメイン（email_domains）のメアドで、サインアップ・パスワードの失念・リセットをさせない（#641）
 //**********************************************************************************
 
 /*
@@ -94,8 +95,17 @@ namespace MultiPurposeAuthSite.Controllers
                     string userName = model.Name;
                     string email = model.Email;
 
+                    // **ID 連携の上流で管理するドメインのメアドでは、作らない**（#641。`email_domains`）。
+                    //   **ドメインで決める**ので、利用者が居るかどうかは、この断りから分からない。
+                    if (!AccountLink.MayManageAccountWithoutIdFederation(email))
+                    {
+                        Logging.MyOperationTrace(
+                            "Rejected a sign-up, because the domain of the e-mail address signs in only by an ID federation. (email_domains)");
+
+                        ModelState.AddModelError("", Resources.AccountViews.SignupOnlyByIdFederation);
+                    }
                     // **利用者名に `@` を禁じる**（サインインの入力がどちらなのか決まらなくなるため）。
-                    if (!UserIdentifier.IsValidUserName(userName))
+                    else if (!UserIdentifier.IsValidUserName(userName))
                     {
                         ModelState.AddModelError("", Resources.AccountController.Register_InvalidUserName);
                     }
@@ -388,6 +398,17 @@ namespace MultiPurposeAuthSite.Controllers
                 // ユーザの取得（サインインできないので、User.Identity.GetUserId()は使用不可能）
                 ApplicationUser user = await UserManager.FindByEmailAsync(model.Email);
 
+                // **ID 連携の上流で管理する利用者には、リセットのメールを送らない**（#641。`email_domains`）。
+                //   **画面は、送ったときと同じ**（#294。居るかどうかを明かさない）。
+                if (user != null && !AccountLink.MayManageAccountWithoutIdFederation(user.Email))
+                {
+                    Logging.MyOperationTrace(string.Format(
+                        "Did not send a password reset to {0}({1}), because the domain of the e-mail address signs in only by an ID federation. (email_domains)",
+                        user.Id, user.UserName));
+
+                    user = null;
+                }
+
                 // 補足 : EmailConfirmedされて無くても、PasswordResetを可能にした。
                 // 理由 : EmailConfirmed前にForgotPasswordすると、復帰する方法がなくなるので。
                 if (user != null)
@@ -449,6 +470,12 @@ namespace MultiPurposeAuthSite.Controllers
                     return View("Error");
                 }
 
+                // **ID 連携の上流で管理する利用者には、パスワードを決めさせない**（#641。設定を足す前に送ったリンクも）。
+                if (!AccountLink.MayManageAccountWithoutIdFederation(user.Email))
+                {
+                    ModelState.AddModelError("", Resources.AccountViews.ResetPasswordOnlyByIdFederation);
+                }
+
                 // User情報をResetPassword画面に表示することも可能。
 
                 return View(new AccountResetPasswordViewModel
@@ -483,6 +510,19 @@ namespace MultiPurposeAuthSite.Controllers
                 {
                     // 削除済み・誤った userId（#294。500 にしない）
                     return View("Error");
+                }
+
+                // **ID 連携の上流で管理する利用者には、パスワードを決めさせない**（#641。`email_domains`）。
+                //   **code を確かめてから断る**（code を持たない要求に、その利用者がドメインの対象かを返さない。code が合わなければ、下のリセットが今のまま断る）。
+                if (!AccountLink.MayManageAccountWithoutIdFederation(user.Email)
+                    && await UserManager.VerifyUserTokenAsync(user.Id, "ResetPassword", model.Code))
+                {
+                    Logging.MyOperationTrace(string.Format(
+                        "Rejected a password reset of {0}({1}), because the domain of the e-mail address signs in only by an ID federation. (email_domains)",
+                        user.Id, user.UserName));
+
+                    ModelState.AddModelError("", Resources.AccountViews.ResetPasswordOnlyByIdFederation);
+                    return View(model);
                 }
 
                 IdentityResult result = await UserManager.ResetPasswordAsync(model.UserId, model.Code, model.Password);

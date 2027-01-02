@@ -1,0 +1,41 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- **STS 専用モードの外のストアの差し込み口（IExternalUserDirectory。#595）を、LDAP で実装したサンプル**（#641）。
+       **製品の一部ではない**（サイトは参照しない）。**配備は、`dotnet publish` した出力を、サイト（net10.0 版）の bin に写し、
+       設定 `ExternalUserDirectoryType` に型の名前を書く**（#643。13_CONFIGURATION.md の「STS 専用モード」）。
+       E2E では、container/E2E/1_PublishIdP.ps1 が発行して、STS 専用モードの上流（stsldap）の bin に置く。 -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>MultiPurposeAuthSite.Samples.LdapUserDirectory</RootNamespace>
+    <AssemblyName>MultiPurposeAuthSite.Samples.LdapUserDirectory</AssemblyName>
+    <Nullable>disable</Nullable>
+    <AnalysisModeSecurity>All</AnalysisModeSecurity>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- **System.DirectoryServices.Protocols は、サイトが持つ版を使う**（net10.0 版のサイトは、Oracle.ManagedDataAccess.Core 経由で 8.0.2 を持つ）。
+         **サイトより新しい版で組むと、実行の時にサイトの古い版が引かれ、読めない**（既定の読み込みの文脈は、deps.json に載る版を使う。#643）。
+         **サイトと同じ版で組み、発行の出力には入れない**（ExcludeAssets=runtime）。サイトが新しい版に上がっても、そのまま読める。 -->
+    <PackageReference Include="System.DirectoryServices.Protocols" Version="8.0.2" ExcludeAssets="runtime" />
+    <!-- **Fido2（NetCoreLibrary 経由）が System.Formats.Cbor 9.0.0 を連れてくる**（依存を連れてこなくても、復元の対象には入る）が、
+         公開済みの勧告がある（GHSA-vmv3-wvjp-wqpj（中）。DoS）。**直っている版を明示して、推移的依存を上書きする**（NU1902 が消える。UnitTests.csproj と同じ）。
+         **発行の出力には入れない**（ExcludeAssets=runtime。実行の時は、サイトの版を使う）。 -->
+    <PackageReference Include="System.Formats.Cbor" Version="9.0.24" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- **サイトが持つものは、写さない**（差し込み口と設定の読み方は、サイトの版を使う）。
+         **共通ライブラリの依存も連れてこない**（ExcludeAssets=all）。**発行の出力は、このサンプルだけ**になり、
+         **サイトの bin に写しても、サイトが持つ DLL を上書きしない。** -->
+    <ProjectReference Include="..\..\CommonLibrary\NetCoreLibrary.csproj">
+      <Private>false</Private>
+      <ExcludeAssets>all</ExcludeAssets>
+    </ProjectReference>
+    <Reference Include="OpenTouryo.Public">
+      <HintPath>..\..\OpenTouryoAssemblies\Build_netcore100\net10.0\OpenTouryo.Public.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

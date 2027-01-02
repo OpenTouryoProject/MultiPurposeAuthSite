@@ -32,6 +32,7 @@
 //*  2026/11/12  玄人 幸道         sector_identifier_uri が在れば、そのホストを pairwise の Sector にした（OIDC Core 1.0 §8.1。#364）
 //*  2026/12/03  玄人 幸道         Sector のホストを、ほかの箇所と違い Uri.TryCreate のまま読む理由を書いた（保存済みの値で sub を変えないため。#459）
 //*  2026/12/29  玄人 幸道         .NET のコード分析のセキュリティの規則の警告を、理由を書いて抑えた（#602）
+//*  2027/01/01  玄人 幸道         PPID を HMAC-SHA256 で作り、表（SubjectIdProvider）でだけ引くようにした（AES-CBC の復号の経路を消した。SAML2 の persistent の NameID も表に記録する。#646）
 //**********************************************************************************
 
 #if NETFX
@@ -101,7 +102,9 @@ namespace MultiPurposeAuthSite.Util.Sts
                     sub = user.Email;
                     break;
                 case SAML2Enum.NameIDFormat.Persistent:
-                    sub = PPIDExtension.GeneratePPIDByUserID(iss, user.Id);
+                    //  **表に記録し、記録した値を出す**（#646。OIDC の pairwise の sub と同じ作り）。
+                    //    **Sector は `saml:` の接頭辞で OIDC と分ける**（`SamlSectorOf`）。
+                    sub = PPIDExtension.RecordedPPID(PPIDExtension.SamlSectorOf(iss), user.Id);
                     break;
                 //case SAML2Enum.NameIDFormat.Transient:
                 //    sub = "????";
@@ -146,21 +149,20 @@ namespace MultiPurposeAuthSite.Util.Sts
                     if (subjectTypes == OAuth2AndOIDCEnum.SubjectTypes.pairwise.ToStringByEmit())
                     {
                         //  **PPID も Sector で作る**（#364）。**同じ Sector のクライアントは、同じ sub になる**（OIDC Core 1.0 §8.1）。
-                        //    **`sector_identifier_uri` の無いクライアントは、Sector が `client_id` なので、以前と同じ値。**
-                        sub = PPIDExtension.GeneratePPIDByUserID(PPIDExtension.GetSector(clientId, subjectTypes), user.Id); // PPID
+                        //  **PPID は戻せない**（#646）ので、**表に記録できなければ出さない**（`RecordedPPID`。受けた sub から利用者を引けなくなる）。
+                        sub = PPIDExtension.RecordedPPID(PPIDExtension.GetSector(clientId, subjectTypes), user.Id); // PPID
                     }
                     else
                     {
-                        sub = user.Id;
+                        // **発行した sub を記録し、2 回目以降はそこから返す**（#151 の段階 2）。
+                        //   **計算し直さない**ので、`subject_types` の既定や PPID の作り方を変えても、
+                        //   **発行済みの sub は動かない**（RP は sub を主キーとして保存している）。
+                        //   **pairwise 専用ではなく、public も入れる。**
+                        //   そうしないと、既定値の変更を無害にできない。
+                        //   **public の sub（利用者 ID）は表に無くても引ける**ので、記録できなくても出す（従来どおり）。
+                        sub = SubjectIdProvider.GetOrAdd(
+                            PPIDExtension.GetSector(clientId, subjectTypes), user.Id, user.Id);
                     }
-
-                    // **発行した sub を記録し、2 回目以降はそこから返す**（#151 の段階 2）。
-                    //   **計算し直さない**ので、`subject_types` の既定や PPID の作り方を変えても、
-                    //   **発行済みの sub は動かない**（RP は sub を主キーとして保存している）。
-                    //   **pairwise 専用ではなく、public も入れる。**
-                    //   そうしないと、既定値の変更を無害にできない。
-                    sub = SubjectIdProvider.GetOrAdd(
-                        PPIDExtension.GetSector(clientId, subjectTypes), user.Id, sub);
                 }
             }
             return sub;
@@ -209,20 +211,15 @@ namespace MultiPurposeAuthSite.Util.Sts
                 }
             }
 
-            // **表に無い場合は、従来どおり subject_types で引く。**
+            // **表に無い場合は、subject_types で引く。**
             //   表を入れる前に発行した sub、または利用者が削除された場合。
             // **pairwise だけが別**（それ以外は public。既定も public）。
             if (subjectTypes == OAuth2AndOIDCEnum.SubjectTypes.pairwise.ToStringByEmit())
             {
-                // **PPID を復号して UserID を取り出す**（#140 の段階 2）。
-                //   以前は「取りようが無いので...。」と null を返していた。
-                //   そのため **/userinfo がクレームを返さず、ciba_result は 401** になっていた。
-                //
-                //   **復元できても、実在する利用者かは確かめる**（外から来た値なので）。
-                //   FindById が null を返せば、そのまま null になる。
-                string userId = PPIDExtension.GetUserIDFromPPID(PPIDExtension.GetSector(clientId, subjectTypes), sub);
-
-                user = string.IsNullOrEmpty(userId) ? null : CmnUserStore.FindById(userId);
+                // **pairwise の sub は、表でしか引かない**（#646）。
+                //   **#140 の段階 2 から #646 までは、表に無い PPID を AES-CBC で復号して引いていた**（MAC が無く、書き換えた値を確かめずに復号していた）。
+                //   **PPID は発行のときに必ず表に記録する**ので、表に無い pairwise の sub は、この OP が出したものではないか、利用者が削除されている。
+                user = null;
             }
             else
             {
@@ -243,8 +240,8 @@ namespace MultiPurposeAuthSite.Util.Sts
         /// **オペレーション ログが PPID のままで読めず**、
         /// **`id_token_hint` から利用者を引く経路（#232）も成立していなかった。**
         ///
-        /// **復元できない場合は、従来どおり `"PPID: " + sub` を返す**
-        /// （他のクライアント向けの値や、削除済みの利用者）。
+        /// **引けない場合は、従来どおり `"PPID: " + sub` を返す**
+        /// （表に無い値：他のクライアント向けの値や、削除済みの利用者。#646 からは表でだけ引く）。
         /// </remarks>
         public static string GetUserNameFromSub(string clientId, string sub)
         {
@@ -322,125 +319,88 @@ namespace MultiPurposeAuthSite.Util.Sts
         }
 
         /// <summary>
-        /// UserIDからclientIdを使用して、PPID（Pairwise Pseudonymous Identifier）を生成する。
-        /// SAMLと共通化するにredirect_urlだと対応するACS URLが登録されていないので。
+        /// Sector と UserID から、PPID（Pairwise Pseudonymous Identifier）を作る（#646）。
         /// </summary>
-        /// <param name="clientId">string（sector identifier）</param>
+        /// <param name="sector">Sector（`GetSector` か `SamlSectorOf`）</param>
         /// <param name="userId">string</param>
-        /// <returns>PPID</returns>
+        /// <returns>PPID（base64url の 43 文字）</returns>
         /// <remarks>
-        /// **OP だけが戻せる暗号化**である（#140 の段階 2）。
+        /// **HMAC-SHA256（秘密 `SaltParameter` から導いた鍵、Sector ＋ 0x00 ＋ UserID）。戻せない**（#646）。
         ///
-        /// **以前は salted hash（一方向）だった。**
-        /// ```
-        /// sub = SHA-256 ( sector_identifier || local_account_id || salt )
-        /// ```
-        /// **一方向なので戻せず、`GetUserFromSub` が `pairwise` で null を返していた。**
-        /// その結果、**`/userinfo` がクレームを返さず、`ciba_result` は 401 になっていた**
-        /// （`subject_types=pairwise` のクライアントでは、機能が成立していなかった）。
+        /// **利用者は、対応表（`SubjectIdProvider`）でしか引かない。** 発行したときに必ず記録し（記録できなければ出さない）、
+        /// 受けた sub は表で引く（`GetUserFromSub`）。
         ///
-        /// **pairwise に求められるのは「OP 以外が戻せないこと」**である。
-        /// 一方向であることは求められていない。**OP だけが鍵を持つ暗号化は、その条件を満たす。**
+        /// **#140 の段階 2 から #646 までは、OP だけが戻せる暗号化（AES-CBC）だった。**
+        /// **表に無い sub を復号して引く予備の経路**があり、**MAC が無いので、書き換えた値を確かめずに復号していた**
+        /// （OWASP ASVS 5.0.0 11.3.3）。**表が #151 の段階 2 で入った後は、復号は予備でしかなかった**ので、表に寄せて、復号の経路を消した（人の判断）。
         ///
-        /// **決定的でなければならない。** RP は `sub` を利用者の主キーとして保存するため、
-        /// **同じ利用者・同じクライアントなら、常に同じ値**でなければならない。
-        /// `SymmetricCryptography` は鍵と IV を **PBKDF2 で パスワードとソルトから導出**するので、
-        /// **同じ入力なら常に同じ暗号文**になる（乱数の IV を使っていない）。
-        ///
-        /// **クライアントごとに変わること**も要る（pairwise の目的）。
-        /// **ソルトに `client_id` を入れる**ことで、鍵と IV がクライアントごとに変わる。
-        ///
-        /// > **制約 : 秘密（`SaltParameter`）を替えると、発行済みの PPID が全部変わる。**
-        /// > **RP は `sub` を主キーとして保存している**ため、**RP 側で全員が別人になる。**
-        /// > これは**以前の salted hash でも同じ**で、この変更で悪くなってはいない。
-        /// > **漏洩時に「替えられない」**のが弱いところで、解くには対応表が要る
-        /// > （`client_id` × `user_id` → PPID を保存する）。
-        /// > **導出が決定的なので、鍵を替える前に全組み合わせを計算して表に入れれば、
-        /// > 発行済みの値を保ったまま移行できる**（D-9 の鍵ローテーションと同じ性質の宿題）。
+        /// - **決定的である**（同じ Sector・同じ利用者なら同じ値。表を失っても、次に発行するときに同じ値を記録し直せる）
+        /// - **Sector ごとに変わる**（pairwise の目的）
+        /// - **表に記録済みの sub は変わらない**（`GetOrAddRecorded` は記録した値を返す）。AES の PPID も、記録したものはそのまま使われる
+        /// - **秘密（`SaltParameter`）を替えても、記録済みの sub は変わらない**（表が返す）
+        /// - **表に無い AES の PPID は、次に発行するときに HMAC の値に 1 度だけ変わる**（#646 の別モデルのレビュー）。
+        ///   **表（#151 の段階 2）より前に発行したもの**と、**`mem` のストアで起こし直して表が消えたもの**が当たる
+        ///   （AES の PPID も表も develop にだけ在った）。**HMAC の値は決定的**なので、その後に表を失っても、同じ値を記録し直す
         /// </remarks>
-        private static string GeneratePPIDByUserID(string clientId, string userId)
-        {
-            return CustomEncode.ToBase64UrlString(
-                PPIDExtension.Transform(
-                    clientId, CustomEncode.StringToByte(userId, CustomEncode.UTF_8), true));
-        }
-
-        /// <summary>PPIDからclientIdを使用して、UserIDを復元する。</summary>
-        /// <param name="clientId">string（sector identifier）</param>
-        /// <param name="ppid">PPID</param>
-        /// <returns>UserID（復元できなければ空文字）</returns>
-        /// <remarks>
-        /// **外から来た値を渡される**（アクセス トークンの `sub`）ので、**例外にしない。**
-        /// 他のクライアント向けの PPID や、でたらめな値を渡されれば復元に失敗する。
-        /// **復元できても、それが実在する利用者かは呼び出し側が確かめる。**
-        /// </remarks>
-        private static string GetUserIDFromPPID(string clientId, string ppid)
-        {
-            if (string.IsNullOrEmpty(ppid))
-            {
-                return "";
-            }
-
-            try
-            {
-                return CustomEncode.ByteToString(
-                    PPIDExtension.Transform(
-                        clientId, CustomEncode.FromBase64UrlString(ppid), false),
-                    CustomEncode.UTF_8);
-            }
-            catch
-            {
-                // 復元できない値（他のクライアント向け・でたらめ・改竄）
-                return "";
-            }
-        }
-
-        /// <summary>クライアント（sector）ごとの鍵で、AES-CBC で変換する。</summary>
-        /// <param name="clientId">string（sector identifier）</param>
-        /// <param name="input">入力</param>
-        /// <param name="encrypt">true なら暗号化、false なら復号</param>
-        /// <returns>変換後</returns>
-        /// <remarks>
-        /// **Open棟梁 の `SymmetricCryptography` は使わない。**
-        /// `EncryptBytes` / `DecryptBytes` が通る `GenerateKeyFromPassword`（7 引数）が
-        /// **「overloadへ」と書きながら自分自身を呼んでおり、無限再帰する**
-        /// （`Public/Security/SymmetricCryptography.cs`）。**スタック オーバーフローでプロセスが落ちる。**
-        /// 実装で踏んで切り分けた（#140 の段階 2）。**上流の不具合。**
-        ///
-        /// **鍵と IV は、秘密（`SaltParameter`）と `client_id` から決定的に導出する。**
-        /// ・**決定的**でなければならない（RP は `sub` を主キーとして保存するため）
-        /// ・**クライアントごとに変わる**必要がある（pairwise の目的）
-        ///
-        /// **ストレッチング（PBKDF2）は使わない。** 元が利用者のパスワードではなく
-        /// **サーバの秘密**なので、総当たりを遅くする意味が無い。
-        /// **トークン発行のたびに通る経路**なので、無駄に重くしない。
-        /// </remarks>
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5401:Do not use CreateEncryptor with non-default IV", Justification = "pairwise の sub は決定的でなければならない（RP が主キーにする）ので、鍵と IV を秘密と client_id から決定的に導出する（remarks）。#602")]
-        private static byte[] Transform(string clientId, byte[] input, bool encrypt)
+        private static string GeneratePPID(string sector, string userId)
         {
             byte[] secret = CustomEncode.StringToByte(Config.SaltParameter ?? "", CustomEncode.UTF_8);
-            byte[] sector = CustomEncode.StringToByte(clientId ?? "", CustomEncode.UTF_8);
+            byte[] key = PPIDExtension.Derive(secret, "ppid-hmac-key", new byte[0], 32);
 
-            using (Aes aes = Aes.Create())
+            byte[] sectorBytes = CustomEncode.StringToByte(sector ?? "", CustomEncode.UTF_8);
+            byte[] userIdBytes = CustomEncode.StringToByte(userId ?? "", CustomEncode.UTF_8);
+            byte[] message = new byte[sectorBytes.Length + 1 + userIdBytes.Length];
+
+            //  **Sector と UserID の間に 0x00 を置く**（つなぎ目をずらした別の組と、同じ入力にしない）。
+            Buffer.BlockCopy(sectorBytes, 0, message, 0, sectorBytes.Length);
+            Buffer.BlockCopy(userIdBytes, 0, message, sectorBytes.Length + 1, userIdBytes.Length);
+
+            using (HMACSHA256 hmac = new HMACSHA256(key))
             {
-                aes.Mode = CipherMode.CBC;
-                aes.Padding = PaddingMode.PKCS7;
-
-                aes.Key = PPIDExtension.Derive(secret, "ppid-key", sector, 32);
-                aes.IV = PPIDExtension.Derive(secret, "ppid-iv", sector, 16);
-
-                using (ICryptoTransform transform =
-                    encrypt ? aes.CreateEncryptor() : aes.CreateDecryptor())
-                {
-                    return transform.TransformFinalBlock(input, 0, input.Length);
-                }
+                return CustomEncode.ToBase64UrlString(hmac.ComputeHash(message));
             }
+        }
+
+        /// <summary>
+        /// 表でしか利用者を引けない sub を作り、記録する（#646）。
+        /// </summary>
+        /// <param name="sector">Sector</param>
+        /// <param name="userId">UserId</param>
+        /// <returns>記録した sub</returns>
+        /// <remarks>
+        /// **記録できなければ、出さずに断る**（例外）。**記録できなかった sub を出すと、受けた RP・SP から利用者を引けない。**
+        /// </remarks>
+        private static string RecordedPPID(string sector, string userId)
+        {
+            string sub = SubjectIdProvider.GetOrAddRecorded(
+                sector, userId, PPIDExtension.GeneratePPID(sector, userId));
+
+            if (string.IsNullOrEmpty(sub))
+            {
+                throw new InvalidOperationException("The pairwise subject identifier could not be recorded.");
+            }
+
+            return sub;
+        }
+
+        /// <summary>SAML2 の persistent の NameID の Sector（#646）</summary>
+        /// <param name="iss">SP の Issuer（entityID）</param>
+        /// <returns>Sector（`saml:` ＋ base64url(SHA-256(iss))）</returns>
+        /// <remarks>
+        /// **接頭辞（`Const.SectorSamlPrefix`）で、OIDC の Sector（`client_id`・`host:`）と名前を分ける**（分けないと、
+        /// 同じ登録が OIDC と SAML2 を兼ねるとき、OIDC の sub（public なら利用者 ID そのもの）が NameID として出る）。
+        /// **Issuer はハッシュにする**（長さが決まる。Sector の列は 256 文字で、`client_id` も 256 文字まで入る）。
+        /// </remarks>
+        private static string SamlSectorOf(string iss)
+        {
+            return Const.SectorSamlPrefix + CustomEncode.ToBase64UrlString(
+                GetHash.GetHashBytes(CustomEncode.StringToByte(iss ?? "", CustomEncode.UTF_8), EnumHashAlgorithm.SHA256));
         }
 
         /// <summary>秘密・用途・sector から、鍵材料を導出する。</summary>
         /// <param name="secret">秘密（SaltParameter）</param>
-        /// <param name="label">用途（鍵と IV を別の値にするため）</param>
-        /// <param name="sector">sector identifier（client_id）</param>
+        /// <param name="label">用途</param>
+        /// <param name="sector">sector identifier（使わないなら空）</param>
         /// <param name="length">必要なバイト数（32 以下）</param>
         /// <returns>鍵材料</returns>
         private static byte[] Derive(byte[] secret, string label, byte[] sector, int length)

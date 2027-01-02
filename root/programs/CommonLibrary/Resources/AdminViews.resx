@@ -234,4 +234,64 @@
   <data name="UsersAdminUserName" xml:space="preserve">
     <value>User name</value>
   </data>
+  <data name="UsersAdminIndexImport" xml:space="preserve">
+    <value>Import users</value>
+  </data>
+  <data name="UsersAdminImportTitle" xml:space="preserve">
+    <value>Import users</value>
+  </data>
+  <data name="UsersAdminImportH4" xml:space="preserve">
+    <value>Register users of an ID federation upstream in advance.</value>
+  </data>
+  <data name="UsersAdminImportHelp" xml:space="preserve">
+    <value>One user per line: UserName,Email[,Roles]. Separate roles with ';' (User if empty). The users are created with a confirmed e-mail address and no password. SystemAdmin and Admin cannot be given. Users that already exist are skipped and not changed.</value>
+  </data>
+  <data name="UsersAdminImportText" xml:space="preserve">
+    <value>Users</value>
+  </data>
+  <data name="UsersAdminImportSubmit" xml:space="preserve">
+    <value>Import</value>
+  </data>
+  <data name="UsersAdminImportResults" xml:space="preserve">
+    <value>Results</value>
+  </data>
+  <data name="UsersAdminImportColumnLine" xml:space="preserve">
+    <value>Line</value>
+  </data>
+  <data name="UsersAdminImportColumnOutcome" xml:space="preserve">
+    <value>Result</value>
+  </data>
+  <data name="UsersAdminImportSummary" xml:space="preserve">
+    <value>{0} created, {1} skipped or not created.</value>
+  </data>
+  <data name="UsersAdminImportTooManyRows" xml:space="preserve">
+    <value>Too many rows (up to {0}). No user was created.</value>
+  </data>
+  <data name="UsersAdminImportCreated" xml:space="preserve">
+    <value>Created.</value>
+  </data>
+  <data name="UsersAdminImportAlreadyExists" xml:space="preserve">
+    <value>Skipped: a user with the same user name or e-mail address already exists.</value>
+  </data>
+  <data name="UsersAdminImportInvalidColumns" xml:space="preserve">
+    <value>Not created: write 2 or 3 columns without quotation marks.</value>
+  </data>
+  <data name="UsersAdminImportInvalidUserName" xml:space="preserve">
+    <value>Not created: the user name is empty, contains @, or is too long.</value>
+  </data>
+  <data name="UsersAdminImportInvalidEmail" xml:space="preserve">
+    <value>Not created: the e-mail address is invalid or too long.</value>
+  </data>
+  <data name="UsersAdminImportDuplicateInList" xml:space="preserve">
+    <value>Not created: the same user name or e-mail address appears more than once in the list.</value>
+  </data>
+  <data name="UsersAdminImportAdministrativeRole" xml:space="preserve">
+    <value>Not created: SystemAdmin and Admin cannot be given by an import.</value>
+  </data>
+  <data name="UsersAdminImportUnknownRole" xml:space="preserve">
+    <value>Not created: the role does not exist.</value>
+  </data>
+  <data name="UsersAdminImportFailed" xml:space="preserve">
+    <value>Not created: {0}</value>
+  </data>
 </root>

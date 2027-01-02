@@ -30,6 +30,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/21  玄人 幸道         新規（#579。サインインしたセッションをサーバの側で記録し、その端末のセッションだけを終えられるようにする）
 //*  2026/12/21  玄人 幸道         一覧の画面の読み方・手がかり・1 つを終える・ほかを消す、同時に持てる数の上限を足した（#579 の区切り 2）
+//*  2027/01/02  玄人 幸道         セッションの記録の識別子を、暗号論的な乱数の 160 ビット（RandomToken）で作る（#647）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -185,7 +186,7 @@ namespace MultiPurposeAuthSite.Util.IdP
                 DateTime now = DateTime.UtcNow;
                 UserSession session = new UserSession()
                 {
-                    Id = Guid.NewGuid().ToString("N"),
+                    Id = Sts.RandomToken.Create(), // 暗号論的な乱数の 160 ビット（32 文字。列は 38 文字。#647。以前は UUID 1 つ）
                     UserId = userId,
                     StampHash = UserSessionProvider.HashOf(securityStamp),
                     CreatedDate = now,

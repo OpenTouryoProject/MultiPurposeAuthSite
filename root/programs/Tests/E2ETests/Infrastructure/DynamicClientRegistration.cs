@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/18  玄人 幸道         新規（#307 の段階 1）
+//*  2027/01/01  玄人 幸道         画面の利用者を所有者にして登録する RegisterOwnedAsync を足した（#648）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -158,6 +159,40 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         public static string Metadata(params string[] redirectUris)
         {
             return "{\"redirect_uris\":" + JsonSerializer.Serialize(redirectUris) + "}";
+        }
+
+        /// <summary>サインインしている画面の利用者を所有者にして、動的登録で登録する（#648）</summary>
+        /// <param name="owner">IdPClient（クライアントの登録の画面を開ける利用者でサインイン済み）</param>
+        /// <param name="metadata">クライアント メタデータ</param>
+        /// <returns>登録の応答</returns>
+        /// <remarks>
+        /// **画面で、専用 scope の `client_credentials` のクライアントを作り、そのトークンで登録する**（`RT-307.22` と同じ経路）。
+        /// **登録の所有者は、認証したクライアントの所有者（画面の利用者）になる**ので、**利用者のパスワードも ROPC も要らない。**
+        /// **画面に欄の無い列（EC の公開鍵）を入れたいときに使う**（`jwks` に入れる。#648 で、画面の POST からは入らなくした）。
+        /// **動的登録が閉じた配備では Skip する。**
+        /// </remarks>
+        public static async Task<JsonResponse> RegisterOwnedAsync(IdPClient owner, string metadata)
+        {
+            string endpoint = await DynamicClientRegistration.SkipIfNotSupportedAsync(owner);
+
+            (string ClientId, string ClientSecret) api =
+                await ManageClientRegistration.RegisterWithSecretAsync(owner, new Dictionary<string, string>()
+                {
+                    { "Scopes", DynamicClientRegistration.Scope },
+                    { "GrantTypes", "client_credentials" }
+                });
+
+            Assert.False(string.IsNullOrEmpty(api.ClientId), "前提: 専用 scope のクライアントを画面で登録できること");
+
+            JsonResponse token = await DynamicClientRegistration.ClientCredentialsTokenAsync(
+                owner, api.ClientId, api.ClientSecret);
+
+            string accessToken = token.String("access_token");
+
+            Assert.False(string.IsNullOrEmpty(accessToken),
+                "前提: 専用 scope のアクセス トークンが取れること（error=" + (token.String("error") ?? "なし") + "）");
+
+            return await DynamicClientRegistration.RegisterAsync(owner, endpoint, accessToken, metadata);
         }
 
         #region 管理 API（RFC 7592。#307 の段階 2）

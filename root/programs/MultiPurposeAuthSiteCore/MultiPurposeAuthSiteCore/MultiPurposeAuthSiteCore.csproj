@@ -36,6 +36,10 @@
          NU1901（低重大度の脆弱性）を出していた。必要になったら、そのときに入れる。 -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageReference Include="log4net" Version="3.6.0" />
+    <!-- **LDAP の部品は、直接の参照で引き上げる**（#644）。**サイトは使わない**が、STS 専用モードの外のストアの実装（ExternalUserDirectoryType。#595・#643）が、
+         **サイトの deps.json に載る版を使う**。**推移的依存（Oracle.ManagedDataAccess.Core の 8.0.2）のままでは、Linux で libldap-2.5.so.0 を探し**、
+         libldap 2.6 だけを持つ Ubuntu 24.04（.NET 10 のイメージの土台）では、LDAP を引く実装が利用者を引くところで落ちていた。 -->
+    <PackageReference Include="System.DirectoryServices.Protocols" Version="10.0.16" />
   </ItemGroup>
 
   <!-- **DotNetCliToolReference（.NET Core 2.0 の頃の EF・SecretManager・CodeGeneration のツール）は外した**（#348）。

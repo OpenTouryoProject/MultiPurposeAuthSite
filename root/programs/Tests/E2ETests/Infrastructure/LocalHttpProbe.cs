@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/13  玄人 幸道         新規（#484。XXE で外へ取りに行かないこと・差し替えたメタデータを読ませることを測る）
+//*  2027/01/02  玄人 幸道         パスに、リダイレクトを返す口（Redirect）を足し、要求の本文を読み切ってから返すようにした（#658。上流の口がリダイレクトしたときを測る）
 //**********************************************************************************
 
 using System;
@@ -58,6 +59,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
         private readonly ConcurrentDictionary<string, Tuple<string, string>> _contents = new ConcurrentDictionary<string, Tuple<string, string>>();
         private readonly ConcurrentQueue<string> _hits = new ConcurrentQueue<string>();
+        private readonly ConcurrentDictionary<string, Tuple<int, string>> _redirects = new ConcurrentDictionary<string, Tuple<int, string>>();
 
         /// <summary>受ける URL の先頭（`http://127.0.0.1:<ポート>`。末尾の / は無い）</summary>
         public string BaseUrl { get; }
@@ -79,6 +81,17 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         public string Serve(string path, string contentType, string body)
         {
             this._contents[path] = Tuple.Create(contentType, body);
+            return this.BaseUrl + path;
+        }
+
+        /// <summary>パスに、リダイレクトの応答を登録する（#658）</summary>
+        /// <param name="path">パス（/ 始まり。クエリは含めない）</param>
+        /// <param name="statusCode">状態コード（307 など）</param>
+        /// <param name="location">Location の URL</param>
+        /// <returns>そのパスの URL</returns>
+        public string Redirect(string path, int statusCode, string location)
+        {
+            this._redirects[path] = Tuple.Create(statusCode, location);
             return this.BaseUrl + path;
         }
 
@@ -137,6 +150,75 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             }
         }
 
+        /// <summary>要求の本文（`Content-Length` の分）を読み切る。`Expect: 100-continue` なら先に `100 Continue` を返す（#658）</summary>
+        /// <param name="stream">NetworkStream</param>
+        /// <param name="buffer">読み込みの領域</param>
+        /// <param name="head">ここまでに読んだもの（頭と、続けて届いた本文の一部）</param>
+        /// <returns>Task</returns>
+        private static async Task DrainBodyAsync(NetworkStream stream, byte[] buffer, StringBuilder head)
+        {
+            string text = head.ToString();
+            int end = text.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+
+            if (end < 0)
+            {
+                return;
+            }
+
+            int length = 0;
+            bool expectContinue = false;
+
+            foreach (string line in text.Substring(0, end).Split(new[] { "\r\n" }, StringSplitOptions.None))
+            {
+                int colon = line.IndexOf(':');
+
+                if (colon <= 0)
+                {
+                    continue;
+                }
+
+                string name = line.Substring(0, colon).Trim();
+                string value = line.Substring(colon + 1).Trim();
+
+                if (string.Equals(name, "Content-Length", StringComparison.OrdinalIgnoreCase))
+                {
+                    int.TryParse(value, out length);
+                }
+                else if (string.Equals(name, "Expect", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(value, "100-continue", StringComparison.OrdinalIgnoreCase))
+                {
+                    expectContinue = true;
+                }
+            }
+
+            //  頭は ASCII で読んでいるので、本文の既に届いた分も 1 文字 1 バイトで数えられる。
+            int received = text.Length - (end + 4);
+
+            if (received >= length)
+            {
+                return;
+            }
+
+            if (expectContinue)
+            {
+                byte[] proceed = Encoding.ASCII.GetBytes("HTTP/1.1 100 Continue\r\n\r\n");
+                await stream.WriteAsync(proceed, 0, proceed.Length);
+                await stream.FlushAsync();
+            }
+
+            while (received < length)
+            {
+                int read = await stream.ReadAsync(buffer, 0, Math.Min(buffer.Length, length - received));
+
+                if (read <= 0)
+                {
+                    return;
+                }
+
+                received += read;
+            }
+        }
+
         /// <summary>1 つの接続で 1 要求を受けて返す</summary>
         /// <param name="tcp">TcpClient</param>
         /// <returns>Task</returns>
@@ -163,6 +245,10 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                         head.Append(Encoding.ASCII.GetString(buffer, 0, read));
                     }
 
+                    //  **本文（POST）を読み切ってから返す**（#658）。読まずに返して閉じると、本文を送っている最中の相手は、接続を切られたと見る。
+                    //    **.NET Framework の HttpClient は POST に `Expect: 100-continue` を付け、`100 Continue` を待ってから本文を送る**ので、先に返す。
+                    await LocalHttpProbe.DrainBodyAsync(stream, buffer, head);
+
                     string firstLine = head.ToString().Split(new[] { "\r\n" }, StringSplitOptions.None)[0];
                     string[] parts = firstLine.Split(' ');
                     string target = (parts.Length >= 2) ? parts[1] : "";
@@ -171,11 +257,20 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                     this._hits.Enqueue(path);
 
                     Tuple<string, string> content;
+                    Tuple<int, string> redirect;
                     byte[] body;
                     string status;
                     string type;
+                    string location = "";
 
-                    if (this._contents.TryGetValue(path, out content))
+                    if (this._redirects.TryGetValue(path, out redirect))
+                    {
+                        status = redirect.Item1 + " Redirect";
+                        type = "text/plain";
+                        body = Encoding.UTF8.GetBytes("redirect");
+                        location = "Location: " + redirect.Item2 + "\r\n";
+                    }
+                    else if (this._contents.TryGetValue(path, out content))
                     {
                         status = "200 OK";
                         type = content.Item1;
@@ -190,7 +285,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
                     byte[] header = Encoding.ASCII.GetBytes(
                         "HTTP/1.1 " + status + "\r\nContent-Type: " + type + "; charset=utf-8\r\nContent-Length: " + body.Length
-                        + "\r\nConnection: close\r\n\r\n");
+                        + "\r\n" + location + "Connection: close\r\n\r\n");
 
                     await stream.WriteAsync(header, 0, header.Length);
                     await stream.WriteAsync(body, 0, body.Length);

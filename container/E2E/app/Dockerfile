@@ -22,6 +22,13 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0
 
 WORKDIR /app
 
+# **LDAP のクライアントのライブラリ**（#641）。STS 専用モードの上流（stsldap）が、LDAP のサンプル
+#   （root/programs/Samples/LdapUserDirectory）の System.DirectoryServices.Protocols から使う（Linux では libldap を呼ぶ）。
+#   **ほかの IdP は使わない**（サンプルの DLL は bin に在るが、設定 ExternalUserDirectoryType を書いた上流だけが読む）。
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libldap2 \
+    && rm -rf /var/lib/apt/lists/*
+
 # **publish 済みの成果物を写す**（1_PublishIdP.ps1 が用意する）
 COPY publish/ ./
 

@@ -141,11 +141,23 @@
   <data name="ExternalLoginNeedsVerifiedEmail" xml:space="preserve">
     <value>この外部サービスがメール アドレスを検証済みと示さなかったため、既存のアカウントには結び付けませんでした。ローカル アカウントでサインインし、[ログインの管理] から追加してください。</value>
   </data>
+  <data name="SignupOnlyByIdFederation" xml:space="preserve">
+    <value>このドメインのメール アドレスのアカウントは、ここでは作れません。組織の ID プロバイダ（ID 連携）でサインインしてください。</value>
+  </data>
+  <data name="ResetPasswordOnlyByIdFederation" xml:space="preserve">
+    <value>このアカウントのパスワードは、ここでは決められません。組織の ID プロバイダ（ID 連携）でサインインしてください。</value>
+  </data>
+  <data name="ExternalLoginNeedsConfirmedLocalEmail" xml:space="preserve">
+    <value>このメール アドレスの既存のアカウントは、メール アドレスの確認が済んでいないため、このログインを結び付けませんでした。既存のアカウントのメール アドレスを確認してから（または管理者に問い合わせてから）、もう一度サインインしてください。</value>
+  </data>
   <data name="ExternalLoginNeedsLocalSignInForTwoFactor" xml:space="preserve">
     <value>この外部サービスのメール アドレスは、2 要素認証を使っている既存のアカウントのものなので、自動では結び付けませんでした。ローカル アカウントでサインインし（2 要素認証を通って）、[ログインの管理] から追加してください。</value>
   </data>
   <data name="ExternalLoginSignupDisabled" xml:space="preserve">
     <value>このサイトは、この外部サービスでのサインインで新しいアカウントを作りません。管理者にアカウントを作ってもらってから、サインインし直してください。</value>
+  </data>
+  <data name="SignInOnlyByIdFederation" xml:space="preserve">
+    <value>このアカウントは、メール アドレスのドメインに決められた外部サービスとの ID 連携でだけサインインできます。その外部サービスでサインインしてください。</value>
   </data>
   <data name="ExternalLoginValueTooLong" xml:space="preserve">
     <value>この外部サービスから受け取った値（メール アドレス・利用者名・識別子）が長すぎるため、アカウントを作成・結び付けできませんでした。</value>

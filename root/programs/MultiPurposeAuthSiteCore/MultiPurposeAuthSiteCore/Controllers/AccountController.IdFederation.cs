@@ -38,6 +38,12 @@
 //*  2026/12/18  玄人 幸道         上流の Token・UserInfo の口が https でなく、Open棟梁 の部品が送らずに断ったとき（ArgumentException）、500 にせずエラーの画面を出す（OpenTouryo#806。#577）
 //*  2026/12/29  玄人 幸道         受けるメソッドを GET と POST に明示した（.NET のコード分析の CA5395。#602）
 //*  2026/12/30  玄人 幸道         SAML2 の ID 連携の ACS が断ったときの操作ログに、理由の名前と要求の ID を足した（#631）
+//*  2026/12/31  玄人 幸道         上流の登録が作らないとした上流（create_users=false）からは、初めて来た利用者を作らずに断る（OIDC・SAML2。#633）
+//*  2026/12/31  玄人 幸道         ID 連携だけでサインインさせるドメインの利用者は、そのドメインを書いた上流からの ID 連携でだけサインインさせる（OIDC・SAML2。#639）
+//*  2026/12/31  玄人 幸道         メアドが未確認の既存の利用者には、メアドで自動に結び付けないようにした（#642）
+//*  2027/01/02  玄人 幸道         上流へ送る nonce を、暗号論的な乱数の 160 ビット（RandomToken）で作る（#647）
+//*  2027/01/02  玄人 幸道         上流の Token・UserInfo の口がリダイレクトし、Open棟梁 の部品が辿った応答を断ったとき（InvalidOperationException）、500 にせずエラーの画面を出す（OpenTouryo#889。#658）
+//*  2027/01/02  玄人 幸道         上流の Token・UserInfo の応答が読めない（リダイレクトを追わないので 3xx の空の本文など）とき、500 にせずエラーの画面を出す（#653）
 //**********************************************************************************
 
 /*
@@ -149,8 +155,9 @@ namespace MultiPurposeAuthSite.Controllers
             // redirect_uri
             string redirect_uri = Config.IdFederationRedirectEndpoint;
 
-            // nonce // 記号は入れない。
-            string nonce = GetPassword.Generate(20, 0);
+            // nonce（**暗号論的な乱数の 160 ビット**。小文字の base32 の 32 文字で、記号は入れない。#647）
+            //  **以前は英数字 20 文字（約 119 ビット）**で、ASVS 5.0.0 11.5.1 の 128 ビットに届かなかった。
+            string nonce = MultiPurposeAuthSite.Util.Sts.RandomToken.Create();
             this.SetIdFederationState(Const.IdFederationSigninNonce, nonce);
 
             // ID連携に必要なscope
@@ -242,6 +249,9 @@ namespace MultiPurposeAuthSite.Controllers
                     return View("Error");
                 }
 
+                //  **結び付けで、この上流から初めての利用者を作ってよいかを見る**（#633）。
+                this._idFederationUpstream = upstream;
+
                 // エラー応答を受け取る（#287）。
                 if (!string.IsNullOrEmpty(error))
                 {
@@ -312,6 +322,8 @@ namespace MultiPurposeAuthSite.Controllers
                     //   宛先のホストを自分の認可サーバへ書き換える。相手は上流の IdP なので、その配備では宛先が変わって壊れる。
                     //  **Open棟梁 の部品は、https（かループバックの http）でない口へは送らず、`ArgumentException` で断る**（OpenTouryo#806）。
                     //    **上流の設定の誤りなので、500 にせず、理由を残してエラーの画面にする**（#577。設定 `OAuth2AndOidcRequireHttps=false` で外せる）。
+                    //  **上流がリダイレクトした応答を部品が辿ったときも、`InvalidOperationException` で断る**（OpenTouryo#889）。
+                    //    **同じく 500 にせず、理由を残してエラーの画面にする**（#658）。**#653 で共有の HttpClient が追わなくなったので、ふつうは通らない**（備えとして残す）。
                     try
                     {
                         model.Response = await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
@@ -325,8 +337,35 @@ namespace MultiPurposeAuthSite.Controllers
 
                         return View("Error");
                     }
+                    catch (InvalidOperationException ex)
+                    {
+                        //  **上流がリダイレクトし、部品が辿った応答を断った**（OpenTouryo#889。#658）。
+                        //    **行には、リダイレクトと決めずに例外の型と文言を書く**（同じ型は、ほかの理由でも出る。部品の文言で見分ける）。
+                        //    **行に上流の鍵を入れる**（E2E の RT-658.1 が、この行で断った理由を確かめる）。
+                        Logging.MyOperationTrace(
+                            "The token request of the ID federation was refused by the framework (InvalidOperationException) [upstream: " + upstream.Key + "]: " + ex.Message);
 
-                    dic = JsonConvert.DeserializeObject<Dictionary<string, string>>(model.Response);
+                        return View("Error");
+                    }
+
+                    //  **読めない応答（空・JSON のオブジェクトでない）は、500 にせず、理由を残してエラーの画面にする**（#653）。
+                    //    **共有の HttpClient はリダイレクトを追わない**ので、上流が 3xx を返すと、部品はその本文（多くは空）を返す。
+                    try
+                    {
+                        dic = JsonConvert.DeserializeObject<Dictionary<string, string>>(model.Response ?? "");
+                    }
+                    catch (JsonException)
+                    {
+                        dic = null;
+                    }
+
+                    if (dic == null)
+                    {
+                        Logging.MyOperationTrace(
+                            "The token response of the ID federation could not be read [upstream: " + upstream.Key + "].");
+
+                        return View("Error");
+                    }
 
                     #endregion
 
@@ -473,7 +512,7 @@ namespace MultiPurposeAuthSite.Controllers
                     // Userinfoエンドポイントにアクセス。自己テストの WebAPI 呼び出し（SelfTestWebApi）は使わない（#246）。
                     //   SelfTestWebApi は、自己ホストをコンテナ化した配備（Windows 以外で OAuth2Containerizated* を設定）では、
                     //   宛先のホストを自分の認可サーバへ書き換える。相手は上流の IdP なので、その配備では宛先が変わって壊れる。
-                    //  **Token の口と同じく、https でない口は部品が断る**（OpenTouryo#806。#577）。
+                    //  **Token の口と同じく、https でない口と、リダイレクトを辿った応答は部品が断る**（OpenTouryo#806・#889。#577・#658）。
                     string response;
 
                     try
@@ -488,9 +527,35 @@ namespace MultiPurposeAuthSite.Controllers
 
                         return View("Error");
                     }
+                    catch (InvalidOperationException ex)
+                    {
+                        //  **上流がリダイレクトし、部品が辿った応答を断った**（OpenTouryo#889。#658）。
+                        //    **行には、リダイレクトと決めずに例外の型と文言を書く**（同じ型は、ほかの理由でも出る。部品の文言で見分ける）。
+                        //    **行に上流の鍵を入れる**（E2E の RT-658.1 が、この行で断った理由を確かめる）。
+                        Logging.MyOperationTrace(
+                            "The userinfo request of the ID federation was refused by the framework (InvalidOperationException) [upstream: " + upstream.Key + "]: " + ex.Message);
+
+                        return View("Error");
+                    }
 
                     // クレーム情報（ID情報とe-mail, name情報）を抽出
-                    jobj = (JObject)JsonConvert.DeserializeObject(response);
+                    //  **読めない応答（空・JSON のオブジェクトでない）は、500 にせず、理由を残してエラーの画面にする**（#653。Token の応答と同じ）。
+                    try
+                    {
+                        jobj = JsonConvert.DeserializeObject(response ?? "") as JObject;
+                    }
+                    catch (JsonException)
+                    {
+                        jobj = null;
+                    }
+
+                    if (jobj == null)
+                    {
+                        Logging.MyOperationTrace(
+                            "The userinfo response of the ID federation could not be read [upstream: " + upstream.Key + "].");
+
+                        return View("Error");
+                    }
 
                     // **連携キーは (issuer, sub)**（#140）。
                     //   `sub` は OIDC の標準なので、**どの OP とも連携できる。**
@@ -640,6 +705,15 @@ namespace MultiPurposeAuthSite.Controllers
                 return View("ExternalLoginFailure");
             }
 
+            // **ID 連携だけでサインインさせるドメインのメアドは、そのドメインを書いた上流からだけ受ける**（#639）。
+            //   **上流が返したメアドで見る**（初めての利用者を作る・メアドで結び付く経路）。結び付いた利用者は、下で利用者の行のメアドでも見る。
+            ActionResult refusedByDomain = this.RefuseIdFederationOnlyByOtherUpstream(email, null);
+
+            if (refusedByDomain != null)
+            {
+                return refusedByDomain;
+            }
+
             if (!string.IsNullOrWhiteSpace(email) && !string.IsNullOrWhiteSpace(name))
             {
                 // クレーム情報（e-mail, name情報）を取得できた。
@@ -649,6 +723,14 @@ namespace MultiPurposeAuthSite.Controllers
 
                 if (user != null)
                 {
+                    // **結び付いた利用者の行のメアドでも見る**（上流が返すメアドが、利用者の行と違うことがある。#639）。
+                    ActionResult refusedLinkedByDomain = this.RefuseIdFederationOnlyByOtherUpstream(user.Email, user);
+
+                    if (refusedLinkedByDomain != null)
+                    {
+                        return refusedLinkedByDomain;
+                    }
+
                     // 既存の外部ログインがある場合。
 
                     // ユーザーが既に外部ログインしている場合は、クレームをRemove, Addで更新し、
@@ -699,9 +781,24 @@ namespace MultiPurposeAuthSite.Controllers
                         // **新しい鍵（iss, sub）で登録する**（#140）。
                         UserLoginInfo externalLoginInfo = new UserLoginInfo(idpIssuer, federationKey, idpIssuer);
 
+                        AccountLinkCheck linkCheck = AccountLink.CheckLinkToExistingUser(emailVerified, user.EmailConfirmed);
+
+                        // **結び付ける先の利用者のメアドが未確認なら、結び付けない**（#642）。
+                        //   **未確認の利用者は、メアドの持ち主が作ったとは限らない**（サインアップは、確認の前にパスワードを決めさせる）。
+                        if (linkCheck == AccountLinkCheck.NeedsConfirmedLocalEmail)
+                        {
+                            Logging.MyOperationTrace(string.Format(
+                                "Rejected linking an ID federation login to {0}({1}) "
+                                + "because the email address of the existing user is not confirmed.",
+                                user.Id, user.UserName));
+
+                            ViewBag.Reason = Resources.AccountViews.ExternalLoginNeedsConfirmedLocalEmail;
+
+                            return View("ExternalLoginFailure");
+                        }
+
                         // **メアドを鍵にして既存アカウントに結ぶなら、検証済みでなければならない**（#140）。
-                        if (AccountLink.CheckLinkToExistingUser(emailVerified)
-                                == AccountLinkCheck.NeedsVerifiedEmail)
+                        if (linkCheck == AccountLinkCheck.NeedsVerifiedEmail)
                         {
                             // **結び付けない。** 画面に理由を出し、明示的な追加へ誘導する。
                             Logging.MyOperationTrace(string.Format(
@@ -767,6 +864,18 @@ namespace MultiPurposeAuthSite.Controllers
                         // サインアップ済みでない → サインアップから行なう。
                         // If the user does not have an account, then prompt the user to create an account
                         // ユーザがアカウントを持っていない場合、アカウントを作成するようにユーザに促します。
+
+                        // **上流の登録が作らないとした上流からは、初めての利用者を作らない**（#633。`create_users`）。
+                        //   その上流の利用者は、事前に登録（ID の同期）しておき、上のメアドの結び付けでサインインする。
+                        if (!AccountLink.MayCreateUserOnIdFederation(this._idFederationUpstream))
+                        {
+                            Logging.MyOperationTrace(string.Format(
+                                "Rejected creating a user by an ID federation because the upstream ({0}) does not create users. (create_users)",
+                                this._idFederationUpstream == null ? "" : this._idFederationUpstream.Key));
+
+                            ViewBag.Reason = Resources.AccountViews.ExternalLoginSignupDisabled;
+                            return View("ExternalLoginFailure");
+                        }
 
                         // 外部ログイン プロバイダのユーザー情報でユーザを作成
                         // **利用者名とメアドを別に渡す**（#151）。
@@ -1006,6 +1115,9 @@ namespace MultiPurposeAuthSite.Controllers
                 return View("Error");
             }
 
+            //  **結び付けで、この上流から初めての利用者を作ってよいかを見る**（#633）。
+            this._idFederationUpstream = upstream;
+
             #endregion
 
             #region 応答の検証
@@ -1213,6 +1325,15 @@ namespace MultiPurposeAuthSite.Controllers
                 return View("ExternalLoginFailure");
             }
 
+            // **ID 連携だけでサインインさせるドメインのメアドは、そのドメインを書いた上流からだけ受ける**（#639）。
+            //   **上流が返したメアドで見る**（初めての利用者を作る・メアドで結び付く経路）。結び付いた利用者は、下で利用者の行のメアドでも見る。
+            ActionResult refusedByDomain = this.RefuseIdFederationOnlyByOtherUpstream(email, null);
+
+            if (refusedByDomain != null)
+            {
+                return refusedByDomain;
+            }
+
             Claim nameClaim = new Claim(OAuth2AndOIDCConst.UrnSubjectClaim, federationKey);
             Claim emailClaim = new Claim(OAuth2AndOIDCConst.UrnEmailClaim, email);
 
@@ -1221,6 +1342,14 @@ namespace MultiPurposeAuthSite.Controllers
 
             if (user != null)
             {
+                // **結び付いた利用者の行のメアドでも見る**（上流が返すメアドが、利用者の行と違うことがある。#639）。
+                ActionResult refusedLinkedByDomain = this.RefuseIdFederationOnlyByOtherUpstream(user.Email, user);
+
+                if (refusedLinkedByDomain != null)
+                {
+                    return refusedLinkedByDomain;
+                }
+
                 // 既存の外部ログインがある場合。
                 // **同じ種類の古いクレームを消してから足す**（#294）。
                 idResult = await this.ReplaceClaimAsync(user, emailClaim);
@@ -1264,9 +1393,24 @@ namespace MultiPurposeAuthSite.Controllers
                 // **新しい鍵（iss, sub）で登録する**（#140）。
                 UserLoginInfo externalLoginInfo = new UserLoginInfo(idpIssuer, federationKey, idpIssuer);
 
+                AccountLinkCheck linkCheck = AccountLink.CheckLinkToExistingUser(emailVerified, user.EmailConfirmed);
+
+                // **結び付ける先の利用者のメアドが未確認なら、結び付けない**（#642）。
+                //   **未確認の利用者は、メアドの持ち主が作ったとは限らない**（サインアップは、確認の前にパスワードを決めさせる）。
+                if (linkCheck == AccountLinkCheck.NeedsConfirmedLocalEmail)
+                {
+                    Logging.MyOperationTrace(string.Format(
+                        "Rejected linking a SAML2 ID federation login to {0}({1}) "
+                        + "because the email address of the existing user is not confirmed.",
+                        user.Id, user.UserName));
+
+                    ViewBag.Reason = Resources.AccountViews.ExternalLoginNeedsConfirmedLocalEmail;
+
+                    return View("ExternalLoginFailure");
+                }
+
                 // **メアドを鍵にして既存アカウントに結ぶなら、検証済みでなければならない**（#140）。
-                if (AccountLink.CheckLinkToExistingUser(emailVerified)
-                        == AccountLinkCheck.NeedsVerifiedEmail)
+                if (linkCheck == AccountLinkCheck.NeedsVerifiedEmail)
                 {
                     // **結び付けない。** 画面に理由を出し、明示的な追加へ誘導する。
                     Logging.MyOperationTrace(string.Format(
@@ -1327,6 +1471,18 @@ namespace MultiPurposeAuthSite.Controllers
             else
             {
                 // サインアップ済みでない → サインアップから行なう。
+
+                // **上流の登録が作らないとした上流からは、初めての利用者を作らない**（#633。`create_users`）。
+                //   その上流の利用者は、事前に登録（ID の同期）しておき、上のメアドの結び付けでサインインする。
+                if (!AccountLink.MayCreateUserOnIdFederation(this._idFederationUpstream))
+                {
+                    Logging.MyOperationTrace(string.Format(
+                        "Rejected creating a user by an ID federation because the upstream ({0}) does not create users. (create_users)",
+                        this._idFederationUpstream == null ? "" : this._idFederationUpstream.Key));
+
+                    ViewBag.Reason = Resources.AccountViews.ExternalLoginSignupDisabled;
+                    return View("ExternalLoginFailure");
+                }
 
                 // 外部ログイン プロバイダのユーザー情報でユーザを作成
                 // **利用者名とメアドを別に渡す**（#151）。
@@ -1502,6 +1658,35 @@ namespace MultiPurposeAuthSite.Controllers
 
         /// <summary>ID 連携を始めた画面の ReturnUrl（結び付けの前に、途中の状態から読み出しておく）</summary>
         private string _idFederationReturnUrl = null;
+
+        /// <summary>戻りを受けた上流の登録（結び付けで、初めての利用者を作ってよいかを見る。#633）</summary>
+        private IdFederationUpstream _idFederationUpstream = null;
+
+        /// <summary>
+        /// ID 連携だけでサインインさせるドメインのメアドを、そのドメインを書いていない上流から受けたら断る（#639）
+        /// </summary>
+        /// <param name="email">メアド（上流が返した値か、結び付いた利用者の行の値）</param>
+        /// <param name="user">結び付いた利用者（まだ分からなければ null。ログに出すだけ）</param>
+        /// <returns>断るなら理由の画面、受けるなら null</returns>
+        /// <remarks>
+        /// **上流の側の認証（2FA・無効化）を、同じメアドを名乗れるほかの上流で越えさせない**（`AccountLink.MaySignInByIdFederation`）。
+        /// **ドメインがどの上流の `email_domains` にも入らなければ、何もしない**（以前と同じ）。
+        /// </remarks>
+        private ActionResult RefuseIdFederationOnlyByOtherUpstream(string email, ApplicationUser user)
+        {
+            if (AccountLink.MaySignInByIdFederation(email, this._idFederationUpstream))
+            {
+                return null;
+            }
+
+            Logging.MyOperationTrace(string.Format(
+                "Rejected an ID federation sign-in {0}by the upstream ({1}) because the domain of the e-mail address signs in only by an ID federation with other upstreams. (email_domains)",
+                user == null ? "" : string.Format("of {0}({1}) ", user.Id, user.UserName),
+                this._idFederationUpstream == null ? "" : this._idFederationUpstream.Key));
+
+            ViewBag.Reason = Resources.AccountViews.SignInOnlyByIdFederation;
+            return View("ExternalLoginFailure");
+        }
 
         /// <summary>サインインの auth_time にする、上流の認証時刻（`DecideIdFederationAuthTime` が決める。無ければ今。#563）</summary>
         private DateTime? _idFederationAuthTime = null;

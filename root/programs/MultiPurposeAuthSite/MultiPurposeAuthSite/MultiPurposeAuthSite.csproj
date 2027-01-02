@@ -602,6 +602,7 @@
     <Content Include="Views\SoftwareStatementAdmin\Edit.cshtml" />
     <Content Include="Views\SoftwareStatementAdmin\Index.cshtml" />
     <Content Include="Views\UsersAdmin\Create.cshtml" />
+    <Content Include="Views\UsersAdmin\Import.cshtml" />
     <Content Include="Views\UsersAdmin\Delete.cshtml" />
     <Content Include="Views\UsersAdmin\Details.cshtml" />
     <Content Include="Views\UsersAdmin\Edit.cshtml" />

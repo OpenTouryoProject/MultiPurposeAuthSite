@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/15  玄人 幸道         新規（サインアウトするテストを、共有のテスト利用者から外す。#559）
+//*  2026/12/31  玄人 幸道         メアドのドメインを指定して作れるようにした（#639）
 //**********************************************************************************
 
 using System;
@@ -66,18 +67,23 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <summary>利用者名</summary>
         public string UserName { get; private set; }
 
+        /// <summary>メアドのドメイン（既定は example.com）</summary>
+        private readonly string _emailDomain;
+
         /// <summary>メアド</summary>
-        public string Email { get { return this.UserName + "@example.com"; } }
+        public string Email { get { return this.UserName + "@" + this._emailDomain; } }
 
         /// <summary>コンストラクタ</summary>
         /// <param name="test">テスト</param>
         /// <param name="targetKey">対象</param>
         /// <param name="userName">利用者名</param>
-        private ThrowawayUser(TargetTestBase test, string targetKey, string userName)
+        /// <param name="emailDomain">メアドのドメイン</param>
+        private ThrowawayUser(TargetTestBase test, string targetKey, string userName, string emailDomain)
         {
             this._test = test;
             this.TargetKey = targetKey;
             this.UserName = userName;
+            this._emailDomain = emailDomain;
         }
 
         /// <summary>管理画面から利用者を作る</summary>
@@ -85,7 +91,18 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
         /// <param name="targetKey">対象</param>
         /// <param name="prefix">利用者名の接頭辞（どのテストが作ったかが分かるように）</param>
         /// <returns>ThrowawayUser</returns>
-        public static async Task<ThrowawayUser> CreateAsync(TargetTestBase test, string targetKey, string prefix)
+        public static Task<ThrowawayUser> CreateAsync(TargetTestBase test, string targetKey, string prefix)
+        {
+            return ThrowawayUser.CreateAsync(test, targetKey, prefix, "example.com");
+        }
+
+        /// <summary>管理画面から、メアドのドメインを指定して利用者を作る（#639）</summary>
+        /// <param name="test">テスト</param>
+        /// <param name="targetKey">対象</param>
+        /// <param name="prefix">利用者名の接頭辞</param>
+        /// <param name="emailDomain">メアドのドメイン</param>
+        /// <returns>ThrowawayUser</returns>
+        public static async Task<ThrowawayUser> CreateAsync(TargetTestBase test, string targetKey, string prefix, string emailDomain)
         {
             string userName = prefix + Guid.NewGuid().ToString("N").Substring(0, 8);
 
@@ -94,12 +111,12 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
                 await admin.SignInAsAdministratorAsync();
                 await UsersAdmin.SkipIfLockedDownAsync(admin);
 
-                HttpResponseMessage created = await UsersAdmin.CreateAsync(admin, userName, userName + "@example.com", "User");
+                HttpResponseMessage created = await UsersAdmin.CreateAsync(admin, userName, userName + "@" + emailDomain, "User");
                 Assert.True(created.StatusCode == HttpStatusCode.Found || created.StatusCode == HttpStatusCode.Redirect,
                     "前提: 使い捨ての利用者を作れること（HTTP " + (int)created.StatusCode + "）");
             }
 
-            return new ThrowawayUser(test, targetKey, userName);
+            return new ThrowawayUser(test, targetKey, userName, emailDomain);
         }
 
         /// <summary>この利用者を既定の利用者にした IdPClient を返す</summary>

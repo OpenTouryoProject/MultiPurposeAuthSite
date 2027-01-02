@@ -21,6 +21,7 @@
 //*  2026/11/03  玄人 幸道         画面からの更新も、競合したら読み直して、変えた項目だけを当て直す（#331）
 //*  2026/12/15  玄人 幸道         WebAuthn の登録の userVerification を、要求の値ではなく required に固定した（#561）
 //*  2026/12/18  玄人 幸道         パスキーの登録・削除で SecurityStamp を変え、削除で今のパスワードを確かめるようにした（OWASP ASVS 5.0.0 7.4.3・7.5.1。#568）
+//*  2026/12/31  玄人 幸道         ID 連携の上流で管理する利用者（email_domains）に、AddWebAuthnData・DeleteGdprPersonalData を断るようにした（#641）
 //**********************************************************************************
 
 /*
@@ -242,6 +243,13 @@ namespace MultiPurposeAuthSite.Controllers
         [HttpGet]
         public async Task<ActionResult> AddWebAuthnData()
         {
+            // **ID 連携の上流で管理する利用者には、させない**（#641。`email_domains`）。
+            ActionResult refused = await this.RefuseIfOnlyByIdFederationAsync(nameof(AddWebAuthnData));
+            if (refused != null)
+            {
+                return refused;
+            }
+
             if ((Config.FIDOServerMode == FIDO.EnumFidoType.WebAuthn)
                 && Config.EnableEditingOfUserAttribute)
             {
@@ -276,6 +284,13 @@ namespace MultiPurposeAuthSite.Controllers
         [ValidateAntiForgeryToken]
         public async Task<ActionResult> AddWebAuthnData(string fido2Data, string sequenceNo, string password)
         {
+            // **ID 連携の上流で管理する利用者には、させない**（#641。`email_domains`）。
+            ActionResult refused = await this.RefuseIfOnlyByIdFederationAsync(nameof(AddWebAuthnData));
+            if (refused != null)
+            {
+                return refused;
+            }
+
             if ((Config.FIDOServerMode == FIDO.EnumFidoType.WebAuthn)
                 && Config.EnableEditingOfUserAttribute)
             {
@@ -543,6 +558,13 @@ namespace MultiPurposeAuthSite.Controllers
         [ValidateAntiForgeryToken]
         public async Task<ActionResult> DeleteGdprPersonalData()
         {
+            // **ID 連携の上流で管理する利用者には、させない**（#641。`email_domains`）。
+            ActionResult refused = await this.RefuseIfOnlyByIdFederationAsync(nameof(DeleteGdprPersonalData));
+            if (refused != null)
+            {
+                return refused;
+            }
+
             if (Config.CanUseGdprFunction)
             //&& Config.EnableEditingOfUserAttribute)
             {

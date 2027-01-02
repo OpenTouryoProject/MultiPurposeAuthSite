@@ -34,6 +34,7 @@
 //*  2026/12/20  玄人 幸道         RT-596.1（STS 専用モードの GDPR の個人データの削除）を足した（#596）
 //*  2026/12/21  玄人 幸道         RT-595.3 を、サインアウトの前の refresh_token が使えるままであることを確かめる形に直した（#579）
 //*  2026/12/21  玄人 幸道         STS 専用モードで、セッションを一覧して 1 つ終える RT-579.6 を足した（#579）
+//*  2026/12/31  玄人 幸道         認可・ROPC・サインインの確かめの部品を、LDAP の上流のテスト（LdapUpstreamTests）から使えるようにした（#641）
 //**********************************************************************************
 
 using System;
@@ -838,7 +839,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         /// <summary>STS 専用モードのコンテナであることを確かめる</summary>
         /// <param name="client">IdPClient</param>
-        private static void AssertStsOnly(IdPClient client)
+        internal static void AssertStsOnly(IdPClient client)
         {
             foreach (string key in new string[] {
                 "EnableSignupProcess", "EnableEditingOfUserAttribute", "EnableAdministrationOfUsersAndRoles" })
@@ -859,7 +860,8 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
         /// <summary>認可要求のパラメタ（認可コード・openid・offline_access）</summary>
         /// <returns>パラメタ</returns>
-        private static Dictionary<string, string> AuthorizeParameters()
+        /// <remarks>**stsldap にも、同じクライアントを登録してある**（compose。LdapUpstreamTests も使う。#641）</remarks>
+        internal static Dictionary<string, string> AuthorizeParameters()
         {
             return new Dictionary<string, string>()
             {
@@ -887,7 +889,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="client">IdPClient</param>
         /// <param name="authz">認可応答</param>
         /// <returns>sub</returns>
-        private static async Task<string> SubOfCodeAsync(IdPClient client, AuthZResponse authz)
+        internal static async Task<string> SubOfCodeAsync(IdPClient client, AuthZResponse authz)
         {
             JsonResponse token = await StsOnlySignInTests.ExchangeAsync(client, authz);
             string idToken = token.String("id_token");
@@ -945,7 +947,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// **STS 専用モードでは、属性の編集（`EnableEditingOfUserAttribute`）を閉じているので、画面はエラーになる。**
         /// **サインインしていなければ、サインインの画面へのリダイレクトになる**ので、それで見分ける。
         /// </remarks>
-        private static async Task<bool> IsNotSentToSignInAsync(IdPClient client)
+        internal static async Task<bool> IsNotSentToSignInAsync(IdPClient client)
         {
             HttpResponseMessage res = await client.GetAsync("/Manage/Index");
 
@@ -1034,7 +1036,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <param name="userName">利用者名</param>
         /// <param name="password">パスワード</param>
         /// <returns>応答</returns>
-        private static Task<JsonResponse> PasswordGrantAsync(IdPClient client, string userName, string password)
+        internal static Task<JsonResponse> PasswordGrantAsync(IdPClient client, string userName, string password)
         {
             return client.TokenWithBasicAuthAsync(new Dictionary<string, string>()
             {

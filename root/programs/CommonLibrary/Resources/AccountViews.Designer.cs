@@ -169,6 +169,33 @@ namespace MultiPurposeAuthSite.Resources {
         }
         
         /// <summary>
+        ///   Accounts with this e-mail domain cannot be created here. Please sign in through the identity provider of your organization (ID federation). に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string SignupOnlyByIdFederation {
+            get {
+                return ResourceManager.GetString("SignupOnlyByIdFederation", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   The password of this account cannot be set here. Please sign in through the identity provider of your organization (ID federation). に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string ResetPasswordOnlyByIdFederation {
+            get {
+                return ResourceManager.GetString("ResetPasswordOnlyByIdFederation", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   The existing account with this e-mail address has not confirmed its e-mail address, so this login was not linked to it. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string ExternalLoginNeedsConfirmedLocalEmail {
+            get {
+                return ResourceManager.GetString("ExternalLoginNeedsConfirmedLocalEmail", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   This service did not confirm that your e-mail address is verified, so it was not linked to the existing account. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string ExternalLoginNeedsVerifiedEmail {
@@ -183,6 +210,15 @@ namespace MultiPurposeAuthSite.Resources {
         public static string ExternalLoginSignupDisabled {
             get {
                 return ResourceManager.GetString("ExternalLoginSignupDisabled", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   This account signs in only through ID federation with the service designated for its e-mail domain. Sign in with that service. に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string SignInOnlyByIdFederation {
+            get {
+                return ResourceManager.GetString("SignInOnlyByIdFederation", resourceCulture);
             }
         }
         

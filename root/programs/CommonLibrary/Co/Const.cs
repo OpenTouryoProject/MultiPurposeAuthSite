@@ -73,6 +73,7 @@
 //*  2026/12/15  玄人 幸道         利用者の関わらないトークンの印のクレーム ClientTokenClaim を足した（RFC 9700 §4.15.1。#544）
 //*  2026/12/17  玄人 幸道         refresh_token の一族の最初の発行の時刻のクレーム RefreshFamilyIssuedAtClaim を足した（ASVS 5.0.0 10.4.8。#556）
 //*  2026/12/20  玄人 幸道         SelfTestScopes の remarks の scopes を scope に直した（#589）
+//*  2027/01/01  玄人 幸道         SAML2 の persistent の NameID の Sector の接頭辞（SectorSamlPrefix）を足した（#646）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Util.Sts;
@@ -645,6 +646,14 @@ namespace MultiPurposeAuthSite.Co
         /// **管理画面は、この接頭辞で始まる `client_id` を作らない**（動的登録の `client_id` は発行するので当たらない）。
         /// </remarks>
         public const string SectorHostPrefix = "host:";
+
+        /// <summary>SAML2 の persistent の NameID の Sector に付ける接頭辞（#646）</summary>
+        /// <remarks>
+        /// **Sector の表（`SubjectIdentifier`）を、OIDC の sub と SAML2 の persistent の NameID で分け合う**（`PPIDExtension.SamlSectorOf`）。
+        /// **接頭辞で名前を分ける** — **分けないと、同じ登録が OIDC と SAML2 を兼ねるとき、OIDC の sub（public なら利用者 ID そのもの）が NameID として出る。**
+        /// **管理画面は、この接頭辞で始まる `client_id` を作らない**（`SectorHostPrefix` と同じ）。
+        /// </remarks>
+        public const string SectorSamlPrefix = "saml:";
 
         /// <summary>Sector にできるホスト名の長さの上限（#364）</summary>
         /// <remarks>**Sector の列は 256 文字**（`SubjectIdentifier.Sector`）。接頭辞の分を引く。</remarks>

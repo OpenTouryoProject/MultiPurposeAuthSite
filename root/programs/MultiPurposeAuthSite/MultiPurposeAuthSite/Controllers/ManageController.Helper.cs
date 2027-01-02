@@ -24,6 +24,7 @@
 //*                                ほかの操作でも使う・メールの間隔を宛先ごとに数える・メアドの変更を変更前のメアドにも
 //*                                知らせる・クレームの入れ替えを発行元ごとに（#294）
 //*  2026/12/29  玄人 幸道         メールのリンクを、要求の Host ではなく設定のサイトの URL から作る（MailLink。#624）
+//*  2026/12/31  玄人 幸道         ID 連携の上流で管理する利用者に、アカウントを作る・変える操作を断る部品（RefuseIfOnlyByIdFederationAsync）を足した（#641）
 //**********************************************************************************
 
 /*
@@ -43,6 +44,7 @@ using System;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
+using System.Web.Mvc;
 
 using Microsoft.Owin.Security;
 using Microsoft.AspNet.Identity;
@@ -126,6 +128,39 @@ namespace MultiPurposeAuthSite.Controllers
         private void WriteAuthTime()
         {
             Response.Cookies[Config.AuthTimeCookieName].Value = AuthTimeCookie.ProtectAuthTime(DateTime.UtcNow);
+        }
+
+        #endregion
+
+        #region ID 連携の上流で管理する利用者
+
+        /// <summary>
+        /// ID 連携の上流で管理する利用者（上流の登録の `email_domains` に入るドメインのメアド）に、
+        /// 下流でアカウントを作る・変える操作をさせない（#641）。
+        /// </summary>
+        /// <param name="operation">操作の名前（操作ログに書く）</param>
+        /// <returns>断るなら、管理画面の先頭へ理由を付けて戻す結果。断らないなら null</returns>
+        /// <remarks>
+        /// **断る操作**は、パスワードの設定・変更、ほかのサインインの手段の追加（パスキー・外部ログイン）、
+        /// 利用者名の変更、アカウントの削除（`AccountLink.MayManageAccountWithoutIdFederation`）。**GET の画面も断る**（入力させてから断らない）。
+        /// **同意の取り消し・セッションの終わり・個人データの参照は断らない。**
+        /// **2FA（電話・認証アプリ）の有効化も断らない**（人の判断。2FA は単独でサインインに使えず、ID 連携のサインインでも求める（#562）ので、上流を越える手段にならない。
+        /// 断ると、2FA を求める配備（`RequireTwoFactorFor`。#569）で、その利用者が先へ進めなくなる）。
+        /// </remarks>
+        private async Task<ActionResult> RefuseIfOnlyByIdFederationAsync(string operation)
+        {
+            ApplicationUser user = await UserManager.FindByIdAsync(User.Identity.GetUserId());
+
+            if (user == null || AccountLink.MayManageAccountWithoutIdFederation(user.Email))
+            {
+                return null;
+            }
+
+            Logging.MyOperationTrace(string.Format(
+                "Rejected '{0}' of {1}({2}), because the domain of the e-mail address signs in only by an ID federation. (email_domains)",
+                operation, user.Id, user.UserName));
+
+            return RedirectToAction("Index", new { Message = EnumManageMessageId.AccountChangeOnlyByIdFederation });
         }
 
         #endregion

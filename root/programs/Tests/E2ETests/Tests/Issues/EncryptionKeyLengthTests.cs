@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/10  玄人 幸道         新規（#482）
+//*  2027/01/01  玄人 幸道         EC の鍵を、画面の POST ではなく動的登録の jwks で入れるようにした（#648）
 //**********************************************************************************
 
 using System;
@@ -95,7 +96,7 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                 Assert.True(created.StatusCode == HttpStatusCode.Found || created.StatusCode == HttpStatusCode.Redirect,
                     "前提: 利用者を作れること");
 
-                r.Target("管理画面（/Manage/AddSaml2OAuth2Data）で登録した fapi2 のクライアント（private_key_jwt。認証は EC の鍵、暗号化は RSA の鍵）"
+                r.Target("動的登録（jwks に EC の鍵）→ 管理画面（/Manage/AddSaml2OAuth2Data）で fapi2 に直したクライアント（private_key_jwt。認証は EC の鍵、暗号化は RSA の鍵）"
                     + " → POST /par → GET /authorize → POST /token（ES256 の client_assertion ＋ DPoP）");
 
                 try
@@ -163,22 +164,39 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
         /// <returns>トークン エンドポイントの応答</returns>
         private static async Task<JsonResponse> ExchangeAsync(TestReport r, IdPClient client, RSA rsa)
         {
-            //  **列が持つのは「JWK 1 本を Base64URL にしたもの」**（`JwtUtil.EncodeRegisteredJwk`）。**画面は入力をそのまま保存する。**
-            (string ClientId, string ClientSecret) registered =
-                await ManageClientRegistration.RegisterWithSecretAsync(client, new Dictionary<string, string>()
-                {
-                    { "RedirectUriCode", EncryptionKeyLengthTests.RedirectUri },
-                    { "ClientMode", "fapi2" },
-                    { "TokenEndpointAuthMethod", "private_key_jwt" },
-                    { "JwkRsaPublickey", EncryptionKeyLengthTests.Registered(EncryptionKeyLengthTests.PublicJwkOf(rsa)) },
-                    { "JwkECDsaPublickey", EncryptionKeyLengthTests.Registered(JwsSigner.PublicEcJwk(client)) }
-                });
+            //  **EC の公開鍵は、画面に欄が無い**ので、**動的登録の `jwks` で入れる**（#648 で、画面の POST からは入らなくした。
+            //    以前は、画面の POST に欄の無い `JwkECDsaPublickey` を足して入れていた）。
+            //    **登録種別（fapi2）と暗号化の RSA の鍵は、画面で直す**（動的登録は登録種別を normal に決める。
+            //    **画面の保存は、欄の無い EC の鍵を現行の行から持ち越す**。`RT-307.28`）。
+            JsonResponse created = await DynamicClientRegistration.RegisterOwnedAsync(client,
+                "{\"redirect_uris\":[\"" + EncryptionKeyLengthTests.RedirectUri + "\"],"
+                + "\"token_endpoint_auth_method\":\"private_key_jwt\","
+                + "\"jwks\":{\"keys\":[" + JwsSigner.PublicEcJwk(client) + "]}}");
 
-            Assert.False(string.IsNullOrEmpty(registered.ClientId), "前提: 管理画面でクライアントを登録できること");
+            Assert.True((int)created.StatusCode == 201, "前提: 動的登録で EC の鍵を登録できること（HTTP " + (int)created.StatusCode + "）");
+
+            string clientId = created.String("client_id");
+
+            //  **列が持つのは「JWK 1 本を Base64URL にしたもの」**（`JwtUtil.EncodeRegisteredJwk`）。**画面は入力をそのまま保存する。**
+            Dictionary<string, string> form = ManageClientRegistration.Harvest(
+                await ManageClientRegistration.OpenEditAsync(client, clientId));
+
+            form["RedirectUriCode"] = EncryptionKeyLengthTests.RedirectUri;
+            form["ClientMode"] = "fapi2";
+            form["TokenEndpointAuthMethod"] = "private_key_jwt";
+            form["JwkRsaPublickey"] = EncryptionKeyLengthTests.Registered(EncryptionKeyLengthTests.PublicJwkOf(rsa));
+
+            await ManageClientRegistration.PostAsync(client, form, "submit.Add");
+
+            Dictionary<string, string> saved = ManageClientRegistration.Harvest(
+                await ManageClientRegistration.OpenEditAsync(client, clientId));
+
+            Assert.True(ManageClientRegistration.Value(saved, "ClientMode") == "fapi2",
+                "前提: 管理画面で fapi2 の登録に直せること（ClientMode=" + (ManageClientRegistration.Value(saved, "ClientMode") ?? "（無い）") + "）");
 
             ClientRegistration reg = new ClientRegistration()
             {
-                ClientId = registered.ClientId,
+                ClientId = clientId,
                 RedirectUri = EncryptionKeyLengthTests.RedirectUri
             };
 

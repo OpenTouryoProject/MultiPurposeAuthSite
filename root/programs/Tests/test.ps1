@@ -765,6 +765,11 @@ function Set-IdFederationEnv
     $env:IdFederationSaml2IssuerId = 'https://ssoauth.opentouryo.com'
     $env:IdFederationSaml2CerFilePath = $script:X509Dir + '/SHA256RSA_Upstream.cer'
 
+    # **ID 連携だけでサインインさせるメアドのドメイン**（#639）。
+    #   **テスト専用のドメイン**なので、ほかのテストの利用者（@example.com）には効かない。
+    #   RT-639.* が、このドメインの利用者で、パスワード・ROPC・パスキーを断り、既定の上流からの ID 連携では入れることを測る。
+    $env:IdFederationEmailDomains = 'e2e639.example'
+
     # **user store の秘密を暗号化する鍵**（#297）。
     #   **既定の通しを「暗号化した状態」で回す**（`RT-297.*` が、その往復を測る）。
     #   **値はテスト用**で、**出力しない**（他の秘密と同じ扱い。`14_TESTING.md` 9 節）。

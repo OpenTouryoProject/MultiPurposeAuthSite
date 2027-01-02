@@ -31,6 +31,7 @@
 //*  2026/10/23  玄人 幸道         新規（Config.cs から partial に分割。#294）
 //*  2026/12/10  玄人 幸道         RequestObjectMaxCount を足した（預ける口の件数の上限。#511）
 //*  2026/12/10  玄人 幸道         RequestObjectMaxLength を足した（預ける要求 1 件の大きさの上限。#513）
+//*  2027/01/02  玄人 幸道         SaltParameter の説明に、使い道と値の前提を足した（#649）
 //**********************************************************************************
 
 using System;
@@ -47,9 +48,15 @@ namespace MultiPurposeAuthSite.Co
 
         /// <summary>
         /// 本サイトでSaltとして機能する値
-        /// - PPID生成に使用するSalt
-        /// - 外部ログイン追加時のXSRF防止
+        /// - PPID生成に使用するSalt（pairwise の `sub`・SAML2 の persistent の NameID の HMAC-SHA256 の鍵の元。#646）
+        /// - 外部ログイン追加時のXSRF防止（net48 版。偽造防止の値を置く名前に使う）
         /// </summary>
+        /// <remarks>
+        /// **値は、暗号論的な乱数で作った 128 ビット以上（base64 で 22 文字以上）にし、配備ごとに別の値にする**（#649）。
+        /// **推測されると、ほかのサイトが同じ pairwise の `sub` を作れる**（Sector ごとに分ける目的が崩れる）。
+        /// **値を替えても、出した `sub` は変わらない**（表に記録した値を返す。#646）。変わるのは、記録の無い組に新しく出す値である。
+        /// 本番らしい構成（`mem` でないストア）で、短い（空を含む）か雛形の値なら、起動時に警告する（`ProductionCheck.ServerSecretWarnings`）。
+        /// </remarks>
         public static string SaltParameter
         {
             get

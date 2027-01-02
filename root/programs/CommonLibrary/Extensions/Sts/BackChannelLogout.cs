@@ -34,6 +34,7 @@
 //*  2026/11/18  玄人 幸道         専用の HttpClient を作るときの例外を覚えないようにした（LazyThreadSafetyMode.PublicationOnly。#406）
 //*  2026/11/25  玄人 幸道         動的登録したクライアントへは、行き先のアドレスを確かめて送るようにした（OutboundUrlPolicy。#426）
 //*  2026/12/29  玄人 幸道         .NET のコード分析のセキュリティの規則の警告を、理由を書いて抑えた（#602）
+//*  2027/01/01  玄人 幸道         相手の証明書の失効を確かめるかを、設定 CheckCertificateRevocationForBackChannelLogout で選ぶ（#618）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -342,6 +343,7 @@ namespace MultiPurposeAuthSite.Extensions.Sts
         /// - **OP のクライアント証明書は持たない**（RP は `logout_token` の署名で OP を確かめる。共有の HttpClient は持つので、RP が求めれば提示しえた）
         /// - **リダイレクトを追わない**（RP は 200 を返す。POST を別の場所へ移させない）
         /// - **時間と大きさの上限**（#375）。要求ごとの上限（`Timeout`。10 秒）が先に効く
+        /// - **相手の証明書の失効を確かめるかは、設定 `CheckCertificateRevocationForBackChannelLogout` で選ぶ**（既定は確かめない。#618）
         /// </remarks>
         private static HttpClient HttpClient
         {
@@ -353,7 +355,6 @@ namespace MultiPurposeAuthSite.Extensions.Sts
 
         /// <summary>HttpClient を作る</summary>
         /// <returns>HttpClient</returns>
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5399:HttpClient is created without enabling CheckCertificateRevocationList", Justification = "外へ出す要求で、相手の証明書の失効を確かめていない。確かめると、CRL・OCSP に届かない配備や、失効の情報を持たない証明書で接続が失敗するので、設定で選べるようにする設計は別の Issue（#618）で決める。#602")]
         private static HttpClient CreateHttpClient()
         {
             EnumProxyType proxyType = CreateProxy.ForBackChannelLogout;
@@ -364,6 +365,9 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 Proxy = CreateProxy.GetProxy(proxyType),
                 UseProxy = CreateProxy.UsesProxy(proxyType)
             };
+
+            //  **失効を確かめるかは、設定で選ぶ**（#618。以前は確かめなかった）
+            OutboundCertificateRevocation.Apply(handler, OutboundCertificateRevocation.ForBackChannelLogout);
 
             return OutboundHttpLimits.ApplyConfigured(new HttpClient(handler));
         }

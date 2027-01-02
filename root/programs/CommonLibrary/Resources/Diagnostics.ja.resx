@@ -243,6 +243,12 @@
   <data name="CheckLoosePkce" xml:space="preserve">
     <value>{0} が false です。OAuth 2.1 に寄せるなら true にしてください（PKCE を使っていない、または plain のクライアントは通らなくなります）。</value>
   </data>
+  <data name="CheckUserStoreSecretPasswordEmpty" xml:space="preserve">
+    <value>UserStoreSecretPassword が空なので、利用者ストアの秘密（クライアントの秘密・上流の秘密・上流の署名の鍵のパスワード）を平文で保管しています。暗号論的な乱数で作った 128 ビット以上の値（base64 で 22 文字以上）を、配備ごとに別の値で設定してください。</value>
+  </data>
+  <data name="CheckServerSecretWeak" xml:space="preserve">
+    <value>{0} が {1} 文字より短いか、雛形の値のままなので、推測されるおそれがあります。暗号論的な乱数で作った 128 ビット以上の値（base64 で 22 文字以上）を、配備ごとに別の値で設定してください。</value>
+  </data>
   <data name="SessionStoreConnectionStringRequired" xml:space="preserve">
     <value>SessionStoreType が {0} なので、SessionStoreConnectionString が必要です。</value>
   </data>

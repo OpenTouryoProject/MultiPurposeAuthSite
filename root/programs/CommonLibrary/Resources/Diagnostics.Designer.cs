@@ -439,6 +439,24 @@ namespace MultiPurposeAuthSite.Resources {
         }
 
         /// <summary>
+        ///   UserStoreSecretPassword is empty, so secrets in the user store ... are stored in plain text. ... に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string CheckUserStoreSecretPasswordEmpty {
+            get {
+                return ResourceManager.GetString("CheckUserStoreSecretPasswordEmpty", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   {0} is shorter than {1} characters or is still the template value, so it may be guessed. ... に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        public static string CheckServerSecretWeak {
+            get {
+                return ResourceManager.GetString("CheckServerSecretWeak", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   SessionStoreConnectionString is required because SessionStoreType is {0}. に類似しているローカライズされた文字列を検索します。
         /// </summary>
         public static string SessionStoreConnectionStringRequired {

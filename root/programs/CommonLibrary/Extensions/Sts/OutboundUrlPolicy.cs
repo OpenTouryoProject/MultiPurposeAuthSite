@@ -33,6 +33,7 @@
 //*  2026/11/18  玄人 幸道         専用の HttpClient を作るときの例外を覚えないようにした（LazyThreadSafetyMode.PublicationOnly。#406）
 //*  2026/11/20  玄人 幸道         jwks_uri の取得にも、この HttpClient を渡すようになったことを書いた。振る舞いは変えていない（#405）
 //*  2026/12/03  玄人 幸道         URL を Open棟梁 の UriOperator.TryCreateAbsoluteUri で読むようにした（OS・版によらない読み方。OpenTouryo#728。#459）
+//*  2027/01/01  玄人 幸道         相手の証明書の失効を確かめるかを、設定 CheckCertificateRevocationForClientRegisteredUrls で選ぶ（#618）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -361,6 +362,9 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 handler.ConnectCallback = OutboundUrlPolicy.ConnectAsync;
             }
 
+            //  **失効を確かめるかは、設定で選ぶ**（#618。既定は確かめない）
+            OutboundCertificateRevocation.Apply(handler, OutboundCertificateRevocation.ForClientRegisteredUrls);
+
             //  **時間と大きさの上限**（#375。共有の HttpClient と同じ設定）。
             return OutboundHttpLimits.ApplyConfigured(new HttpClient(handler));
 #else
@@ -370,6 +374,9 @@ namespace MultiPurposeAuthSite.Extensions.Sts
                 Proxy = proxy,
                 UseProxy = proxy != null
             };
+
+            //  **失効を確かめるかは、設定で選ぶ**（#618。既定は確かめない）
+            OutboundCertificateRevocation.Apply(handler, OutboundCertificateRevocation.ForClientRegisteredUrls);
 
             //  **時間と大きさの上限**（#375。共有の HttpClient と同じ設定）。
             return OutboundHttpLimits.ApplyConfigured(new HttpClient(handler));

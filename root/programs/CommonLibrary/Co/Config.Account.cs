@@ -40,6 +40,9 @@
 //*  2026/12/20  玄人 幸道         STS 専用モードの外のストアの実装の設定 ExternalUserDirectoryType を足した（#595）
 //*  2026/12/21  玄人 幸道         1 人の利用者が同時に持てるサインインのセッションの数 MaxConcurrentSessionsPerUser を足した（OWASP ASVS 5.0.0 7.1.2。#579）
 //*  2026/12/30  玄人 幸道         EnableSignupProcess が閉じるもの（画面と外部ログイン。ID 連携は閉じない）を説明に書いた（#628）
+//*  2026/12/31  玄人 幸道         利用者の一括取り込みの行の数の上限（UsersImportMaxRows）を足した（#640）
+//*  2026/12/31  玄人 幸道         ExternalUserDirectoryType の説明に、net10.0 で bin の DLL を読む方法を書いた（#643）
+//*  2027/01/02  玄人 幸道         UserStoreSecretPassword の説明に、SigningPfxPassword の列と値の前提を足した（#649）
 //**********************************************************************************
 
 #if NETCORE
@@ -830,11 +833,32 @@ namespace MultiPurposeAuthSite.Co
         }
 
         /// <summary>
+        /// 利用者の一括取り込み（`/UsersAdmin/Import`）で、一度に取り込む行の数の上限（#640）
+        /// </summary>
+        /// <remarks>
+        /// **未設定・読めない値・0 以下なら 1000**（`UserImport.DefaultMaxRows`）。**超えたら、何も作らない。**
+        /// 1 つの要求で作る利用者の数を抑え、要求の時間と、操作の誤りの影響を限る。
+        /// </remarks>
+        public static int UsersImportMaxRows
+        {
+            get
+            {
+                int rows = 0;
+
+                return int.TryParse(GetConfigParameter.GetConfigValue("UsersImportMaxRows") ?? "", out rows) && 0 < rows
+                    ? rows : MultiPurposeAuthSite.Util.IdP.UserImport.DefaultMaxRows;
+            }
+        }
+
+        /// <summary>
         /// STS 専用モードで、利用者を引く外のストアの実装（型のアセンブリ修飾名。#595）
         /// </summary>
         /// <remarks>
         /// **空（既定）なら、設定の管理者だけを返す既定の実装 `AdministratorUserDirectory`**（雛形のテスト用）。
         /// **LDAP などを引く実装を、`IExternalUserDirectory` を実装して作り、DLL をサイトの bin に置いて、ここに型の名前を書く**（レイトバインド。`ExternalUserDirectory`）。
+        /// **net10.0 では、実装を `dotnet publish` した出力（実装の DLL・その `deps.json`・依存の DLL・`runtimes` のフォルダ）を、サイトの bin に写す**
+        /// （サイトの `deps.json` に載らない DLL は、bin から読む。#643。依存は、サイトが持たないものだけを、実装の `deps.json` か bin から引く）。
+        /// **アセンブリ名は英数字と `.`・`_`・`-` だけ**（bin の外を読ませない）。
         /// **読めない型なら、起動で止める。** **STS 専用モードでなければ使わない。**
         /// </remarks>
         public static string ExternalUserDirectoryType
@@ -872,6 +896,12 @@ namespace MultiPurposeAuthSite.Co
         /// |---|---|
         /// | `Saml2OAuth2Data` | `ClientSecret`（**クライアント認証で照合し、画面で再表示する**） |
         /// | `IdFederationUpstreams` | `ClientSecret`（**上流へ送る**） |
+        /// | `IdFederationUpstreams` | `SigningPfxPassword`（**`.pfx` を開くために使う**。#292 の段階 4-b） |
+        ///
+        /// **値は、暗号論的な乱数で作った 128 ビット以上（base64 で 22 文字以上）にし、配備ごとに別の値にする**（#649）。
+        /// **鍵は PBKDF2 で導くが、守りの強さはこの値の推測されにくさで決まる**（クライアントの秘密の列は、導出の salt が固定。#646）。
+        /// **値を替えると、それまでに暗号化した行を読めなくなる。**
+        /// 本番らしい構成（`mem` でないストア）で、空・短い・雛形の値なら、起動時に警告する（`ProductionCheck.ServerSecretWarnings`）。
         ///
         /// **`DataProtectionKeyPath`（#251）とは別物**である
         /// （あちらは Cookie とトークンの保護で、**枠組みが使う**）。

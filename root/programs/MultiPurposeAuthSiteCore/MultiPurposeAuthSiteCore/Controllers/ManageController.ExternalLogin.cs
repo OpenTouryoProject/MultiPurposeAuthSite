@@ -22,6 +22,7 @@
 //*  2026/10/30  玄人 幸道         外部ログインの解除でパスワードを確かめる・結び付けを始めた利用者と照合する・
 //*                                外部ログインの Cookie を捨てる（#294）
 //*  2026/12/10  玄人 幸道         外部ログインを足すとき、外部ログインの行に入らない長さの連携の鍵を断るようにした（#518）
+//*  2026/12/31  玄人 幸道         ID 連携の上流で管理する利用者（email_domains）に、ExternalLogin・ExternalLoginCallback を断るようにした（#641）
 //**********************************************************************************
 
 /*
@@ -287,6 +288,13 @@ namespace MultiPurposeAuthSite.Controllers
         [ValidateAntiForgeryToken]
         public async Task<ActionResult> ExternalLogin(string provider)
         {
+            // **ID 連携の上流で管理する利用者には、させない**（#641。`email_domains`）。
+            ActionResult refused = await this.RefuseIfOnlyByIdFederationAsync(nameof(ExternalLogin));
+            if (refused != null)
+            {
+                return refused;
+            }
+
             ApplicationUser user = await UserManager.GetUserAsync(User);
 
             if (Config.CanEditExtLogin
@@ -330,6 +338,13 @@ namespace MultiPurposeAuthSite.Controllers
         [HttpGet]
         public async Task<ActionResult> ExternalLoginCallback(string returnUrl, string remoteError = null)
         {
+            // **ID 連携の上流で管理する利用者には、させない**（#641。`email_domains`）。
+            ActionResult refused = await this.RefuseIfOnlyByIdFederationAsync(nameof(ExternalLoginCallback));
+            if (refused != null)
+            {
+                return refused;
+            }
+
             if (!string.IsNullOrEmpty(remoteError))
             {
                 return RedirectToAction(nameof(Index));

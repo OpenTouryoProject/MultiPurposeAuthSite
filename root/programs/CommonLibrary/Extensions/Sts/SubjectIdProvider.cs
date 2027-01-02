@@ -31,6 +31,7 @@
 //*  2026/09/30  玄人 幸道         新規（#151 の段階 2）
 //*  2026/11/03  玄人 幸道         記録の失敗のうち、競合だけを無視する（#331）
 //*  2026/11/12  玄人 幸道         Sector の説明を、sector_identifier_uri に対応した後のものにした（#364）
+//*  2027/01/01  玄人 幸道         記録できたときだけ sub を返す GetOrAddRecorded を足した（表でしか引けない sub のため。#646）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -134,6 +135,36 @@ namespace MultiPurposeAuthSite.Extensions.Sts
             sub = SubjectIdProvider.Get(sector, userId);
 
             return string.IsNullOrEmpty(sub) ? newSub : sub;
+        }
+
+        /// <summary>記録した sub を返す（無ければ記録する）。**記録できなければ空**（#646）</summary>
+        /// <param name="sector">Sector Identifier</param>
+        /// <param name="userId">UserId</param>
+        /// <param name="newSub">記録が無いときに入れる sub</param>
+        /// <returns>記録した sub（**記録できなければ空**）</returns>
+        /// <remarks>
+        /// **表でしか利用者を引けない sub**（pairwise の sub・SAML2 の persistent の NameID。#646）に使う。
+        /// **記録できなかった sub を出すと、受けた RP・SP から利用者を引けない**ので、呼び出し側は出さずに断る。
+        /// </remarks>
+        public static string GetOrAddRecorded(string sector, string userId, string newSub)
+        {
+            if (string.IsNullOrEmpty(sector) || string.IsNullOrEmpty(userId)
+                || string.IsNullOrEmpty(newSub))
+            {
+                return "";
+            }
+
+            string sub = SubjectIdProvider.Get(sector, userId);
+
+            if (!string.IsNullOrEmpty(sub))
+            {
+                return sub;
+            }
+
+            SubjectIdProvider.Add(sector, userId, newSub);
+
+            // **入れた直後に引き直す。** 競合していたら、入っている方が返る。**無ければ、記録できていない。**
+            return SubjectIdProvider.Get(sector, userId) ?? "";
         }
 
         #endregion

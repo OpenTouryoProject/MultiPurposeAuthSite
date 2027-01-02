@@ -35,6 +35,7 @@
 //*  2026/12/20  玄人 幸道         STS 専用モードでは、メアドでもテスト用の利用者を引く（#594）
 //*  2026/12/20  玄人 幸道         STS 専用モードでは、外のストアで引いてから影の行を返す（#595）
 //*  2026/12/21  玄人 幸道         STS 専用モードでは、パスワードを持つ（外のストアが持つ）と答えるようにした（#579）
+//*  2027/01/01  玄人 幸道         net48 版も、メアドで引くときは正規化した列で比べる（3 方言。#645）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -204,12 +205,20 @@ namespace MultiPurposeAuthSite.Data
                             // ユーザの情報の取得
                             IEnumerable<ApplicationUser> users = null;
 
+                            //  **net48 版も、正規化した列で比べる**（#645。net10.0 版と同じ）。
+                            //    **以前は元の列とそのままの値で比べ、Oracle・PostgreSQL では大文字小文字を区別した**
+                            //    （引けない利用者を作りに行き、正規化した列の一意制約で落ちた）。
+                            //    SQL Server は既定の照合順序に任せていた。net10.0 版は、呼び手（Identity）が正規化した値を渡す。
+#if NETFX
+                            email = ApplicationUser.NormalizeKey(email);
+#endif
+
                             switch (Config.UserStoreType)
                             {
                                 case EnumUserStoreType.SqlServer:
 #if NETFX
                                     users = cnn.Query<ApplicationUser>(
-                                        "SELECT * From [Users] WHERE [Email] = @Email", new { Email = email });
+                                        "SELECT * From [Users] WHERE [NormalizedEmail] = @Email", new { Email = email });
 #else
                                     users = cnn.Query<ApplicationUser>(
                                         "SELECT * From [Users] WHERE [NormalizedEmail] = @Email", new { Email = email });
@@ -219,7 +228,7 @@ namespace MultiPurposeAuthSite.Data
                                 case EnumUserStoreType.ODPManagedDriver:
 #if NETFX
                                     users = cnn.Query<ApplicationUser>(
-                                        "SELECT * From \"Users\" WHERE \"Email\" = :Email", new { Email = email });
+                                        "SELECT * From \"Users\" WHERE \"NormalizedEmail\" = :Email", new { Email = email });
 #else
                                     users = cnn.Query<ApplicationUser>(
                                         "SELECT * From \"Users\" WHERE \"NormalizedEmail\" = :Email", new { Email = email });
@@ -229,7 +238,7 @@ namespace MultiPurposeAuthSite.Data
                                 case EnumUserStoreType.PostgreSQL:
 #if NETFX
                                     users = cnn.Query<ApplicationUser>(
-                                        "SELECT * From \"users\" WHERE \"email\" = @Email", new { Email = email });
+                                        "SELECT * From \"users\" WHERE \"normalizedemail\" = @Email", new { Email = email });
 #else
                                     users = cnn.Query<ApplicationUser>(
                                         "SELECT * From \"users\" WHERE \"normalizedemail\" = @Email", new { Email = email });

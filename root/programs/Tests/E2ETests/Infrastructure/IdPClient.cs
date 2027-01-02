@@ -75,6 +75,7 @@
 //*  2026/12/17  玄人 幸道         /2fa_result にサインインの試みの値（attempt）を添えて送る口を足した（#560）
 //*  2026/12/17  玄人 幸道         受けた Set-Cookie の名前と属性（値を除く）を控える口（SetCookiesSeen）を足した（#566）
 //*  2026/12/18  玄人 幸道         サインアウトの口（SignOutAsync）を足した（/Account/Logout は偽造防止のトークン付きの POST だけで受ける。#568）
+//*  2027/01/02  玄人 幸道         OP のセッションの Cookie の値を読む口（OpSessionCookie）を追加（#647）
 //**********************************************************************************
 
 using System;
@@ -269,6 +270,27 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             foreach (Cookie cookie in this._handler.CookieContainer.GetCookies(new Uri(this.Target.BaseUrl)))
             {
                 if (cookie.Name.EndsWith("id_federation_state", StringComparison.Ordinal))
+                {
+                    return cookie.Value ?? "";
+                }
+            }
+
+            return "";
+        }
+
+        /// <summary>
+        /// OP のセッションの Cookie（`op_session`）の値を読む（#647）。
+        /// </summary>
+        /// <returns>値（無ければ空）</returns>
+        /// <remarks>
+        /// **値の形（暗号論的な乱数の 160 ビット）を測る**ために在る（`RT-647.1`）。
+        /// **ほかの Cookie の値は読ませない**（`IdFederationStateCookie` と同じ考え）。
+        /// </remarks>
+        public string OpSessionCookie()
+        {
+            foreach (Cookie cookie in this._handler.CookieContainer.GetCookies(new Uri(this.Target.BaseUrl)))
+            {
+                if (cookie.Name.EndsWith("op_session", StringComparison.Ordinal))
                 {
                     return cookie.Value ?? "";
                 }

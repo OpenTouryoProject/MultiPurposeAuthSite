@@ -231,4 +231,64 @@
   <data name="UsersAdminUserName" xml:space="preserve">
     <value>ユーザー名</value>
   </data>
+  <data name="UsersAdminIndexImport" xml:space="preserve">
+    <value>一括取り込み</value>
+  </data>
+  <data name="UsersAdminImportTitle" xml:space="preserve">
+    <value>利用者の一括取り込み</value>
+  </data>
+  <data name="UsersAdminImportH4" xml:space="preserve">
+    <value>ID 連携の上流の利用者を、事前に登録します。</value>
+  </data>
+  <data name="UsersAdminImportHelp" xml:space="preserve">
+    <value>1 行に 1 人ずつ、「利用者名,メアド[,ロール]」と書きます。ロールが複数なら「;」で区切ります（空なら User）。利用者は、メアドを確認済みにし、パスワードを持たせずに作ります。SystemAdmin・Admin は付けられません。既に在る利用者は飛ばし、変えません。</value>
+  </data>
+  <data name="UsersAdminImportText" xml:space="preserve">
+    <value>利用者の一覧</value>
+  </data>
+  <data name="UsersAdminImportSubmit" xml:space="preserve">
+    <value>取り込む</value>
+  </data>
+  <data name="UsersAdminImportResults" xml:space="preserve">
+    <value>結果</value>
+  </data>
+  <data name="UsersAdminImportColumnLine" xml:space="preserve">
+    <value>行</value>
+  </data>
+  <data name="UsersAdminImportColumnOutcome" xml:space="preserve">
+    <value>結果</value>
+  </data>
+  <data name="UsersAdminImportSummary" xml:space="preserve">
+    <value>{0} 件を作成し、{1} 件は飛ばすか作成しませんでした。</value>
+  </data>
+  <data name="UsersAdminImportTooManyRows" xml:space="preserve">
+    <value>行が多すぎます（{0} 行まで）。利用者は作成していません。</value>
+  </data>
+  <data name="UsersAdminImportCreated" xml:space="preserve">
+    <value>作成しました。</value>
+  </data>
+  <data name="UsersAdminImportAlreadyExists" xml:space="preserve">
+    <value>飛ばしました：同じ利用者名かメアドの利用者が、既に在ります。</value>
+  </data>
+  <data name="UsersAdminImportInvalidColumns" xml:space="preserve">
+    <value>作成しませんでした：引用符を使わずに、2 列か 3 列で書いてください。</value>
+  </data>
+  <data name="UsersAdminImportInvalidUserName" xml:space="preserve">
+    <value>作成しませんでした：利用者名が空か、@ を含むか、長すぎます。</value>
+  </data>
+  <data name="UsersAdminImportInvalidEmail" xml:space="preserve">
+    <value>作成しませんでした：メアドの形が誤りか、長すぎます。</value>
+  </data>
+  <data name="UsersAdminImportDuplicateInList" xml:space="preserve">
+    <value>作成しませんでした：同じ利用者名かメアドが、一覧の中で重なっています。</value>
+  </data>
+  <data name="UsersAdminImportAdministrativeRole" xml:space="preserve">
+    <value>作成しませんでした：一括取り込みでは、SystemAdmin・Admin を付けられません。</value>
+  </data>
+  <data name="UsersAdminImportUnknownRole" xml:space="preserve">
+    <value>作成しませんでした：ロールが在りません。</value>
+  </data>
+  <data name="UsersAdminImportFailed" xml:space="preserve">
+    <value>作成しませんでした：{0}</value>
+  </data>
 </root>

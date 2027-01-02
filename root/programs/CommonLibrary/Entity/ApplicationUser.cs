@@ -26,6 +26,7 @@
 //*  2026/10/20  玄人 幸道         ClientID のプロパティを落とした（#307 の段階 5-a-1）
 //*  2026/11/02  玄人 幸道         楽観排他の列 ConcurrencyStamp を足した（#316）
 //*  2026/12/18  玄人 幸道         パスワードの変更日を変えずにハッシュだけを置き換える ReplacePasswordHash を足した（#575）
+//*  2027/01/01  玄人 幸道         net48 の NormalizedUserName・NormalizedEmail を、文化に依らない NormalizeKey（net10.0 と同じ形）で作る（#645）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -182,6 +183,19 @@ namespace MultiPurposeAuthSite // ルートでないとダメ？
         [JsonProperty]
         public string UserName { get; set; }
 
+        /// <summary>利用者名・メアドを、引くための形（正規化した列の値）にする</summary>
+        /// <param name="value">利用者名かメアド</param>
+        /// <returns>Unicode の正規化（NFC）の後に、文化に依らず大文字にした値</returns>
+        /// <remarks>
+        /// **net10.0 の ASP.NET Core Identity の既定（`UpperInvariantLookupNormalizer`）と同じ形**（#645）。
+        /// net48 版は、`NormalizedUserName`・`NormalizedEmail` の値と、正規化した列で引くときの値を、これで作る。
+        /// **以前の net48 版は、引くときに元の列とそのままの値で比べたので、Oracle・PostgreSQL では大文字小文字を区別した。**
+        /// </remarks>
+        public static string NormalizeKey(string value)
+        {
+            return value.Normalize().ToUpperInvariant();
+        }
+
         /// <summary>
         /// NormalizedUserName
         /// UserNameを大文字化した値が自動的にセットされる。
@@ -200,7 +214,8 @@ namespace MultiPurposeAuthSite // ルートでないとダメ？
             }
             get
             {
-                return this.UserName.ToUpper();
+                //  **引く側（`CmnUserStore.FindByNameOnce`）と同じ形にする**（#645。以前は文化に依る `ToUpper()`）
+                return ApplicationUser.NormalizeKey(this.UserName);
             }
 #else
             set; get;
@@ -281,7 +296,8 @@ namespace MultiPurposeAuthSite // ルートでないとダメ？
             }
             get
             {
-                return this.Email.ToUpper();
+                //  **引く側（`CmnUserStore.FindByEmailOnce`）と同じ形にする**（#645。以前は文化に依る `ToUpper()`）
+                return ApplicationUser.NormalizeKey(this.Email);
             }
 #else
             set; get;
