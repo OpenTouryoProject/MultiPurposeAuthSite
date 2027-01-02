@@ -44,6 +44,7 @@
 //*  2026/12/19  玄人 幸道         RT-569.7 を観測から検証に上げ、使ったコードを先頭に 0 を付けた形で送っても断られることを足した（#585）
 //*  2026/12/19  玄人 幸道         RT-585.1（認証アプリのコードは、前後 1 刻みだけで受ける）を足した（#585）
 //*  2026/12/20  玄人 幸道         RT-569.7 の手順の文面から、実行のたびに変わるコードの値を外した（#591）
+//*  2027/01/02  玄人 幸道         RT-654.5・.6（2FA の失敗とロックアウトを、操作ログに残す）を足した（#654）
 //**********************************************************************************
 
 using System;
@@ -784,6 +785,187 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
                         r.Verify("**エラーの文言が出る**",
                             Html.HasValidationError(wrongBody),
                             "出ている", Html.HasValidationError(wrongBody) ? "出ている" : "**出ていない**");
+                    }
+                }
+                finally
+                {
+                    await TwoFactorTests.CleanUpAsync(admin, userName);
+                }
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-654.5 コードの 2FA で間違えると、誤り・ロックアウトが掛かったこと・その後の試みが操作ログに残る</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT65405_コードの2FAの失敗を操作ログに残す(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                string userName = TwoFactorTests.UniqueName();
+
+                TestReport r = this.Report("RT-654.5",
+                    "**コードの 2FA（Email）で間違えると、操作ログに `method: 2fa_code, reason: wrong_code` の行が残る。"
+                    + "続けて間違えてロックアウトが掛かると `reason: lockout_started`、その後の試みは `reason: locked_out` で残る**",
+                    "**以前は、2FA の成功（`has signed in with 2FA.`）だけを書き、失敗とロックアウトは画面を返すだけだった。**"
+                    + "**部品は、この失敗でロックアウトが掛かっても失敗を返すことがある**ので、試みの前と後の状態で理由を決める。",
+                    "OWASP ASVS 5.0.0 16.3.1 / #654");
+
+                r.Target("利用者名 = " + userName + "（2FA を有効にした使い捨ての利用者。手段は Email）");
+
+                try
+                {
+                    r.Step("(1) 利用者を作り、2FA を有効にする");
+
+                    await TwoFactorTests.PrepareTwoFactorUserAsync(admin, targetKey, userName, this);
+
+                    using (IdPClient client = this.Client(targetKey))
+                    {
+                        r.Step("(2) パスワードでサインインし、手段に Email を選ぶ");
+
+                        HttpResponseMessage sent = await TwoFactorTests.PostSendCodeAsync(
+                            client, userName, TwoFactorTests.LocalPath(client, "/Manage/Index"), EmailProvider);
+
+                        string location = (sent.Headers.Location == null) ? "" : sent.Headers.Location.ToString();
+
+                        Skip.IfNot(location.Contains("/Account/VerifyCode"),
+                            "コードを送れません（メールの送信の設定を確認）: " + TwoFactorTests.Describe(sent));
+
+                        HttpResponseMessage page = await client.GetAsync(TwoFactorTests.Resolve(client, sent.Headers.Location));
+                        string body = await page.Content.ReadAsStringAsync();
+
+                        r.Step("(3) 間違ったコードを 1 回送り、操作ログの行を読む");
+
+                        HttpResponseMessage wrong = await TwoFactorTests.PostFormFromAsync(client, body,
+                            new Dictionary<string, string>() { { "Code", "000000" } });
+                        body = await wrong.Content.ReadAsStringAsync();
+
+                        SiteLog.Refusal first = await SiteLog.AuthenticationFailureAsync(client.Config, userName, true);
+
+                        if (!first.Readable)
+                        {
+                            r.Observe("操作ログ（読めない）", first.WhyUnreadable);
+                        }
+                        else
+                        {
+                            r.Verify("操作ログに、コードの誤りの行が残る", first.Code == "2fa_code/wrong_code",
+                                "2fa_code/wrong_code", first.Code ?? "**行が無い**");
+
+                            r.Step("(4) ロックアウトの画面になるまで、間違ったコードを送る（上限 21 回）");
+
+                            int tries = 1;
+                            bool lockedOut = body.Contains(LockoutMarker);
+
+                            //  **net48 版の部品は、ロックアウトを掛けた試みには失敗（無効なコード）を返し、次の試みからロックアウトの画面を出す**ので、上限の 1 回先まで送る
+                            while (tries < 21 && !lockedOut && wrong.StatusCode == HttpStatusCode.OK)
+                            {
+                                tries++;
+                                wrong = await TwoFactorTests.PostFormFromAsync(client, body,
+                                    new Dictionary<string, string>() { { "Code", "000000" } });
+                                string lastBody = await wrong.Content.ReadAsStringAsync();
+                                lockedOut = lastBody.Contains(LockoutMarker);
+                                body = lockedOut ? body : lastBody;
+                            }
+
+                            Skip.IfNot(lockedOut, tries + " 回間違えてもロックアウトしません（UserLockoutEnabledByDefault / MaxFailedAccessAttemptsBeforeLockout を確認）。");
+
+                            r.Step("(5) もう一度送る（ロックアウトの間の試み）");
+
+                            HttpResponseMessage again = await TwoFactorTests.PostFormFromAsync(client, body,
+                                new Dictionary<string, string>() { { "Code", "000000" } });
+                            bool stillLocked = (await again.Content.ReadAsStringAsync()).Contains(LockoutMarker);
+
+                            SiteLog.Refusal started = await SiteLog.AuthenticationFailureAsync(client.Config, userName, true, "lockout_started");
+
+                            r.Verify("操作ログに、ロックアウトが掛かった行が残る（" + tries + " 回目）", started.Code == "2fa_code/lockout_started",
+                                "2fa_code/lockout_started", started.Code ?? "**行が無い**");
+
+                            SiteLog.Refusal during = await SiteLog.AuthenticationFailureAsync(client.Config, userName, true, "locked_out");
+
+                            if (stillLocked)
+                            {
+                                r.Verify("操作ログに、ロックアウトの間の試みの行が残る", during.Code == "2fa_code/locked_out",
+                                    "2fa_code/locked_out", during.Code ?? "**行が無い**");
+                            }
+                            else
+                            {
+                                //  **窓を過ぎてから届いたら、ロックアウトは解けている**（#331。合否に使わない）
+                                r.Observe("ロックアウトの間の試みの行（2 回目の送信が窓を過ぎて、ロックアウトが解けていた）", during.Code ?? "行が無い");
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    await TwoFactorTests.CleanUpAsync(admin, userName);
+                }
+
+                r.Done();
+            }
+        }
+
+        /// <summary>RT-654.6 認証アプリのコードと回復コードを間違えると、操作ログに残る</summary>
+        /// <param name="targetKey">core</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(CoreOnly))]
+        public async Task RT65406_認証アプリと回復コードの失敗を操作ログに残す(string targetKey)
+        {
+            using (IdPClient admin = this.Client(targetKey))
+            {
+                string userName = TwoFactorTests.UniqueName();
+
+                TestReport r = this.Report("RT-654.6",
+                    "**認証アプリ（TOTP）のコードを間違えると `method: 2fa_authenticator, reason: wrong_code`、"
+                    + "回復コードを間違えると `method: 2fa_recovery_code, reason: wrong_code` の行が、操作ログに残る**",
+                    "**以前は残さなかった。** 認証アプリと回復コードは net10.0 版だけ。",
+                    "OWASP ASVS 5.0.0 16.3.1 / #654");
+
+                r.Target("利用者名 = " + userName + "（認証アプリを登録した使い捨ての利用者）");
+
+                try
+                {
+                    r.Step("(1) 利用者を作り、認証アプリを登録して 2FA を有効にする");
+
+                    await TwoFactorTests.PrepareTotpUserAsync(admin, targetKey, userName, this);
+
+                    using (IdPClient client = this.Client(targetKey))
+                    {
+                        string returnUrl = TwoFactorTests.LocalPath(client, "/Manage/Index");
+
+                        r.Step("(2) パスワードでサインインし、認証アプリを選び、間違ったコードを送る");
+
+                        string totpUrl = await TwoFactorTests.StartTwoFactorAsync(client, userName, returnUrl, AuthenticatorProvider);
+                        HttpResponseMessage page = await client.GetAsync(totpUrl);
+                        await TwoFactorTests.PostTotpAsync(client, await page.Content.ReadAsStringAsync(), "000000");
+
+                        SiteLog.Refusal totp = await SiteLog.AuthenticationFailureAsync(client.Config, userName, true);
+
+                        r.Step("(3) 回復コードの画面で、間違った回復コードを送る");
+
+                        string recoveryUrl = "/Account/LoginWithTwoFactorAuthenticatorRecoveryCode?returnUrl="
+                            + WebUtility.UrlEncode(returnUrl);
+                        HttpResponseMessage recoveryPage = await client.GetAsync(recoveryUrl);
+                        await TwoFactorTests.PostFormFromAsync(client, await recoveryPage.Content.ReadAsStringAsync(),
+                            new Dictionary<string, string>() { { "RecoveryCode", "rt654-wrong" } }, recoveryUrl);
+
+                        SiteLog.Refusal recovery = await SiteLog.AuthenticationFailureAsync(client.Config, userName, true);
+
+                        if (!totp.Readable)
+                        {
+                            r.Observe("操作ログ（読めない）", totp.WhyUnreadable);
+                        }
+                        else
+                        {
+                            r.Verify("操作ログに、認証アプリのコードの誤りの行が残る", totp.Code == "2fa_authenticator/wrong_code",
+                                "2fa_authenticator/wrong_code", totp.Code ?? "**行が無い**");
+
+                            r.Verify("操作ログに、回復コードの誤りの行が残る", recovery.Code == "2fa_recovery_code/wrong_code",
+                                "2fa_recovery_code/wrong_code", recovery.Code ?? "**行が無い**");
+                        }
                     }
                 }
                 finally

@@ -20,6 +20,7 @@
 //*  2026/10/28  玄人 幸道         SendCode で選択肢を照合する（net10.0 版に揃えた。#294）
 //*  2026/12/17  玄人 幸道         プッシュの 2FA の承認を、サインインの試み（attempt）に結び付けた（#560）
 //*  2026/12/17  玄人 幸道         プッシュの 2FA の試みの Cookie の名前に、配備の接頭辞と __Host- を掛けた（#566）
+//*  2027/01/02  玄人 幸道         2FA（コード・プッシュ）の失敗とロックアウトを、操作ログに残した（#654）
 //**********************************************************************************
 
 /*
@@ -275,6 +276,7 @@ namespace MultiPurposeAuthSite.Controllers
                 // IdentityConfig.cs(ApplicationUserManager.Create)でアカウントロックアウトの設定を行うことができる。
                 //   **ログに残すため、サインインの前に 2FA の途中の利用者を引いておく**（#294。後では User から引けない）。
                 string userId = await SignInManager.GetVerifiedUserIdAsync();
+                bool wasLockedOut = !string.IsNullOrEmpty(userId) && await UserManager.IsLockedOutAsync(userId);
 
                 SignInStatus result = await SignInManager.TwoFactorSignInAsync(
                     provider: model.Provider,                                  // 2FAプロバイダ
@@ -299,6 +301,8 @@ namespace MultiPurposeAuthSite.Controllers
 
                     case SignInStatus.LockedOut:
                         // ロックアウト
+                        await this.LogTwoFactorFailureAsync(userId, model.Provider == MobileAppTokenProvider.ProviderName
+                            ? Logging.AuthMethod.TwoFactorPush : Logging.AuthMethod.TwoFactorCode, wasLockedOut);
                         return View("Lockout");
 
                     case SignInStatus.Failure:
@@ -306,6 +310,8 @@ namespace MultiPurposeAuthSite.Controllers
                     default:
                         // その他
                         // "無効なコード。"
+                        await this.LogTwoFactorFailureAsync(userId, model.Provider == MobileAppTokenProvider.ProviderName
+                            ? Logging.AuthMethod.TwoFactorPush : Logging.AuthMethod.TwoFactorCode, wasLockedOut);
                         ModelState.AddModelError("", Resources.AccountController.InvalidCode);
                         break;
                 }
@@ -365,6 +371,7 @@ namespace MultiPurposeAuthSite.Controllers
 
             // 承認されたコードでサインインを完了させる。
             // **検証は、画面から入力された場合と同じ経路を通る**（プロバイダも同じ）。
+            bool wasLockedOut = await UserManager.IsLockedOutAsync(userId);
             SignInStatus result = await SignInManager.TwoFactorSignInAsync(
                 provider: MobileAppTokenProvider.ProviderName,   // 2FAプロバイダ
                 code: code,                                     // 2FAコ－ド
@@ -395,6 +402,7 @@ namespace MultiPurposeAuthSite.Controllers
 
             // 承認はあったが、サインインは成立しなかった（コードの期限切れ、ロックアウトなど）。
             // 画面は、そのまま手入力での完了を続けられる。
+            await this.LogTwoFactorFailureAsync(userId, Logging.AuthMethod.TwoFactorPush, wasLockedOut);
             return Json(new { approved = false }, JsonRequestBehavior.AllowGet);
         }
 
@@ -456,6 +464,23 @@ namespace MultiPurposeAuthSite.Controllers
                 Path = "/",
                 Expires = expires
             });
+        }
+
+        /// <summary>2FA の失敗を、操作ログに残す（#654。OWASP ASVS 5.0.0 16.3.1）</summary>
+        /// <param name="userId">サインインの前に引いた、2FA の途中の利用者の id（無ければ書かない）</param>
+        /// <param name="method">手段（<see cref="Logging.AuthMethod"/>）</param>
+        /// <param name="wasLockedOut">試みの前に、ロックアウトが掛かっていたか</param>
+        /// <returns>Task</returns>
+        /// <remarks>**コードの値は書かない。**</remarks>
+        private async Task LogTwoFactorFailureAsync(string userId, string method, bool wasLockedOut)
+        {
+            ApplicationUser user = string.IsNullOrEmpty(userId) ? null : await UserManager.FindByIdAsync(userId);
+
+            if (user == null) return;
+
+            bool isLockedOut = await UserManager.IsLockedOutAsync(userId);
+            Logging.MyAuthenticationFailureTrace(method,
+                Logging.TwoFactorFailureReason(wasLockedOut, isLockedOut), user.Id, user.UserName, null);
         }
 
         /// <summary>2FA でサインインしたことをログに残す（#294）</summary>

@@ -191,6 +191,14 @@ namespace MultiPurposeAuthSite.Log
             public const string Passkey = "passkey";
             /// <summary>トークン エンドポイントの ROPC（`grant_type=password`）</summary>
             public const string Ropc = "ropc";
+            /// <summary>2FA のコード（Email・SMS。画面で入れたもの）</summary>
+            public const string TwoFactorCode = "2fa_code";
+            /// <summary>2FA のプッシュ（認証デバイスで承認したもの）</summary>
+            public const string TwoFactorPush = "2fa_push";
+            /// <summary>2FA の認証アプリ（TOTP）</summary>
+            public const string TwoFactorAuthenticator = "2fa_authenticator";
+            /// <summary>2FA の回復コード</summary>
+            public const string TwoFactorRecoveryCode = "2fa_recovery_code";
         }
 
         /// <summary>失敗の理由（行の `reason`）</summary>
@@ -210,6 +218,22 @@ namespace MultiPurposeAuthSite.Log
             public const string InvalidAssertion = "invalid_assertion";
             /// <summary>パスキーの資格情報の持ち主が居ない（削除済みなど）</summary>
             public const string UnknownCredential = "unknown_credential";
+            /// <summary>2FA のコードが合わない（期限切れ・使用済みを含む）</summary>
+            public const string WrongCode = "wrong_code";
+        }
+
+        /// <summary>2FA の失敗の理由を、試みの前と後のロックアウトの状態から決める（#654）</summary>
+        /// <param name="wasLockedOut">試みの前に、ロックアウトが掛かっていたか</param>
+        /// <param name="isLockedOut">試みの後に、ロックアウトが掛かっているか</param>
+        /// <returns>理由（<see cref="AuthFailureReason"/>）</returns>
+        /// <remarks>
+        /// **部品（ASP.NET Identity）は、この失敗でロックアウトが掛かっても、失敗（Failure）を返す**ことがあるので、
+        /// 戻り値ではなく、試みの前と後の状態で決める。
+        /// </remarks>
+        public static string TwoFactorFailureReason(bool wasLockedOut, bool isLockedOut)
+        {
+            return wasLockedOut ? AuthFailureReason.LockedOut
+                : isLockedOut ? AuthFailureReason.LockoutStarted : AuthFailureReason.WrongCode;
         }
 
         /// <summary>認証の失敗を、OPERATION に 1 行で記録する（#654）</summary>
