@@ -30,7 +30,12 @@ jobs:
     timeout-minutes: 30
     env:
       OTR_REPO: OpenTouryoProject/OpenTouryo
-      # OpenTouryo#868 (OpenTouryo#863: SAML2Bindings.DecodeRedirect inflates HTTP-Redirect messages up to 256 KB and treats
+      # OpenTouryo#891 (OpenTouryo#889: OAuth2AndOIDCClient.SendCoreAsync throws InvalidOperationException when the HttpClient
+      # followed a redirect; #888: GetStringAsync (JWK Set / discovery / SAML2 metadata) returns empty for redirected or non-2xx
+      # responses; #884: JWKs whose use / key_ops do not allow verify are refused, and JWK Sets are searched by kid and alg;
+      # #885: ROCA RSA keys are refused; #886: non-canonical base64url is refused; #887: AeadAesCbc AL; #871 and others: build,
+      # samples, CI and documents only) merged into develop. MPAS #658 (RT-658.*) needs it. Same tree as aaa2961e.
+      # Earlier: OpenTouryo#868 (OpenTouryo#863: SAML2Bindings.DecodeRedirect inflates HTTP-Redirect messages up to 256 KB and treats
       # larger ones as unreadable; #856 / #860: ACCESS / SQLTRACE log fields are percent-encoded; #855: AccessToken.Verify with
       # TrustedIssuer (setting OAuth2AndOidcTrustedIssuers); #854: AccessTokenVerifyResult.ToClaims; #862 / #859 / #867 / #848 /
       # #847 / #849: analyzers, samples and CI only) merged into develop. MPAS #635 (RT-635.*) needs it.
@@ -60,7 +65,7 @@ jobs:
       # Earlier: OpenTouryo#759 (fixed OpenTouryo#758) merged into develop. MPAS #470 (RT-470.*) needs it: the PKCE version of
       # GetAccessTokenByCodeAsync now sends client_secret (basic / post), so the Hybrid-IdP can redeem codes at Keycloak.
       # Earlier: OpenTouryo#757 for #490 / #491 (DPoPProof.Verify, JwsFactory.HasAcceptableKeyLength).
-      OTR_REF: 1dcef84047427764dca8c0aed3580848bc67c401
+      OTR_REF: 45b21d97184821799b1bd11ffb4c094ec4f1f0fa
 
     steps:
       - name: Checkout

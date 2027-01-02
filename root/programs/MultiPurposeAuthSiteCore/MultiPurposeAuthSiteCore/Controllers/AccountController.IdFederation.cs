@@ -42,6 +42,7 @@
 //*  2026/12/31  玄人 幸道         ID 連携だけでサインインさせるドメインの利用者は、そのドメインを書いた上流からの ID 連携でだけサインインさせる（OIDC・SAML2。#639）
 //*  2026/12/31  玄人 幸道         メアドが未確認の既存の利用者には、メアドで自動に結び付けないようにした（#642）
 //*  2027/01/02  玄人 幸道         上流へ送る nonce を、暗号論的な乱数の 160 ビット（RandomToken）で作る（#647）
+//*  2027/01/02  玄人 幸道         上流の Token・UserInfo の口がリダイレクトし、Open棟梁 の部品が辿った応答を断ったとき（InvalidOperationException）、500 にせずエラーの画面を出す（OpenTouryo#889。#658）
 //**********************************************************************************
 
 /*
@@ -320,6 +321,8 @@ namespace MultiPurposeAuthSite.Controllers
                     //   宛先のホストを自分の認可サーバへ書き換える。相手は上流の IdP なので、その配備では宛先が変わって壊れる。
                     //  **Open棟梁 の部品は、https（かループバックの http）でない口へは送らず、`ArgumentException` で断る**（OpenTouryo#806）。
                     //    **上流の設定の誤りなので、500 にせず、理由を残してエラーの画面にする**（#577。設定 `OAuth2AndOidcRequireHttps=false` で外せる）。
+                    //  **上流がリダイレクトした応答を部品が辿ったときも、`InvalidOperationException` で断る**（OpenTouryo#889）。
+                    //    **同じく 500 にせず、理由を残してエラーの画面にする**（#658。辿らないようにするのは #653）。
                     try
                     {
                         model.Response = await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
@@ -330,6 +333,16 @@ namespace MultiPurposeAuthSite.Controllers
                     {
                         Logging.MyOperationTrace(
                             "The token request of the ID federation was refused by the framework: " + ex.Message);
+
+                        return View("Error");
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        //  **上流がリダイレクトし、部品が辿った応答を断った**（OpenTouryo#889。#658）。
+                        //    **行には、リダイレクトと決めずに例外の型と文言を書く**（同じ型は、ほかの理由でも出る。部品の文言で見分ける）。
+                        //    **行に上流の鍵を入れる**（E2E の RT-658.1 が、この行で断った理由を確かめる）。
+                        Logging.MyOperationTrace(
+                            "The token request of the ID federation was refused by the framework (InvalidOperationException) [upstream: " + upstream.Key + "]: " + ex.Message);
 
                         return View("Error");
                     }
@@ -481,7 +494,7 @@ namespace MultiPurposeAuthSite.Controllers
                     // Userinfoエンドポイントにアクセス。自己テストの WebAPI 呼び出し（SelfTestWebApi）は使わない（#246）。
                     //   SelfTestWebApi は、自己ホストをコンテナ化した配備（Windows 以外で OAuth2Containerizated* を設定）では、
                     //   宛先のホストを自分の認可サーバへ書き換える。相手は上流の IdP なので、その配備では宛先が変わって壊れる。
-                    //  **Token の口と同じく、https でない口は部品が断る**（OpenTouryo#806。#577）。
+                    //  **Token の口と同じく、https でない口と、リダイレクトを辿った応答は部品が断る**（OpenTouryo#806・#889。#577・#658）。
                     string response;
 
                     try
@@ -493,6 +506,16 @@ namespace MultiPurposeAuthSite.Controllers
                     {
                         Logging.MyOperationTrace(
                             "The userinfo request of the ID federation was refused by the framework: " + ex.Message);
+
+                        return View("Error");
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        //  **上流がリダイレクトし、部品が辿った応答を断った**（OpenTouryo#889。#658）。
+                        //    **行には、リダイレクトと決めずに例外の型と文言を書く**（同じ型は、ほかの理由でも出る。部品の文言で見分ける）。
+                        //    **行に上流の鍵を入れる**（E2E の RT-658.1 が、この行で断った理由を確かめる）。
+                        Logging.MyOperationTrace(
+                            "The userinfo request of the ID federation was refused by the framework (InvalidOperationException) [upstream: " + upstream.Key + "]: " + ex.Message);
 
                         return View("Error");
                     }
