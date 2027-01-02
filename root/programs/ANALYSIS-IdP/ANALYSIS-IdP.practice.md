@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.practice.md — 品質確保のプラクティスの一覧（確かめ方の一覧）
 
-対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その確かめ方（テスト・CI・文書） / 最終更新: 2026-12-21（#557 で作成し、出典の拾い漏れを別のモデルでレビューして 21 行を足し、一部・未の行を #597〜#611 に起票した）。2026-12-29（#602 で 10 節の 3 行を直した。#597 で 8 節の 6 行を当てた）。2027-01-01（#599 で PRC-ASVS-V8・V11 を当て、PRC-ASVS-LEVEL に人の判断を書いた）
+対象: `root/programs` の IdP / STS 実装（認可サーバ・資源サーバの役と、ID 連携のクライアント・SP の役）と、その確かめ方（テスト・CI・文書） / 最終更新: 2027-01-02（#600 で ASVS 5.0.0 の V1・V2・V4・V12〜V16 と OWASP API Security Top 10 2023 の行を「当てた」にした。2026-12-21：#557 で作成し、出典の拾い漏れを別のモデルでレビューして 21 行を足し、一部・未の行を #597〜#611 に起票した）。2026-12-29（#602 で 10 節の 3 行を直した。#597 で 8 節の 6 行を当てた）。2027-01-01（#599 で PRC-ASVS-V8・V11 を当て、PRC-ASVS-LEVEL に人の判断を書いた）
 
 **セキュリティ・認証・認可・ゲートのプロダクトの品質を確かめるプラクティスを、外の出典（規格・RFC・論文・ツールの文書）から 1 行ずつ起こし、それぞれを「当てた」か「当てないと決めた（理由つき）」かで閉じる。**
 本書を**確かめ方の一覧（リリースの関門）**とし、全部の行が「当てた」「当てない」「人が決める」になった時点を、収束の判定の起点とする（#557）。
@@ -72,10 +72,10 @@ STRIDE（Microsoft Threat Modeling Tool）<https://learn.microsoft.com/en-us/azu
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
 | PRC-ASVS-LEVEL | 目標とする水準（L1・L2・L3）を決める | ASVS 5.0.0 の水準 | threat.md は L1・L2 だけを当てている | 人が決める（L3 まで当てるか。2026-12-21 に人に示し、作業が具体化する中で決めることにした。**#599 で、V8・V11 も L1・L2 だけにすると人が決めた**（L3 は後から行を足せる）。#600 の章は、L3 の要件に当たったときに決める） | #599 |
-| PRC-ASVS-V1 | 符号化と無害化 | ASVS 5.0.0 V1 Encoding and Sanitization | 個々の Issue：`RT-558.1`（画面のスクリプトの `innerHTML`）、`RT-390.*`（SAML の文字列の置換） | 一部 | #600 |
-| PRC-ASVS-V2 | 入力の検証と業務のロジック | ASVS 5.0.0 V2 Validation and Business Logic | testcase.md 2.4 節（読めない入力の表。#488）、`RT-523.1` | 一部 | #600 |
+| PRC-ASVS-V1 | 符号化と無害化 | ASVS 5.0.0 V1 Encoding and Sanitization | threat.md 12 節（`THR-ASVS-1.*`） | 当てた（L1・L2） | #600 |
+| PRC-ASVS-V2 | 入力の検証と業務のロジック | ASVS 5.0.0 V2 Validation and Business Logic | threat.md 12 節（`THR-ASVS-2.*`）、利用者の項目の確かめは configuration.md 2.4 節 | 当てた（L1・L2。2.4.1 は不適合で #650） | #600・#650 |
 | PRC-ASVS-V3 | Web のフロントエンドのセキュリティ | ASVS 5.0.0 V3 Web Frontend Security | threat.md 6 節（`THR-ASVS-3.*`） | 当てた（L1・L2） | #486・#565・#566・#576 |
-| PRC-ASVS-V4 | API と Web サービス | ASVS 5.0.0 V4 API and Web Service | 個々の Issue：`RT-565.*`（全応答のヘッダ） | 一部 | #600 |
+| PRC-ASVS-V4 | API と Web サービス | ASVS 5.0.0 V4 API and Web Service | threat.md 13 節（`THR-ASVS-4.*`） | 当てた（L1・L2。4.1.1 は不適合で #651、4.1.2 は #652） | #600・#651・#652 |
 | PRC-ASVS-V5 | ファイルの取り扱い | ASVS 5.0.0 V5 File Handling | — | 当てない（利用者からファイルを受ける口が無い。2026-12-21 に、両版の `IFormFile`・`HttpPostedFile`・`multipart` を grep して確かめた。口を足すなら当てる） | — |
 | PRC-ASVS-V6 | 認証 | ASVS 5.0.0 V6 Authentication | threat.md 6 節（`THR-ASVS-6.*`） | 当てた（L1・L2） | #486・#567・#569・#570 |
 | PRC-ASVS-V7 | セッションの管理 | ASVS 5.0.0 V7 Session Management | threat.md 6 節（`THR-ASVS-7.*`） | 当てた（L1・L2） | #486・#559・#568・#579 |
@@ -83,11 +83,11 @@ STRIDE（Microsoft Threat Modeling Tool）<https://learn.microsoft.com/en-us/azu
 | PRC-ASVS-V9 | 自己完結型のトークン | ASVS 5.0.0 V9 Self-contained Tokens | threat.md 5 節（`THR-ASVS-9.*`） | 当てた（L1・L2） | #486・#550 |
 | PRC-ASVS-V10 | OAuth と OIDC | ASVS 5.0.0 V10 OAuth and OIDC | threat.md 5 節（`THR-ASVS-10.*`） | 当てた（L1・L2） | #486・#544・#555・#556 |
 | PRC-ASVS-V11 | 暗号（アルゴリズム・鍵の長さ・乱数・定数時間の比較・保管の秘密のハッシュ） | ASVS 5.0.0 V11 Cryptography | threat.md 11 節（`THR-ASVS-11.*`）、暗号の目録は configuration.md 7 節 | 当てた（L1・L2。11.3.2・11.3.3・11.4.4 は不適合で #646） | #599・#646 |
-| PRC-ASVS-V12 | 安全な通信 | ASVS 5.0.0 V12 Secure Communication | 個々の Issue：`RT-565.*`（HSTS）、`RT-478.*`・`RT-546.1`（http の `redirect_uri`）、OP が外へ出す要求の相手の証明書の失効（#618。要求先の分類ごとに設定で確かめる。既定は確かめない。単体テスト `OutboundCertificateRevocationTests`）。TLS の設定は配備 | 一部 | #600 |
-| PRC-ASVS-V13 | 構成 | ASVS 5.0.0 V13 Configuration | [`ANALYSIS-IdP.configuration.md`](ANALYSIS-IdP.configuration.md)、`13_CONFIGURATION.md`、`RT-567.*`（雛形の穴埋めの値） | 一部 | #600 |
-| PRC-ASVS-V14 | データの保護 | ASVS 5.0.0 V14 Data Protection | 個々の Issue：#564（回復コードの保管）、`RT-596.1`（個人データの削除） | 一部 | #600 |
-| PRC-ASVS-V15 | 安全なコーディングと設計（依存の管理を含む） | ASVS 5.0.0 V15 Secure Coding and Architecture | 7 節の供給網の行、`RT-376.*`・`RT-405.1`（外への要求の宛先） | 一部 | #600 |
-| PRC-ASVS-V16 | セキュリティのログとエラーの扱い | ASVS 5.0.0 V16 Security Logging and Error Handling | 個々の Issue：`LogSanitizer`（ログへの書き込みの無害化）、`RT-474.*`（エラーの説明） | 一部 | #600 |
+| PRC-ASVS-V12 | 安全な通信 | ASVS 5.0.0 V12 Secure Communication | threat.md 13 節（`THR-ASVS-12.*`）、配備で決めるものは `13_CONFIGURATION.md` 11 節「配備で決めるもの」 | 当てた（L1・L2） | #600 |
+| PRC-ASVS-V13 | 構成 | ASVS 5.0.0 V13 Configuration | threat.md 13 節（`THR-ASVS-13.*`）、`13_CONFIGURATION.md` 11 節「配備で決めるもの」 | 当てた（L1・L2） | #600 |
+| PRC-ASVS-V14 | データの保護 | ASVS 5.0.0 V14 Data Protection | threat.md 14 節（`THR-ASVS-14.*`）、データの分類と保護は configuration.md 8 節 | 当てた（L1・L2） | #600 |
+| PRC-ASVS-V15 | 安全なコーディングと設計（依存の管理を含む） | ASVS 5.0.0 V15 Secure Coding and Architecture | threat.md 14 節（`THR-ASVS-15.*`）、重い処理と備えは configuration.md 8.3 節 | 当てた（L1・L2。15.1.1・15.1.2・15.2.1 は不適合で #656、15.3.2 は #653） | #600・#653・#656 |
+| PRC-ASVS-V16 | セキュリティのログとエラーの扱い | ASVS 5.0.0 V16 Security Logging and Error Handling | threat.md 14 節（`THR-ASVS-16.*`）、ログの目録は `13_CONFIGURATION.md` 11 節「ログの目録」 | 当てた（L1・L2。16.2.2 は不適合で #655、16.3.1・16.3.2 は #654、16.4.1 は #657） | #600・#654・#655・#657 |
 | PRC-ASVS-V17 | WebRTC | ASVS 5.0.0 V17 WebRTC | — | 当てない（WebRTC を使わない。2026-12-21 に、両版の `RTCPeerConnection`・`getUserMedia` を grep して確かめた） | — |
 
 ## 4. 検査の手順（OWASP WSTG）
@@ -141,7 +141,7 @@ XML Signature Best Practices（W3C Working Group Note。2013-04-11）<https://ww
 | PRC-OAUTH21 | OAuth 2.1 の草案で、MUST に変わったものと廃止したもの（Implicit・ROPC）に照らす | draft-ietf-oauth-v2-1-18 | 21 群（`Tests/E2ETests/Tests/OAuth21/`。残るものと廃止したものの既定）、`RT-506.*`・`RT-508.*`（公開クライアント） | 一部（草案の節ごとの行が無い。RFC として出たら版を直す）（#557 の別のモデルのレビューで足した） | #607 |
 | PRC-RFC10017 | ブラウザで動くアプリ（SPA）を相手にする認可サーバの側の要件に照らす | RFC 10017 | `RT-506.*`・`RT-507.*`・`RT-508.*`（秘密を持たないクライアントの更新・PAR・失効）、`RT-555.1`（同意を飛ばさない） | 一部（節ごとの行が無い）（#557 の別のモデルのレビューで足した） | #607 |
 | PRC-XMLDSIG-BP | XML 署名の実装の落とし穴（署名した要素だけを使う・変換の制限・外部の参照・DTD）に照らす | XML Signature Best Practices | 部品の側は OpenTouryo#753・OpenTouryo#770。MPAS の側は `RT-484.*`・`RT-485.1`・`RT-529.*` | 一部（節ごとの行が無い）（#557 の別のモデルのレビューで足した） | #605 |
-| PRC-OWASP-API | API の上位 10 の弱点（オブジェクトの単位の認可・認証・資源の消費・機能の単位の認可・SSRF・構成・外の API の消費など）に照らす | OWASP API Security Top 10 2023（API1〜API10） | 個々の Issue：`RT-579.4`（API1）、`RT-375.1`・`RT-511.1`（API4）、`RT-376.*`・`RT-405.1`（API7）、`RT-549.1`（API10） | 一部 | #600 |
+| PRC-OWASP-API | API の上位 10 の弱点（オブジェクトの単位の認可・認証・資源の消費・機能の単位の認可・SSRF・構成・外の API の消費など）に照らす | OWASP API Security Top 10 2023（API1〜API10） | threat.md 15 節（API1〜API10 と脅威の行の対応の表） | 当てた（対応の表。API2・API4・API6 は #650、API7・API10 は #653、API8 は #651・#652 の不適合の行に結び付く） | #600・#650・#651・#652・#653 |
 
 ## 7. 既知の攻撃の型（研究）
 
