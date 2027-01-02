@@ -4977,6 +4977,23 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | TRACE（13.4.4） | 受けない | net10.0 は 405、net48 は 404（Web.config で `TRACEVerbHandler` を外している） |
 | 文書・監視の口（13.4.5） | テスト用の口を閉じる（`IsLockedDownTestEndpoints`。上の「起動したあとの確かめ方」） | Swagger・health・metrics の口は無い（404） |
 
+### ログの目録（OWASP ASVS 5.0.0 V16。#600）
+
+**アプリが書くログは、log4net の 3 つのロガーだけである**（16.1.1・16.2.3）。設定のファイルは `FxLog4NetConfFile`（net48 版は `app.config`、net10.0 版は `appsettings.json`。雛形は `root/files/resource/MultiPurposeAuthSite/Log` の `SampleLogConf.xml`・`SampleLogConf.Core.xml`）。
+出し先・形式・ファイルの分け方は、このファイルの appender で決まる。**配備で出し先を足す（収集の仕組みへ送る）なら、この表に書き足す。**
+
+| ロガー | 書く層 | 書く事象 | 行の形 | 雛形のファイル |
+|---|---|---|---|---|
+| `ACCESS` | Open棟梁 の net10.0 版のフィルタ（`MyMVCCoreFilterAttribute`）・net48 版の基底のコントローラ | 画面・API のアクションの入りと出（処理の時間）と例外（`OnException`。レベルは ERROR）。利用者の名前と送信元を列に書く（列の値は `LogSanitizer.EncodeField` で符号化する）。資源サーバの口は、利用者をトークンから決める（#613） | `[時刻],[レベル],[スレッド],` に続けて `,` で区切った列 | `ACCESS`（net48）・`ACCESS_Core`（net10.0） |
+| `OPERATION` | MPAS（`Logging.MyOperationTrace`） | セキュリティの事象：サインイン・サインアップ・サインアウト・利用者の変更の成功、OAuth の口のエラー応答、レート制限と送信元ごとの上限で断ったこと、読めない要求、設定の確認（起動のとき。#649）など | `[時刻],[レベル],[スレッド],` に続けて本文 | `OPERATION`・`OPERATION_Core` |
+| `SQLTRACE` | MPAS のストア（`Logging.MySQLLogForEx`・`MyDebugSQLTrace`） | DB の例外（いつも）と、呼んだ処理の名前と引数の名前（`EnableDebugTraceLog` のときだけ。値は書かない） | 同上 | `SQLTRACE`・`SQLTRACE_Core` |
+
+- **書かないもの**：パスワード・秘密・トークン・コードの値（トークン・`state`・`nonce` は `LogSanitizer.Describe` で長さだけ。脅威の一覧の `THR-ASVS-16.2.5`）
+- **時刻**：雛形は時差の無いローカル時刻（**UTC か時差付きにするのは #655**）。機械の時刻を NTP で合わせるのは配備
+- **ファイルの分け方と保持**：雛形は日ごとにファイルを分け（`RollingStyle=date`）、**古いファイルを消さない**。保持の期間と消し方は配備で決める
+- **権限と送り先**（16.4.2・16.4.3）：ログのフォルダは、サイトを動かすアカウントだけが書け、読むのは運用者だけにする。アプリが破られてもログを残すには、配備の道具で別の機械へ送る（appender を差し替えるか、ファイルを収集する）
+- **知られている抜け**：サインイン・2FA と認可の失敗を残さない（#654）、操作ログの行が利用者名を符号化しない（#657）
+
 ### キーを改名した（`IsLockedDownRedirectEndpoint` → `IsLockedDownTestEndpoints`）
 
 閉じる対象がリダイレクト先だけではなくなったため、名前を実態に合わせた（#219）。
