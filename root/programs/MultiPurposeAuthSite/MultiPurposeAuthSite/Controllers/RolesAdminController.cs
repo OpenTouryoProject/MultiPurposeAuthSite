@@ -18,6 +18,7 @@
 //*  2017/04/24  西野 大介         新規
 //*  2026/11/02  玄人 幸道         ロール詳細が、一覧の途中で消えた利用者で例外にならないようにした（#325）
 //*  2026/11/03  玄人 幸道         作成の再表示にモデルを渡す（net10.0 版に揃えた。#294）
+//*  2027/01/02  玄人 幸道         管理画面の認可の失敗を、操作ログに残した（#654）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.ViewModels;
@@ -26,11 +27,13 @@ using MultiPurposeAuthSite.Util;
 using MultiPurposeAuthSite.Manager;
 using MultiPurposeAuthSite.Entity;
 using MultiPurposeAuthSite.Data;
+using MultiPurposeAuthSite.Log;
 
 using System.Linq;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Security;
+using System.Security.Claims;
 
 using System.Web;
 using System.Web.Mvc;
@@ -79,6 +82,8 @@ namespace MultiPurposeAuthSite.Controllers
                 if (string.IsNullOrWhiteSpace(uid))
                 {
                     // 未認証
+                    //   **断ったことを、操作ログに残す**（#654。OWASP ASVS 5.0.0 16.3.2）
+                    Logging.MyAuthorizationFailureTrace(this.Request.Path.ToString(), Logging.AuthzFailureReason.NotAuthenticated, this.User as ClaimsPrincipal);
                     throw new SecurityException(Resources.AdminController.UnAuthenticate);
                 }
                 else
@@ -91,6 +96,8 @@ namespace MultiPurposeAuthSite.Controllers
                     else
                     {
                         // 認証されない。
+                        //   **断ったことを、操作ログに残す**（#654。OWASP ASVS 5.0.0 16.3.2）
+                        Logging.MyAuthorizationFailureTrace(this.Request.Path.ToString(), Logging.AuthzFailureReason.Forbidden, this.User as ClaimsPrincipal);
                         throw new SecurityException(Resources.AdminController.UnAuthorized);
                     }
                 }
@@ -98,6 +105,8 @@ namespace MultiPurposeAuthSite.Controllers
             else
             {
                 // ロックダウンされている。
+                //   **断ったことを、操作ログに残す**（#654。OWASP ASVS 5.0.0 16.3.2）
+                Logging.MyAuthorizationFailureTrace(this.Request.Path.ToString(), Logging.AuthzFailureReason.LockedDown, this.User as ClaimsPrincipal);
                 throw new SecurityException(Resources.AdminController.LockedDown);
             }
         }

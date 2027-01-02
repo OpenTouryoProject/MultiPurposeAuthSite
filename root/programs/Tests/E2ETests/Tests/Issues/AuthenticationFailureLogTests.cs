@@ -29,6 +29,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2027/01/02  玄人 幸道         新規（#654）
+//*  2027/01/02  玄人 幸道         RT-654.7（認可の失敗を、操作ログに残す）を足した（#654）
 //**********************************************************************************
 
 using System;
@@ -46,7 +47,7 @@ using Xunit.Abstractions;
 namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 {
     /// <summary>
-    /// RT-654 認証の失敗（サインインの画面のパスワード・ROPC）を、操作ログに残す。
+    /// RT-654 認証の失敗（サインインの画面のパスワード・ROPC）と認可の失敗（管理画面）を、操作ログに残す。
     /// </summary>
     /// <remarks>
     /// **以前は、成功（`has signed in.`）だけを書き、失敗とロックアウトは画面を返すだけだった**（OWASP ASVS 5.0.0 16.3.1。#654）。
@@ -275,6 +276,65 @@ namespace MultiPurposeAuthSite.Tests.E2E.Tests.Issues
 
                     r.Verify("操作ログに、ROPC の居ない利用者の行が残る", foundNone.Code == "ropc/unknown_user",
                         "ropc/unknown_user", foundNone.Code ?? "**行が無い**");
+                }
+
+                r.Done();
+            }
+        }
+
+        #endregion
+
+        #region RT-654.7
+
+        /// <summary>RT-654.7 ロールの無い利用者が管理画面を開くと、断ったことが操作ログに残る</summary>
+        /// <param name="targetKey">core / netfx</param>
+        /// <returns>Task</returns>
+        [SkippableTheory]
+        [MemberData(nameof(AllTargets))]
+        public async Task RT65407_認可の失敗を操作ログに残す(string targetKey)
+        {
+            await using (ThrowawayUser user = await ThrowawayUser.CreateAsync(this, targetKey, "e2e_rt654f_"))
+            using (IdPClient client = user.Client())
+            {
+                TestReport r = this.Report("RT-654.7",
+                    "**管理のロールの無い利用者が、利用者の管理画面（`/UsersAdmin`）と、ロールで閉じた画面（`[Authorize(Roles = …)]` の `/Manage/Saml2OAuth2DataList`）を開くと、"
+                    + "操作ログに `Authorization failed [resource: …, reason: forbidden, user: …]` の行が残る**",
+                    "**以前は、断るだけで残さなかった**（管理画面はエラーの画面、ロールで閉じた画面は既定の転送）。**画面の応答は変えない。**",
+                    "OWASP ASVS 5.0.0 16.3.2 / #654");
+
+                r.Target("利用者 = " + user.UserName + "（ロール User）");
+
+                r.Step("(1) サインインする");
+
+                Assert.True(await client.TrySignInAsync(user.UserName, client.Config.Get("TestUserPWD")),
+                    "前提: 使い捨ての利用者でサインインできること");
+
+                r.Step("(2) 利用者の管理画面を開く");
+
+                HttpResponseMessage admin = await client.GetAsync("/UsersAdmin/Index");
+                r.Observe("利用者の管理画面の応答", ((int)admin.StatusCode).ToString());
+
+                r.Step("(3) ロールで閉じた画面を開く");
+
+                HttpResponseMessage roled = await client.GetAsync("/Manage/Saml2OAuth2DataList");
+                r.Observe("ロールで閉じた画面の応答", ((int)roled.StatusCode).ToString());
+
+                r.Verify("ロールで閉じた画面は開かない（HTTP 200 にならない）", roled.StatusCode != HttpStatusCode.OK,
+                    "200 以外", ((int)roled.StatusCode).ToString());
+
+                r.Step("(4) 操作ログの行を読む");
+
+                SiteLog.Refusal foundAdmin = await SiteLog.AuthorizationFailureAsync(client.Config, user.UserName, "UsersAdmin");
+
+                if (AuthenticationFailureLogTests.ObserveIfUnreadable(r, foundAdmin))
+                {
+                    r.Verify("操作ログに、利用者の管理画面を断った行が残る", foundAdmin.Code == "forbidden",
+                        "forbidden", foundAdmin.Code ?? "**行が無い**");
+
+                    SiteLog.Refusal foundRoled = await SiteLog.AuthorizationFailureAsync(client.Config, user.UserName, "Saml2OAuth2DataList");
+
+                    r.Verify("操作ログに、ロールで閉じた画面を断った行が残る", foundRoled.Code == "forbidden",
+                        "forbidden", foundRoled.Code ?? "**行が無い**");
                 }
 
                 r.Done();

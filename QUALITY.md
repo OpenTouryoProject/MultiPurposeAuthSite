@@ -348,6 +348,7 @@
 
 - [ ] **net48 と net10.0 で、同じ振る舞いになるか**（片方だけ直していないか）
 - [ ] **外の値（利用者名・メアド・相手から来た値）をログに書くとき、その値で行を分けられないか**（OWASP ASVS 5.0.0 16.4.1。CWE-117）。**操作ログの行の多くは利用者名を `string.Format` でそのまま書き、利用者名は制御文字を断らなかった**ので、改行を含む利用者名でサインアップすると、偽の行を足せた（#657。`RT-657.*`）。**操作ログは書き出しの口（`Logging.MyOperationTrace`）で行の全体を符号化する**（`Logging.ToOperationLine`。値ごとに掛けると、足し忘れた行で再び分かれる）。**複数行の値（例外の `ToString()`）を操作ログに書かない**（`Logging.ExceptionSummary` で 1 行に縮める）。**ほかのロガーに書く口を足したら、同じく符号化しているかを見る**（ACCESS の列は Open棟梁 の `LogSanitizer.EncodeField`）。**利用者の項目の確かめに制御文字を含めているか**も見る（利用者名は `UserIdentifier.IsValidUserName`）
+- [ ] **認証と認可の失敗を、成功と同じく操作ログに残しているか**（OWASP ASVS 5.0.0 16.3.1・16.3.2）。**以前は、サインイン・2FA の成功だけを書き、失敗・ロックアウト・管理画面の認可の失敗は、画面を返すだけだった**（#654。`RT-654.*`）。**行は `Logging.MyAuthenticationFailureTrace`・`MyAuthorizationFailureTrace` の 1 か所で作る。** **サインインの経路・2FA の手段・管理画面を足したら、失敗の分岐で書く**（ロールで閉じるなら、net48 版は `LoggedAuthorize`）。**ロックアウトの理由は、部品の戻り値ではなく、試みの前と後の状態で決める**（net48 版の ASP.NET Identity 2 は、ロックアウトを掛けた試みに失敗を返す）。**ログに書いても、画面の応答は変えない**（#294・#570）
 - [ ] **OS（Windows・Linux）で、同じ振る舞いになるか。** **絶対 URI かを `Uri.TryCreate(…, UriKind.Absolute, …)` だけで決めていないか** —
   **Unix では `/` で始まる値を `file` の絶対 URI にする**ので、**Linux では動的登録の `redirect_uris` に相対パスが通っていた**（`//host`・`C:/x` は Windows でも `file` として通っていた）。
   **`IsWellFormedUriString` を併せて見るか、スキームを絞る**（#437。`RT-307.4`・`RT-437.1`）。**Linux の E2E（CI の `e2e-linux`）で見つかった**。

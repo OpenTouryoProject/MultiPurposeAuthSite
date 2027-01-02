@@ -61,6 +61,7 @@
 //*  2026/12/21  玄人 幸道         サインインしたセッションを記録し、記録の無いチケットを断り、サインアウトでその端末の記録だけを消すようにした（#579）
 //*  2027/01/01  玄人 幸道         外部ログインの handler を CommonLibrary（OutboundCertificateRevocation）で作り、相手の証明書の失効を設定で確かめる（#618）
 //*  2027/01/02  玄人 幸道         例外を操作ログに書くとき、ToString()（複数行）ではなく Logging.ExceptionSummary（1 行）で書く（操作ログは行を 1 行に保つ。#657）
+//*  2027/01/02  玄人 幸道         ロールが足りずに断った要求を、操作ログに残した（OnRedirectToAccessDenied。#654）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -1082,6 +1083,16 @@ namespace MultiPurposeAuthSite
                     options.Events.OnSigningIn = Startup.WriteSessionSignedInAt;
                     //    **サインアウトで、その端末のセッションの記録だけを消す**（#579。人の判断。`UserSessionProvider`）。
                     options.Events.OnSigningOut = Startup.EndRecordedSession;
+
+                    //   **ロールが足りずに断った要求（`[Authorize(Roles = …)]`）を、操作ログに残す**（#654。OWASP ASVS 5.0.0 16.3.2）。
+                    //   断り方（既定の転送）は変えない。**サインインしていない要求（OnRedirectToLogin）は書かない**（net48 版の LoggedAuthorize と同じ）。
+                    Func<RedirectContext<CookieAuthenticationOptions>, Task> redirectToAccessDenied = options.Events.OnRedirectToAccessDenied;
+                    options.Events.OnRedirectToAccessDenied = context =>
+                    {
+                        Logging.MyAuthorizationFailureTrace(context.Request.Path.ToString(),
+                            Logging.AuthzFailureReason.Forbidden, context.HttpContext.User);
+                        return redirectToAccessDenied(context);
+                    };
                 });
 
             #endregion

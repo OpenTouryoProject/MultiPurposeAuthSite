@@ -34,6 +34,7 @@
 //*  2027/01/02  玄人 幸道         その口を、応答を読めなかった行も引く IdFederationResponseRefusalAsync にした（#653。共有の HttpClient がリダイレクトを追わなくなった）
 //*  2027/01/02  玄人 幸道         外の値の改行で、操作ログに偽の行が入ったかを読む口（ForgedLineAsync）を足した（#657）
 //*  2027/01/02  玄人 幸道         認証の失敗の行を、利用者と理由で引く AuthenticationFailureAsync を追加（行を引く鍵を複数にした。#654）
+//*  2027/01/02  玄人 幸道         認可の失敗の行を、利用者と資源で引く AuthorizationFailureAsync を追加（#654）
 //**********************************************************************************
 
 using System;
@@ -73,6 +74,9 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
 
         /// <summary>認証の失敗の行の目印（`Logging.AuthenticationFailedMarker` と同じ文言。#654）</summary>
         public const string AuthenticationFailed = "Authentication failed [";
+
+        /// <summary>認可の失敗の行の目印（`Logging.AuthorizationFailedMarker` と同じ文言。#654）</summary>
+        public const string AuthorizationFailed = "Authorization failed [";
 
         /// <summary>IdP の役が読めない要求を断ったときの行の先頭（`SamlProviders.CmnEndpoints.UnreadableRequestTrace`。#636）</summary>
         public const string Saml2RequestUnreadable = "The SAML2 request could not be read, so no response is returned.";
@@ -257,6 +261,27 @@ namespace MultiPurposeAuthSite.Tests.E2E.Infrastructure
             {
                 Match m = new Regex(@"\[method: ([a-z0-9_]+), reason: ([a-z_]+),").Match(found.Code);
                 found.Code = m.Success ? m.Groups[1].Value + "/" + m.Groups[2].Value : "（手段と理由が読めない行）";
+            }
+
+            return found;
+        }
+
+        /// <summary>
+        /// 認可の失敗の行（`Logging.MyAuthorizationFailureTrace`）を、利用者と資源で引き、理由を返す（#654）。
+        /// </summary>
+        /// <param name="config">テスト対象のサイトの構成ファイル</param>
+        /// <param name="userName">サインインした利用者の利用者名（この回だけの値にする）</param>
+        /// <param name="resource">資源（要求のパス）に含まれる文字列</param>
+        /// <returns>読んだ結果（行が在れば `Code` は理由、無ければ null）</returns>
+        public static async Task<Refusal> AuthorizationFailureAsync(AppConfig config, string userName, string resource)
+        {
+            Refusal found = await SiteLog.FindLineAsync(config, SiteLog.AuthorizationFailed,
+                "(" + userName + "), from: ", resource);
+
+            if (found.Code != null)
+            {
+                Match m = new Regex(@"\[resource: [^,]*, reason: ([a-z_]+),").Match(found.Code);
+                found.Code = m.Success ? m.Groups[1].Value : "（理由が読めない行）";
             }
 
             return found;

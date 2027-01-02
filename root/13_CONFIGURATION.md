@@ -4992,14 +4992,17 @@ XML 1.0 §3.3.3 のとおり、パーサは属性値の改行を空白へ正規�
 | ロガー | 書く層 | 書く事象 | 行の形 | 雛形のファイル |
 |---|---|---|---|---|
 | `ACCESS` | Open棟梁 の net10.0 版のフィルタ（`MyMVCCoreFilterAttribute`）・net48 版の基底のコントローラ | 画面・API のアクションの入りと出（処理の時間）と例外（`OnException`。レベルは ERROR）。利用者の名前と送信元を列に書く（列の値は `LogSanitizer.EncodeField` で符号化する）。資源サーバの口は、利用者をトークンから決める（#613） | `[時刻],[レベル],[スレッド],` に続けて `,` で区切った列 | `ACCESS`（net48）・`ACCESS_Core`（net10.0） |
-| `OPERATION` | MPAS（`Logging.MyOperationTrace`） | セキュリティの事象：サインイン・サインアップ・サインアウト・利用者の変更の成功、OAuth の口のエラー応答、レート制限と送信元ごとの上限で断ったこと、読めない要求、設定の確認（起動のとき。#649）など | `[時刻],[レベル],[スレッド],` に続けて本文（**本文の改行・制御文字・U+2028・U+2029 は `%XX` にする**。`%` はそのまま残すので、元の値へは戻せない。`Logging.ToOperationLine`。#657） | `OPERATION`・`OPERATION_Core` |
+| `OPERATION` | MPAS（`Logging.MyOperationTrace`） | セキュリティの事象：サインイン・サインアップ・サインアウト・利用者の変更の成功、**認証の失敗とロックアウト・認可の失敗**（#654。下の「認証と認可の失敗の行」）、OAuth の口のエラー応答、レート制限と送信元ごとの上限で断ったこと、読めない要求、設定の確認（起動のとき。#649）など | `[時刻],[レベル],[スレッド],` に続けて本文（**本文の改行・制御文字・U+2028・U+2029 は `%XX` にする**。`%` はそのまま残すので、元の値へは戻せない。`Logging.ToOperationLine`。#657） | `OPERATION`・`OPERATION_Core` |
 | `SQLTRACE` | MPAS のストア（`Logging.MySQLLogForEx`・`MyDebugSQLTrace`） | DB の例外（いつも）と、呼んだ処理の名前と引数の名前（`EnableDebugTraceLog` のときだけ。値は書かない） | 同上 | `SQLTRACE`・`SQLTRACE_Core` |
 
 - **書かないもの**：パスワード・秘密・トークン・コードの値（トークン・`state`・`nonce` は `LogSanitizer.Describe` で長さだけ。脅威の一覧の `THR-ASVS-16.2.5`）
 - **時刻**：雛形は時差の無いローカル時刻（**UTC か時差付きにするのは #655**）。機械の時刻を NTP で合わせるのは配備
 - **ファイルの分け方と保持**：雛形は日ごとにファイルを分け（`RollingStyle=date`）、**古いファイルを消さない**。保持の期間と消し方は配備で決める
 - **権限と送り先**（16.4.2・16.4.3）：ログのフォルダは、サイトを動かすアカウントだけが書け、読むのは運用者だけにする。アプリが破られてもログを残すには、配備の道具で別の機械へ送る（appender を差し替えるか、ファイルを収集する）
-- **知られている抜け**：サインイン・2FA と認可の失敗を残さない（#654）
+- **認証と認可の失敗の行**（#654。OWASP ASVS 5.0.0 16.3.1・16.3.2）：**以前は、サインイン・2FA の成功だけを書き、失敗・ロックアウト・認可の失敗を残さなかった。** 行は次の 2 つの形で、**画面の応答は変えない**（居ない利用者と居る利用者を、画面では見分けさせない）
+  - `Authentication failed [method: …, reason: …, user: {Id}({利用者名}), client: {client_id}, from: {送信元}]`：`method` は `password`・`passkey`・`ropc`・`2fa_code`・`2fa_push`・`2fa_authenticator`・`2fa_recovery_code`。`reason` は `unknown_user`・`wrong_password`・`wrong_code`・`lockout_started`（この失敗でロックアウトが掛かった）・`locked_out`（掛かっている間の試み）・`email_not_confirmed`・`invalid_assertion`・`unknown_credential`。`client` は ROPC だけ。**居ない利用者は `user: (unknown), entered: "…"` で、入れた値を 64 文字で切って書く**（吹き付けで狙われた名前を見分けるため。**利用者がパスワードを利用者名の欄に入れ誤ると、その値が残る**ので、ログの読み手を絞る）
+  - `Authorization failed [resource: {パス}, reason: …, user: …, from: {送信元}]`：`reason` は `not_authenticated`・`forbidden`（ロールが足りない）・`locked_down`（設定で閉じた管理画面）。管理画面とロールで閉じた画面（`[Authorize(Roles = …)]`）で書く（`not_authenticated` は、クラスに `[Authorize]` の無い利用者とロールの管理画面だけが書く）。**サインインしていない要求を、保護した画面がサインインの画面へ送るだけのときは書かない**
+  - 送信元は、レート制限・失敗の数えと同じ値（`AuthFailureProvider.SourceIp`）。**パスワードとコードの値は書かない**
 - **本文の符号化**（#657）：**以前は、操作ログの行が利用者名をそのまま書き、改行を含む利用者名で偽の行を足せた。** 書き出しの口で行の全体を符号化する（制御文字を含まない行は変わらない）。**複数行の値（例外の `ToString()`）は書かず、`Logging.ExceptionSummary` で 1 行に縮める**
 
 ### キーを改名した（`IsLockedDownRedirectEndpoint` → `IsLockedDownTestEndpoints`）

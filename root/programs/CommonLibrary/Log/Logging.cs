@@ -34,6 +34,7 @@
 //*  2026/12/31  玄人 幸道         例外を 1 行に縮める ExceptionSummary を追加（種類・Message・スタック。まれな例外の出どころをログから引くため。#637）
 //*  2027/01/02  玄人 幸道         MyOperationTrace で、行の全体の改行・制御文字を符号化する（ToOperationLine。ログの偽造。#657）
 //*  2027/01/02  玄人 幸道         認証の失敗を OPERATION に記録する MyAuthenticationFailureTrace を追加（OWASP ASVS 5.0.0 16.3.1。#654）
+//*  2027/01/02  玄人 幸道         2FA の失敗の手段・理由と、認可の失敗の行（MyAuthorizationFailureTrace）を追加（#654）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -43,6 +44,7 @@ using MultiPurposeAuthSite.Util.Sts;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Security.Claims;
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 
@@ -234,6 +236,39 @@ namespace MultiPurposeAuthSite.Log
         {
             return wasLockedOut ? AuthFailureReason.LockedOut
                 : isLockedOut ? AuthFailureReason.LockoutStarted : AuthFailureReason.WrongCode;
+        }
+
+        /// <summary>認可の失敗の行の目印（#654）</summary>
+        public const string AuthorizationFailedMarker = "Authorization failed";
+
+        /// <summary>認可の失敗の理由（行の `reason`）</summary>
+        public static class AuthzFailureReason
+        {
+            /// <summary>サインインしていない</summary>
+            public const string NotAuthenticated = "not_authenticated";
+            /// <summary>サインインしているが、ロールが足りない</summary>
+            public const string Forbidden = "forbidden";
+            /// <summary>設定で、その画面を閉じている（ロックダウン）</summary>
+            public const string LockedDown = "locked_down";
+        }
+
+        /// <summary>認可の失敗（管理画面のロールの不足など）を、OPERATION に 1 行で記録する（#654。OWASP ASVS 5.0.0 16.3.2）</summary>
+        /// <param name="resource">求められた資源（要求のパス）</param>
+        /// <param name="reason">理由（<see cref="AuthzFailureReason"/>）</param>
+        /// <param name="principal">要求の利用者（サインインしていなければ、識別子の無いもの）</param>
+        /// <remarks>
+        /// 行は `Authorization failed [resource: …, reason: …, user: {Id}({名前}) / (unknown), from: {送信元}]`。
+        /// **画面の応答は変えない**（呼び出し元は、これまでどおり断る）。
+        /// </remarks>
+        public static void MyAuthorizationFailureTrace(string resource, string reason, ClaimsPrincipal principal)
+        {
+            Claim id = principal == null ? null : principal.FindFirst(ClaimTypes.NameIdentifier);
+            string userName = (principal == null || principal.Identity == null) ? null : principal.Identity.Name;
+            string who = (id == null || string.IsNullOrEmpty(id.Value)) ? "(unknown)" : id.Value + "(" + userName + ")";
+
+            Logging.MyOperationTrace(string.Format("{0} [resource: {1}, reason: {2}, user: {3}, from: {4}]",
+                Logging.AuthorizationFailedMarker, LogSanitizer.Sanitize(resource ?? "", 256), reason, who,
+                AuthFailureProvider.SourceIp()));
         }
 
         /// <summary>認証の失敗を、OPERATION に 1 行で記録する（#654）</summary>

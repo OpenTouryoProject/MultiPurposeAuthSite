@@ -87,7 +87,7 @@ STRIDE（Microsoft Threat Modeling Tool）<https://learn.microsoft.com/en-us/azu
 | PRC-ASVS-V13 | 構成 | ASVS 5.0.0 V13 Configuration | threat.md 13 節（`THR-ASVS-13.*`）、`13_CONFIGURATION.md` 11 節「配備で決めるもの」 | 当てた（L1・L2） | #600 |
 | PRC-ASVS-V14 | データの保護 | ASVS 5.0.0 V14 Data Protection | threat.md 14 節（`THR-ASVS-14.*`）、データの分類と保護は configuration.md 8 節 | 当てた（L1・L2） | #600 |
 | PRC-ASVS-V15 | 安全なコーディングと設計（依存の管理を含む） | ASVS 5.0.0 V15 Secure Coding and Architecture | threat.md 14 節（`THR-ASVS-15.*`）、重い処理と備えは configuration.md 8.3 節 | 当てた（L1・L2。15.1.1・15.1.2・15.2.1 は不適合で #656、15.3.2 は #653） | #600・#653・#656 |
-| PRC-ASVS-V16 | セキュリティのログとエラーの扱い | ASVS 5.0.0 V16 Security Logging and Error Handling | threat.md 14 節（`THR-ASVS-16.*`）、ログの目録は `13_CONFIGURATION.md` 11 節「ログの目録」 | 当てた（L1・L2。16.2.2 は不適合で #655、16.3.1・16.3.2 は #654。16.4.1 は #657 で直した） | #600・#654・#655・#657 |
+| PRC-ASVS-V16 | セキュリティのログとエラーの扱い | ASVS 5.0.0 V16 Security Logging and Error Handling | threat.md 14 節（`THR-ASVS-16.*`）、ログの目録は `13_CONFIGURATION.md` 11 節「ログの目録」 | 当てた（L1・L2。16.2.2 は不適合で #655。16.3.1・16.3.2 は #654、16.4.1 は #657 で直した） | #600・#654・#655・#657 |
 | PRC-ASVS-V17 | WebRTC | ASVS 5.0.0 V17 WebRTC | — | 当てない（WebRTC を使わない。2026-12-21 に、両版の `RTCPeerConnection`・`getUserMedia` を grep して確かめた） | — |
 
 ## 4. 検査の手順（OWASP WSTG）

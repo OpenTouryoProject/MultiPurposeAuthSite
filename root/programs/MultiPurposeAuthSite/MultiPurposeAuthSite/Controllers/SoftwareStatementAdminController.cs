@@ -16,6 +16,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/21  玄人 幸道         新規（#308 の段階 2）
+//*  2027/01/02  玄人 幸道         管理画面の認可の失敗を、操作ログに残した（#654）
 //**********************************************************************************
 
 using MultiPurposeAuthSite.Co;
@@ -29,6 +30,7 @@ using MultiPurposeAuthSite.Manager;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security;
+using System.Security.Claims;
 using System.Web;
 using System.Web.Mvc;
 
@@ -108,6 +110,8 @@ namespace MultiPurposeAuthSite.Controllers
                 if (string.IsNullOrWhiteSpace(uid))
                 {
                     // 未認証
+                    //   **断ったことを、操作ログに残す**（#654。OWASP ASVS 5.0.0 16.3.2）
+                    Logging.MyAuthorizationFailureTrace(this.Request.Path.ToString(), Logging.AuthzFailureReason.NotAuthenticated, this.User as ClaimsPrincipal);
                     throw new SecurityException(Resources.AdminController.UnAuthenticate);
                 }
                 else
@@ -121,6 +125,8 @@ namespace MultiPurposeAuthSite.Controllers
                     else
                     {
                         // 認証されない。
+                        //   **断ったことを、操作ログに残す**（#654。OWASP ASVS 5.0.0 16.3.2）
+                        Logging.MyAuthorizationFailureTrace(this.Request.Path.ToString(), Logging.AuthzFailureReason.Forbidden, this.User as ClaimsPrincipal);
                         throw new SecurityException(Resources.AdminController.UnAuthorized);
                     }
                 }
@@ -128,6 +134,8 @@ namespace MultiPurposeAuthSite.Controllers
             else
             {
                 // ロックダウンされている。
+                //   **断ったことを、操作ログに残す**（#654。OWASP ASVS 5.0.0 16.3.2）
+                Logging.MyAuthorizationFailureTrace(this.Request.Path.ToString(), Logging.AuthzFailureReason.LockedDown, this.User as ClaimsPrincipal);
                 throw new SecurityException(Resources.AdminController.LockedDown);
             }
         }

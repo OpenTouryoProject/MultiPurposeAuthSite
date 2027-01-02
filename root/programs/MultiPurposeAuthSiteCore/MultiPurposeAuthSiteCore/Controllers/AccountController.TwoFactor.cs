@@ -364,16 +364,16 @@ namespace MultiPurposeAuthSite.Controllers
                 else if (result.IsLockedOut)
                 {
                     // ロックアウト
-                    await this.LogTwoFactorFailureAsync(user, model.Provider == _2FA_MobileApp
-                        ? Logging.AuthMethod.TwoFactorPush : Logging.AuthMethod.TwoFactorCode, wasLockedOut);
+                    //   **手段は、確かめた手段（Email のコード）で書く**（フォームの Provider は使わない。別モデルのレビュー）
+                    await this.LogTwoFactorFailureAsync(user, Logging.AuthMethod.TwoFactorCode, wasLockedOut);
                     return View("Lockout");
                 }
                 else
                 {
                     // サインイン失敗 or その他 "無効なコード。"
                     //   **コードの誤りは Failed で返る**（#294。以前は IsNotAllowed だけを見ていたので、文言が出なかった）。
-                    await this.LogTwoFactorFailureAsync(user, model.Provider == _2FA_MobileApp
-                        ? Logging.AuthMethod.TwoFactorPush : Logging.AuthMethod.TwoFactorCode, wasLockedOut);
+                    //   **手段は、確かめた手段（Email のコード）で書く**（フォームの Provider は使わない。別モデルのレビュー）
+                    await this.LogTwoFactorFailureAsync(user, Logging.AuthMethod.TwoFactorCode, wasLockedOut);
                     ModelState.AddModelError("", Resources.AccountController.InvalidCode);
                 }
             }

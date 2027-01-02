@@ -23,6 +23,7 @@
 //*  2026/11/19  玄人 幸道         画面の保存で RequestUris をフォームから受けず、持ち越すようにした（#374）
 //*  2027/01/01  玄人 幸道         画面の保存で RegistrationAccessToken・JwkECDsaPublickey をフォームから受けないようにした（#648）
 //*  2027/01/01  玄人 幸道         SAML2 の Sector の接頭辞（saml:）で始まる client_id も作らない（#646）
+//*  2027/01/02  玄人 幸道         ロールが足りずに断った要求を、操作ログに残す LoggedAuthorize に替えた（#654）
 //**********************************************************************************
 
 /*
@@ -73,7 +74,7 @@ namespace MultiPurposeAuthSite.Controllers
         /// **一覧に出さない値を View へ渡さない**（**出し忘れでは防げない**ため、器ごと分ける）。
         /// </remarks>
         [HttpGet]
-        [Authorize(Roles = Const.Role_SystemAdminOrAdmin)]
+        [LoggedAuthorize(Roles = Const.Role_SystemAdminOrAdmin)] // 断ったら操作ログに残す（#654）
         public async Task<ActionResult> Saml2OAuth2DataList(EnumManageMessageId? message)
         {
             if (Config.CanEditSaml2OAuth2Data
@@ -121,7 +122,7 @@ namespace MultiPurposeAuthSite.Controllers
         /// </summary>
         /// <returns>ActionResultを非同期に返す</returns>
         [HttpGet]
-        [Authorize(Roles = Const.Role_SystemAdminOrAdmin)]
+        [LoggedAuthorize(Roles = Const.Role_SystemAdminOrAdmin)] // 断ったら操作ログに残す（#654）
         public async Task<ActionResult> AddSaml2OAuth2Data(string clientId)
         {
             if (Config.CanEditSaml2OAuth2Data
@@ -186,7 +187,7 @@ namespace MultiPurposeAuthSite.Controllers
         /// <returns>ActionResultを非同期に返す</returns>
         [HttpPost]
         [ValidateAntiForgeryToken]
-        [Authorize(Roles = Const.Role_SystemAdminOrAdmin)]
+        [LoggedAuthorize(Roles = Const.Role_SystemAdminOrAdmin)] // 断ったら操作ログに残す（#654）
         public async Task<ActionResult> AddSaml2OAuth2Data(ManageAddSaml2OAuth2DataViewModel model)
         {
             if (Config.CanEditSaml2OAuth2Data
@@ -376,7 +377,7 @@ namespace MultiPurposeAuthSite.Controllers
         /// <returns>ActionResultを非同期に返す</returns>
         [HttpPost]
         [ValidateAntiForgeryToken]
-        [Authorize(Roles = Const.Role_SystemAdminOrAdmin)]
+        [LoggedAuthorize(Roles = Const.Role_SystemAdminOrAdmin)] // 断ったら操作ログに残す（#654）
         public async Task<ActionResult> RemoveSaml2OAuth2Data(string clientId)
         {
             if (Config.CanEditSaml2OAuth2Data
