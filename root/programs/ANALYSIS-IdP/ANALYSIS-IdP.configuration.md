@@ -1,6 +1,6 @@
 ﻿# ANALYSIS-IdP.configuration.md — 設定と登録の在りか、独自仕様
 
-対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2027-01-01（#599 で 6 節（認可の規則）・7 節（暗号の目録）を足した。2026-11-30：#399 で作成）
+対象: `root/programs` の IdP / STS 実装（`CommonLibrary` ＋ 両版のサイト） / 最終更新: 2027-01-02（#600 で 2.4 節（利用者の項目の確かめ）を足した。2027-01-01：#599 で 6 節（認可の規則）・7 節（暗号の目録）を足した。2026-11-30：#399 で作成）
 
 **どの値を、どこで持ち、どこから変えられるか**を、項目の側から引けるように書く。
 設定の手順・既定値・経緯は [`../../13_CONFIGURATION.md`](../../13_CONFIGURATION.md)（一次情報。Issue ごとの経緯の順に並ぶ）にあり、本書はその地図である。
@@ -105,6 +105,24 @@
 | alg・方法の値 | 確かめない | 選択肢から選ぶ | 一覧にない値は断る（`invalid_client_metadata`） |
 
 **確かめていない値は、出す側（画面・応答）で絞る**（`ClientDisplay`・`FrontChannelLogout.ToContinueUrl`・form_post の画面。function.md の C-74・C-77 の行）。
+
+### 2.4 利用者の項目の確かめ（#600）
+
+**利用者の項目は、受けるすべての口で、同じ確かめを掛ける**（OWASP ASVS 5.0.0 2.1.1・2.2.1。`QUALITY.md` 4 節）。口ごとの表は #629 の横展開で作り、#629・#640 の後の状態に直した。
+
+| 項目 | 確かめ | サインアップ | 利用者の管理画面 | 管理者の作成・編集・一括取り込み | 外部ログイン・ID 連携（上流の値） |
+|---|---|---|---|---|---|
+| 利用者名 | `@` を禁じる（`UserIdentifier.IsValidUserName`。サインインは `@` を含めばメアドで引く。#151） | ○ | ○（`ChangeUserName`。#629） | ○（取り込みは行ごとに `UserImport`。#640） | ○（`NewUserNameFromExternal`） |
+| 利用者名 | 長さ（`Const.MaxLengthOfUserName` の 64 文字。#516） | ○ | ○ | ○ | ○ |
+| メアド | 形（`[EmailAddress]`）・長さ（`Const.MaxLengthOfEmail` の 256 文字。#515） | ○ | ○（`ChangeEmail`） | ○ | 長さ ○（`IsWithinMaxLengthOfEmail`）。形は上流を信頼する |
+| メアド | 一意・空を断る（`RequireUniqueEmail = true`。利用者の管理の部品が見る） | ○ | ○ | ○ | ○ |
+| メアド | ID 連携の上流で管理するドメイン（`email_domains`）を断る（#639・#641） | ○ | ○（`AccountLink.MayChangeEmail`） | — | —（上流の戻りは `MaySignInByIdFederation`） |
+| 電話番号 | E.164 にそろえる（`PhoneNumberFormat`。#479） | — | ○（`AddPhoneNumber`・`VerifyPhoneNumber`） | —（項目が無い） | — |
+| パスワード | 長さ（`Const.MaxLengthOfPassword` の 100 文字）・よく使われる語と文脈の語（`PasswordDenyList`。#567。利用者の管理の部品の口を通す） | ○ | ○（`ChangePassword`・`SetPassword`） | ○ | — |
+
+- 失念・リセットの画面のメアドは、引くためだけに使い（保存しない）、引く口の幅の確かめ（#515）で守る
+- 利用者の管理の部品の、利用者名の文字の制限（net10.0 の `AllowedUserNameCharacters`、net48 の `AllowOnlyAlphanumericUserNames`）は、雛形の既定では絞らない。`@` を断るのは `IsValidUserName` だけである
+- **項目を受ける口を足したら、この表に行か列を足し、同じ確かめを掛ける**
 
 ---
 
